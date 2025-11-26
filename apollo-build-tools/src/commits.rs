@@ -158,11 +158,18 @@ impl CommitValidator {
         let mut errors = Vec::new();
 
         for (hash, message) in &commits {
+            let first_line = message.lines().next().unwrap_or("");
+
+            // Skip merge commits (created by GitHub when PR branch is behind base)
+            if first_line.starts_with("Merge ") {
+                continue;
+            }
+
             if !self.parser.is_valid(message) {
                 errors.push(format!(
                     "Commit {} does not follow conventional format:\n  {}",
                     &hash[..8],
-                    message.lines().next().unwrap_or("")
+                    first_line
                 ));
             }
         }
