@@ -30,18 +30,19 @@ jobs:
           install: true
           cache: true
 
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: ubuntu-latest-rust-${{ hashFiles('**/Cargo.lock') }}
-          cache-on-failure: true
-
       - name: Cache apollo-build-tools binary
         id: cache-build-tools
         uses: actions/cache@v4
         with:
           path: target/release/apollo-build-tools
           key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'apollo-build-tools/Cargo.toml', 'Cargo.lock') }}
+
+      - name: Cache Rust dependencies
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-tools-${{ runner.os }}
+          cache-on-failure: true
 
       - name: Build apollo-build-tools
         if: steps.cache-build-tools.outputs.cache-hit != 'true'
@@ -67,7 +68,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        rust: [stable]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -84,7 +84,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.os }}-rust-${{ hashFiles('**/Cargo.lock') }}
+          shared-key: test-${{ matrix.os }}
           cache-on-failure: true
 
       - name: Run tests
@@ -109,9 +109,6 @@ jobs:
           install: true
           cache: true
 
-      - name: Install rustfmt
-        run: rustup component add rustfmt
-
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -131,13 +128,10 @@ jobs:
           install: true
           cache: true
 
-      - name: Install clippy
-        run: rustup component add clippy
-
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ubuntu-latest-rust-${{ hashFiles('**/Cargo.lock') }}
+          shared-key: clippy-${{ runner.os }}
           cache-on-failure: true
 
       - name: Run clippy
@@ -162,7 +156,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ubuntu-latest-rust-${{ hashFiles('**/Cargo.lock') }}
+          shared-key: doc-${{ runner.os }}
           cache-on-failure: true
 
       - name: Build docs
