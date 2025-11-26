@@ -1,0 +1,38 @@
+name: Release Branch CI
+
+# CI for RC and final branches - creates local tags so git+tag deps resolve
+on:
+  push:
+    branches:
+      # Match RC and final derivative branches (have version in name)
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*-rc'
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*-final'
+  create:
+
+jobs:
+  ci:
+    name: CI
+    # Run on push events (already filtered by branch) or create events for release branches
+    if: >
+      github.event_name == 'push' ||
+      (github.event_name == 'create' && github.ref_type == 'branch' &&
+       (startsWith(github.ref_name, 'release/') &&
+        (endsWith(github.ref_name, '-rc') || endsWith(github.ref_name, '-final'))))
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Patch git deps to local paths
+        uses: ./.github/actions/patch-release-deps
+        with:
+          branch: ${{ github.ref_name }}
+
+      - name: Run CI
+        uses: ./.github/actions/ci
