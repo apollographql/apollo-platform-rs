@@ -1,0 +1,7 @@
+# justfile for apollo-errors-rs
+
+import "../build/just/common.just"
+
+# List available recipes
+default:
+    @just --list

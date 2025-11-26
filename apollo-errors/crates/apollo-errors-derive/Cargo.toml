@@ -1,0 +1,19 @@
+[package]
+name = "apollo-errors-derive"
+edition.workspace = true
+license.workspace = true
+description = "Proc macro for deriving apollo-errors::Error trait"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { workspace = true }
+quote = { workspace = true }
+proc-macro2 = { workspace = true }
+heck = "0.5"
+
+[dev-dependencies]
+macrotest = "1.0"
+prettyplease = "0.2"
+apollo-errors = { path = "../apollo-errors" }
