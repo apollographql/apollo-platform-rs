@@ -17,14 +17,20 @@ pub struct TitleCmd {
     pub crate_path: Option<String>,
 }
 
+struct PrInfo {
+    number: u32,
+    title: String,
+    base_ref: String,
+}
+
 impl TitleCmd {
     pub fn run(&self, workspace_root: &Path) -> Result<()> {
-        let (pr_number, title) = self.get_pr_title(workspace_root)?;
+        let pr_info = self.get_pr_info(workspace_root)?;
 
-        println!("Validating PR #{} title: {}", pr_number, title);
+        println!("Validating PR #{} title: {}", pr_info.number, pr_info.title);
 
         // Validate conventional commit format
-        let parsed = match conventional::ConventionalCommit::parse(&title) {
+        let parsed = match conventional::ConventionalCommit::parse(&pr_info.title) {
             Some(p) => {
                 println!("  ✓ Title follows conventional commit format");
                 p
@@ -32,7 +38,7 @@ impl TitleCmd {
             None => {
                 let error_msg = format!(
                     "PR title is not a valid conventional commit:\n  \"{}\"",
-                    title
+                    pr_info.title
                 );
 
                 ci::error(&error_msg);
@@ -40,7 +46,7 @@ impl TitleCmd {
                     "PR Title Validation Failed",
                     &format!(
                         "The PR title `{}` does not follow conventional commit format.",
-                        title
+                        pr_info.title
                     ),
                     Some(conventional::CONVENTIONAL_COMMIT_HELP),
                 );
@@ -50,7 +56,7 @@ impl TitleCmd {
         };
 
         // Validate breaking flag against semver
-        self.validate_breaking(workspace_root, &parsed, &title)?;
+        self.validate_breaking(workspace_root, &parsed, &pr_info)?;
 
         ci::write_success_summary(
             "PR Title Validation Passed",
@@ -67,13 +73,13 @@ impl TitleCmd {
         Ok(())
     }
 
-    fn get_pr_title(&self, workspace_root: &Path) -> Result<(u32, String)> {
+    fn get_pr_info(&self, workspace_root: &Path) -> Result<PrInfo> {
         let pr_arg = match self.pr_number {
             Some(n) => n.to_string(),
             None => String::new(),
         };
 
-        let mut args = vec!["pr", "view", "--json", "number,title"];
+        let mut args = vec!["pr", "view", "--json", "number,title,baseRefName"];
         if !pr_arg.is_empty() {
             args.push(&pr_arg);
         }
@@ -94,19 +100,23 @@ impl TitleCmd {
 
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).into_diagnostic()?;
 
-        Ok((
-            json["number"].as_u64().unwrap_or(0) as u32,
-            json["title"].as_str().unwrap_or("").to_string(),
-        ))
+        Ok(PrInfo {
+            number: json["number"].as_u64().unwrap_or(0) as u32,
+            title: json["title"].as_str().unwrap_or("").to_string(),
+            base_ref: format!("origin/{}", json["baseRefName"].as_str().unwrap_or("main")),
+        })
     }
 
     fn validate_breaking(
         &self,
         workspace_root: &Path,
         parsed: &conventional::ConventionalCommit,
-        title: &str,
+        pr_info: &PrInfo,
     ) -> Result<()> {
-        // Determine which crate to check
+        // Determine which crate to check:
+        // 1. Explicit --crate-path argument
+        // 2. Scope from PR title
+        // 3. Auto-detect from changed files
         let crate_to_check = self
             .crate_path
             .as_ref()
@@ -115,13 +125,52 @@ impl TitleCmd {
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
             })
-            .or_else(|| parsed.scope.clone());
+            .or_else(|| parsed.scope.clone())
+            .or_else(|| {
+                // Auto-detect from changed files
+                match semver::detect_changed_crates(workspace_root, &pr_info.base_ref) {
+                    Ok(crates) if crates.len() == 1 => {
+                        let crate_name = crates.into_iter().next().unwrap();
+                        println!("  Auto-detected crate from changed files: {}", crate_name);
+                        Some(crate_name)
+                    }
+                    _ => None,
+                }
+            });
 
-        let Some(crate_name) = crate_to_check else {
-            println!("  ⚠ Cannot verify breaking flag (no crate scope detected)");
-            ci::warning("Cannot verify breaking flag - no crate scope detected in PR title");
+        // Check for multiple crates changed without a scope
+        if crate_to_check.is_none() {
+            let changed_crates = semver::detect_changed_crates(workspace_root, &pr_info.base_ref)
+                .unwrap_or_default();
+
+            if changed_crates.len() > 1 {
+                let error_msg = format!(
+                    "Multiple crates changed ({}) but PR title has no scope.\nAdd a scope to indicate which crate this PR primarily affects: `{}(crate-name):`",
+                    changed_crates.join(", "),
+                    parsed.commit_type
+                );
+
+                ci::error(&error_msg);
+                ci::write_failure_summary(
+                    "Missing Scope for Multi-Crate PR",
+                    &format!(
+                        "This PR changes multiple crates: **{}**\n\nWhen a PR affects multiple crates, you must specify a scope in the title to indicate the primary crate being changed.\n\n**Fix:** Change `{}:` to `{}(crate-name):`",
+                        changed_crates.join("**, **"),
+                        parsed.commit_type,
+                        parsed.commit_type
+                    ),
+                    None,
+                );
+
+                bail!("{}", error_msg);
+            }
+
+            println!("  ⚠ Cannot verify breaking flag (no crate detected in changed files)");
+            ci::warning("Cannot verify breaking flag - no crate detected in changed files");
             return Ok(());
-        };
+        }
+
+        let crate_name = crate_to_check.unwrap();
 
         let semver_result = semver::check_crate(workspace_root, &crate_name)?;
 
@@ -142,7 +191,7 @@ impl TitleCmd {
                 "Breaking Change Flag Incorrect",
                 &format!(
                     "The PR title `{}` is marked as breaking (`!`), but `cargo-semver-checks` found **no breaking API changes**.",
-                    title
+                    pr_info.title
                 ),
                 Some(help),
             );
@@ -156,7 +205,7 @@ impl TitleCmd {
 
             let mut details = format!(
                 "The PR title `{}` is **not** marked as breaking, but `cargo-semver-checks` detected breaking API changes.\n\n",
-                title
+                pr_info.title
             );
             details.push_str(&format!(
                 "**Fix:** Change `{}:` to `{}!:`",
