@@ -1,0 +1,38 @@
+name: Release Branch CI
+
+# CI for RC and final branches - patches git+tag deps to local paths
+#
+# Note: This only triggers on direct pushes to -rc/-final branches.
+# When branches are created by GitHub Actions (GITHUB_TOKEN), those pushes
+# don't trigger workflows. Use manual push or empty commit to trigger CI
+# after automated branch creation.
+on:
+  push:
+    branches:
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*-rc'
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*-final'
+
+jobs:
+  ci:
+    name: CI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Patch git deps to local paths
+        uses: ./.github/actions/patch-release-deps
+        with:
+          branch: ${{ github.ref_name }}
+
+      - name: Run CI
+        uses: ./.github/actions/ci
