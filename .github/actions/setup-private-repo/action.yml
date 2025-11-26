@@ -1,0 +1,18 @@
+name: 'Setup Private Repo'
+description: 'Configure git to use private repo for git+tag dependencies'
+
+inputs:
+  token:
+    description: 'GitHub token with access to private repo'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Configure git to redirect to private repo
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        # Redirect public repo URLs to private repo with token authentication
+        git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/apollographql/apollo-platform-rs-private".insteadOf "https://github.com/apollographql/apollo-platform-rs"
