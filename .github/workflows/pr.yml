@@ -1,0 +1,68 @@
+name: PR Validation
+run-name: "PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}"
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'release/**'
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  # Validation only needs to run once (not per-platform)
+  validate:
+    name: PR Checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Validate commit messages
+        run: apollo-build-tools check commits --base origin/${{ github.base_ref }}
+
+      - name: Validate PR (title, body, changesets)
+        if: "!startsWith(github.base_ref, 'release/')"
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Validate release PR (title, body, no unprocessed changesets)
+        if: startsWith(github.base_ref, 'release/')
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --body --no-unprocessed-changesets
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  ci:
+    name: CI
+    # Skip on title/body edits - only run on code changes
+    if: github.event.action != 'edited'
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+      # For PRs targeting release branches, create tags locally and redirect git
+      - name: Setup local dependencies
+        if: startsWith(github.base_ref, 'release/')
+        run: apollo-build-tools release publish "${{ github.base_ref }}"
+      - name: Run CI
+        uses: ./.github/actions/ci
