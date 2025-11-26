@@ -1,0 +1,139 @@
+//! Abort an in-progress release
+//!
+//! Deletes all branches associated with a release (main, RC, and final).
+//! Any open PRs will be automatically closed by GitHub when their branches are deleted.
+
+use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::{git, interactive};
+use clap::Args;
+use colored::Colorize;
+use miette::{bail, Result};
+use std::path::Path;
+
+/// Abort an in-progress release by deleting all associated branches
+#[derive(Args)]
+pub struct AbortCmd {
+    /// Release branch name (e.g., release/apollo-errors-v0.2.0)
+    pub branch: Option<String>,
+
+    /// Dry-run mode: show what would be deleted without making changes
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl AbortCmd {
+    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+        let branch = match &self.branch {
+            Some(b) => b.clone(),
+            None => match interactive::select_release_branch(workspace_root)? {
+                Some(b) => b,
+                None => bail!("No branch specified. Usage: release abort <BRANCH>"),
+            },
+        };
+
+        let info = ReleaseBranchInfo::parse(&branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
+
+        if self.dry_run {
+            println!(
+                "{}",
+                "[dry-run] Preview mode - no changes will be made".yellow()
+            );
+            println!();
+        }
+
+        println!("Aborting release: {}", info.branch_name.cyan());
+        println!();
+
+        let rc_branch = info.rc_branch_name();
+        let final_branch = info.final_branch_name();
+
+        // Collect branches to delete
+        let branches_to_delete = vec![
+            (&info.branch_name, "main release branch"),
+            (&rc_branch, "RC branch"),
+            (&final_branch, "final branch"),
+        ];
+
+        // Check current branch - we can't delete the branch we're on
+        let current = git::current_branch(workspace_root)?;
+        if current == info.branch_name || current == rc_branch || current == final_branch {
+            // Switch to main or master first
+            let default_branch = if git::branch_exists(workspace_root, "main")? {
+                "main"
+            } else if git::branch_exists(workspace_root, "master")? {
+                "master"
+            } else {
+                bail!(
+                    "Currently on release branch '{}'. Please checkout a different branch first.",
+                    current
+                );
+            };
+
+            if !self.dry_run {
+                println!("Switching to {} branch first...", default_branch);
+                git::checkout_branch(workspace_root, default_branch)?;
+            }
+        }
+
+        println!("{}", "Deleting branches:".bold());
+
+        for (branch, description) in &branches_to_delete {
+            let local_exists = git::branch_exists(workspace_root, branch)?;
+            let remote_exists = git::remote_branch_exists(workspace_root, branch)?;
+
+            if !local_exists && !remote_exists {
+                println!(
+                    "  {} ({}) - {}",
+                    branch.dimmed(),
+                    description,
+                    "not found".dimmed()
+                );
+                continue;
+            }
+
+            if self.dry_run {
+                println!(
+                    "  {} Would delete {} ({})",
+                    "[dry-run]".yellow(),
+                    branch.cyan(),
+                    description
+                );
+            } else {
+                print!("  {} ({})... ", branch.cyan(), description);
+
+                // Delete local branch if it exists
+                if local_exists {
+                    if let Err(e) = git::delete_branch(workspace_root, branch) {
+                        println!("{}", format!("local delete failed: {}", e).red());
+                    }
+                }
+
+                // Delete remote branch if it exists
+                if remote_exists {
+                    if let Err(e) = git::delete_remote_branch(workspace_root, branch, false) {
+                        println!("{}", format!("remote delete failed: {}", e).red());
+                    } else {
+                        println!("{}", "deleted".green());
+                    }
+                } else if local_exists {
+                    println!("{}", "deleted (local only)".green());
+                }
+            }
+        }
+
+        println!();
+        if self.dry_run {
+            println!(
+                "{}",
+                "No changes made. Run without --dry-run to delete branches.".yellow()
+            );
+        } else {
+            println!("{}", "Release aborted successfully!".green().bold());
+            println!();
+            println!("Any open PRs for these branches have been automatically closed by GitHub.");
+        }
+
+        Ok(())
+    }
+}

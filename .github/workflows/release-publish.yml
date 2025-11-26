@@ -1,0 +1,89 @@
+name: Release Publish
+run-name: "Publish ${{ inputs.branch }}"
+
+# Manual trigger to publish a release after the final PR is merged
+# Flow:
+# 1. Create release tags locally and run CI with git redirected to local workspace
+# 2. If CI passes, push tags to public repo
+# 3. Create GitHub releases
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Release branch to publish (e.g., release/apollo-errors-v0.1.0)'
+        required: true
+        type: string
+
+env:
+  RELEASE_BRANCH: ${{ inputs.branch }}
+
+jobs:
+  # Run CI with tags created locally and git redirected to local workspace
+  ci:
+    name: CI
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Setup local dependencies
+        run: apollo-build-tools release publish
+
+      - name: Run CI
+        uses: ./.github/actions/ci
+
+  # Push tags to public repo after CI passes
+  publish-tags:
+    name: Publish Tags
+    needs: [ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Create and push tags to public repo
+        run: apollo-build-tools release publish --push
+
+  # Create GitHub releases only after tags are published
+  create-releases:
+    name: Create GitHub Releases
+    needs: [publish-tags]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Create GitHub releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch --tags
+          apollo-build-tools release github-release
