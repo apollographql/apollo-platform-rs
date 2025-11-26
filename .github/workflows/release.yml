@@ -1,0 +1,181 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      crate:
+        description: 'Crate to release (e.g., apollo-cache)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Perform a dry run (no actual release)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  plan:
+    name: Generate Release Plan
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      has_releases: ${{ steps.plan.outputs.has_releases }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust
+        uses: dtolnay/rust-action@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build release-planner
+        run: cargo build -p release-planner --release
+
+      - name: Generate release plan
+        id: plan
+        run: |
+          PLAN=$(./target/release/release-planner plan "${{ inputs.crate }}" --format json)
+          echo "plan<<EOF" >> $GITHUB_OUTPUT
+          echo "$PLAN" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+          # Check if there are releases
+          if echo "$PLAN" | jq -e '.items | length > 0' > /dev/null; then
+            echo "has_releases=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_releases=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Display release plan
+        run: |
+          echo "Release Plan:"
+          echo '${{ steps.plan.outputs.plan }}' | jq .
+
+  validate:
+    name: Validate Breaking Changes
+    runs-on: ubuntu-latest
+    needs: plan
+    if: needs.plan.outputs.has_releases == 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust
+        uses: dtolnay/rust-action@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Install cargo-semver-checks
+        run: cargo install cargo-semver-checks --locked
+
+      - name: Build release-planner
+        run: cargo build -p release-planner --release
+
+      - name: Validate breaking changes
+        run: |
+          CRATES=$(echo '${{ needs.plan.outputs.plan }}' | jq -r '.items[].name')
+          for crate in $CRATES; do
+            echo "Validating $crate..."
+            ./target/release/release-planner check-breaking "$crate" || exit 1
+          done
+
+  release:
+    name: Execute Release
+    runs-on: ubuntu-latest
+    needs: [plan, validate]
+    if: needs.plan.outputs.has_releases == 'true' && inputs.dry_run == false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-action@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build release-planner
+        run: cargo build -p release-planner --release
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Execute release
+        run: |
+          ./target/release/release-planner release "${{ inputs.crate }}"
+
+      - name: Push changes and tags
+        run: |
+          git push origin main --follow-tags
+
+      - name: Create GitHub releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CRATES=$(echo '${{ needs.plan.outputs.plan }}' | jq -r '.items[] | "\(.name) \(.new_version)"')
+          while IFS= read -r line; do
+            CRATE_NAME=$(echo "$line" | cut -d' ' -f1)
+            VERSION=$(echo "$line" | cut -d' ' -f2)
+            TAG="${CRATE_NAME}-v${VERSION}"
+
+            # Get changelog for this release
+            CHANGELOG=$(./target/release/release-planner changelog "$CRATE_NAME" --version "$VERSION")
+
+            echo "Creating GitHub release for $TAG..."
+            gh release create "$TAG" \
+              --title "$CRATE_NAME v$VERSION" \
+              --notes "$CHANGELOG" \
+              --latest=false
+          done <<< "$CRATES"
+
+  dry-run:
+    name: Dry Run
+    runs-on: ubuntu-latest
+    needs: [plan, validate]
+    if: needs.plan.outputs.has_releases == 'true' && inputs.dry_run == true
+    steps:
+      - name: Display what would be released
+        run: |
+          echo "DRY RUN - The following would be released:"
+          echo '${{ needs.plan.outputs.plan }}' | jq -r '.items[] | "  - \(.name) \(.current_version) → \(.new_version) (\(.bump_level))"'
+          echo ""
+          echo "No changes were made."

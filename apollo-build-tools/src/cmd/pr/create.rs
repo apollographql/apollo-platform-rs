@@ -1,0 +1,405 @@
+//! Create PR with AI-generated title
+
+use crate::core::{ai, conventional, git, semver};
+use clap::Args;
+use miette::{bail, IntoDiagnostic, Result};
+use std::path::Path;
+use std::process::Command;
+
+#[derive(Args)]
+pub struct CreateCmd {
+    /// Base branch for the PR
+    #[arg(long, default_value = "main")]
+    pub base: String,
+
+    /// Path to the crate being changed (auto-detected if not specified)
+    #[arg(long)]
+    pub crate_path: Option<String>,
+
+    /// Create as draft PR
+    #[arg(long)]
+    pub draft: bool,
+}
+
+impl CreateCmd {
+    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+        // Check if there's already a PR for this branch
+        if let Some(existing_pr) = get_existing_pr(workspace_root)? {
+            return validate_and_fix_pr(workspace_root, &existing_pr, self.crate_path.as_deref());
+        }
+
+        // Check for uncommitted changes
+        if git::has_uncommitted_changes(workspace_root)? {
+            bail!(
+                "You have uncommitted changes. Please commit or stash them before creating a PR."
+            );
+        }
+
+        // Get the diff against base
+        let diff = git::get_diff(workspace_root, &self.base)?;
+        if diff.trim().is_empty() {
+            bail!("No changes found compared to {}", self.base);
+        }
+
+        // Determine crate scope and check semver
+        let (crate_scope, semver_result) = get_semver_context(
+            workspace_root,
+            self.crate_path.as_deref(),
+            &self.base,
+        )?;
+
+        // Generate title using AI
+        let title = generate_title(workspace_root, &diff, &crate_scope, &semver_result)?;
+
+        // Create the PR
+        create_github_pr(workspace_root, &title, &self.base, self.draft)?;
+
+        Ok(())
+    }
+}
+
+struct ExistingPr {
+    number: u32,
+    title: String,
+    url: String,
+}
+
+fn get_existing_pr(workspace_root: &Path) -> Result<Option<ExistingPr>> {
+    let output = Command::new("gh")
+        .args(["pr", "view", "--json", "number,title,url"])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        return Ok(None);
+    }
+
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).into_diagnostic()?;
+
+    Ok(Some(ExistingPr {
+        number: json["number"].as_u64().unwrap_or(0) as u32,
+        title: json["title"].as_str().unwrap_or("").to_string(),
+        url: json["url"].as_str().unwrap_or("").to_string(),
+    }))
+}
+
+fn validate_and_fix_pr(
+    workspace_root: &Path,
+    pr: &ExistingPr,
+    crate_path: Option<&str>,
+) -> Result<()> {
+    println!("Found existing PR #{}: {}", pr.number, pr.title);
+
+    // Parse the title
+    let parsed = match conventional::ConventionalCommit::parse(&pr.title) {
+        Some(p) => p,
+        None => {
+            bail!(
+                "PR #{} title is not a valid conventional commit:\n  \"{}\"\n{}",
+                pr.number,
+                pr.title,
+                conventional::CONVENTIONAL_COMMIT_HELP
+            );
+        }
+    };
+
+    println!("  Type: {}", parsed.commit_type);
+    if let Some(ref scope) = parsed.scope {
+        println!("  Scope: {}", scope);
+    }
+    println!("  Breaking: {}", if parsed.breaking { "yes" } else { "no" });
+
+    // Check semver for the scope/crate
+    let crate_to_check = crate_path
+        .map(|p| {
+            Path::new(p)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+        })
+        .flatten()
+        .or_else(|| parsed.scope.clone());
+
+    let semver_result = if let Some(ref crate_name) = crate_to_check {
+        semver::check_crate(workspace_root, crate_name)?
+    } else {
+        semver::SemverResult {
+            is_released: false,
+            latest_tag: None,
+            has_breaking_changes: false,
+            output: None,
+        }
+    };
+
+    // Check if breaking flag is correct
+    let should_be_breaking = semver_result.is_released && semver_result.has_breaking_changes;
+
+    if parsed.breaking != should_be_breaking {
+        let mut fixed = parsed;
+        fixed.breaking = should_be_breaking;
+        let new_title = fixed.to_title();
+
+        if should_be_breaking {
+            println!(
+                "\n⚠️  cargo-semver-checks detected BREAKING changes, but title is missing `!`"
+            );
+        } else {
+            println!("\n⚠️  Title has `!` but cargo-semver-checks found NO breaking changes");
+        }
+
+        println!("Updating PR title...");
+        println!("  Old: {}", pr.title);
+        println!("  New: {}", new_title);
+
+        update_pr_title(workspace_root, pr.number, &new_title)?;
+        println!("\n✅ PR title updated: {}", pr.url);
+    } else {
+        println!("\n✅ PR title is valid and breaking flag is correct");
+    }
+
+    Ok(())
+}
+
+fn update_pr_title(workspace_root: &Path, pr_number: u32, new_title: &str) -> Result<()> {
+    let output = Command::new("gh")
+        .args(["pr", "edit", &pr_number.to_string(), "--title", new_title])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        bail!(
+            "Failed to update PR title: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    Ok(())
+}
+
+fn get_semver_context(
+    workspace_root: &Path,
+    crate_path: Option<&str>,
+    base: &str,
+) -> Result<(Option<String>, semver::SemverResult)> {
+    if let Some(path) = crate_path {
+        let crate_name = Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let result = semver::check_crate(workspace_root, &crate_name)?;
+        Ok((Some(crate_name), result))
+    } else {
+        // Try to detect from changed files
+        let changed_crates = semver::detect_changed_crates(workspace_root, base)?;
+        if changed_crates.len() == 1 {
+            let crate_name = changed_crates.into_iter().next().unwrap();
+            let result = semver::check_crate(workspace_root, &crate_name)?;
+            Ok((Some(crate_name), result))
+        } else {
+            Ok((
+                None,
+                semver::SemverResult {
+                    is_released: false,
+                    latest_tag: None,
+                    has_breaking_changes: false,
+                    output: None,
+                },
+            ))
+        }
+    }
+}
+
+fn generate_title(
+    workspace_root: &Path,
+    diff: &str,
+    crate_scope: &Option<String>,
+    semver_result: &semver::SemverResult,
+) -> Result<String> {
+    let prompt = build_title_prompt(diff, crate_scope, semver_result);
+    let title = ai::run_prompt(workspace_root, &prompt)?;
+
+    // Validate and fix
+    validate_and_fix_title(&title, semver_result)
+}
+
+fn build_title_prompt(
+    diff: &str,
+    crate_scope: &Option<String>,
+    semver_result: &semver::SemverResult,
+) -> String {
+    let mut prompt = String::from(
+        r#"Generate a conventional commit title for a Pull Request.
+
+## Format
+
+The title MUST follow this exact format:
+```
+<type>(<scope>): <description>
+```
+
+Or without scope:
+```
+<type>: <description>
+```
+
+Where <type> is one of: feat, fix, perf, docs, refactor, test, chore
+
+"#,
+    );
+
+    // Add breaking change instruction
+    if semver_result.is_released && semver_result.has_breaking_changes {
+        prompt.push_str(
+            r#"## IMPORTANT: Breaking Change
+
+cargo-semver-checks has detected BREAKING API CHANGES.
+You MUST add `!` after the type to indicate this: `feat!:` or `feat(<scope>)!:`
+
+"#,
+        );
+    } else {
+        prompt.push_str(
+            r#"## Breaking Changes
+
+Do NOT use `!` in the title. This change is not breaking.
+
+"#,
+        );
+    }
+
+    // Add scope if known
+    if let Some(ref scope) = crate_scope {
+        prompt.push_str(&format!("## Scope\n\nUse `{}` as the scope.\n\n", scope));
+    }
+
+    // Add guidelines
+    prompt.push_str(
+        r#"## Guidelines
+
+1. Be concise - titles should be under 72 characters
+2. Use imperative mood: "add feature" not "added feature"
+3. Lowercase after the colon
+4. No period at the end
+5. Focus on WHAT changed from a user perspective, not HOW
+
+## Examples
+
+Good:
+- feat(apollo-cache): add TTL support for cached entries
+- fix: prevent panic when input is empty
+- feat!: rename Config::new to Config::builder
+
+Bad:
+- feat: implement new caching system (too vague)
+- Added TTL support (wrong mood, missing type)
+- feat(apollo-cache): Add TTL support. (wrong case, has period)
+
+"#,
+    );
+
+    // Add the diff (truncated)
+    prompt.push_str("## Changes to analyze\n\n```diff\n");
+    let diff = if diff.len() > 10000 {
+        format!("{}...\n[diff truncated]", &diff[..10000])
+    } else {
+        diff.to_string()
+    };
+    prompt.push_str(&diff);
+    prompt.push_str("\n```\n\n");
+
+    prompt.push_str("Generate ONLY the PR title, nothing else. No quotes, no explanation.");
+
+    prompt
+}
+
+fn validate_and_fix_title(title: &str, semver_result: &semver::SemverResult) -> Result<String> {
+    let mut title = title.trim().to_string();
+
+    // Remove quotes if present
+    if (title.starts_with('"') && title.ends_with('"'))
+        || (title.starts_with('\'') && title.ends_with('\''))
+    {
+        title = title[1..title.len() - 1].to_string();
+    }
+
+    // Parse and validate
+    let mut parsed = match conventional::ConventionalCommit::parse(&title) {
+        Some(p) => p,
+        None => {
+            bail!(
+                "AI generated invalid conventional commit title:\n  \"{}\"\n{}",
+                title,
+                conventional::CONVENTIONAL_COMMIT_HELP
+            );
+        }
+    };
+
+    // Fix breaking flag based on semver results
+    let should_be_breaking = semver_result.is_released && semver_result.has_breaking_changes;
+    if parsed.breaking != should_be_breaking {
+        parsed.breaking = should_be_breaking;
+    }
+
+    println!("Generated title: {}", parsed.to_title());
+    Ok(parsed.to_title())
+}
+
+/// Template for PR body
+const PR_BODY_TEMPLATE: &str = r#"## Change
+
+<!-- Describe what this PR changes. What problem does it solve? -->
+
+## Impact
+
+<!-- Who is affected? What are the risks? Breaking changes? -->
+
+## Review Strategy
+
+<!-- How should reviewers approach this? What needs attention? -->
+"#;
+
+fn create_github_pr(workspace_root: &Path, title: &str, base: &str, draft: bool) -> Result<()> {
+    // Push current branch
+    println!("Pushing current branch...");
+    git::push_branch(workspace_root)?;
+
+    // Create PR using gh
+    let mut args = vec![
+        "pr".to_string(),
+        "create".to_string(),
+        "--title".to_string(),
+        title.to_string(),
+        "--base".to_string(),
+        base.to_string(),
+        "--body".to_string(),
+        PR_BODY_TEMPLATE.to_string(),
+    ];
+
+    if draft {
+        args.push("--draft".to_string());
+    }
+
+    println!("Creating PR...");
+    let output = Command::new("gh")
+        .args(&args)
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        bail!(
+            "Failed to create PR: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    let pr_url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    println!("\n✅ PR created: {}", pr_url);
+    println!("\n⚠️  Don't forget to fill in the PR body sections:");
+    println!("   - ## Change");
+    println!("   - ## Impact");
+    println!("   - ## Review Strategy");
+
+    Ok(())
+}
