@@ -42,11 +42,8 @@ impl CreateCmd {
         }
 
         // Determine crate scope and check semver
-        let (crate_scope, semver_result) = get_semver_context(
-            workspace_root,
-            self.crate_path.as_deref(),
-            &self.base,
-        )?;
+        let (crate_scope, semver_result) =
+            get_semver_context(workspace_root, self.crate_path.as_deref(), &self.base)?;
 
         // Generate title using AI
         let title = generate_title(workspace_root, &diff, &crate_scope, &semver_result)?;
@@ -112,12 +109,11 @@ fn validate_and_fix_pr(
 
     // Check semver for the scope/crate
     let crate_to_check = crate_path
-        .map(|p| {
+        .and_then(|p| {
             Path::new(p)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
         })
-        .flatten()
         .or_else(|| parsed.scope.clone());
 
     let semver_result = if let Some(ref crate_name) = crate_to_check {

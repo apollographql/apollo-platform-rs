@@ -124,7 +124,7 @@ impl ChangelogCollector {
             let entry = entry.into_diagnostic()?;
             let path = entry.path();
 
-            if path.extension().map_or(false, |ext| ext == "md") {
+            if path.extension().is_some_and(|ext| ext == "md") {
                 match self.parse_changelog_file(&path) {
                     Ok(changelog_entry) => entries.push(changelog_entry),
                     Err(e) => {
@@ -155,7 +155,9 @@ impl ChangelogCollector {
         };
 
         // Get when the file was added (falls back to now for uncommitted files)
-        let added_at = self.get_file_added_date(file_path).unwrap_or_else(|_| Utc::now());
+        let added_at = self
+            .get_file_added_date(file_path)
+            .unwrap_or_else(|_| Utc::now());
 
         Ok(ChangelogEntry {
             file_path: file_path.to_path_buf(),
@@ -178,7 +180,10 @@ impl ChangelogCollector {
         if let Some(captures) = re.captures(first_line) {
             let commit_type = captures.get(1).map(|m| m.as_str()).unwrap_or("other");
             let breaking = captures.get(2).is_some();
-            return (ChangeType::from_conventional_type(commit_type, breaking), breaking);
+            return (
+                ChangeType::from_conventional_type(commit_type, breaking),
+                breaking,
+            );
         }
 
         (ChangeType::Other, false)
@@ -258,7 +263,10 @@ impl ChangelogCollector {
         let message = String::from_utf8_lossy(&output.stdout);
 
         // Look for "(cherry picked from commit <hash>)" pattern
-        if let Some(line) = message.lines().find(|l| l.contains("cherry picked from commit")) {
+        if let Some(line) = message
+            .lines()
+            .find(|l| l.contains("cherry picked from commit"))
+        {
             let re = regex::Regex::new(r"cherry picked from commit ([a-f0-9]+)").unwrap();
             if let Some(captures) = re.captures(line) {
                 let original_hash = captures.get(1).map(|m| m.as_str().to_string());
@@ -355,7 +363,10 @@ impl ChangelogCollector {
         if let Some(captures) = re.captures(&subject) {
             let commit_type = captures.get(1).map(|m| m.as_str()).unwrap_or("other");
             let breaking = captures.get(2).is_some();
-            return Ok((ChangeType::from_conventional_type(commit_type, breaking), breaking));
+            return Ok((
+                ChangeType::from_conventional_type(commit_type, breaking),
+                breaking,
+            ));
         }
 
         // Also check body for BREAKING CHANGE
@@ -487,12 +498,7 @@ impl ChangelogRollup {
     }
 
     /// Roll up changelog entries into CHANGELOG.md
-    pub fn rollup(
-        &self,
-        crate_path: &Path,
-        version: &str,
-        dry_run: bool,
-    ) -> Result<String> {
+    pub fn rollup(&self, crate_path: &Path, version: &str, dry_run: bool) -> Result<String> {
         let entries = self.collector.collect(crate_path)?;
 
         if entries.is_empty() {

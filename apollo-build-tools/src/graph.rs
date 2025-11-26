@@ -87,7 +87,11 @@ impl DependencyGraph {
             .iter()
             .filter_map(|id| self.get_package_by_id(id))
             .map(|pkg| {
-                let deps = self.dependencies.get(&pkg.name).cloned().unwrap_or_default();
+                let deps = self
+                    .dependencies
+                    .get(&pkg.name)
+                    .cloned()
+                    .unwrap_or_default();
                 let dependents = self.dependents.get(&pkg.name).cloned().unwrap_or_default();
 
                 CrateInfo {

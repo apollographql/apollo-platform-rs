@@ -241,7 +241,8 @@ impl ReleasePlanner {
         // Generate changelogs
         let changelog_gen = ChangelogGenerator::new(&self.workspace_root)?;
         for item in &plan.items {
-            let changelog = changelog_gen.generate(&item.name, Some(&item.new_version.to_string()))?;
+            let changelog =
+                changelog_gen.generate(&item.name, Some(&item.new_version.to_string()))?;
 
             // Write changelog to crate directory
             let crate_info = self.graph.get_crate(&item.name)?;
@@ -269,7 +270,10 @@ impl ReleasePlanner {
         let commit_msg = self.generate_commit_message(plan);
         self.git_add_all()?;
         self.git_commit(&commit_msg)?;
-        println!("Created commit: {}", commit_msg.lines().next().unwrap_or(""));
+        println!(
+            "Created commit: {}",
+            commit_msg.lines().next().unwrap_or("")
+        );
 
         // Create tags
         if create_tags {
@@ -289,9 +293,12 @@ impl ReleasePlanner {
     /// Check if breaking changes are properly marked in commits
     pub fn check_breaking_changes(&self, crate_name: &str, base: Option<&str>) -> Result<()> {
         // Get last tag for baseline comparison (since we don't publish to crates.io)
-        let last_tag = base
-            .map(String::from)
-            .or_else(|| self.commit_validator.get_last_tag(crate_name).ok().flatten());
+        let last_tag = base.map(String::from).or_else(|| {
+            self.commit_validator
+                .get_last_tag(crate_name)
+                .ok()
+                .flatten()
+        });
 
         let Some(baseline_tag) = last_tag.clone() else {
             // No previous release, nothing to compare against
@@ -369,9 +376,15 @@ impl ReleasePlanner {
         if has_breaking {
             "breaking changes".to_string()
         } else if has_feat {
-            format!("{} new feature(s)", commits.iter().filter(|c| c.commit_type == "feat").count())
+            format!(
+                "{} new feature(s)",
+                commits.iter().filter(|c| c.commit_type == "feat").count()
+            )
         } else if has_fix {
-            format!("{} bug fix(es)", commits.iter().filter(|c| c.commit_type == "fix").count())
+            format!(
+                "{} bug fix(es)",
+                commits.iter().filter(|c| c.commit_type == "fix").count()
+            )
         } else {
             format!("{} commit(s)", commits.len())
         }
@@ -382,7 +395,9 @@ impl ReleasePlanner {
         let cargo_toml_path = crate_info.path.join("Cargo.toml");
 
         let content = std::fs::read_to_string(&cargo_toml_path).into_diagnostic()?;
-        let mut doc = content.parse::<toml_edit::DocumentMut>().into_diagnostic()?;
+        let mut doc = content
+            .parse::<toml_edit::DocumentMut>()
+            .into_diagnostic()?;
 
         doc["package"]["version"] = toml_edit::value(new_version.to_string());
 
@@ -399,7 +414,9 @@ impl ReleasePlanner {
             let cargo_toml_path = dep_info.path.join("Cargo.toml");
 
             let content = std::fs::read_to_string(&cargo_toml_path).into_diagnostic()?;
-            let mut doc = content.parse::<toml_edit::DocumentMut>().into_diagnostic()?;
+            let mut doc = content
+                .parse::<toml_edit::DocumentMut>()
+                .into_diagnostic()?;
 
             // Update in [dependencies] if present
             if let Some(deps) = doc.get_mut("dependencies") {

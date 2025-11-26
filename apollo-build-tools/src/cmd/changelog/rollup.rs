@@ -23,11 +23,7 @@ pub struct RollupCmd {
 impl RollupCmd {
     pub fn run(&self, workspace_root: &Path) -> Result<()> {
         let rollup = ChangelogRollup::new(workspace_root);
-        let result = rollup.rollup(
-            Path::new(&self.crate_path),
-            &self.version,
-            self.dry_run,
-        )?;
+        let result = rollup.rollup(Path::new(&self.crate_path), &self.version, self.dry_run)?;
 
         if self.dry_run {
             println!("{result}");

@@ -42,10 +42,7 @@ pub fn run_prompt(workspace_root: &Path, prompt: &str) -> Result<String> {
         .into_diagnostic()?;
 
     if !output.status.success() {
-        bail!(
-            "AI CLI failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        bail!("AI CLI failed: {}", String::from_utf8_lossy(&output.stderr));
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())

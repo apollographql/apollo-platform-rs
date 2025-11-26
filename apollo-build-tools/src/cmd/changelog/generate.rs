@@ -98,11 +98,7 @@ impl GenerateCmd {
     }
 }
 
-fn build_prompt(
-    diff: &str,
-    commits: &str,
-    semver_result: &semver::SemverResult,
-) -> String {
+fn build_prompt(diff: &str, commits: &str, semver_result: &semver::SemverResult) -> String {
     let mut prompt = CHANGELOG_PROMPT.to_string();
 
     // Add release status section

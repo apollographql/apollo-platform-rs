@@ -41,9 +41,9 @@ pub struct ConventionalCommit {
 impl ConventionalCommit {
     /// Parse a title into conventional commit parts
     pub fn parse(title: &str) -> Option<Self> {
-        let re = Regex::new(
-            r"^(feat|fix|perf|docs|refactor|test|chore|ci)(?:\(([^)]+)\))?(!)?: (.+)$"
-        ).unwrap();
+        let re =
+            Regex::new(r"^(feat|fix|perf|docs|refactor|test|chore|ci)(?:\(([^)]+)\))?(!)?: (.+)$")
+                .unwrap();
 
         re.captures(title).map(|caps| ConventionalCommit {
             commit_type: caps.get(1).unwrap().as_str().to_string(),
@@ -66,7 +66,6 @@ impl ConventionalCommit {
         title.push_str(&self.description);
         title
     }
-
 }
 
 #[cfg(test)]

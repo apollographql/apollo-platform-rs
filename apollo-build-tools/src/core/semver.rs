@@ -24,7 +24,10 @@ pub fn check_crate(workspace_root: &Path, crate_name: &str) -> Result<SemverResu
     let latest_tag = git::get_latest_tag(workspace_root, crate_name)?;
 
     let Some(tag) = latest_tag else {
-        println!("No release tags found for {} - skipping semver check", crate_name);
+        println!(
+            "No release tags found for {} - skipping semver check",
+            crate_name
+        );
         return Ok(SemverResult {
             is_released: false,
             latest_tag: None,

@@ -36,7 +36,12 @@ pub trait Cache: Send + Sync {
     async fn get<T: DeserializeOwned + Send>(&self, key: &str) -> CacheResult<Option<T>>;
 
     /// Set a value in the cache with optional TTL in seconds
-    async fn set<T: Serialize + Send + Sync>(&self, key: &str, value: &T, ttl: Option<u64>) -> CacheResult<()>;
+    async fn set<T: Serialize + Send + Sync>(
+        &self,
+        key: &str,
+        value: &T,
+        ttl: Option<u64>,
+    ) -> CacheResult<()>;
 
     /// Delete a value from the cache
     async fn delete(&self, key: &str) -> CacheResult<()>;

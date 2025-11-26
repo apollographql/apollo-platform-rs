@@ -38,15 +38,14 @@ impl TitleCmd {
                 ci::error(&error_msg);
                 ci::write_failure_summary(
                     "PR Title Validation Failed",
-                    &format!("The PR title `{}` does not follow conventional commit format.", title),
+                    &format!(
+                        "The PR title `{}` does not follow conventional commit format.",
+                        title
+                    ),
                     Some(conventional::CONVENTIONAL_COMMIT_HELP),
                 );
 
-                bail!(
-                    "{}\n{}",
-                    error_msg,
-                    conventional::CONVENTIONAL_COMMIT_HELP
-                );
+                bail!("{}\n{}", error_msg, conventional::CONVENTIONAL_COMMIT_HELP);
             }
         };
 
@@ -111,12 +110,11 @@ impl TitleCmd {
         let crate_to_check = self
             .crate_path
             .as_ref()
-            .map(|p| {
+            .and_then(|p| {
                 Path::new(p)
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
             })
-            .flatten()
             .or_else(|| parsed.scope.clone());
 
         let Some(crate_name) = crate_to_check else {
@@ -135,7 +133,8 @@ impl TitleCmd {
         let should_be_breaking = semver_result.has_breaking_changes;
 
         if parsed.breaking && !should_be_breaking {
-            let error_msg = "Title has `!` (breaking) but cargo-semver-checks found NO breaking API changes.";
+            let error_msg =
+                "Title has `!` (breaking) but cargo-semver-checks found NO breaking API changes.";
             let help = "Either:\n- Remove the `!` from the title, or\n- Explain why this is a breaking change (behavioral, not API)";
 
             ci::error(error_msg);
@@ -159,7 +158,10 @@ impl TitleCmd {
                 "The PR title `{}` is **not** marked as breaking, but `cargo-semver-checks` detected breaking API changes.\n\n",
                 title
             );
-            details.push_str(&format!("**Fix:** Change `{}:` to `{}!:`", parsed.commit_type, parsed.commit_type));
+            details.push_str(&format!(
+                "**Fix:** Change `{}:` to `{}!:`",
+                parsed.commit_type, parsed.commit_type
+            ));
 
             if let Some(ref output) = semver_result.output {
                 details.push_str("\n\n### Breaking changes detected\n\n```\n");

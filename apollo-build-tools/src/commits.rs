@@ -50,7 +50,6 @@ pub enum BumpLevel {
     Major,
 }
 
-
 pub struct CommitParser {
     /// Regex for parsing conventional commit format
     commit_regex: Regex,
@@ -81,12 +80,13 @@ impl CommitParser {
     /// Parse a commit message into a ConventionalCommit
     pub fn parse(&self, hash: &str, message: &str) -> Result<ConventionalCommit> {
         let lines: Vec<&str> = message.lines().collect();
-        let first_line = lines.first().ok_or_else(|| miette::miette!("Empty commit message"))?;
+        let first_line = lines
+            .first()
+            .ok_or_else(|| miette::miette!("Empty commit message"))?;
 
-        let captures = self
-            .commit_regex
-            .captures(first_line)
-            .ok_or_else(|| miette::miette!("Commit does not follow conventional format: {}", first_line))?;
+        let captures = self.commit_regex.captures(first_line).ok_or_else(|| {
+            miette::miette!("Commit does not follow conventional format: {}", first_line)
+        })?;
 
         let commit_type = captures.name("type").unwrap().as_str().to_string();
         let scope = captures.name("scope").map(|m| m.as_str().to_string());
@@ -181,7 +181,11 @@ impl CommitValidator {
     /// Get commits since a given ref
     pub fn get_commits_since(&self, base: &str) -> Result<Vec<(String, String)>> {
         let output = Command::new("git")
-            .args(["log", "--format=%H%n%B%n---COMMIT_SEPARATOR---", &format!("{base}..HEAD")])
+            .args([
+                "log",
+                "--format=%H%n%B%n---COMMIT_SEPARATOR---",
+                &format!("{base}..HEAD"),
+            ])
             .current_dir(&self.workspace_root)
             .output()
             .into_diagnostic()?;
@@ -215,7 +219,11 @@ impl CommitValidator {
     }
 
     /// Get commits that affect a specific crate since its last tag
-    pub fn get_crate_commits(&self, crate_name: &str, since_tag: Option<&str>) -> Result<Vec<ConventionalCommit>> {
+    pub fn get_crate_commits(
+        &self,
+        crate_name: &str,
+        since_tag: Option<&str>,
+    ) -> Result<Vec<ConventionalCommit>> {
         let base = since_tag.unwrap_or("HEAD~100"); // Default to last 100 commits if no tag
 
         // Get commits with file changes
@@ -233,11 +241,7 @@ impl CommitValidator {
         if !output.status.success() {
             // If the base doesn't exist, try without range
             let output = Command::new("git")
-                .args([
-                    "log",
-                    "--format=%H%n%B%n---COMMIT_SEPARATOR---",
-                    "-100",
-                ])
+                .args(["log", "--format=%H%n%B%n---COMMIT_SEPARATOR---", "-100"])
                 .current_dir(&self.workspace_root)
                 .output()
                 .into_diagnostic()?;

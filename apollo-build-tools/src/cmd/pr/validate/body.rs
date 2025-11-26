@@ -10,7 +10,10 @@ use std::process::Command;
 const REQUIRED_SECTIONS: &[(&str, &str)] = &[
     ("## Change", "Describe what this PR changes and why"),
     ("## Impact", "Who is affected? What are the risks?"),
-    ("## Review Strategy", "How should reviewers approach this PR?"),
+    (
+        "## Review Strategy",
+        "How should reviewers approach this PR?",
+    ),
 ];
 
 /// Help text for PR body format
