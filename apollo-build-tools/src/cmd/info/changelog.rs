@@ -1,0 +1,144 @@
+//! Extract a specific version's section from CHANGELOG.md
+
+use crate::core::interactive;
+use crate::workspace::Workspace;
+use clap::Args;
+use miette::{bail, Result};
+use std::path::Path;
+
+#[derive(Args)]
+pub struct ChangelogCmd {
+    /// Name of the crate
+    #[arg(value_name = "CRATE")]
+    pub crate_name: Option<String>,
+
+    /// Version to extract (e.g., "0.1.0")
+    #[arg(long, required = true)]
+    pub version: String,
+}
+
+impl ChangelogCmd {
+    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+        let crate_name = match &self.crate_name {
+            Some(name) => name.clone(),
+            None => match interactive::select_crate(workspace_root)? {
+                Some(name) => name,
+                None => {
+                    bail!("No crate specified. Usage: info changelog <CRATE> --version <VERSION>")
+                }
+            },
+        };
+
+        // Get crate path
+        let workspace = Workspace::load(workspace_root)?;
+        let crate_info = workspace
+            .get_crate(&crate_name)
+            .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
+
+        let changelog_path = workspace_root.join(&crate_info.path).join("CHANGELOG.md");
+        if !changelog_path.exists() {
+            // No changelog, return empty
+            return Ok(());
+        }
+
+        let content = std::fs::read_to_string(&changelog_path)
+            .map_err(|e| miette::miette!("Failed to read changelog: {}", e))?;
+
+        let section = extract_version_section(&content, &self.version);
+        if let Some(section) = section {
+            print!("{}", section);
+        }
+
+        Ok(())
+    }
+}
+
+/// Extract the section for a specific version from changelog content
+pub fn extract_version_section(content: &str, version: &str) -> Option<String> {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut in_section = false;
+    let mut section_lines = Vec::new();
+
+    // Look for ## [version] or ## version header
+    let version_patterns = [
+        format!("## [{}]", version),
+        format!("## {}", version),
+        format!("## v{}", version),
+        format!("## [v{}]", version),
+    ];
+
+    for line in lines {
+        if in_section {
+            // Check if we hit the next version section
+            if line.starts_with("## ") {
+                break;
+            }
+            section_lines.push(line);
+        } else {
+            // Check if this line starts the version section we want
+            for pattern in &version_patterns {
+                if line.starts_with(pattern) {
+                    in_section = true;
+                    section_lines.push(line);
+                    break;
+                }
+            }
+        }
+    }
+
+    if section_lines.is_empty() {
+        return None;
+    }
+
+    // Trim trailing empty lines
+    while section_lines.last().map(|l| l.is_empty()).unwrap_or(false) {
+        section_lines.pop();
+    }
+
+    Some(section_lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_version_section() {
+        let content = r#"# Changelog
+
+## [0.2.0] - 2024-01-15
+
+### Added
+- New feature X
+
+### Fixed
+- Bug Y
+
+## [0.1.0] - 2024-01-01
+
+### Added
+- Initial release
+"#;
+
+        let section = extract_version_section(content, "0.2.0").unwrap();
+        assert!(section.contains("## [0.2.0]"));
+        assert!(section.contains("New feature X"));
+        assert!(section.contains("Bug Y"));
+        assert!(!section.contains("## [0.1.0]"));
+        assert!(!section.contains("Initial release"));
+    }
+
+    #[test]
+    fn test_extract_nonexistent_version() {
+        let content = r#"# Changelog
+
+## [0.1.0]
+
+### Added
+- Initial
+"#;
+
+        let section = extract_version_section(content, "0.2.0");
+        assert!(section.is_none());
+    }
+}

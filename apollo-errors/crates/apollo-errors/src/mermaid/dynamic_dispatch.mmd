@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant C as Caller
+    participant E as Error
+    participant R as Registry
+    participant H as Handler
+
+    C->>E: to_json()
+    E->>R: Lookup TypeId
+    R->>R: Try T, Box#lt;T#gt;, Arc#lt;T#gt;, Box#lt;Arc#lt;T#gt;#gt;
+    R->>H: Found handler
+    H->>H: Apply redaction
+    H->>C: JSON output
