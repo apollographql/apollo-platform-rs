@@ -1,0 +1,143 @@
+//! Interactive terminal prompts
+//!
+//! Provides utilities for interactive crate selection when running in a TTY.
+
+use crate::core::git;
+use crate::workspace::Workspace;
+use dialoguer::FuzzySelect;
+use miette::{bail, Result};
+use std::collections::HashSet;
+use std::io::IsTerminal;
+use std::path::Path;
+
+/// Check if stdin is an interactive terminal
+pub(crate) fn is_interactive() -> bool {
+    std::io::stdin().is_terminal()
+}
+
+/// Prompt the user to select a crate from the workspace
+///
+/// Returns `None` if not running in an interactive terminal.
+pub(crate) fn select_crate(workspace_root: &Path) -> Result<Option<String>> {
+    if !is_interactive() {
+        return Ok(None);
+    }
+
+    let workspace = Workspace::load(workspace_root)?;
+
+    if workspace.crates.is_empty() {
+        bail!("No crates found in workspace");
+    }
+
+    let mut crates: Vec<_> = workspace.crates.values().collect();
+    crates.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let items: Vec<String> = crates
+        .iter()
+        .map(|c| format!("{} (v{})", c.name, c.version))
+        .collect();
+
+    let selection = FuzzySelect::new()
+        .with_prompt("Select a crate")
+        .items(&items)
+        .default(0)
+        .interact_opt()
+        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
+
+    match selection {
+        Some(idx) => Ok(Some(crates[idx].name.clone())),
+        None => Ok(None),
+    }
+}
+
+/// Prompt the user to select a crate path from the workspace
+///
+/// Returns the relative path to the crate directory (e.g., "apollo-errors/crates/apollo-errors").
+/// Returns `None` if not running in an interactive terminal.
+pub(crate) fn select_crate_path(workspace_root: &Path) -> Result<Option<String>> {
+    if !is_interactive() {
+        return Ok(None);
+    }
+
+    let workspace = Workspace::load(workspace_root)?;
+
+    if workspace.crates.is_empty() {
+        bail!("No crates found in workspace");
+    }
+
+    let mut crates: Vec<_> = workspace.crates.values().collect();
+    crates.sort_by(|a, b| a.name.cmp(&b.name));
+
+    // Convert paths to relative paths for display
+    let items: Vec<String> = crates
+        .iter()
+        .map(|c| {
+            let rel_path = c.path.to_string_lossy();
+            format!("{} - {}", c.name, rel_path)
+        })
+        .collect();
+
+    let selection = FuzzySelect::new()
+        .with_prompt("Select a crate")
+        .items(&items)
+        .default(0)
+        .interact_opt()
+        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
+
+    match selection {
+        Some(idx) => {
+            let rel_path = crates[idx].path.to_string_lossy().to_string();
+            Ok(Some(rel_path))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Prompt the user to select a release branch
+///
+/// Lists all release branches (release/*-v*) from both local and remote,
+/// excluding -rc and -final derivative branches.
+/// Returns `None` if not running in an interactive terminal.
+pub(crate) fn select_release_branch(workspace_root: &Path) -> Result<Option<String>> {
+    if !is_interactive() {
+        return Ok(None);
+    }
+
+    // Fetch latest remote refs
+    let _ = std::process::Command::new("git")
+        .args(["fetch", "--prune"])
+        .current_dir(workspace_root)
+        .output();
+
+    // Collect release branches from both local and remote
+    let local_branches = git::list_branches(workspace_root, "release/*")?;
+    let remote_branches = git::list_remote_branches(workspace_root, "release/*")?;
+
+    // Combine and dedupe, filtering out -rc and -final branches
+    let mut branches: HashSet<String> = HashSet::new();
+    for branch in local_branches.into_iter().chain(remote_branches) {
+        // Only include main release branches (not -rc or -final)
+        if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+            branches.insert(branch);
+        }
+    }
+
+    if branches.is_empty() {
+        bail!("No release branches found. Create one with: release prepare <CRATE>");
+    }
+
+    let mut branches: Vec<_> = branches.into_iter().collect();
+    branches.sort();
+
+    let selection = FuzzySelect::new()
+        .with_prompt("Select a release branch to abort")
+        .items(&branches)
+        .default(0)
+        .interact_opt()
+        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
+
+    match selection {
+        Some(idx) => Ok(Some(branches[idx].clone())),
+        None => Ok(None),
+    }
+}
