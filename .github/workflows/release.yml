@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       crate:
-        description: 'Crate to release (e.g., apollo-cache)'
+        description: 'Crate to release (e.g., apollo-errors)'
         required: true
         type: string
       dry_run:
@@ -15,7 +15,10 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: short
+  RUSTUP_MAX_RETRIES: 10
 
 jobs:
   plan:
@@ -25,31 +28,42 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       has_releases: ${{ steps.plan.outputs.has_releases }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup Rust
-        uses: dtolnay/rust-action@stable
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
 
-      - name: Cache cargo
+      - name: Install mise
+        uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+
+      - name: Cache apollo-build-tools binary
+        id: cache-build-tools
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          path: target/release/apollo-build-tools
+          key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'apollo-build-tools/Cargo.toml', 'Cargo.lock') }}
 
-      - name: Build release-planner
-        run: cargo build -p release-planner --release
+      - name: Cache Rust dependencies
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-tools-${{ runner.os }}
+          cache-on-failure: true
+
+      - name: Build apollo-build-tools
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        run: cargo build -p apollo-build-tools --release
 
       - name: Generate release plan
         id: plan
         run: |
-          PLAN=$(./target/release/release-planner plan "${{ inputs.crate }}" --format json)
+          PLAN=$(./target/release/apollo-build-tools release plan "${{ inputs.crate }}" --format json)
           echo "plan<<EOF" >> $GITHUB_OUTPUT
           echo "$PLAN" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
@@ -72,36 +86,44 @@ jobs:
     needs: plan
     if: needs.plan.outputs.has_releases == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup Rust
-        uses: dtolnay/rust-action@stable
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
 
-      - name: Cache cargo
+      - name: Install mise
+        uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+
+      - name: Cache apollo-build-tools binary
+        id: cache-build-tools
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          path: target/release/apollo-build-tools
+          key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'apollo-build-tools/Cargo.toml', 'Cargo.lock') }}
 
-      - name: Install cargo-semver-checks
-        run: cargo install cargo-semver-checks --locked
+      - name: Cache Rust dependencies
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-tools-${{ runner.os }}
+          cache-on-failure: true
 
-      - name: Build release-planner
-        run: cargo build -p release-planner --release
+      - name: Build apollo-build-tools
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        run: cargo build -p apollo-build-tools --release
 
       - name: Validate breaking changes
         run: |
           CRATES=$(echo '${{ needs.plan.outputs.plan }}' | jq -r '.items[].name')
           for crate in $CRATES; do
             echo "Validating $crate..."
-            ./target/release/release-planner check-breaking "$crate" || exit 1
+            ./target/release/apollo-build-tools release check-breaking "$crate" || exit 1
           done
 
   release:
@@ -112,27 +134,38 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Setup Rust
-        uses: dtolnay/rust-action@stable
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
 
-      - name: Cache cargo
+      - name: Install mise
+        uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+
+      - name: Cache apollo-build-tools binary
+        id: cache-build-tools
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          path: target/release/apollo-build-tools
+          key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'apollo-build-tools/Cargo.toml', 'Cargo.lock') }}
 
-      - name: Build release-planner
-        run: cargo build -p release-planner --release
+      - name: Cache Rust dependencies
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-tools-${{ runner.os }}
+          cache-on-failure: true
+
+      - name: Build apollo-build-tools
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        run: cargo build -p apollo-build-tools --release
 
       - name: Configure git
         run: |
@@ -141,7 +174,7 @@ jobs:
 
       - name: Execute release
         run: |
-          ./target/release/release-planner release "${{ inputs.crate }}"
+          ./target/release/apollo-build-tools release execute "${{ inputs.crate }}"
 
       - name: Push changes and tags
         run: |
@@ -157,8 +190,8 @@ jobs:
             VERSION=$(echo "$line" | cut -d' ' -f2)
             TAG="${CRATE_NAME}-v${VERSION}"
 
-            # Get changelog for this release
-            CHANGELOG=$(./target/release/release-planner changelog "$CRATE_NAME" --version "$VERSION")
+            # Get changelog for this release (dry run to get content without modifying files)
+            CHANGELOG=$(./target/release/apollo-build-tools changelog rollup "$CRATE_NAME" --version "$VERSION" --dry-run)
 
             echo "Creating GitHub release for $TAG..."
             gh release create "$TAG" \

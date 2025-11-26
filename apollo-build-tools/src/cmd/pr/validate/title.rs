@@ -127,21 +127,31 @@ impl TitleCmd {
             })
             .or_else(|| parsed.scope.clone())
             .or_else(|| {
-                // Auto-detect from changed files
-                match semver::detect_changed_crates(workspace_root, &pr_info.base_ref) {
-                    Ok(crates) if crates.len() == 1 => {
-                        let crate_name = crates.into_iter().next().unwrap();
-                        println!("  Auto-detected crate from changed files: {}", crate_name);
-                        Some(crate_name)
-                    }
-                    _ => None,
+                // Auto-detect from changed files (excluding build tools)
+                let crates: Vec<_> =
+                    semver::detect_changed_crates(workspace_root, &pr_info.base_ref)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|c| c != "apollo-build-tools")
+                        .collect();
+
+                if crates.len() == 1 {
+                    let crate_name = crates.into_iter().next().unwrap();
+                    println!("  Auto-detected crate from changed files: {}", crate_name);
+                    Some(crate_name)
+                } else {
+                    None
                 }
             });
 
         // Check for multiple crates changed without a scope
         if crate_to_check.is_none() {
-            let changed_crates = semver::detect_changed_crates(workspace_root, &pr_info.base_ref)
-                .unwrap_or_default();
+            let changed_crates: Vec<_> =
+                semver::detect_changed_crates(workspace_root, &pr_info.base_ref)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|c| c != "apollo-build-tools")
+                    .collect();
 
             if changed_crates.len() > 1 {
                 let error_msg = format!(
