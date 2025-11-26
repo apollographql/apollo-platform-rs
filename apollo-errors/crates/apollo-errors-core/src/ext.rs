@@ -1,0 +1,285 @@
+//! ErrorExt extension trait for dynamic error formatting
+
+use crate::registry::{
+    http_status, render_debug, render_graphql, render_html, render_json, render_text,
+};
+
+/// Create a fallback JSON error for unregistered errors
+fn fallback_json(message: impl std::fmt::Display) -> serde_json::Value {
+    serde_json::json!({
+        "error": "UNKNOWN_ERROR",
+        "message": message.to_string()
+    })
+}
+
+/// Create a fallback HTML error for unregistered errors
+fn fallback_html(message: impl std::fmt::Display) -> String {
+    format!(
+        "<div class=\"error\">\n<h3 class=\"error-code\">UNKNOWN_ERROR</h3>\n<p class=\"error-message\">{message}</p>\n</div>"
+    )
+}
+
+/// Create a fallback GraphQL error for unregistered errors
+fn fallback_graphql(message: impl std::fmt::Display) -> serde_json::Value {
+    serde_json::json!({
+        "message": message.to_string(),
+        "extensions": {
+            "code": "UNKNOWN_ERROR"
+        }
+    })
+}
+
+/// Create a fallback text error for unregistered errors
+fn fallback_text(message: impl std::fmt::Display) -> String {
+    format!("[UNKNOWN_ERROR] {message}")
+}
+
+/// Extension trait for formatting any error type
+///
+/// This trait is implemented for `dyn std::error::Error` and uses the
+/// error registry to dynamically dispatch to the concrete error type's
+/// `apollo_errors::Error` implementation.
+///
+/// # Example
+///
+/// ```ignore
+/// use apollo_errors::ErrorExt;
+///
+/// fn handle_error(error: &dyn std::error::Error) {
+///     let graphql = error.to_graphql_ext();
+///     let json = error.to_json_ext();
+/// }
+/// ```
+pub trait ErrorExt {
+    /// Render this error as JSON format
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field fails to serialize to JSON
+    fn to_json(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Render this error as HTML
+    fn to_html(&self) -> String;
+
+    /// Render this error as GraphQL JSON format
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field fails to serialize to JSON
+    fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Render this error as plain text
+    fn to_text(&self) -> String;
+
+    /// Render this error as debug format
+    fn to_debug(&self) -> String;
+
+    /// Get the HTTP status code for this error
+    fn http_status(&self) -> u16;
+}
+
+/// Blanket implementation for any concrete error type
+impl<E: std::error::Error + 'static> ErrorExt for E {
+    fn to_json(&self) -> Result<serde_json::Value, serde_json::Error> {
+        render_json(self).unwrap_or_else(|| Ok(fallback_json(self)))
+    }
+
+    fn to_html(&self) -> String {
+        render_html(self).unwrap_or_else(|| fallback_html(self))
+    }
+
+    fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error> {
+        render_graphql(self).unwrap_or_else(|| Ok(fallback_graphql(self)))
+    }
+
+    fn to_text(&self) -> String {
+        render_text(self).unwrap_or_else(|| fallback_text(self))
+    }
+
+    fn to_debug(&self) -> String {
+        render_debug(self).unwrap_or_else(|| format!("{self:?}"))
+    }
+
+    fn http_status(&self) -> u16 {
+        http_status(self).unwrap_or(500)
+    }
+}
+
+/// Extension trait for heap-allocated error types without 'static bounds
+///
+/// This trait provides error formatting for heap-allocated errors like
+/// `Box<dyn Error + Send + Sync>` and `Arc<dyn Error + Send + Sync>` that
+/// don't have `'static` bounds. These types are commonly used in async contexts
+/// (e.g., tower::BoxError) where the error lifetime isn't statically known.
+///
+/// # Why This Trait Exists
+///
+/// The regular `ErrorExt` trait requires `'static` bounds because it uses
+/// the registry's TypeId-based dispatch. However, types like `Box<dyn Error + Send + Sync>`
+/// cannot satisfy the `'static` requirement. This trait provides an alternative
+/// path that:
+/// 1. Unwraps the heap-allocated error to get `&dyn Error`
+/// 2. Attempts nested wrapper unwrapping (e.g., `Box<Arc<T>>`)
+/// 3. Tries registry lookup on the inner error
+/// 4. Falls back to generic error rendering if no match is found
+///
+/// # Example
+///
+/// ```ignore
+/// use apollo_errors::HeapErrorExt;
+/// use tower::BoxError;
+///
+/// fn handle_boxed_error(error: BoxError) {
+///     let json = error.to_json();
+///     let text = error.to_text();
+/// }
+/// ```
+pub trait HeapErrorExt {
+    /// Render this heap-allocated error as JSON format
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field fails to serialize to JSON
+    fn to_json(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Render this heap-allocated error as HTML
+    fn to_html(&self) -> String;
+
+    /// Render this heap-allocated error as GraphQL JSON format
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field fails to serialize to JSON
+    fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Render this heap-allocated error as plain text
+    fn to_text(&self) -> String;
+
+    /// Render this heap-allocated error as debug format
+    fn to_debug(&self) -> String;
+
+    /// Get the HTTP status code for this heap-allocated error
+    fn http_status(&self) -> u16;
+}
+
+/// Implementation for Box<dyn Error + Send + Sync>
+///
+/// This is the most common case for async error handling (e.g., tower::BoxError).
+/// The implementation unwraps the Box, checks for nested Arc wrappers, and attempts
+/// registry lookup before falling back to generic error formatting.
+impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
+    fn to_json(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::to_json(nested_arc);
+        }
+
+        render_json(error_ref).unwrap_or_else(|| Ok(fallback_json(error_ref)))
+    }
+
+    fn to_html(&self) -> String {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::to_html(nested_arc);
+        }
+
+        render_html(error_ref).unwrap_or_else(|| fallback_html(error_ref))
+    }
+
+    fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::to_graphql(nested_arc);
+        }
+
+        render_graphql(error_ref).unwrap_or_else(|| Ok(fallback_graphql(error_ref)))
+    }
+
+    fn to_text(&self) -> String {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::to_text(nested_arc);
+        }
+
+        render_text(error_ref).unwrap_or_else(|| fallback_text(error_ref))
+    }
+
+    fn to_debug(&self) -> String {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::to_debug(nested_arc);
+        }
+
+        render_debug(error_ref).unwrap_or_else(|| format!("{error_ref:?}"))
+    }
+
+    fn http_status(&self) -> u16 {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::http_status(nested_arc);
+        }
+
+        http_status(error_ref).unwrap_or(500)
+    }
+}
+
+/// Implementation for Arc<dyn Error + Send + Sync>
+///
+/// Similar to the Box implementation but for reference-counted errors.
+/// This is less common but can occur in scenarios where errors need to be
+/// shared across multiple tasks or threads.
+impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
+    fn to_json(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        render_json(error_ref).unwrap_or_else(|| Ok(fallback_json(error_ref)))
+    }
+
+    fn to_html(&self) -> String {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        render_html(error_ref).unwrap_or_else(|| fallback_html(error_ref))
+    }
+
+    fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        render_graphql(error_ref).unwrap_or_else(|| Ok(fallback_graphql(error_ref)))
+    }
+
+    fn to_text(&self) -> String {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        render_text(error_ref).unwrap_or_else(|| fallback_text(error_ref))
+    }
+
+    fn to_debug(&self) -> String {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        render_debug(error_ref).unwrap_or_else(|| format!("{error_ref:?}"))
+    }
+
+    fn http_status(&self) -> u16 {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        http_status(error_ref).unwrap_or(500)
+    }
+}

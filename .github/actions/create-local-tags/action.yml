@@ -1,0 +1,17 @@
+name: 'Create Local Tags'
+description: 'Create local git tags for release branch builds so git+tag dependencies resolve'
+
+inputs:
+  branch:
+    description: 'Branch name for local tag creation'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup build tools
+      uses: ./.github/actions/setup-build-tools
+
+    - name: Create local tags for git+tag dep resolution
+      shell: bash
+      run: ./target/release/apollo-build-tools release publish "${{ inputs.branch }}" --local
