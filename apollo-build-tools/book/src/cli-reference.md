@@ -1,0 +1,438 @@
+# CLI Reference
+
+Complete reference for all apollo-build-tools commands.
+
+## Global Options
+
+```
+apollo-build-tools [OPTIONS] <COMMAND>
+
+Options:
+  --workspace <PATH>  Path to workspace root (defaults to current directory)
+  -h, --help          Print help
+```
+
+## Commands Overview
+
+| Command | Description |
+|---------|-------------|
+| `release` | Release management (planning, branch workflow) |
+| `changeset` | Changeset management (new, list, preview, rollup) |
+| `check` | Validation commands (commits, PR, release) |
+| `info` | Workspace information (crates, deps, changelog, select) |
+| `pr` | Pull request creation |
+
+---
+
+## Release Commands
+
+### release plan
+
+Generate a release plan for a crate.
+
+```bash
+apollo-build-tools release plan <CRATE> [OPTIONS]
+```
+
+**Arguments:**
+- `<CRATE>` - The crate to release (interactive selection if not specified)
+
+**Options:**
+- `--format <FORMAT>` - Output format: `text` or `json` (default: text)
+
+---
+
+### release start
+
+Start a release by creating the main release branch and pushing it to origin.
+CI will automatically create the final branch and open the PR.
+
+```bash
+apollo-build-tools release start <CRATE> [OPTIONS]
+```
+
+**Arguments:**
+- `<CRATE>` - The crate to release (interactive selection if not specified)
+
+**Options:**
+- `--dry-run` - Create local branch but skip push
+- `--version <VERSION>` - Create the release branch with a specific version (calculated from commits if not specified)
+- `--git-ref <REF>` - Git ref to create the release from (default: main)
+
+**What it creates:**
+- `release/{crate}@{version}` - Main release branch (pushed to origin)
+
+**What CI creates automatically:**
+- `release/{crate}@{version}-final` - Final branch with rollup changelog and version bump
+- PR from `release/{crate}@{version}-final` to `release/{crate}@{version}`
+
+**Example - releasing from a specific tag:**
+```bash
+apollo-build-tools release start apollo-errors --git-ref v1.0.0 --version 1.0.1
+```
+
+---
+
+### release rc
+
+Trigger the RC workflow to create and tag an RC release.
+
+```bash
+apollo-build-tools release rc [BRANCH] [OPTIONS]
+```
+
+**Arguments:**
+- `[BRANCH]` - Release branch name (e.g., `release/apollo-errors@0.2.0`). The `-rc` suffix is handled automatically. Interactive selection if not specified.
+
+**Options:**
+- `--dry-run` - Show what would happen without triggering the workflow
+
+**Interactive selection:**
+
+When run without arguments, shows all release branches with their RC status:
+- `release/apollo-errors@1.0.0 (rc.2 exists)` - Has existing RC releases
+- `release/apollo-errors@1.0.0 (no RC yet)` - No RC created yet
+
+**What the workflow does:**
+1. Creates (or recreates) the RC branch from the release branch
+2. Updates Cargo.toml versions to -rc.N
+3. Rolls up changelogs
+4. Runs CI on the RC branch
+5. **Only if CI passes**: Creates and pushes RC tags (e.g., `apollo-errors@0.1.0-rc.1`)
+
+**Example:**
+```bash
+# Select a release interactively and trigger RC workflow
+apollo-build-tools release rc
+
+# Trigger RC for a specific release
+apollo-build-tools release rc release/apollo-errors@0.1.0
+```
+
+---
+
+### release finish
+
+Finish a release by triggering the publish workflow after the final PR is merged.
+
+```bash
+apollo-build-tools release finish [BRANCH] [OPTIONS]
+```
+
+**Arguments:**
+- `[BRANCH]` - Release branch name (e.g., `release/apollo-errors@0.2.0`). Interactive selection if not specified.
+
+**Options:**
+- `--dry-run` - Show what would happen without triggering the workflow
+
+**What it does:**
+1. Checks if the final PR has been merged
+2. If merged, triggers the `release-publish` workflow via `gh workflow run`
+3. The workflow will create tags, run CI, and create GitHub releases
+
+**Interactive selection:**
+
+When run without arguments, shows all release branches with their status:
+- `✓ merged` - Final PR merged, ready to finish
+- `○ PR open` - Final PR still open, needs to be merged first
+- `? no PR` - No PR found for the final branch
+
+---
+
+### release abort
+
+Abort an in-progress release by deleting all associated branches.
+
+```bash
+apollo-build-tools release abort [BRANCH] [OPTIONS]
+```
+
+**Arguments:**
+- `[BRANCH]` - Release branch name (e.g., `release/apollo-errors@0.2.0`). Interactive selection if not specified.
+
+**Options:**
+- `--dry-run` - Show what would be deleted without making changes
+
+**What it does:**
+1. Deletes the main release branch (`release/{crate}@{version}`)
+2. Deletes the RC branch (`release/{crate}@{version}-rc`)
+3. Deletes the final branch (`release/{crate}@{version}-final`)
+4. Any open PRs associated with these branches are automatically closed by GitHub
+
+---
+
+### release update (CI only)
+
+Update the final branch from current release branch state. **Used by CI.**
+
+```bash
+apollo-build-tools release update <BRANCH> [OPTIONS]
+```
+
+**Arguments:**
+- `<BRANCH>` - Release branch name (e.g., `release/apollo-errors@0.2.0`)
+
+**Options:**
+- `--dry-run` - Preview changes without making them
+
+**What it does:**
+1. Creates or updates the final branch from the release branch
+2. Bumps versions to final (removes any `-rc` suffix)
+3. Rolls up changesets into CHANGELOG.md
+4. Converts path dependencies to git+tag format
+5. Smart-merges changelog if the final branch already exists (preserves edits)
+
+---
+
+### release publish (CI only)
+
+Tag and publish a final release. **Used by CI.**
+
+```bash
+apollo-build-tools release publish <BRANCH> [OPTIONS]
+```
+
+**Arguments:**
+- `<BRANCH>` - Release branch name
+
+**Options:**
+- `--push` - Push tags to remote after creating them (default: local only)
+- `--dry-run` - Show what would happen without making changes
+
+**What it does:**
+1. Tags the release branch with final version tags
+2. CI then creates GitHub releases and publishes to crates.io (if configured)
+
+---
+
+## Changeset Commands
+
+### changeset new
+
+Generate a changeset file using AI.
+
+```bash
+apollo-build-tools changeset new [CRATE] [OPTIONS]
+```
+
+**Arguments:**
+- `[CRATE]` - Crate to generate changeset for (interactive selection if not specified)
+
+**Options:**
+- `--base <REF>` - Base ref to compare against (default: origin/main)
+- `--filename <NAME>` - Filename for the changeset (auto-generated if not specified)
+
+---
+
+### changeset list
+
+List pending changesets.
+
+```bash
+apollo-build-tools changeset list [CRATE]
+```
+
+**Arguments:**
+- `[CRATE]` - Crate to list changesets for (interactive selection if not specified)
+
+---
+
+### changeset preview
+
+Preview what the changelog will look like after rollup.
+
+```bash
+apollo-build-tools changeset preview [CRATE] [OPTIONS]
+```
+
+**Arguments:**
+- `[CRATE]` - Crate to preview (interactive selection if not specified)
+
+**Options:**
+- `--version <VERSION>` - Version for the changelog header (default: Unreleased)
+
+---
+
+### changeset rollup (CI only)
+
+Roll up changeset entries into CHANGELOG.md. **Used by CI.**
+
+```bash
+apollo-build-tools changeset rollup [CRATE] [OPTIONS]
+```
+
+**Arguments:**
+- `[CRATE]` - Crate to rollup (interactive selection if not specified)
+
+**Options:**
+- `--version <VERSION>` - Version for the changelog header (required)
+- `--dry-run` - Preview without modifying files
+
+---
+
+## Check Commands
+
+### check commits
+
+Validate commits follow conventional commit format.
+
+```bash
+apollo-build-tools check commits [OPTIONS]
+```
+
+**Options:**
+- `--base <REF>` - Base ref to compare against (default: origin/main)
+
+---
+
+### check pr
+
+Validate PR title, body, and changesets.
+
+```bash
+apollo-build-tools check pr [PR_NUMBER] [OPTIONS]
+```
+
+**Arguments:**
+- `[PR_NUMBER]` - PR number to validate (uses current branch's PR if not specified)
+
+**Options:**
+- `--crate-path <PATH>` - Path to the crate being changed (for semver checking)
+- `--title` - Validate PR title (conventional commit format)
+- `--body` - Validate PR body (required sections)
+- `--changesets` - Validate changeset files exist for changed crates
+- `--no-unprocessed-changesets` - Validate no unprocessed changesets remain (for release PRs)
+
+If no flags are specified, runs `--title --body --changesets` by default.
+
+**What it validates:**
+
+1. **Title** - Follows conventional commit format, breaking flag matches semver
+2. **Body** - Contains required sections (Change, Impact, Review Strategy)
+3. **Changesets** - Exist for changed crates, valid format, breaking flag matches title
+4. **No Unprocessed Changesets** - For release PRs, ensures all changesets have been rolled up
+
+**Examples:**
+
+```bash
+# Regular PR: validate title, body, and changesets (default)
+apollo-build-tools check pr 123
+
+# Release PR: validate title, body, and no unprocessed changesets
+apollo-build-tools check pr 123 --title --body --no-unprocessed-changesets
+```
+
+**Bypass:**
+
+Add `- [x] No changeset required` to PR description to skip changeset validation.
+
+---
+
+## Info Commands
+
+### info crates
+
+List all crates in the workspace.
+
+```bash
+apollo-build-tools info crates [OPTIONS]
+```
+
+**Options:**
+- `--format <FORMAT>` - Output format: `text` or `json` (default: text)
+
+---
+
+### info deps
+
+Show dependency graph.
+
+```bash
+apollo-build-tools info deps [CRATE] [OPTIONS]
+```
+
+**Arguments:**
+- `[CRATE]` - Crate to show dependencies for (optional)
+
+**Options:**
+- `--reverse` - Show reverse dependencies (dependents)
+
+---
+
+### info changelog
+
+Extract a version's section from CHANGELOG.md.
+
+```bash
+apollo-build-tools info changelog <CRATE> [OPTIONS]
+```
+
+**Arguments:**
+- `<CRATE>` - Crate to extract changelog for
+
+**Options:**
+- `--version <VERSION>` - Version to extract
+
+---
+
+### info select
+
+Interactively select a crate name (for shell integration).
+
+```bash
+apollo-build-tools info select
+```
+
+---
+
+### info select-path
+
+Interactively select a crate path (for shell integration).
+
+```bash
+apollo-build-tools info select-path
+```
+
+---
+
+## PR Commands
+
+### pr create
+
+Create a PR with AI-generated conventional commit title.
+
+```bash
+apollo-build-tools pr create [OPTIONS]
+```
+
+**Options:**
+- `--base <BRANCH>` - Base branch (default: main)
+- `--draft` - Create as draft PR
+- `--crate-path <PATH>` - Crate path for scope
+
+---
+
+## Justfile Commands
+
+For convenience, common commands are wrapped in the justfile:
+
+| Just Command | Description |
+|--------------|-------------|
+| `just release-plan <crate>` | Generate release plan |
+| `just release-start <crate>` | Create release branch |
+| `just release-finish` | Trigger publish workflow |
+| `just lint-commits` | Validate commit messages |
+| `just list-crates` | List workspace crates |
+| `just dep-graph` | Show dependency graph |
+| `just deps <crate>` | Show crate dependencies |
+| `just dependents <crate>` | Show crate dependents |
+| `just changeset-new <crate>` | Generate a changeset |
+| `just changeset-preview <crate>` | Preview changelog |
+| `just pr-check` | Validate PR |
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success |
+| 1 | Error (invalid input, validation failure, etc.) |

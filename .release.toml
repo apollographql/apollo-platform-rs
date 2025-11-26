@@ -1,0 +1,13 @@
+# Release configuration for apollo-platform-rs
+#
+# This file controls how internal dependencies are handled during release.
+
+[repository]
+# Git repository URL for git+tag based dependencies
+url = "https://github.com/apollographql/apollo-platform-rs"
+
+[strategy]
+# Publishing strategy:
+# - "git": Use git+tag references (e.g., { git = "...", tag = "crate@1.0.0" })
+# - "crates-io": Use crates.io version references (e.g., { version = "1.0.0" })
+publish = "git"

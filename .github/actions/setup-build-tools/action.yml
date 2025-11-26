@@ -1,0 +1,76 @@
+name: 'Setup Build Tools'
+description: 'Install cargo-binstall, mise, and build apollo-build-tools with caching'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install cargo-binstall
+      uses: cargo-bins/cargo-binstall@main
+
+    - name: Install mise
+      uses: jdx/mise-action@v2
+      with:
+        install: true
+        cache: true
+    - name: Configure cargo for private git repos
+      shell: bash
+      run: |
+        # Write to CARGO_HOME to avoid uncommitted changes in the repo
+        CARGO_CONFIG_DIR="${CARGO_HOME:-$HOME/.cargo}"
+        mkdir -p "$CARGO_CONFIG_DIR"
+        cat >> "$CARGO_CONFIG_DIR/config.toml" << 'EOF'
+        [net]
+        git-fetch-with-cli = true
+        EOF
+    - name: Get build-tools cache key
+      id: build-tools-hash
+      shell: bash
+      run: |
+        # Fetch main to get the hash of build-tools source
+        # IMPORTANT: Do NOT use --depth=1 here as it corrupts the full history
+        # needed for changelog generation (finding which commit added a file)
+        git fetch origin main
+        HASH=$(git ls-tree origin/main apollo-build-tools Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)
+        echo "hash=$HASH" >> $GITHUB_OUTPUT
+
+    - name: Restore apollo-build-tools binary
+      id: build-tools-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.local/apollo-build-tools
+        key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
+
+    - name: Build apollo-build-tools from main
+      if: steps.build-tools-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # Build in a separate worktree to avoid contaminating the main workspace
+        BUILD_TOOLS_DIR=$(mktemp -d)
+        git worktree add "$BUILD_TOOLS_DIR" origin/main --detach
+
+        cd "$BUILD_TOOLS_DIR"
+        cargo build -p apollo-build-tools --release
+
+        # Install binary to a user-writable location
+        mkdir -p ~/.local/apollo-build-tools
+        cp target/release/apollo-build-tools ~/.local/apollo-build-tools/
+
+        # Cleanup
+        cd "$GITHUB_WORKSPACE"
+        git worktree remove "$BUILD_TOOLS_DIR" --force
+
+    - name: Save apollo-build-tools binary to cache
+      if: steps.build-tools-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.local/apollo-build-tools
+        key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
+
+    - name: Add apollo-build-tools to PATH
+      shell: bash
+      run: echo "$HOME/.local/apollo-build-tools" >> $GITHUB_PATH
+
+    - name: Install components
+      shell: bash
+      run: rustup component add rustfmt clippy
+
