@@ -1,0 +1,47 @@
+name: 'Setup Build Tools'
+description: 'Install cargo-binstall, mise, and optionally build apollo-build-tools with caching'
+
+inputs:
+  build-tools:
+    description: 'Whether to build apollo-build-tools (default: true)'
+    required: false
+    default: 'true'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install cargo-binstall
+      uses: cargo-bins/cargo-binstall@main
+
+    - name: Install mise
+      uses: jdx/mise-action@v2
+      with:
+        install: true
+        cache: true
+
+    - name: Restore apollo-build-tools from cache
+      if: inputs.build-tools == 'true'
+      id: cache-build-tools
+      uses: actions/cache/restore@v4
+      with:
+        path: target/release/apollo-build-tools
+        key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'apollo-build-tools/Cargo.toml', 'Cargo.lock') }}
+
+    - name: Cache Rust dependencies for build-tools
+      if: inputs.build-tools == 'true' && steps.cache-build-tools.outputs.cache-hit != 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: build-tools-${{ runner.os }}
+        cache-on-failure: true
+
+    - name: Build apollo-build-tools
+      if: inputs.build-tools == 'true' && steps.cache-build-tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo build -p apollo-build-tools --release
+
+    - name: Save apollo-build-tools to cache
+      if: inputs.build-tools == 'true' && steps.cache-build-tools.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: target/release/apollo-build-tools
+        key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'apollo-build-tools/Cargo.toml', 'Cargo.lock') }}

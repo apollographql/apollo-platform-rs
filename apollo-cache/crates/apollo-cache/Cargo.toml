@@ -1,0 +1,14 @@
+[package]
+name = "apollo-cache"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Cache trait and layer for Apollo platform services"
+
+[dependencies]
+async-trait = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

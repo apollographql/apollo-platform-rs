@@ -1,0 +1,37 @@
+name: Release Branch CI
+
+# CI for RC and final branches - creates local tags so git+tag deps resolve
+on:
+  push:
+    branches:
+      - 'release/*-rc'
+      - 'release/*-final'
+  create:
+
+jobs:
+  ci:
+    name: CI
+    # Run on push events (already filtered by branch) or create events for release branches
+    if: >
+      github.event_name == 'push' ||
+      (github.event_name == 'create' && github.ref_type == 'branch' &&
+       (startsWith(github.ref_name, 'release/') &&
+        (endsWith(github.ref_name, '-rc') || endsWith(github.ref_name, '-final'))))
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create local tags for git+tag dep resolution
+        uses: ./.github/actions/create-local-tags
+        with:
+          branch: ${{ github.ref_name }}
+
+      - name: Run CI
+        uses: ./.github/actions/ci
