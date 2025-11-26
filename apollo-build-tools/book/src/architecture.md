@@ -1,0 +1,235 @@
+# Architecture
+
+This page describes the internal architecture of apollo-build-tools.
+
+## Module Overview
+
+```
+apollo-build-tools/src/
+├── main.rs                 # CLI entry point
+├── cmd/                    # Command implementations
+│   ├── release/           # Release commands (plan, branch workflow)
+│   ├── workspace/         # Workspace utilities
+│   ├── validate/          # Validation commands
+│   ├── changelog/         # Changelog commands
+│   └── pr/                # PR management
+├── core/                   # Shared utilities
+│   ├── git.rs             # Git operations
+│   ├── github.rs          # GitHub API interactions
+│   ├── conventional.rs    # Conventional commit parsing
+│   ├── commit_types.rs    # Change type classification
+│   └── interactive.rs     # Interactive prompts
+├── workspace/              # Workspace model
+│   ├── model.rs           # CrateInfo, Workspace types
+│   ├── loader.rs          # Workspace loading from Cargo.toml
+│   └── dependency.rs      # Dependency state (pinned/unpinned)
+├── release_plan/           # Release planning
+│   ├── plan.rs            # Release plan generation
+│   └── types.rs           # ReleasePlan, CrateRelease types
+├── changelog_rollup.rs     # Changelog collection and generation
+├── commits.rs              # Commit history parsing
+└── version.rs              # Version manipulation
+```
+
+## Data Flow
+
+```mermaid
+flowchart TD
+    CLI[CLI Command]
+
+    subgraph WS[Workspace]
+        L[loader.rs<br/>Load Cargo.toml]
+        M[model.rs<br/>CrateInfo, deps]
+        D[dependency.rs<br/>Pinned/Unpinned]
+    end
+
+    subgraph RP[Release Planning]
+        P[plan.rs<br/>create_release_plan]
+        T[types.rs<br/>ReleasePlan]
+    end
+
+    subgraph Core[Core Utilities]
+        G[git.rs<br/>Git operations]
+        GH[github.rs<br/>GitHub API]
+        CC[conventional.rs<br/>Commit parsing]
+    end
+
+    CLI --> WS
+    WS --> RP
+    RP --> Core
+    Core --> OUT[Git branches, PRs, tags]
+```
+
+## Core Components
+
+### Workspace (`workspace/`)
+
+The workspace module understands the Cargo workspace structure and dependency relationships.
+
+**`model.rs`** - Core types:
+```rust
+pub struct Workspace {
+    pub root: PathBuf,
+    pub crates: HashMap<String, CrateInfo>,
+}
+
+pub struct CrateInfo {
+    pub name: String,
+    pub version: Version,
+    pub path: PathBuf,
+    pub dependencies: Vec<DependencyInfo>,
+}
+```
+
+**`dependency.rs`** - Dependency state:
+```rust
+pub enum DependencyState {
+    /// Pinned to a git tag (stable reference)
+    Pinned { tag: String },
+    /// Path dependency (needs to release together)
+    Unpinned,
+}
+```
+
+**Key insight**: Unpinned (path) dependencies signal that crates must release together.
+
+### Release Planning (`release_plan/`)
+
+The release plan module determines what needs to be released and in what order.
+
+**`plan.rs`** - Plan generation:
+```rust
+pub fn create_release_plan(
+    workspace: &Workspace,
+    primary_crate: &str,
+) -> Result<ReleasePlan>
+```
+
+**`types.rs`** - Plan structure:
+```rust
+pub struct ReleasePlan {
+    pub primary_crate: String,
+    pub primary_version: Version,
+    pub releases: Vec<CrateRelease>,
+    pub repin_only: Vec<RepinAction>,
+}
+
+pub struct CrateRelease {
+    pub name: String,
+    pub current_version: Version,
+    pub new_version: Version,
+    pub reason: ReleaseReason,
+}
+```
+
+### Release Commands (`cmd/release/`)
+
+Implements the CI-driven release branch workflow:
+
+- **`PrepareCmd`** - Creates release + RC + final branches and opens final PR
+- **`UpdateCmd`** - Updates RC/final branches from release branch (for CI)
+- **`PublishCmd`** - Tags and publishes releases (for CI)
+- **`AbortCmd`** - Deletes all branches for an in-progress release
+- **`PlanCmd`** - Shows release plan without creating branches
+
+### Changelog (`changelog_rollup.rs`)
+
+Handles file-based changelog entries in `crate/changelogs/` directories.
+
+```rust
+pub struct ChangelogRollup {
+    workspace_root: PathBuf,
+    collector: ChangelogCollector,
+}
+
+impl ChangelogRollup {
+    /// Roll up entries into CHANGELOG.md
+    pub fn rollup(&self, crate_path: &Path, version: &str, dry_run: bool) -> Result<String>;
+
+    /// Smart merge for final branch (preserves manual edits)
+    pub fn smart_merge(&self, crate_path: &Path, version: &str) -> Result<()>;
+}
+```
+
+### Git Operations (`core/git.rs`)
+
+Thin wrapper around git commands:
+- Branch operations (create, checkout, delete, merge)
+- Commit operations (add, commit)
+- Tag operations (create, push)
+- Query operations (branch exists, current branch, list branches)
+
+### GitHub Operations (`core/github.rs`)
+
+Wrapper around `gh` CLI for GitHub API:
+- PR creation and querying
+- Release management
+
+## Algorithm: Release Plan Generation
+
+```
+create_release_plan(workspace, primary_crate):
+    1. Get commits since last release tag
+    2. Determine version bump from conventional commits:
+       - breaking! → Major
+       - feat → Minor
+       - fix/other → Patch
+    3. Find crates with unpinned dependencies to primary:
+       - These must release together
+    4. For each releasing crate:
+       - Calculate its version bump
+       - At minimum: Patch (for dependency update)
+    5. Topologically sort by dependency order
+    6. Return ReleasePlan
+```
+
+## Algorithm: Smart Changelog Merge
+
+Used when updating the final branch to preserve manual edits:
+
+```
+smart_merge(existing_changelog, new_entries, version):
+    1. Parse existing version section from CHANGELOG.md
+    2. Group existing entries by type (Breaking, Features, Fixes)
+    3. Collect new entries from changelogs/ directory
+    4. For each new entry:
+       - If title not in existing section: add it
+       - If title exists: keep existing (preserve edits)
+    5. Rebuild section with entries sorted by type
+    6. Write updated CHANGELOG.md
+```
+
+## External Dependencies
+
+| Crate | Purpose |
+|-------|---------|
+| `clap` | CLI argument parsing |
+| `cargo_metadata` | Parse workspace Cargo.toml |
+| `semver` | Semantic version parsing |
+| `toml_edit` | Edit Cargo.toml preserving formatting |
+| `regex` | Conventional commit parsing |
+| `chrono` | Date formatting |
+| `colored` | Terminal output |
+| `miette` | Error handling |
+| `dialoguer` | Interactive prompts |
+
+## Integration Points
+
+### Git
+
+All git operations go through `core/git.rs`:
+- Commit history (`git log`)
+- Tags (`git tag`)
+- Branches (`git branch`, `git checkout`)
+- Pushing (`git push`)
+
+### GitHub
+
+PR and release operations use the `gh` CLI through `core/github.rs`.
+
+### cargo-semver-checks
+
+Used for breaking change detection in CI:
+```bash
+cargo semver-checks --package <crate> --baseline-rev <tag>
+```
