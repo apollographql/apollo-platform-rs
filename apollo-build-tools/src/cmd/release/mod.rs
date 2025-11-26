@@ -1,0 +1,38 @@
+//! Release management commands
+
+mod plan_cmd;
+mod prepare;
+mod publish;
+mod update;
+
+pub use plan_cmd::PlanCmd;
+pub use prepare::PrepareCmd;
+pub use publish::PublishCmd;
+pub use update::UpdateCmd;
+
+use clap::Subcommand;
+use miette::Result;
+use std::path::Path;
+
+#[derive(Subcommand)]
+pub enum ReleaseCommands {
+    /// Generate a release plan for a crate
+    Plan(PlanCmd),
+    /// Prepare a release (creates release + RC + final branches and PR)
+    Prepare(PrepareCmd),
+    /// Update RC and final branches from current release branch state (CI-driven)
+    Update(UpdateCmd),
+    /// Tag and publish a release (CI-driven)
+    Publish(PublishCmd),
+}
+
+impl ReleaseCommands {
+    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+        match self {
+            Self::Plan(cmd) => cmd.run(workspace_root),
+            Self::Prepare(cmd) => cmd.run(workspace_root),
+            Self::Update(cmd) => cmd.run(workspace_root),
+            Self::Publish(cmd) => cmd.run(workspace_root),
+        }
+    }
+}

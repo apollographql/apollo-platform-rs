@@ -1,0 +1,17 @@
+graph LR
+    E[Error Instance] --> J[to_json]
+    E --> G[to_graphql]
+    E --> H[to_html]
+    E --> T[to_text]
+    E --> S[http_status]
+
+    J -->|Redaction| J1[JSON Output]
+    G -->|Redaction| G1[GraphQL Output]
+    H -->|Redaction| H1[HTML Output]
+    T -->|Redaction| T1[Text Output]
+
+    style E fill:#e1f5ff
+    style J1 fill:#e7f5e1
+    style G1 fill:#e7f5e1
+    style H1 fill:#e7f5e1
+    style T1 fill:#e7f5e1

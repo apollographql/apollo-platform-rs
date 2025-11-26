@@ -1,0 +1,51 @@
+//! Roll up changelog entries into CHANGELOG.md
+
+use crate::changelog_rollup::ChangelogRollup;
+use crate::core::interactive;
+use crate::workspace::Workspace;
+use clap::Args;
+use miette::{bail, Result};
+use std::path::Path;
+
+#[derive(Args)]
+pub struct RollupCmd {
+    /// Name of the crate (interactive selection if not specified)
+    #[arg(value_name = "CRATE")]
+    pub crate_name: Option<String>,
+
+    /// Version for the changelog header (e.g., "1.0.0")
+    #[arg(long)]
+    pub version: String,
+
+    /// Perform a dry run without making changes
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl RollupCmd {
+    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+        let crate_name = match &self.crate_name {
+            Some(name) => name.clone(),
+            None => match interactive::select_crate(workspace_root)? {
+                Some(name) => name,
+                None => bail!("No crate specified. Usage: changelog rollup <CRATE>"),
+            },
+        };
+
+        // Validate crate exists and get its path
+        let workspace = Workspace::load(workspace_root)?;
+        let crate_info = workspace.get_crate(&crate_name).ok_or_else(|| {
+            miette::miette!("Crate '{}' not found in workspace", crate_name)
+        })?;
+        let full_crate_path = workspace_root.join(&crate_info.path);
+
+        let rollup = ChangelogRollup::new(workspace_root);
+        let result = rollup.rollup(&full_crate_path, &self.version, self.dry_run)?;
+
+        if self.dry_run {
+            println!("{result}");
+        }
+
+        Ok(())
+    }
+}

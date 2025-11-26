@@ -1,0 +1,75 @@
+name: Update Release Branches
+
+# This workflow automatically updates RC and final branches when someone
+# pushes to a release branch. It's a key part of the CI-driven release workflow.
+#
+# See: apollo-build-tools/book/src/github-actions.md for detailed documentation
+
+on:
+  push:
+    branches:
+      # Match release/crate-v0.1.0 but NOT -rc.N or -final variants
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*'
+
+jobs:
+  update-derivatives:
+    runs-on: ubuntu-latest
+    # CRITICAL: Skip if this push was from CI itself to avoid infinite loops.
+    # When CI updates derivative branches, it pushes commits which would
+    # trigger this workflow again without this check.
+    if: github.actor != 'github-actions[bot]'
+
+    permissions:
+      contents: write  # Push commits, tags, branches
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Fetch all history for accurate version calculations
+          fetch-depth: 0
+
+      - name: Filter out derivative branches
+        id: filter
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          # Skip if this is an RC branch (contains -rc.)
+          if [[ "$BRANCH" == *"-rc."* ]]; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            echo "Skipping: $BRANCH is an RC branch"
+            exit 0
+          fi
+          # Skip if this is a final branch (ends with -final)
+          if [[ "$BRANCH" == *"-final" ]]; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            echo "Skipping: $BRANCH is a final branch"
+            exit 0
+          fi
+          echo "skip=false" >> $GITHUB_OUTPUT
+          echo "Processing release branch: $BRANCH"
+
+      - name: Setup Rust
+        if: steps.filter.outputs.skip != 'true'
+        uses: dtolnay/rust-action@stable
+
+      - name: Cache apollo-build-tools binary
+        if: steps.filter.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: target/release/apollo-build-tools
+          key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'Cargo.lock') }}
+
+      - name: Build apollo-build-tools
+        if: steps.filter.outputs.skip != 'true'
+        run: cargo build --release -p apollo-build-tools
+
+      - name: Configure git
+        if: steps.filter.outputs.skip != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Update derivative branches
+        if: steps.filter.outputs.skip != 'true'
+        run: |
+          ./target/release/apollo-build-tools release branch update-derivatives "${{ github.ref_name }}"
