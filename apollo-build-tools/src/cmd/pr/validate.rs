@@ -1,9 +1,11 @@
 //! PR validation commands
 
 mod body;
+mod changelog;
 mod title;
 
 pub use body::BodyCmd;
+pub use changelog::ChangelogCmd;
 pub use title::TitleCmd;
 
 use clap::Subcommand;
@@ -17,6 +19,9 @@ pub enum ValidateCommands {
 
     /// Validate PR body contains required sections
     Body(BodyCmd),
+
+    /// Validate PR has changelog file with correct breaking flag
+    Changelog(ChangelogCmd),
 }
 
 impl ValidateCommands {
@@ -24,6 +29,7 @@ impl ValidateCommands {
         match self {
             Self::Title(cmd) => cmd.run(workspace_root),
             Self::Body(cmd) => cmd.run(workspace_root),
+            Self::Changelog(cmd) => cmd.run(workspace_root),
         }
     }
 }

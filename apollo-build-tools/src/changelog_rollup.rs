@@ -171,7 +171,7 @@ impl ChangelogCollector {
 
     /// Parse change type from the content's first line (conventional commit format)
     /// Supports both "#### type!: description" (heading) and "type!: description" (legacy) formats
-    fn parse_change_type_from_content(&self, content: &str) -> (ChangeType, bool) {
+    pub fn parse_change_type_from_content(&self, content: &str) -> (ChangeType, bool) {
         let first_line = content.lines().next().unwrap_or("");
 
         // Parse conventional commit format, optionally with #### prefix:

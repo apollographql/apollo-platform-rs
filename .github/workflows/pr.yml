@@ -66,6 +66,11 @@ jobs:
       - name: Validate commit messages
         run: ./target/release/apollo-build-tools validate commits --base origin/${{ github.base_ref }}
 
+      - name: Validate changelog
+        run: ./target/release/apollo-build-tools pr validate changelog ${{ github.event.pull_request.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   test:
     name: Test
     # Skip on title/body edits - only run on code changes and merge queue
