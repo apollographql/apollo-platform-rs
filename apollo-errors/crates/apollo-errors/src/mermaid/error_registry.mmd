@@ -1,0 +1,10 @@
+graph TB
+    A[Error Type] -->|"#[derive(Error)]"| B[Registry Entry]
+    B --> C[Static Registry]
+    C --> D[Dynamic Dispatch]
+    D -->|TypeId lookup| E[Concrete Renderer]
+    E --> F[JSON/GraphQL/HTML/Text]
+
+    style A fill:#e1f5ff
+    style C fill:#fff4e1
+    style F fill:#e7f5e1
