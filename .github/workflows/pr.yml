@@ -109,6 +109,9 @@ jobs:
           install: true
           cache: true
 
+      - name: Install rustfmt
+        run: rustup component add rustfmt
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -127,6 +130,9 @@ jobs:
         with:
           install: true
           cache: true
+
+      - name: Install clippy
+        run: rustup component add clippy
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
