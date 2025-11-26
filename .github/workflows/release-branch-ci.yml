@@ -1,0 +1,122 @@
+name: Release Branch CI
+
+# CI for RC and final branches - patches git+tag deps to local paths
+#
+# This workflow triggers in two ways:
+# 1. Direct push to -rc or -final branches (e.g., manual commits)
+# 2. workflow_run after Update Release Branches creates/updates them
+#    (GITHUB_TOKEN pushes don't trigger push events, so we need workflow_run)
+on:
+  push:
+    branches:
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*-rc'
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*-final'
+  workflow_run:
+    workflows: ["Update Release Branches"]
+    types: [completed]
+
+jobs:
+  # For workflow_run, determine which branches to run CI on
+  get-branches:
+    name: Get Release Branches
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_run'
+    outputs:
+      branches: ${{ steps.get.outputs.branches }}
+      has_branches: ${{ steps.get.outputs.has_branches }}
+    steps:
+      - name: Get derivative branches from triggering workflow
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Get the branch that triggered the upstream workflow
+          SOURCE_BRANCH="${{ github.event.workflow_run.head_branch }}"
+          echo "Source branch: $SOURCE_BRANCH"
+
+          # Only proceed if upstream succeeded
+          if [ "${{ github.event.workflow_run.conclusion }}" != "success" ]; then
+            echo "Upstream workflow did not succeed, skipping"
+            echo 'branches=[]' >> $GITHUB_OUTPUT
+            echo 'has_branches=false' >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # Derive the -rc and -final branch names
+          RC_BRANCH="${SOURCE_BRANCH}-rc"
+          FINAL_BRANCH="${SOURCE_BRANCH}-final"
+
+          # Check which branches exist
+          BRANCHES="[]"
+          gh api repos/${{ github.repository }}/branches --paginate -q '.[].name' > /tmp/branches.txt
+
+          BRANCH_LIST=""
+          if grep -q "^${RC_BRANCH}$" /tmp/branches.txt; then
+            BRANCH_LIST="\"${RC_BRANCH}\""
+          fi
+          if grep -q "^${FINAL_BRANCH}$" /tmp/branches.txt; then
+            if [ -n "$BRANCH_LIST" ]; then
+              BRANCH_LIST="${BRANCH_LIST},\"${FINAL_BRANCH}\""
+            else
+              BRANCH_LIST="\"${FINAL_BRANCH}\""
+            fi
+          fi
+
+          if [ -n "$BRANCH_LIST" ]; then
+            echo "branches=[${BRANCH_LIST}]" >> $GITHUB_OUTPUT
+            echo "has_branches=true" >> $GITHUB_OUTPUT
+            echo "Will run CI on: [${BRANCH_LIST}]"
+          else
+            echo 'branches=[]' >> $GITHUB_OUTPUT
+            echo 'has_branches=false' >> $GITHUB_OUTPUT
+            echo "No derivative branches found"
+          fi
+
+  # CI triggered by workflow_run (runs on branches from get-branches)
+  ci-workflow-run:
+    name: CI (${{ matrix.branch }}, ${{ matrix.os }})
+    needs: get-branches
+    if: github.event_name == 'workflow_run' && needs.get-branches.outputs.has_branches == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        branch: ${{ fromJson(needs.get-branches.outputs.branches) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0
+
+      - name: Patch git deps to local paths
+        uses: ./.github/actions/patch-release-deps
+        with:
+          branch: ${{ matrix.branch }}
+
+      - name: Run CI
+        uses: ./.github/actions/ci
+
+  # CI triggered by direct push to -rc or -final branches
+  ci-push:
+    name: CI (${{ github.ref_name }}, ${{ matrix.os }})
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Patch git deps to local paths
+        uses: ./.github/actions/patch-release-deps
+        with:
+          branch: ${{ github.ref_name }}
+
+      - name: Run CI
+        uses: ./.github/actions/ci

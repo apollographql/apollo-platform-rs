@@ -1,0 +1,20 @@
+name: 'Patch Release Dependencies'
+description: 'Patch git+tag dependencies to local paths for release branch CI builds'
+
+inputs:
+  branch:
+    description: 'Release branch name'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup build tools
+      uses: ./.github/actions/setup-build-tools
+
+    - name: Patch git deps to local paths
+      shell: bash
+      run: |
+        # Only patch dependencies referencing tags being created in this release
+        # Other git deps (referencing older, published tags) are left alone
+        ./target/release/apollo-build-tools release patch-deps "${{ inputs.branch }}" --apply
