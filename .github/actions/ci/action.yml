@@ -1,0 +1,27 @@
+name: 'CI'
+description: 'Run cargo test, fmt, clippy, and doc checks'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Check formatting
+      shell: bash
+      run: cargo fmt --all -- --check
+
+    - name: Run clippy
+      shell: bash
+      run: cargo clippy --all-targets --all-features --workspace -- -D warnings
+
+    - name: Run tests
+      shell: bash
+      run: cargo test --all-features --workspace
+
+    - name: Run doctests
+      shell: bash
+      run: cargo test --doc --all-features --workspace
+
+    - name: Build docs
+      shell: bash
+      run: cargo doc --no-deps --all-features
+      env:
+        RUSTDOCFLAGS: -D warnings

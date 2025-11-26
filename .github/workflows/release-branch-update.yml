@@ -1,0 +1,117 @@
+name: Update Release Branches
+
+# This workflow automatically updates RC and final branches when someone
+# pushes to a release branch. It's a key part of the CI-driven release workflow.
+#
+# See: apollo-build-tools/book/src/github-actions.md for detailed documentation
+
+on:
+  push:
+    branches:
+      # Match release/crate-v0.1.0 but NOT -rc.N or -final variants
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*'
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: short
+  RUSTUP_MAX_RETRIES: 10
+
+jobs:
+  update-derivative-branches:
+    name: Update Derivative Branches
+    runs-on: ubuntu-latest
+    # CRITICAL: Skip if this push was from CI itself to avoid infinite loops.
+    # When CI updates derivative branches, it pushes commits which would
+    # trigger this workflow again without this check.
+    if: github.actor != 'github-actions[bot]'
+
+    permissions:
+      contents: write  # Push commits, tags, branches
+      pull-requests: write  # Create PRs
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Filter out derivative branches
+        id: filter
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          # Skip if this is an RC branch (ends with -rc)
+          if [[ "$BRANCH" == *"-rc" ]]; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            echo "Skipping: $BRANCH is an RC branch"
+            exit 0
+          fi
+          # Skip if this is a final branch (ends with -final)
+          if [[ "$BRANCH" == *"-final" ]]; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            echo "Skipping: $BRANCH is a final branch"
+            exit 0
+          fi
+          echo "skip=false" >> $GITHUB_OUTPUT
+          echo "Processing release branch: $BRANCH"
+
+      - name: Setup build tools
+        if: steps.filter.outputs.skip != 'true'
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Configure git
+        if: steps.filter.outputs.skip != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Update derivative branches
+        if: steps.filter.outputs.skip != 'true'
+        run: |
+          ./target/release/apollo-build-tools release update "${{ github.ref_name }}"
+
+      - name: Create or update final PR
+        if: steps.filter.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          FINAL_BRANCH="${BRANCH}-final"
+
+          # Extract crate name and version from branch name
+          # release/apollo-errors-v0.2.0 -> apollo-errors, 0.2.0
+          CRATE=$(echo "$BRANCH" | sed 's|release/||' | sed 's/-v[0-9].*//')
+          VERSION=$(echo "$BRANCH" | sed 's|.*-v||')
+
+          # Check if PR already exists
+          EXISTING_PR=$(gh pr list --base "$BRANCH" --head "$FINAL_BRANCH" --json number --jq '.[0].number' 2>/dev/null || echo "")
+
+          if [ -n "$EXISTING_PR" ]; then
+            echo "PR #$EXISTING_PR already exists for $FINAL_BRANCH → $BRANCH"
+          else
+            echo "Creating PR: $FINAL_BRANCH → $BRANCH"
+
+            PR_BODY=$(cat <<EOF
+          ## Summary
+          Final release for $CRATE v$VERSION
+
+          This PR contains the final version bumps and curated changelog.
+
+          **Merge this PR to trigger the final release.**
+
+          When merged, CI will:
+          - Create git tags for all crates
+          - Create GitHub releases with changelogs
+          - Publish to crates.io (if configured)
+          - Open a reconciliation PR to main
+          EOF
+          )
+
+            gh pr create \
+              --base "$BRANCH" \
+              --head "$FINAL_BRANCH" \
+              --title "chore(release): $CRATE v$VERSION" \
+              --body "$PR_BODY"
+          fi

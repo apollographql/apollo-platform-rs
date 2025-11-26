@@ -1,0 +1,27 @@
+name: 'Setup Local Dependencies'
+description: 'Configure git to resolve git+tag dependencies from local workspace'
+
+inputs:
+  create-tags:
+    description: 'Whether to create release tags locally before configuring redirect'
+    required: false
+    default: 'false'
+  release-branch:
+    description: 'Release branch name (required if create-tags is true)'
+    required: false
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Create tags locally
+      if: inputs.create-tags == 'true'
+      shell: bash
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        ./target/release/apollo-build-tools release publish "${{ inputs.release-branch }}" --local
+
+    - name: Configure git to use local workspace
+      shell: bash
+      run: |
+        git config --global url."file://${{ github.workspace }}".insteadOf "https://github.com/apollographql/apollo-platform-rs"
