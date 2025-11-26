@@ -1,0 +1,348 @@
+//! Update RC and final branches from release branch state
+//!
+//! This command is primarily used by CI. When someone pushes to a release branch,
+//! CI calls this command to:
+//! 1. Reset the RC branch with the next RC version
+//! 2. Merge the release branch into the final branch (preserving changelog curation)
+
+use crate::changelog_rollup::ChangelogRollup;
+use crate::cmd::release::prepare::ReleaseBranchInfo;
+use crate::core::{cargo, config::ReleaseConfig, git};
+use crate::release_plan::create_release_plan;
+use crate::version::{
+    convert_path_to_release_deps, make_rc_version, update_cargo_toml_version,
+    update_dependency_versions,
+};
+use crate::workspace::Workspace;
+use clap::Args;
+use colored::Colorize;
+use miette::{bail, Result};
+use semver::Version;
+use std::collections::HashMap;
+use std::path::Path;
+
+/// Update RC and final branches from current release branch state
+///
+/// This command is primarily used by CI. When someone pushes to a release branch,
+/// CI calls this command to:
+/// 1. Reset the RC branch with the next RC version (ephemeral, recreated each time)
+/// 2. Merge the release branch into the final branch (preserving changelog curation)
+#[derive(Args)]
+pub struct UpdateCmd {
+    /// Release branch name (e.g., release/apollo-errors-v0.2.0)
+    pub branch: String,
+
+    /// Dry-run mode: show what would happen without making changes
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl UpdateCmd {
+    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+        let info = ReleaseBranchInfo::parse(&self.branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
+
+        if self.dry_run {
+            println!(
+                "{}",
+                "[dry-run] Preview mode - no changes will be made".yellow()
+            );
+            println!();
+        }
+
+        // Check for uncommitted changes
+        if git::has_uncommitted_changes(workspace_root)? {
+            bail!("Working directory has uncommitted changes. Commit or stash them first.");
+        }
+
+        println!(
+            "Updating derivative branches for: {}",
+            info.branch_name.cyan()
+        );
+        println!();
+
+        // Store the current branch to return to it later
+        let original_branch = git::current_branch(workspace_root)?;
+
+        // Ensure we're on the release branch
+        git::checkout_branch(workspace_root, &info.branch_name)?;
+
+        // Load workspace and get release plan
+        let workspace = Workspace::load(workspace_root)?;
+        let plan = create_release_plan(&workspace, &info.primary_crate)?;
+        let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
+        let crate_list = crate_names.join(", ");
+
+        // 1. Update RC branch (ephemeral - reset from scratch)
+        self.update_rc_branch(workspace_root, &info, &workspace, &plan, &crate_list)?;
+
+        // Return to release branch
+        git::checkout_branch(workspace_root, &info.branch_name)?;
+
+        // 2. Update final branch (merge to preserve changelog curation)
+        self.update_final_branch(workspace_root, &info, &workspace, &plan, &crate_list)?;
+
+        // Return to original branch
+        if original_branch != info.branch_name {
+            git::checkout_branch(workspace_root, &original_branch)?;
+        } else {
+            git::checkout_branch(workspace_root, &info.branch_name)?;
+        }
+
+        println!();
+        println!(
+            "{}",
+            "Derivative branches updated successfully!".green().bold()
+        );
+
+        Ok(())
+    }
+
+    /// Update the RC branch by resetting it from scratch
+    fn update_rc_branch(
+        &self,
+        workspace_root: &Path,
+        info: &ReleaseBranchInfo,
+        workspace: &Workspace,
+        plan: &crate::release_plan::ReleasePlan,
+        crate_list: &str,
+    ) -> Result<()> {
+        println!("{}", "Updating RC branch (reset):".bold());
+
+        let rc_branch = info.rc_branch_name();
+
+        // Delete the existing RC branch if it exists
+        if git::branch_exists(workspace_root, &rc_branch)? {
+            println!("  Deleting existing RC branch: {}", rc_branch.dimmed());
+            if !self.dry_run {
+                // Delete local and remote
+                git::delete_branch(workspace_root, &rc_branch)?;
+                git::delete_remote_branch(workspace_root, &rc_branch, self.dry_run)?;
+            }
+        }
+
+        // Determine next RC number from tags
+        let rc_number = info.next_rc_number(workspace_root)?;
+
+        println!("  Creating: {} (rc.{})", rc_branch.cyan(), rc_number);
+
+        if self.dry_run {
+            println!(
+                "  {} Would bump versions to -rc.{}",
+                "[dry-run]".yellow(),
+                rc_number
+            );
+            return Ok(());
+        }
+
+        // Create new RC branch from release branch
+        git::create_branch(workspace_root, &rc_branch)?;
+
+        // Build version map for all releasing crates (needed for dependency updates)
+        let version_map: HashMap<String, Version> = plan
+            .releases
+            .iter()
+            .map(|r| (r.name.clone(), make_rc_version(&r.new_version, rc_number)))
+            .collect();
+
+        // Update versions to -rc.N
+        let rollup = ChangelogRollup::new(workspace_root);
+        for release in &plan.releases {
+            let rc_version = make_rc_version(&release.new_version, rc_number);
+            let crate_info = workspace.get_crate(&release.name).unwrap();
+            let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+            update_cargo_toml_version(&cargo_toml, &rc_version)?;
+
+            // Update internal dependency versions to match RC versions
+            update_dependency_versions(&cargo_toml, &version_map)?;
+
+            // Roll up changelog
+            let crate_path = workspace_root.join(&crate_info.path);
+            rollup.rollup(&crate_path, &rc_version.to_string(), false)?;
+        }
+
+        // Update Cargo.lock only if releasing a binary crate
+        let has_binary = plan.releases.iter().any(|r| {
+            workspace
+                .get_crate(&r.name)
+                .map(|c| c.is_binary)
+                .unwrap_or(false)
+        });
+        if has_binary {
+            cargo::update_lockfile(workspace_root)?;
+        }
+
+        // Commit and force push (RC branch is ephemeral and reset each time)
+        let rc_msg = format!(
+            "release({}): v{}-rc.{}",
+            crate_list, info.version, rc_number
+        );
+        git::add_all(workspace_root)?;
+        git::commit(workspace_root, &rc_msg)?;
+        git::force_push_branch(workspace_root, self.dry_run)?;
+
+        println!("  {} RC branch updated", "✓".green());
+
+        Ok(())
+    }
+
+    /// Update the final branch by merging the release branch into it
+    fn update_final_branch(
+        &self,
+        workspace_root: &Path,
+        info: &ReleaseBranchInfo,
+        workspace: &Workspace,
+        plan: &crate::release_plan::ReleasePlan,
+        crate_list: &str,
+    ) -> Result<()> {
+        println!("{}", "Updating final branch (merge):".bold());
+
+        let final_branch = info.final_branch_name();
+        println!("  Branch: {}", final_branch.cyan());
+
+        let local_exists = git::branch_exists(workspace_root, &final_branch)?;
+        let remote_exists = git::remote_branch_exists(workspace_root, &final_branch)?;
+
+        if !local_exists && !remote_exists {
+            // Branch doesn't exist anywhere - create it fresh
+            println!(
+                "  {} Final branch does not exist, creating...",
+                "!".yellow()
+            );
+            if self.dry_run {
+                println!("  {} Would create final branch", "[dry-run]".yellow());
+                return Ok(());
+            }
+
+            // Create final branch from release branch
+            git::create_branch(workspace_root, &final_branch)?;
+
+            // Load release configuration for dependency strategy
+            let release_config = ReleaseConfig::load(workspace_root)?;
+            let strategy = release_config.release_strategy();
+
+            // Build version map for all releasing crates (needed for dependency updates)
+            let version_map: HashMap<String, Version> = plan
+                .releases
+                .iter()
+                .map(|r| (r.name.clone(), r.new_version.clone()))
+                .collect();
+
+            // Update versions to final
+            let rollup = ChangelogRollup::new(workspace_root);
+            for release in &plan.releases {
+                let crate_info = workspace.get_crate(&release.name).unwrap();
+                let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+                update_cargo_toml_version(&cargo_toml, &release.new_version)?;
+
+                // Convert path dependencies to release format (git+tag or crates.io)
+                convert_path_to_release_deps(&cargo_toml, &version_map, &strategy)?;
+
+                // Roll up changelog
+                let crate_path = workspace_root.join(&crate_info.path);
+                rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
+            }
+
+            // Update Cargo.lock only if releasing a binary crate
+            let has_binary = plan.releases.iter().any(|r| {
+                workspace
+                    .get_crate(&r.name)
+                    .map(|c| c.is_binary)
+                    .unwrap_or(false)
+            });
+            if has_binary {
+                cargo::update_lockfile(workspace_root)?;
+            }
+
+            // Commit and push
+            let final_msg = format!("release({}): v{}", crate_list, info.version);
+            git::add_all(workspace_root)?;
+            git::commit(workspace_root, &final_msg)?;
+            git::push_branch(workspace_root, self.dry_run)?;
+        } else {
+            // Branch exists (locally and/or remotely) - merge into it
+            if self.dry_run {
+                println!(
+                    "  {} Would merge {} into {}",
+                    "[dry-run]".yellow(),
+                    info.branch_name,
+                    final_branch
+                );
+                return Ok(());
+            }
+
+            // Fetch and checkout final branch
+            if !local_exists && remote_exists {
+                // Branch only exists on remote - fetch it
+                git::fetch_branch(workspace_root, &final_branch)?;
+            }
+            git::checkout_branch(workspace_root, &final_branch)?;
+
+            // Merge release branch into final (regular merge, not squash)
+            let merge_msg = format!("merge: {} into {}", info.branch_name, final_branch);
+            match git::merge_branch(workspace_root, &info.branch_name, &merge_msg) {
+                Ok(_) => {
+                    // Load release configuration for dependency strategy
+                    let release_config = ReleaseConfig::load(workspace_root)?;
+                    let strategy = release_config.release_strategy();
+
+                    // Build version map for dependency conversion
+                    let version_map: HashMap<String, Version> = plan
+                        .releases
+                        .iter()
+                        .map(|r| (r.name.clone(), r.new_version.clone()))
+                        .collect();
+
+                    // After merge, smart-merge changelogs and convert dependencies
+                    let rollup = ChangelogRollup::new(workspace_root);
+                    for release in &plan.releases {
+                        let crate_info = workspace.get_crate(&release.name).unwrap();
+                        let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+
+                        // Convert path dependencies to release format
+                        convert_path_to_release_deps(&cargo_toml, &version_map, &strategy)?;
+
+                        // Smart-merge changelogs to preserve manual edits
+                        let crate_path = workspace_root.join(&crate_info.path);
+                        rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
+                    }
+
+                    // Update Cargo.lock only if releasing a binary crate
+                    let has_binary = plan.releases.iter().any(|r| {
+                        workspace
+                            .get_crate(&r.name)
+                            .map(|c| c.is_binary)
+                            .unwrap_or(false)
+                    });
+                    if has_binary {
+                        cargo::update_lockfile(workspace_root)?;
+                    }
+
+                    // Commit any changelog/lockfile changes
+                    if git::has_uncommitted_changes(workspace_root)? {
+                        git::add_all(workspace_root)?;
+                        git::commit(workspace_root, "chore: update changelogs after merge")?;
+                    }
+
+                    // Push final branch
+                    git::push_branch(workspace_root, self.dry_run)?;
+                }
+                Err(e) => {
+                    // If merge fails (likely conflicts), report and continue
+                    println!("  {} Merge failed: {}", "⚠".yellow(), e);
+                    println!("  Manual intervention may be required.");
+                    // Reset any partial merge state
+                    let _ = std::process::Command::new("git")
+                        .args(["merge", "--abort"])
+                        .current_dir(workspace_root)
+                        .output();
+                    return Ok(());
+                }
+            }
+        }
+
+        println!("  {} Final branch updated", "✓".green());
+
+        Ok(())
+    }
+}
