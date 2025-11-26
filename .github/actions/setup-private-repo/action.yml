@@ -1,0 +1,31 @@
+name: 'Setup Private Repo'
+description: 'Configure Cargo to use private repo for git+tag dependencies'
+
+inputs:
+  token:
+    description: 'GitHub token with access to private repo'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Configure git for private repo
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
+
+    - name: Configure Cargo source replacement
+      shell: bash
+      run: |
+        CARGO_CONFIG_DIR="${CARGO_HOME:-$HOME/.cargo}"
+        mkdir -p "$CARGO_CONFIG_DIR"
+        cat >> "$CARGO_CONFIG_DIR/config.toml" << 'EOF'
+        [source."git+https://github.com/apollographql/apollo-platform-rs"]
+        git = "https://github.com/apollographql/apollo-platform-rs"
+        replace-with = "apollo-private"
+
+        [source.apollo-private]
+        git = "https://github.com/apollographql/apollo-platform-rs-private"
+        EOF

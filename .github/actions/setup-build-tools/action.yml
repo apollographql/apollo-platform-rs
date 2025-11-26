@@ -1,0 +1,51 @@
+name: 'Setup Build Tools'
+description: 'Install cargo-binstall, mise, and build apollo-build-tools with caching'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Configure cargo for private git repos
+      shell: bash
+      run: |
+        # Write to CARGO_HOME to avoid uncommitted changes in the repo
+        CARGO_CONFIG_DIR="${CARGO_HOME:-$HOME/.cargo}"
+        mkdir -p "$CARGO_CONFIG_DIR"
+        cat >> "$CARGO_CONFIG_DIR/config.toml" << 'EOF'
+        [net]
+        git-fetch-with-cli = true
+        EOF
+
+    - name: Install cargo-binstall
+      uses: cargo-bins/cargo-binstall@main
+
+    - name: Install mise
+      uses: jdx/mise-action@v2
+      with:
+        install: true
+        cache: true
+
+    - name: Restore cargo cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-cargo-
+
+    - name: Restore apollo-build-tools binary
+      id: build-tools-cache
+      uses: actions/cache@v4
+      with:
+        path: target/release/apollo-build-tools
+        key: ${{ runner.os }}-build-tools-${{ hashFiles('apollo-build-tools/**', 'Cargo.lock') }}
+
+    - name: Build apollo-build-tools
+      if: steps.build-tools-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo build -p apollo-build-tools --release
+    - name: Install components
+      shell: bash
+      run: rustup component add rustfmt clippy
