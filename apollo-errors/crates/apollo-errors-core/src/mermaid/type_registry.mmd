@@ -1,0 +1,20 @@
+graph TB
+    subgraph "Compile Time"
+        A[Error Type A] -->|"#[derive]"| RA[Registry Entry A]
+        B[Error Type B] -->|"#[derive]"| RB[Registry Entry B]
+        C[Error Type C] -->|"#[derive]"| RC[Registry Entry C]
+    end
+
+    subgraph "Runtime Registry"
+        RA --> REG[Registry]
+        RB --> REG
+        RC --> REG
+    end
+
+    subgraph "Dynamic Dispatch"
+        REG --> LOOKUP[TypeId Lookup]
+        LOOKUP --> RENDER[Render Function]
+    end
+
+    style REG fill:#fff4e1
+    style RENDER fill:#e7f5e1
