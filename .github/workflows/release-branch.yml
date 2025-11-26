@@ -1,0 +1,126 @@
+name: Publish Release
+
+# This workflow is used to publish releases by tagging them.
+# It can publish either RC tags (from the -rc branch) or final tags (from the release branch).
+#
+# The typical flow is:
+# 1. `release prepare` creates branches and final PR
+# 2. CI keeps RC/final branches updated as fixes are pushed
+# 3. This workflow publishes RC tags for testing
+# 4. When ready, merge the final PR (triggers final publish)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch to publish (e.g., release/apollo-errors-v0.2.0-rc for RC, release/apollo-errors-v0.2.0 for final)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Preview only (no actual tags pushed)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: short
+  RUSTUP_MAX_RETRIES: 10
+
+jobs:
+  publish:
+    name: Publish Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
+
+      - name: Install mise
+        uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+
+      - name: Cache apollo-build-tools binary
+        id: cache-build-tools
+        uses: actions/cache@v4
+        with:
+          path: target/release/apollo-build-tools
+          key: apollo-build-tools-${{ runner.os }}-${{ hashFiles('apollo-build-tools/**/*.rs', 'apollo-build-tools/Cargo.toml', 'Cargo.lock') }}
+
+      - name: Cache Rust dependencies
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-tools-${{ runner.os }}
+          cache-on-failure: true
+
+      - name: Build apollo-build-tools
+        if: steps.cache-build-tools.outputs.cache-hit != 'true'
+        run: cargo build -p apollo-build-tools --release
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DRY_RUN_FLAG=""
+          if [ "${{ inputs.dry_run }}" == "true" ]; then
+            DRY_RUN_FLAG="--dry-run"
+          fi
+          ./target/release/apollo-build-tools release publish "${{ inputs.branch }}" $DRY_RUN_FLAG
+
+      - name: Create GitHub releases for tags
+        if: inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Determine if this is an RC or final release
+          BRANCH="${{ inputs.branch }}"
+
+          if [[ "$BRANCH" == *"-rc" ]]; then
+            # RC release - find RC tags
+            for TAG in $(git tag --list '*-rc.*' --sort=-creatordate | head -10); do
+              if ! gh release view "$TAG" > /dev/null 2>&1; then
+                CRATE=$(echo "$TAG" | sed 's/-v[0-9].*//')
+                VERSION=$(echo "$TAG" | sed 's/.*-v//')
+
+                echo "Creating GitHub release for $TAG..."
+                gh release create "$TAG" \
+                  --title "$CRATE v$VERSION" \
+                  --notes "Release candidate for $CRATE" \
+                  --prerelease \
+                  --latest=false || true
+              fi
+            done
+          else
+            # Final release - find final tags
+            CRATE=$(echo "$BRANCH" | sed 's|release/||' | sed 's/-v[0-9].*//')
+            TAG=$(git tag --list "${CRATE}-v*" --sort=-version:refname | grep -v 'rc\.' | head -1)
+
+            if [ -n "$TAG" ]; then
+              VERSION=$(echo "$TAG" | sed "s/${CRATE}-v//")
+              CHANGELOG=$(./target/release/apollo-build-tools changelog preview "$CRATE" --version "$VERSION" 2>/dev/null || echo "Release $VERSION")
+
+              echo "Creating GitHub release for $TAG..."
+              gh release create "$TAG" \
+                --title "$CRATE v$VERSION" \
+                --notes "$CHANGELOG" \
+                --latest=false || true
+            fi
+          fi
