@@ -4,8 +4,6 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, edited]
-  merge_group:
-    branches: [main]
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,8 +15,6 @@ env:
 jobs:
   validate:
     name: Title and description
-    # Skip in merge queue - validation already passed during PR
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -73,8 +69,8 @@ jobs:
 
   test:
     name: Test
-    # Skip on title/body edits - only run on code changes and merge queue
-    if: github.event_name == 'merge_group' || github.event.action != 'edited'
+    # Skip on title/body edits - only run on code changes
+    if: github.event.action != 'edited'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -109,7 +105,7 @@ jobs:
 
   fmt:
     name: Rustfmt
-    if: github.event_name == 'merge_group' || github.event.action != 'edited'
+    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -129,7 +125,7 @@ jobs:
 
   clippy:
     name: Clippy
-    if: github.event_name == 'merge_group' || github.event.action != 'edited'
+    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -160,7 +156,7 @@ jobs:
 
   doc:
     name: Documentation
-    if: github.event_name == 'merge_group' || github.event.action != 'edited'
+    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
