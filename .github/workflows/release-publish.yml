@@ -1,0 +1,118 @@
+name: Release Publish
+
+# Auto-publish when final branch is merged to release branch
+# Runs CI first, then pushes tags only if CI passes
+on:
+  push:
+    branches:
+      # Match release/crate-v0.1.0 but NOT -rc or -final variants
+      - 'release/*-v[0-9]*.[0-9]*.[0-9]*'
+
+jobs:
+  # Check if this push is a merge from a -final branch
+  check-merge:
+    name: Check if final merge
+    runs-on: ubuntu-latest
+    # Skip derivative branches (they have their own CI in release-branch-ci.yml)
+    # GitHub Actions patterns can't exclude, so we filter here
+    if: ${{ !endsWith(github.ref_name, '-rc') && !endsWith(github.ref_name, '-final') }}
+    outputs:
+      is_final_merge: ${{ steps.check.outputs.is_final_merge }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Check for final branch merge
+        id: check
+        run: |
+          # Check if this is a merge commit from a -final branch
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          if echo "$COMMIT_MSG" | grep -q "Merge.*-final"; then
+            echo "Detected merge from -final branch"
+            echo "is_final_merge=true" >> $GITHUB_OUTPUT
+          else
+            echo "Not a merge from -final branch"
+            echo "is_final_merge=false" >> $GITHUB_OUTPUT
+          fi
+
+  # Run CI with local tags before pushing
+  ci:
+    name: CI
+    needs: check-merge
+    # Only run if check-merge ran (not skipped) and detected a final merge
+    if: ${{ !cancelled() && needs.check-merge.result == 'success' && needs.check-merge.outputs.is_final_merge == 'true' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Patch git deps to local paths
+        uses: ./.github/actions/patch-release-deps
+        with:
+          branch: ${{ github.ref_name }}
+
+      - name: Run CI
+        uses: ./.github/actions/ci
+
+  # Push tags only after CI passes
+  publish:
+    name: Publish Tags
+    needs: [check-merge, ci]
+    # Only run if check-merge and CI both succeeded
+    if: ${{ !cancelled() && needs.check-merge.result == 'success' && needs.ci.result == 'success' && needs.check-merge.outputs.is_final_merge == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Create and push tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Create local tags first
+          ./target/release/apollo-build-tools release publish "${{ github.ref_name }}" --local
+          # Push tags now that CI has passed
+          ./target/release/apollo-build-tools release publish "${{ github.ref_name }}" --push
+
+      - name: Create GitHub releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          CRATE=$(echo "$BRANCH" | sed 's|release/||' | sed 's/-v[0-9].*//')
+          TAG=$(git tag --list "${CRATE}-v*" --sort=-version:refname | grep -v 'rc\.' | head -1)
+
+          if [ -n "$TAG" ]; then
+            VERSION=$(echo "$TAG" | sed "s/${CRATE}-v//")
+            CHANGELOG=$(./target/release/apollo-build-tools changelog preview "$CRATE" --version "$VERSION" 2>/dev/null || echo "Release $VERSION")
+
+            echo "Creating GitHub release for $TAG..."
+            gh release create "$TAG" \
+              --title "$CRATE v$VERSION" \
+              --notes "$CHANGELOG" \
+              --latest=false || true
+          fi
