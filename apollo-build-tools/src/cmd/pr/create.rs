@@ -341,26 +341,12 @@ fn validate_and_fix_title(title: &str, semver_result: &semver::SemverResult) -> 
     Ok(parsed.to_title())
 }
 
-/// Template for PR body
-const PR_BODY_TEMPLATE: &str = r#"## Change
-
-<!-- Describe what this PR changes. What problem does it solve? -->
-
-## Impact
-
-<!-- Who is affected? What are the risks? Breaking changes? -->
-
-## Review Strategy
-
-<!-- How should reviewers approach this? What needs attention? -->
-"#;
-
 fn create_github_pr(workspace_root: &Path, title: &str, base: &str, draft: bool) -> Result<()> {
     // Push current branch
     println!("Pushing current branch...");
     git::push_branch(workspace_root)?;
 
-    // Create PR using gh
+    // Create PR using gh (uses .github/PULL_REQUEST_TEMPLATE.md automatically)
     let mut args = vec![
         "pr".to_string(),
         "create".to_string(),
@@ -368,8 +354,7 @@ fn create_github_pr(workspace_root: &Path, title: &str, base: &str, draft: bool)
         title.to_string(),
         "--base".to_string(),
         base.to_string(),
-        "--body".to_string(),
-        PR_BODY_TEMPLATE.to_string(),
+        "--fill-first".to_string(),
     ];
 
     if draft {
