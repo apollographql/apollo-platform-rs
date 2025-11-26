@@ -1,0 +1,22 @@
+[book]
+title = "Release Planner"
+authors = ["Apollo Platform Team"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "build"
+
+[output.html]
+default-theme = "rust"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/apollographql/apollo-platform-rs"
+edit-url-template = "https://github.com/apollographql/apollo-platform-rs/edit/main/tools/release-planner/book/{path}"
+additional-css = ["assets/mermaid.css"]
+additional-js = ["assets/mermaid.js"]
+
+[output.html.playground]
+editable = false
+
+[output.html.fold]
+enable = true

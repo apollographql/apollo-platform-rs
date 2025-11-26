@@ -1,0 +1,14 @@
+//! Release planning for the pinned dependency model
+//!
+//! This module implements the release planning algorithm that determines:
+//! - Which crates need to be released together
+//! - What versions they should be bumped to
+//! - Which crates need their dependencies re-pinned
+
+mod plan;
+mod types;
+
+pub use plan::{create_release_plan, create_release_plan_for_publish};
+pub use types::CrateRelease;
+#[allow(unused_imports)]
+pub use types::ReleasePlan;
