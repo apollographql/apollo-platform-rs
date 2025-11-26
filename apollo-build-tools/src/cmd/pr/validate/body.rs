@@ -1,12 +1,17 @@
 //! Validate PR body
 
+use crate::core::ci;
 use clap::Args;
 use miette::{bail, IntoDiagnostic, Result};
 use std::path::Path;
 use std::process::Command;
 
 /// Required sections in PR body
-const REQUIRED_SECTIONS: &[&str] = &["## Change", "## Impact", "## Review Strategy"];
+const REQUIRED_SECTIONS: &[(&str, &str)] = &[
+    ("## Change", "Describe what this PR changes and why"),
+    ("## Impact", "Who is affected? What are the risks?"),
+    ("## Review Strategy", "How should reviewers approach this PR?"),
+];
 
 /// Help text for PR body format
 pub const PR_BODY_HELP: &str = r#"
@@ -24,26 +29,6 @@ Are there any breaking changes? Performance implications?
 How should reviewers approach this PR?
 What areas need the most attention?
 Are there specific test scenarios to verify?
-
-Example:
-```
-## Change
-
-This PR adds connection pooling to the HTTP client. Instead of creating
-a new connection for each request, connections are now reused from a pool.
-
-## Impact
-
-- Users of `HttpClient::new()` will now get pooled connections by default
-- Memory usage may increase slightly due to kept-alive connections
-- No breaking API changes
-
-## Review Strategy
-
-1. Check the pool sizing logic in `pool.rs`
-2. Verify timeout handling doesn't cause connection leaks
-3. Run the benchmark suite to confirm performance improvement
-```
 "#;
 
 #[derive(Args)]
@@ -60,23 +45,59 @@ impl BodyCmd {
         println!("Validating PR #{} body...", pr_number);
 
         let mut missing_sections = Vec::new();
+        let mut found_sections = Vec::new();
 
-        for section in REQUIRED_SECTIONS {
-            if !body.contains(section) {
-                missing_sections.push(*section);
+        for (section, description) in REQUIRED_SECTIONS {
+            if body.contains(section) {
+                found_sections.push((*section, *description));
+                println!("  ✓ Found {}", section);
+            } else {
+                missing_sections.push((*section, *description));
+                println!("  ✗ Missing {}", section);
             }
         }
 
         if missing_sections.is_empty() {
-            println!("  ✓ PR body contains all required sections");
+            ci::write_success_summary(
+                "PR Body Validation Passed",
+                &format!(
+                    "All required sections present:\n{}",
+                    found_sections
+                        .iter()
+                        .map(|(s, _)| format!("- {}", s))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ),
+            );
+
             println!("\n✅ PR body validation passed");
             Ok(())
         } else {
-            bail!(
-                "PR body is missing required sections: {}\n{}",
-                missing_sections.join(", "),
-                PR_BODY_HELP
+            let missing_list: Vec<_> = missing_sections
+                .iter()
+                .map(|(s, d)| format!("- **{}** - {}", s, d))
+                .collect();
+
+            let error_msg = format!(
+                "PR body is missing required sections: {}",
+                missing_sections
+                    .iter()
+                    .map(|(s, _)| *s)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
+
+            ci::error(&error_msg);
+            ci::write_failure_summary(
+                "PR Body Validation Failed",
+                &format!(
+                    "The following required sections are missing:\n\n{}\n\n### Template\n\nAdd these sections to your PR description:\n\n```markdown\n## Change\n\n<!-- Describe what this PR changes -->\n\n## Impact\n\n<!-- Who is affected? What are the risks? -->\n\n## Review Strategy\n\n<!-- How should reviewers approach this? -->\n```",
+                    missing_list.join("\n")
+                ),
+                None,
+            );
+
+            bail!("{}\n{}", error_msg, PR_BODY_HELP);
         }
     }
 

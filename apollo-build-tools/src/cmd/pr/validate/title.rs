@@ -1,6 +1,6 @@
 //! Validate PR title
 
-use crate::core::{conventional, semver};
+use crate::core::{ci, conventional, semver};
 use clap::Args;
 use miette::{bail, IntoDiagnostic, Result};
 use std::path::Path;
@@ -30,16 +30,39 @@ impl TitleCmd {
                 p
             }
             None => {
+                let error_msg = format!(
+                    "PR title is not a valid conventional commit:\n  \"{}\"",
+                    title
+                );
+
+                ci::error(&error_msg);
+                ci::write_failure_summary(
+                    "PR Title Validation Failed",
+                    &format!("The PR title `{}` does not follow conventional commit format.", title),
+                    Some(conventional::CONVENTIONAL_COMMIT_HELP),
+                );
+
                 bail!(
-                    "PR title is not a valid conventional commit:\n  \"{}\"\n{}",
-                    title,
+                    "{}\n{}",
+                    error_msg,
                     conventional::CONVENTIONAL_COMMIT_HELP
                 );
             }
         };
 
         // Validate breaking flag against semver
-        self.validate_breaking(workspace_root, &parsed)?;
+        self.validate_breaking(workspace_root, &parsed, &title)?;
+
+        ci::write_success_summary(
+            "PR Title Validation Passed",
+            &format!(
+                "- **Type:** `{}`\n- **Scope:** {}\n- **Breaking:** {}\n- **Description:** {}",
+                parsed.commit_type,
+                parsed.scope.as_deref().unwrap_or("_none_"),
+                if parsed.breaking { "Yes" } else { "No" },
+                parsed.description
+            ),
+        );
 
         println!("\n✅ PR title validation passed");
         Ok(())
@@ -82,6 +105,7 @@ impl TitleCmd {
         &self,
         workspace_root: &Path,
         parsed: &conventional::ConventionalCommit,
+        title: &str,
     ) -> Result<()> {
         // Determine which crate to check
         let crate_to_check = self
@@ -97,6 +121,7 @@ impl TitleCmd {
 
         let Some(crate_name) = crate_to_check else {
             println!("  ⚠ Cannot verify breaking flag (no crate scope detected)");
+            ci::warning("Cannot verify breaking flag - no crate scope detected in PR title");
             return Ok(());
         };
 
@@ -110,23 +135,42 @@ impl TitleCmd {
         let should_be_breaking = semver_result.has_breaking_changes;
 
         if parsed.breaking && !should_be_breaking {
-            bail!(
-                "Title has `!` (breaking) but cargo-semver-checks found NO breaking API changes.\n\
-                 Either:\n\
-                 - Remove the `!` from the title, or\n\
-                 - Explain why this is a breaking change (behavioral, not API)"
+            let error_msg = "Title has `!` (breaking) but cargo-semver-checks found NO breaking API changes.";
+            let help = "Either:\n- Remove the `!` from the title, or\n- Explain why this is a breaking change (behavioral, not API)";
+
+            ci::error(error_msg);
+            ci::write_failure_summary(
+                "Breaking Change Flag Incorrect",
+                &format!(
+                    "The PR title `{}` is marked as breaking (`!`), but `cargo-semver-checks` found **no breaking API changes**.",
+                    title
+                ),
+                Some(help),
             );
+
+            bail!("{}\n{}", error_msg, help);
         } else if !parsed.breaking && should_be_breaking {
-            let mut msg = format!(
-                "Title is missing `!` but cargo-semver-checks detected BREAKING API changes.\n\
-                 Add `!` after the type: `{}!:`",
+            let error_msg = format!(
+                "Title is missing `!` but cargo-semver-checks detected BREAKING API changes.\nAdd `!` after the type: `{}!:`",
                 parsed.commit_type
             );
+
+            let mut details = format!(
+                "The PR title `{}` is **not** marked as breaking, but `cargo-semver-checks` detected breaking API changes.\n\n",
+                title
+            );
+            details.push_str(&format!("**Fix:** Change `{}:` to `{}!:`", parsed.commit_type, parsed.commit_type));
+
             if let Some(ref output) = semver_result.output {
-                msg.push_str("\n\nBreaking changes detected:\n");
-                msg.push_str(output);
+                details.push_str("\n\n### Breaking changes detected\n\n```\n");
+                details.push_str(output);
+                details.push_str("\n```");
             }
-            bail!("{}", msg);
+
+            ci::error(&error_msg);
+            ci::write_failure_summary("Missing Breaking Change Flag", &details, None);
+
+            bail!("{}", error_msg);
         } else {
             println!("  ✓ Breaking flag matches semver analysis");
         }
