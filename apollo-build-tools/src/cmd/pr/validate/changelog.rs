@@ -34,10 +34,11 @@ impl ChangelogCmd {
         let title_breaking = parsed_title.as_ref().map(|p| p.breaking).unwrap_or(false);
 
         // Detect changed crates (excluding build tools)
-        let changed_crates: Vec<_> = semver::detect_changed_crates(workspace_root, &pr_info.base_ref)?
-            .into_iter()
-            .filter(|c| c != "apollo-build-tools")
-            .collect();
+        let changed_crates: Vec<_> =
+            semver::detect_changed_crates(workspace_root, &pr_info.base_ref)?
+                .into_iter()
+                .filter(|c| c != "apollo-build-tools")
+                .collect();
 
         if changed_crates.is_empty() {
             println!("  ✓ No library crates changed, changelog not required");
@@ -190,7 +191,11 @@ impl ChangelogCmd {
         })
     }
 
-    fn find_new_changelog_files(&self, workspace_root: &Path, base_ref: &str) -> Result<Vec<std::path::PathBuf>> {
+    fn find_new_changelog_files(
+        &self,
+        workspace_root: &Path,
+        base_ref: &str,
+    ) -> Result<Vec<std::path::PathBuf>> {
         // Get files added or modified in this PR
         let changed_files = git::get_changed_files(workspace_root, base_ref)?;
 
