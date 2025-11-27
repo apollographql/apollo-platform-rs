@@ -6,7 +6,7 @@ license.workspace = true
 description = "Structured error handling with automatic format conversion and redaction"
 
 [dependencies]
-apollo-errors-core = { path = "../apollo-errors-core", version = "0.1.0" }
+apollo-errors-core = { path = "../apollo-errors-core", version = "0.1.0"}
 apollo-errors-derive = {path = "../apollo-errors-derive", version = "0.1.0"}
 linkme = { workspace = true }
 miette = { workspace = true }
