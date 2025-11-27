@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Other Changes
 
-refactor: rename `error_metadata` to `error_metadata2`
+refactor: rename `error_metadata` to `error_metadata3`
 
-Temporary rename to allow incremental migration of the error metadata API.
+Temporary
 
