@@ -13,3 +13,4 @@ linkme = { workspace = true }
 
 # Documentation dependencies (only used when building docs)
 simple-mermaid = { version = "0.2.0", optional = true }
+
