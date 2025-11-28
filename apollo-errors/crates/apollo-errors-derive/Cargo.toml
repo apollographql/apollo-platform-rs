@@ -3,6 +3,7 @@ name = "apollo-errors-derive"
 edition.workspace = true
 license.workspace = true
 description = "Proc macro for deriving apollo-errors::Error trait"
+version = "0.0.0"
 
 [lib]
 proc-macro = true
@@ -16,4 +17,4 @@ heck = "0.5"
 [dev-dependencies]
 macrotest = "1.0"
 prettyplease = "0.2"
-apollo-errors = { path = "../apollo-errors" }
+apollo-errors = { version = "0.0.0", git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors-v0.0.0"}
