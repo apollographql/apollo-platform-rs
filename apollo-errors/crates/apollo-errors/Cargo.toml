@@ -40,3 +40,4 @@ tower = ["dep:tower", "dep:http", "dep:http-body", "dep:http-body-util", "dep:by
 # Re-export proc macro
 [lib]
 proc-macro = false
+
