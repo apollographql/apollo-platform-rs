@@ -880,6 +880,21 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// Integration test for find_pr_via_gh - requires gh CLI and network access.
+    /// Run with: cargo test -p apollo-build-tools -- --ignored test_find_pr_via_gh
+    #[test]
+    #[ignore]
+    fn test_find_pr_via_gh() {
+        let collector = ChangelogCollector::new(Path::new("."));
+        // Test against a known commit from this repo
+        // Commit 2dcc5a50658b469d113a83d7357857516f5b660e is from PR #53
+        let result = collector.find_pr_via_gh("2dcc5a50658b469d113a83d7357857516f5b660e");
+        assert!(result.is_ok(), "find_pr_via_gh failed: {:?}", result.err());
+        let (pr_number, pr_title) = result.unwrap();
+        assert_eq!(pr_number, 53);
+        assert_eq!(pr_title, "chore(apollo-errors): simple");
+    }
+
     #[test]
     fn test_change_type_ordering() {
         assert!(ChangeType::Breaking.order() < ChangeType::Feature.order());
