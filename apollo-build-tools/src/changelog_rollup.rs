@@ -820,11 +820,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
         let mut state = ParseState::Before;
         let mut current_section_title: Option<String> = None;
+        // Track the current h4 entry being built (heading + body paragraphs)
+        let mut current_entry: Option<String> = None;
+
+        // Helper to flush current entry to section
+        let flush_entry =
+            |current_entry: &mut Option<String>,
+             current_section_title: &Option<String>,
+             sections: &mut HashMap<String, Vec<String>>| {
+                if let (Some(entry), Some(section_title)) =
+                    (current_entry.take(), current_section_title.as_ref())
+                {
+                    sections
+                        .entry(section_title.clone())
+                        .or_default()
+                        .push(entry);
+                }
+            };
 
         for child in &root.children {
             match child {
                 Node::Heading(h) if h.depth == 2 => {
                     // Version header (## [x.y.z])
+                    // Flush any pending entry before changing state
+                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
+
                     let heading_text = extract_heading_text(child);
                     if heading_text.contains(version_pattern) {
                         state = ParseState::Current;
@@ -842,8 +862,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                 }
                 Node::Heading(h) if h.depth == 3 && state == ParseState::Current => {
                     // Section header (### Features, ### Bug Fixes, etc.)
+                    // Flush any pending entry before changing section
+                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
+
                     let title = extract_heading_text(child);
                     current_section_title = Some(title);
+                }
+                Node::Heading(h) if h.depth == 4 && state == ParseState::Current => {
+                    // Entry header (#### Description ([#123](url)) by author)
+                    // Flush any previous entry
+                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
+
+                    // Start a new entry with the heading
+                    current_entry = Some(node_to_markdown(child));
                 }
                 Node::Heading(h) if h.depth == 1 => {
                     // Top-level heading (# Changelog)
@@ -856,10 +887,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                     }
                 }
                 Node::List(_) if state == ParseState::Current => {
-                    // List items are changelog entries
+                    // List items are changelog entries (old format compatibility)
+                    // Flush any pending h4 entry first
+                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
+
                     if let Some(ref section_title) = current_section_title {
                         let entries = sections.entry(section_title.clone()).or_default();
                         extract_list_items(child, entries);
+                    }
+                }
+                Node::Paragraph(_) if state == ParseState::Current && current_entry.is_some() => {
+                    // Body paragraph for the current h4 entry
+                    if let Some(ref mut entry) = current_entry {
+                        entry.push('\n');
+                        entry.push_str(&node_to_markdown(child));
                     }
                 }
                 Node::Paragraph(_) if state == ParseState::Before => {
@@ -873,6 +914,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                 _ => {}
             }
         }
+
+        // Flush any remaining entry
+        flush_entry(&mut current_entry, &current_section_title, &mut sections);
 
         Ok(ParsedChangelog {
             header,
@@ -1437,5 +1481,44 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
             ChangelogRollup::parse_github_repo_from_url(url),
             Some("apollographql/apollo-platform-rs".to_string())
         );
+    }
+
+    #[test]
+    fn test_merge_preserves_h4_entries_with_body() {
+        let rollup = make_rollup();
+        let existing = r#"# Changelog
+
+## [1.0.0]
+
+### 🔧 Other Changes
+
+#### rename `error_metadata` to `error_metadata2` in public API ([#53](https://github.com/test-org/test-repo/pull/53)) by Bryn Cooke, GitHub, bryn
+
+"#;
+        let new_entries = vec![make_entry(
+            "rename error_metadata2 to error_metadata",
+            "Removes the `2` suffix from the registry function.",
+            ChangeType::Other,
+            false,
+            Some(make_pr(73)),
+        )];
+        let result = rollup
+            .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
+            .unwrap();
+        insta::assert_snapshot!(result, @r#"
+# Changelog
+
+## [1.0.0]
+
+### 🔧 Other Changes
+
+#### rename `error_metadata` to `error_metadata2` in public API ([#53](https://github.com/test-org/test-repo/pull/53)) by Bryn Cooke, GitHub, bryn
+
+#### rename error_metadata2 to error_metadata ([#73](https://github.com/test-org/test-repo/pull/73)) by author
+
+Removes the `2` suffix from the registry function.
+
+
+"#);
     }
 }
