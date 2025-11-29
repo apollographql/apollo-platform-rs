@@ -94,9 +94,9 @@ pub struct PrepareCmd {
     #[arg(long)]
     pub version: Option<String>,
 
-    /// Git ref to create the release from (default: current branch)
-    #[arg(long, value_name = "REF")]
-    pub git_ref: Option<String>,
+    /// Git ref to create the release from (default: main)
+    #[arg(long, value_name = "REF", default_value = "main")]
+    pub git_ref: String,
 
     /// Dry-run mode: create local branch but skip push
     #[arg(long)]
@@ -114,25 +114,15 @@ impl PrepareCmd {
         };
 
         if self.dry_run {
-            println!(
-                "{}",
-                "[dry-run] Local branch will be created, but not pushed".yellow()
-            );
+            println!("{}", "[dry-run] Branch will not be pushed".yellow());
             println!();
         }
 
-        // Check for uncommitted changes
-        if git::has_uncommitted_changes(workspace_root)? {
-            bail!("Working directory has uncommitted changes. Commit or stash them first.");
-        }
+        // Fetch latest from origin to ensure we have up-to-date refs
+        println!("Fetching latest from origin...");
+        git::fetch_origin(workspace_root)?;
 
-        // Checkout specified ref if provided
-        if let Some(ref git_ref) = self.git_ref {
-            println!("Checking out {}...", git_ref.cyan());
-            git::checkout_ref(workspace_root, git_ref)?;
-        }
-
-        // Load workspace and create release plan using the pinned dependency model
+        // Load workspace from current state to determine version info
         let workspace = Workspace::load(workspace_root)?;
         let mut plan = create_release_plan(&workspace, &crate_name)?;
 
@@ -145,9 +135,7 @@ impl PrepareCmd {
 
         // Check if release branch already exists
         let release_branch = plan.branch_name();
-        if git::branch_exists(workspace_root, &release_branch)?
-            || git::remote_branch_exists(workspace_root, &release_branch)?
-        {
+        if git::remote_branch_exists(workspace_root, &release_branch)? {
             bail!("Release branch '{}' already exists.", release_branch);
         }
 
@@ -155,21 +143,21 @@ impl PrepareCmd {
         plan.print();
         println!();
 
-        // Store original branch to return to
-        let original_branch = git::current_branch(workspace_root)?;
-
         // Parse release info for display
         let info = ReleaseBranchInfo::parse(&release_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
 
-        // Create the main release branch from current branch (usually main)
-        println!("{}", "Creating release branch:".bold());
-        println!("  {}", release_branch.cyan());
-        git::create_branch(workspace_root, &release_branch)?;
-        git::push_branch(workspace_root, self.dry_run)?;
+        // Resolve the ref to push - use origin/<ref> for branch names to ensure we push remote state
+        let source_ref = if self.git_ref.starts_with("origin/") || self.git_ref.contains('/') {
+            self.git_ref.clone()
+        } else {
+            format!("origin/{}", self.git_ref)
+        };
 
-        // Return to original branch
-        git::checkout_branch(workspace_root, &original_branch)?;
+        // Push the ref directly to origin as the release branch (no local modifications)
+        println!("{}", "Creating release branch:".bold());
+        println!("  {} (from {})", release_branch.cyan(), source_ref.cyan());
+        git::push_ref_as_branch(workspace_root, &source_ref, &release_branch, self.dry_run)?;
 
         println!();
         println!("{}", "Release branch created!".green().bold());

@@ -230,25 +230,6 @@ pub(crate) fn checkout_branch(workspace_root: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Checkout a git ref (branch, tag, or commit)
-pub(crate) fn checkout_ref(workspace_root: &Path, git_ref: &str) -> Result<()> {
-    let output = Command::new("git")
-        .args(["checkout", git_ref])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        bail!(
-            "Failed to checkout ref '{}': {}",
-            git_ref,
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    Ok(())
-}
-
 /// Check if a branch exists locally
 pub(crate) fn branch_exists(workspace_root: &Path, name: &str) -> Result<bool> {
     let output = Command::new("git")
@@ -336,6 +317,24 @@ pub(crate) fn remote_branch_exists(workspace_root: &Path, name: &str) -> Result<
         .into_diagnostic()?;
 
     Ok(!output.stdout.is_empty())
+}
+
+/// Fetch all refs from origin
+pub(crate) fn fetch_origin(workspace_root: &Path) -> Result<()> {
+    let output = Command::new("git")
+        .args(["fetch", "origin"])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        bail!(
+            "Failed to fetch from origin: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    Ok(())
 }
 
 /// Stage all changes
@@ -509,4 +508,36 @@ pub(crate) fn current_branch(workspace_root: &Path) -> Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Push a ref directly to origin as a new branch (without modifying local state)
+pub(crate) fn push_ref_as_branch(
+    workspace_root: &Path,
+    git_ref: &str,
+    branch_name: &str,
+    dry_run: bool,
+) -> Result<()> {
+    let refspec = format!("{}:refs/heads/{}", git_ref, branch_name);
+
+    if dry_run {
+        println!("  {} git push origin {}", "[dry-run]".yellow(), refspec);
+        return Ok(());
+    }
+
+    let output = Command::new("git")
+        .args(["push", "origin", &refspec])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        bail!(
+            "Failed to push {} as branch '{}': {}",
+            git_ref,
+            branch_name,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    Ok(())
 }
