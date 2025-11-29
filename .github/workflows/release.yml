@@ -172,7 +172,7 @@ jobs:
           gh workflow run pr.yml \
             --ref "${{ steps.create-pr.outputs.head_branch }}" \
             -f pr_number="${{ steps.create-pr.outputs.number }}" \
-            -f check_run_id="$CHECK_RUN_ID"
+            -f pr_checks_checkrun_id="$CHECK_RUN_ID"
 
       - name: Display next steps
         run: |
