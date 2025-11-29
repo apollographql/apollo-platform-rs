@@ -8,8 +8,9 @@ name: Update Release Branches
 on:
   push:
     branches:
-      # Match release/crate-v0.1.0 but NOT -rc.N or -final variants
-      - 'release/*-v[0-9]*.[0-9]*.[0-9]*'
+      - 'release/**'
+      - '!release/**-rc'
+      - '!release/**-final'
 
 env:
   CARGO_TERM_COLOR: always
@@ -48,43 +49,20 @@ jobs:
         run: |
           git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
 
-      - name: Filter out derivative branches
-        id: filter
-        run: |
-          BRANCH="${{ github.ref_name }}"
-          # Skip if this is an RC branch (ends with -rc)
-          if [[ "$BRANCH" == *"-rc" ]]; then
-            echo "skip=true" >> $GITHUB_OUTPUT
-            echo "Skipping: $BRANCH is an RC branch"
-            exit 0
-          fi
-          # Skip if this is a final branch (ends with -final)
-          if [[ "$BRANCH" == *"-final" ]]; then
-            echo "skip=true" >> $GITHUB_OUTPUT
-            echo "Skipping: $BRANCH is a final branch"
-            exit 0
-          fi
-          echo "skip=false" >> $GITHUB_OUTPUT
-          echo "Processing release branch: $BRANCH"
-
       - name: Setup build tools
-        if: steps.filter.outputs.skip != 'true'
         uses: ./.github/actions/setup-build-tools
 
       - name: Configure git
-        if: steps.filter.outputs.skip != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Update derivative branches
-        if: steps.filter.outputs.skip != 'true'
         run: |
           ./target/release/apollo-build-tools release update "${{ github.ref_name }}"
 
       - name: Create or update final PR
         id: pr
-        if: steps.filter.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -132,7 +110,6 @@ jobs:
           echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
 
       - name: Trigger PR validation
-        if: steps.filter.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -8,16 +8,15 @@ name: Release Publish
 on:
   push:
     branches:
-      # Match release/crate-v0.1.0 but NOT -rc or -final variants
-      - 'release/*-v[0-9]*.[0-9]*.[0-9]*'
+      - 'release/**'
+      - '!release/**-rc'
+      - '!release/**-final'
 
 jobs:
   # Check if this push is a merge from a -final branch
   check-merge:
     name: Check if final merge
     runs-on: ubuntu-latest
-    # Skip derivative branches (they have their own CI in release-branch-ci.yml)
-    if: ${{ !endsWith(github.ref_name, '-rc') && !endsWith(github.ref_name, '-final') }}
     outputs:
       is_final_merge: ${{ steps.check.outputs.is_final_merge }}
     steps:
