@@ -44,13 +44,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Setup local dependencies
-        if: startsWith(github.base_ref, 'release/')
-        uses: ./.github/actions/setup-local-deps
-        with:
-          create-tags: 'true'
-          release-branch: ${{ github.base_ref }}
-
       - name: Validate release PR has no unprocessed changesets
         if: startsWith(github.base_ref, 'release/')
         run: ./target/release/apollo-build-tools pr validate release-clean ${{ github.event.pull_request.number }}
