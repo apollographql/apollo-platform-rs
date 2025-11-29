@@ -2,7 +2,7 @@
 
 mod common;
 
-use apollo_errors::error_metadata2;
+use apollo_errors::error_metadata;
 use insta::assert_json_snapshot;
 
 /// Helper to find an error type by name in the catalog
@@ -17,7 +17,7 @@ fn find_error_by_name<'a>(
 
 #[test]
 fn test_simple_error_catalog() {
-    let entries = error_metadata2();
+    let entries = error_metadata();
     let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
     let catalog = serde_json::to_value(&metadata).unwrap();
     let errors = catalog.as_array().unwrap();
@@ -48,7 +48,7 @@ fn test_simple_error_catalog() {
 
 #[test]
 fn test_error_with_fields_catalog() {
-    let entries = error_metadata2();
+    let entries = error_metadata();
     let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
     let catalog = serde_json::to_value(&metadata).unwrap();
     let errors = catalog.as_array().unwrap();
@@ -102,7 +102,7 @@ fn test_error_with_fields_catalog() {
 
 #[test]
 fn test_error_with_redaction_catalog() {
-    let entries = error_metadata2();
+    let entries = error_metadata();
     let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
     let catalog = serde_json::to_value(&metadata).unwrap();
     let errors = catalog.as_array().unwrap();
@@ -285,7 +285,7 @@ fn test_error_with_redaction_catalog() {
 
 #[test]
 fn test_error_with_status_catalog() {
-    let entries = error_metadata2();
+    let entries = error_metadata();
     let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
     let catalog = serde_json::to_value(&metadata).unwrap();
     let errors = catalog.as_array().unwrap();
@@ -330,7 +330,7 @@ fn test_error_with_status_catalog() {
 
 #[test]
 fn test_error_with_help_catalog() {
-    let entries = error_metadata2();
+    let entries = error_metadata();
     let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
     let catalog = serde_json::to_value(&metadata).unwrap();
     let errors = catalog.as_array().unwrap();
@@ -355,7 +355,7 @@ fn test_error_with_help_catalog() {
 
 #[test]
 fn test_prefixed_error_catalog() {
-    let entries = error_metadata2();
+    let entries = error_metadata();
     let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
     let catalog = serde_json::to_value(&metadata).unwrap();
     let errors = catalog.as_array().unwrap();

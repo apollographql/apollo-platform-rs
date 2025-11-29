@@ -87,7 +87,7 @@ pub use metadata::{ErrorMetadata, FieldMetadata, VariantMetadata};
 pub use redaction::RedactionStrategy;
 
 // Registry for error introspection (catalog, documentation generation)
-pub use registry::{error_metadata2, ErrorRegistryEntry};
+pub use registry::{error_metadata, ErrorRegistryEntry};
 
 // === Hidden (internal use only) ===
 #[doc(hidden)]
