@@ -50,10 +50,7 @@ impl UpdateCmd {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
-        println!(
-            "Updating final branch for: {}",
-            info.branch_name.cyan()
-        );
+        println!("Updating final branch for: {}", info.branch_name.cyan());
         println!();
 
         // Store the current branch to return to it later
@@ -79,10 +76,7 @@ impl UpdateCmd {
         }
 
         println!();
-        println!(
-            "{}",
-            "Final branch updated successfully!".green().bold()
-        );
+        println!("{}", "Final branch updated successfully!".green().bold());
 
         Ok(())
     }

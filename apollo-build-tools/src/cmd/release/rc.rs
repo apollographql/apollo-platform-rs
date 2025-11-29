@@ -7,7 +7,9 @@ use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::prepare::ReleaseBranchInfo;
 use crate::core::{cargo, git, interactive};
 use crate::release_plan::create_release_plan;
-use crate::version::{make_rc_version, tag_name, update_cargo_toml_version, update_dependency_versions};
+use crate::version::{
+    make_rc_version, tag_name, update_cargo_toml_version, update_dependency_versions,
+};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -46,10 +48,7 @@ impl RcCmd {
         };
 
         // Normalize branch name - strip -rc suffix if present (we want the base release branch)
-        let base_branch = branch
-            .strip_suffix("-rc")
-            .unwrap_or(&branch)
-            .to_string();
+        let base_branch = branch.strip_suffix("-rc").unwrap_or(&branch).to_string();
 
         let info = ReleaseBranchInfo::parse(&base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
@@ -91,11 +90,7 @@ impl RcCmd {
         let rc_branch = info.rc_branch_name();
         let rc_number = info.next_rc_number(workspace_root)?;
 
-        println!(
-            "Creating RC.{} for: {}",
-            rc_number,
-            info.branch_name.cyan()
-        );
+        println!("Creating RC.{} for: {}", rc_number, info.branch_name.cyan());
         println!("  Crates: {}", crate_list);
         println!();
 
@@ -202,7 +197,9 @@ impl RcCmd {
         println!("Next steps:");
         println!("  1. CI will run tests on the RC branch");
         println!("  2. Test by depending on the RC tags");
-        println!("  3. If fixes needed, cherry-pick onto the release branch and run `release rc` again");
+        println!(
+            "  3. If fixes needed, cherry-pick onto the release branch and run `release rc` again"
+        );
         println!("  4. When ready, merge the final PR to publish the release");
 
         Ok(())
