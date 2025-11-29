@@ -931,7 +931,9 @@ mod tests {
     fn test_format_entry_simple() {
         let rollup = ChangelogRollup::new(Path::new("/tmp"));
         let entry = make_entry("add new feature", "", ChangeType::Feature, false, None);
-        insta::assert_snapshot!(rollup.format_entry(&entry), @"- add new feature");
+        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
+#### add new feature
+");
     }
 
     #[test]
@@ -944,7 +946,9 @@ mod tests {
             false,
             Some(make_pr(123)),
         );
-        insta::assert_snapshot!(rollup.format_entry(&entry), @"- add new feature ([#123])");
+        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
+#### add new feature ([#123](https://github.com/apollographql/apollo-platform-rs/pull/123))
+");
     }
 
     #[test]
@@ -957,11 +961,11 @@ mod tests {
             false,
             None,
         );
-        insta::assert_snapshot!(rollup.format_entry(&entry), @r#"
-        - add connection pooling
+        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
+        #### add connection pooling
 
-          Connections are now pooled and reused.
-        "#);
+        Connections are now pooled and reused.
+        ");
     }
 
     #[test]
@@ -975,11 +979,11 @@ mod tests {
             Some(make_pr(456)),
         );
         insta::assert_snapshot!(rollup.format_entry(&entry), @r"
-        - add connection pooling ([#456])
+        #### add connection pooling ([#456](https://github.com/apollographql/apollo-platform-rs/pull/456))
 
-          Connections are now pooled and reused.
+        Connections are now pooled and reused.
 
-          The pool size defaults to 10.
+        The pool size defaults to 10.
         ");
     }
 
@@ -1000,7 +1004,11 @@ mod tests {
                 cherry_picked_from: Some(123),
             }),
         );
-        insta::assert_snapshot!(rollup.format_entry(&entry), @"- fix critical bug ([#789]) (cherry-picked from #123)");
+        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
+        #### fix critical bug ([#789](https://github.com/apollographql/apollo-platform-rs/pull/789))
+
+        *Cherry-picked from [#123](https://github.com/apollographql/apollo-platform-rs/pull/123)*
+        ");
     }
 
     #[test]
@@ -1018,7 +1026,7 @@ mod tests {
 
         ### ✨ Features
 
-        - add new feature ([#100])
+        #### add new feature ([#100](https://github.com/apollographql/apollo-platform-rs/pull/100))
 
         ");
     }
@@ -1044,18 +1052,20 @@ mod tests {
             ),
         ];
         insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "1.1.0"), @r"
-        ## [1.1.0]
+## [1.1.0]
 
-        ### ✨ Features
+### ✨ Features
 
-        - add feature A ([#101])
-        - add feature C ([#103])
+#### add feature A ([#101](https://github.com/apollographql/apollo-platform-rs/pull/101))
 
-        ### 🐛 Bug Fixes
+#### add feature C ([#103](https://github.com/apollographql/apollo-platform-rs/pull/103))
 
-        - fix bug B ([#102])
 
-        ");
+### 🐛 Bug Fixes
+
+#### fix bug B ([#102](https://github.com/apollographql/apollo-platform-rs/pull/102))
+
+");
     }
 
     #[test]
@@ -1078,19 +1088,20 @@ mod tests {
             ),
         ];
         insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "2.0.0"), @r"
-        ## [2.0.0]
+## [2.0.0]
 
-        ### 💥 Breaking Changes
+### 💥 Breaking Changes
 
-        - rename Config::new to Config::builder ([#200])
+#### rename Config::new to Config::builder ([#200](https://github.com/apollographql/apollo-platform-rs/pull/200))
 
-          Migration: Replace `Config::new()` with `Config::builder().build()`.
+Migration: Replace `Config::new()` with `Config::builder().build()`.
 
-        ### ✨ Features
 
-        - add helper method ([#201])
+### ✨ Features
 
-        ");
+#### add helper method ([#201](https://github.com/apollographql/apollo-platform-rs/pull/201))
+
+");
     }
 
     #[test]
@@ -1123,7 +1134,7 @@ mod tests {
         ### ✨ Features
 
         - existing feature ([#100])
-        - new feature ([#101])
+        #### new feature ([#101](https://github.com/apollographql/apollo-platform-rs/pull/101))
 
 
         ");
@@ -1162,7 +1173,7 @@ mod tests {
 
         ### 🐛 Bug Fixes
 
-        - fix a bug ([#101])
+        #### fix a bug ([#101](https://github.com/apollographql/apollo-platform-rs/pull/101))
 
         ");
     }
@@ -1226,21 +1237,22 @@ mod tests {
             .merge_entries_into_changelog(existing, &new_entries, "1.1.0")
             .unwrap();
         insta::assert_snapshot!(result, @r"
-        # Changelog
+# Changelog
 
-        ## [1.1.0]
+## [1.1.0]
 
-        ### ✨ Features
+### ✨ Features
 
-        - feature in 1.1 ([#200])
-        - new feature ([#201])
+- feature in 1.1 ([#200])
+#### new feature ([#201](https://github.com/apollographql/apollo-platform-rs/pull/201))
 
-        ## [1.0.0]
 
-        ### ✨ Features
+## [1.0.0]
 
-        - feature in 1.0 ([#100])
+### ✨ Features
 
-        ");
+- feature in 1.0 ([#100])
+
+");
     }
 }
