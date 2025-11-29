@@ -6,130 +6,44 @@ on:
       - main
       - 'release/**'
     types: [opened, synchronize, reopened, edited]
-  workflow_dispatch:
-    inputs:
-      pr_number:
-        description: 'PR number to validate'
-        required: true
-        type: string
-      pr_checks_checkrun_id:
-        description: 'PR Checks check run ID (created by caller)'
-        required: false
-        type: string
-      ci_checkrun_id:
-        description: 'CI check run ID (created by caller)'
-        required: false
-        type: string
 
 jobs:
-  # Validation only needs to run once (not per-platform)
   validate:
     name: PR Checks
     runs-on: ubuntu-latest
-    permissions:
-      checks: write
-      contents: read
-      pull-requests: read
-    outputs:
-      pr_number: ${{ steps.pr.outputs.number }}
-      base_ref: ${{ steps.pr.outputs.base_ref }}
-      head_sha: ${{ steps.pr.outputs.head_sha }}
-      check_run_id: ${{ steps.check.outputs.id }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Get PR info
-        id: pr
-        run: |
-          if [ -n "${{ github.event.pull_request.number }}" ]; then
-            echo "number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-            echo "base_ref=${{ github.base_ref }}" >> $GITHUB_OUTPUT
-            echo "head_sha=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
-          else
-            PR_NUMBER="${{ inputs.pr_number }}"
-            PR_INFO=$(gh pr view "$PR_NUMBER" --json baseRefName,headRefOid)
-            BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
-            HEAD_SHA=$(echo "$PR_INFO" | jq -r '.headRefOid')
-            echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
-            echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
-            echo "head_sha=$HEAD_SHA" >> $GITHUB_OUTPUT
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Get check run ID
-        id: check
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          if [ -n "${{ inputs.pr_checks_checkrun_id }}" ]; then
-            echo "Using provided check run ID: ${{ inputs.pr_checks_checkrun_id }}"
-            echo "id=${{ inputs.pr_checks_checkrun_id }}" >> $GITHUB_OUTPUT
-          else
-            echo "Creating check run for SHA: ${{ steps.pr.outputs.head_sha }}"
-            CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
-              -f name="PR Checks" \
-              -f head_sha="${{ steps.pr.outputs.head_sha }}" \
-              -f status="in_progress")
-            echo "Response: $CHECK_RUN"
-            echo "id=$(echo $CHECK_RUN | jq -r '.id')" >> $GITHUB_OUTPUT
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
       - name: Validate PR title
-        run: ./target/release/apollo-build-tools pr validate title ${{ steps.pr.outputs.number }}
+        run: ./target/release/apollo-build-tools pr validate title ${{ github.event.pull_request.number }}
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Validate PR body
-        run: ./target/release/apollo-build-tools pr validate body ${{ steps.pr.outputs.number }}
+        run: ./target/release/apollo-build-tools pr validate body ${{ github.event.pull_request.number }}
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Validate commit messages
-        run: ./target/release/apollo-build-tools validate commits --base origin/${{ steps.pr.outputs.base_ref }}
+        run: ./target/release/apollo-build-tools validate commits --base origin/${{ github.base_ref }}
 
       - name: Validate changesets
-        if: "!startsWith(steps.pr.outputs.base_ref, 'release/')"
-        run: ./target/release/apollo-build-tools pr validate changeset ${{ steps.pr.outputs.number }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Update check run (success)
-        if: github.event_name == 'workflow_dispatch' && success()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="success"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Update check run (failure)
-        if: github.event_name == 'workflow_dispatch' && failure()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="failure"
+        if: "!startsWith(github.base_ref, 'release/')"
+        run: ./target/release/apollo-build-tools pr validate changeset ${{ github.event.pull_request.number }}
         env:
           GH_TOKEN: ${{ github.token }}
 
   ci:
     name: CI
-    # Skip on title/body edits - only run on code changes (always run for workflow_dispatch)
-    if: github.event_name == 'workflow_dispatch' || github.event.action != 'edited'
+    # Skip on title/body edits - only run on code changes
+    if: github.event.action != 'edited'
     runs-on: ${{ matrix.os }}
-    permissions:
-      checks: write
-      contents: read
-      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
@@ -141,70 +55,16 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Get PR info
-        id: pr
-        run: |
-          if [ -n "${{ github.event.pull_request.number }}" ]; then
-            echo "base_ref=${{ github.base_ref }}" >> $GITHUB_OUTPUT
-            echo "head_sha=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
-          else
-            PR_NUMBER="${{ inputs.pr_number }}"
-            PR_INFO=$(gh pr view "$PR_NUMBER" --json baseRefName,headRefOid)
-            BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
-            HEAD_SHA=$(echo "$PR_INFO" | jq -r '.headRefOid')
-            echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
-            echo "head_sha=$HEAD_SHA" >> $GITHUB_OUTPUT
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Get check run ID
-        id: check
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          if [ -n "${{ inputs.ci_checkrun_id }}" ]; then
-            echo "Using provided check run ID: ${{ inputs.ci_checkrun_id }}"
-            echo "id=${{ inputs.ci_checkrun_id }}" >> $GITHUB_OUTPUT
-          else
-            CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
-              -f name="CI (${{ matrix.os }})" \
-              -f head_sha="${{ steps.pr.outputs.head_sha }}" \
-              -f status="in_progress")
-            echo "id=$(echo $CHECK_RUN | jq -r '.id')" >> $GITHUB_OUTPUT
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
       # For PRs targeting release branches, create tags locally and redirect git
       - name: Setup local dependencies
-        if: startsWith(steps.pr.outputs.base_ref, 'release/')
+        if: startsWith(github.base_ref, 'release/')
         uses: ./.github/actions/setup-local-deps
         with:
           create-tags: 'true'
-          release-branch: ${{ steps.pr.outputs.base_ref }}
+          release-branch: ${{ github.base_ref }}
 
       - name: Run CI
         uses: ./.github/actions/ci
-
-      - name: Update check run (success)
-        if: github.event_name == 'workflow_dispatch' && success()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="success"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Update check run (failure)
-        if: github.event_name == 'workflow_dispatch' && failure()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="failure"
-        env:
-          GH_TOKEN: ${{ github.token }}
