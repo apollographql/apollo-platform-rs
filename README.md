@@ -72,6 +72,7 @@ This creates:
 - `my-crate-name/justfile` - imports common recipes
 - `my-crate-name/src/lib.rs` - crate entry point
 - `my-crate-name/book/` - mdbook with shared assets
+  
 
 Then:
 1. Add the crate to the workspace `Cargo.toml`
