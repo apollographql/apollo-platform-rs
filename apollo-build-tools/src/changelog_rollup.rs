@@ -148,7 +148,12 @@ impl ChangelogCollector {
 
     /// Find the PR that added a file by tracing git history
     fn find_pr_for_file(&self, file_path: &Path) -> Result<PrMetadata> {
+        eprintln!("  Finding PR for file: {}", file_path.display());
+
         // Get the commit that added this file
+        let cmd = "git log --follow --diff-filter=A --format=%H -1 --";
+        eprintln!("  Running: {} {}", cmd, file_path.display());
+
         let output = Command::new("git")
             .args([
                 "log",
@@ -163,14 +168,21 @@ impl ChangelogCollector {
             .output()
             .into_diagnostic()?;
 
-        if !output.status.success() {
-            bail!(
-                "Failed to find commit for file: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        eprintln!("  Exit status: {}", output.status);
+        if !stdout.trim().is_empty() {
+            eprintln!("  stdout: {}", stdout.trim());
+        }
+        if !stderr.trim().is_empty() {
+            eprintln!("  stderr: {}", stderr.trim());
         }
 
-        let commit_hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !output.status.success() {
+            bail!("Failed to find commit for file: {}", stderr);
+        }
+
+        let commit_hash = stdout.trim().to_string();
 
         if commit_hash.is_empty() {
             bail!("No commit found that added file: {}", file_path.display());
@@ -181,6 +193,7 @@ impl ChangelogCollector {
 
         // Get PR info from the commit (or original commit if cherry-picked)
         let pr_commit = if is_cherry_pick {
+            eprintln!("  Commit is a cherry-pick, using original commit for PR lookup");
             original_commit.as_ref().unwrap_or(&commit_hash)
         } else {
             &commit_hash
@@ -198,6 +211,12 @@ impl ChangelogCollector {
             None
         };
 
+        eprintln!(
+            "  Found PR #{} for file {}",
+            pr_number,
+            file_path.display()
+        );
+
         Ok(PrMetadata {
             number: pr_number,
             title: pr_title,
@@ -210,7 +229,9 @@ impl ChangelogCollector {
 
     /// Check if a commit is a cherry-pick and find the original commit
     fn check_cherry_pick(&self, commit_hash: &str) -> Result<(bool, Option<String>)> {
-        // Check commit message for cherry-pick notation
+        let cmd = format!("git log -1 --format=%B {}", commit_hash);
+        eprintln!("  Running: {}", cmd);
+
         let output = Command::new("git")
             .args(["log", "-1", "--format=%B", commit_hash])
             .current_dir(&self.workspace_root)
@@ -218,14 +239,17 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let message = String::from_utf8_lossy(&output.stdout);
+        eprintln!("  Exit status: {}", output.status);
 
         // Look for "(cherry picked from commit <hash>)" pattern
         if let Some(line) = message
             .lines()
             .find(|l| l.contains("cherry picked from commit"))
         {
+            eprintln!("  Found cherry-pick marker: {}", line);
             if let Some(captures) = self.cherry_pick_regex.captures(line) {
                 let original_hash = captures.get(1).map(|m| m.as_str().to_string());
+                eprintln!("  Original commit: {:?}", original_hash);
                 return Ok((true, original_hash));
             }
         }
@@ -235,6 +259,9 @@ impl ChangelogCollector {
 
     /// Extract PR number and title from a commit message or GitHub API
     fn extract_pr_from_commit(&self, commit_hash: &str) -> Result<(u32, String)> {
+        let cmd = format!("git log -1 --format=%s {}", commit_hash);
+        eprintln!("  Running: {}", cmd);
+
         let output = Command::new("git")
             .args(["log", "-1", "--format=%s", commit_hash])
             .current_dir(&self.workspace_root)
@@ -242,6 +269,8 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let subject = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        eprintln!("  Exit status: {}", output.status);
+        eprintln!("  Commit subject: {}", subject);
 
         // Try to extract PR number from subject line (e.g., "feat: something (#123)")
         if let Some(captures) = self.pr_number_regex.captures(&subject) {
@@ -287,6 +316,12 @@ impl ChangelogCollector {
 
     /// Find PR for a commit using gh CLI
     fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String)> {
+        let cmd = format!(
+            "gh pr list --search {} --state merged --json number,title --limit 1",
+            commit_hash
+        );
+        eprintln!("  Running: {}", cmd);
+
         let output = Command::new("gh")
             .args([
                 "pr",
@@ -306,12 +341,22 @@ impl ChangelogCollector {
         let output = match output {
             Ok(o) => o,
             Err(e) => {
+                eprintln!("  Failed to execute gh: {}", e);
                 bail!("Failed to execute gh CLI: {} (is gh installed?)", e);
             }
         };
 
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        eprintln!("  Exit status: {}", output.status);
+        if !stdout.trim().is_empty() {
+            eprintln!("  stdout: {}", stdout.trim());
+        }
+        if !stderr.trim().is_empty() {
+            eprintln!("  stderr: {}", stderr.trim());
+        }
+
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
             bail!(
                 "gh pr list failed with status {}: {}",
                 output.status,
@@ -319,11 +364,15 @@ impl ChangelogCollector {
             );
         }
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
         let prs: Vec<serde_json::Value> = match serde_json::from_str(&stdout) {
             Ok(p) => p,
             Err(e) => {
-                bail!("Failed to parse gh output as JSON: {} (output: {})", e, stdout.trim());
+                eprintln!("  JSON parse error: {}", e);
+                bail!(
+                    "Failed to parse gh output as JSON: {} (output: {})",
+                    e,
+                    stdout.trim()
+                );
             }
         };
 
@@ -332,6 +381,7 @@ impl ChangelogCollector {
                 .as_u64()
                 .ok_or_else(|| miette::miette!("PR JSON missing 'number' field: {}", pr))?;
             let title = pr["title"].as_str().unwrap_or("").to_string();
+            eprintln!("  Found PR #{}: {}", number, title);
             return Ok((number as u32, title));
         }
 
@@ -343,6 +393,9 @@ impl ChangelogCollector {
 
     /// Get all authors who contributed to a commit
     fn get_commit_authors(&self, commit_hash: &str) -> Result<Vec<String>> {
+        let cmd = format!("git log -1 --format=%an%n%cn {}", commit_hash);
+        eprintln!("  Running: {}", cmd);
+
         let output = Command::new("git")
             .args(["log", "-1", "--format=%an%n%cn", commit_hash])
             .current_dir(&self.workspace_root)
@@ -350,6 +403,9 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let stdout = String::from_utf8_lossy(&output.stdout);
+        eprintln!("  Exit status: {}", output.status);
+        eprintln!("  Authors from commit: {}", stdout.trim().replace('\n', ", "));
+
         let mut authors: Vec<String> = stdout
             .lines()
             .filter(|l| !l.is_empty())
@@ -359,6 +415,9 @@ impl ChangelogCollector {
         authors.dedup();
 
         // Also check for Co-authored-by
+        let cmd = format!("git log -1 --format=%b {}", commit_hash);
+        eprintln!("  Running: {}", cmd);
+
         let output = Command::new("git")
             .args(["log", "-1", "--format=%b", commit_hash])
             .current_dir(&self.workspace_root)
@@ -370,16 +429,21 @@ impl ChangelogCollector {
             if let Some(name) = captures.get(1) {
                 let author = name.as_str().trim().to_string();
                 if !authors.contains(&author) {
+                    eprintln!("  Found co-author: {}", author);
                     authors.push(author);
                 }
             }
         }
 
+        eprintln!("  Final authors: {:?}", authors);
         Ok(authors)
     }
 
     /// Get when a file was added to git
     fn get_file_added_date(&self, file_path: &Path) -> Result<DateTime<Utc>> {
+        let cmd = "git log --follow --diff-filter=A --format=%aI -1 --";
+        eprintln!("  Running: {} {}", cmd, file_path.display());
+
         let output = Command::new("git")
             .args([
                 "log",
@@ -395,6 +459,8 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let date_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        eprintln!("  Exit status: {}", output.status);
+        eprintln!("  Date: {}", if date_str.is_empty() { "(empty, using now)" } else { &date_str });
 
         if date_str.is_empty() {
             return Ok(Utc::now());
