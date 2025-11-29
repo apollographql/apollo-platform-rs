@@ -15,87 +15,10 @@ on:
         type: string
 
 jobs:
-  # Setup job creates check runs immediately so they appear on the PR
-  setup:
-    name: Setup
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
-    permissions:
-      checks: write
-      pull-requests: read
-    outputs:
-      pr_number: ${{ steps.pr.outputs.number }}
-      base_ref: ${{ steps.pr.outputs.base_ref }}
-      head_sha: ${{ steps.pr.outputs.head_sha }}
-      pr_checks_id: ${{ steps.checks.outputs.pr_checks_id }}
-      ci_ubuntu_id: ${{ steps.checks.outputs.ci_ubuntu_id }}
-      ci_macos_id: ${{ steps.checks.outputs.ci_macos_id }}
-    steps:
-      - name: Get PR info
-        id: pr
-        run: |
-          PR_NUMBER="${{ inputs.pr_number }}"
-          PR_INFO=$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json baseRefName,headRefOid)
-          BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
-          HEAD_SHA=$(echo "$PR_INFO" | jq -r '.headRefOid')
-          echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
-          echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
-          echo "head_sha=$HEAD_SHA" >> $GITHUB_OUTPUT
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Create or reuse check runs
-        id: checks
-        run: |
-          HEAD_SHA="${{ steps.pr.outputs.head_sha }}"
-
-          # Helper function to get or create a check run
-          get_or_create_check() {
-            local name="$1"
-            local sha="$2"
-
-            # Look for existing check run with this name
-            EXISTING=$(gh api "repos/${{ github.repository }}/commits/${sha}/check-runs" \
-              --jq ".check_runs[] | select(.name == \"${name}\") | .id" 2>/dev/null | head -1)
-
-            if [ -n "$EXISTING" ]; then
-              echo "Reusing existing check run: $name (ID: $EXISTING)" >&2
-              # Update it to in_progress
-              gh api "repos/${{ github.repository }}/check-runs/${EXISTING}" \
-                -X PATCH \
-                -f status="in_progress" >/dev/null
-              echo "$EXISTING"
-            else
-              echo "Creating new check run: $name" >&2
-              gh api repos/${{ github.repository }}/check-runs \
-                -f name="$name" \
-                -f head_sha="$sha" \
-                -f status="in_progress" \
-                --jq '.id'
-            fi
-          }
-
-          # Get or create each check run
-          PR_CHECK_ID=$(get_or_create_check "PR Checks" "$HEAD_SHA")
-          echo "pr_checks_id=$PR_CHECK_ID" >> $GITHUB_OUTPUT
-
-          CI_UBUNTU_ID=$(get_or_create_check "CI (ubuntu-latest)" "$HEAD_SHA")
-          echo "ci_ubuntu_id=$CI_UBUNTU_ID" >> $GITHUB_OUTPUT
-
-          CI_MACOS_ID=$(get_or_create_check "CI (macos-latest)" "$HEAD_SHA")
-          echo "ci_macos_id=$CI_MACOS_ID" >> $GITHUB_OUTPUT
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  # Validation only needs to run once (not per-platform)
   validate:
     name: PR Checks
     runs-on: ubuntu-latest
-    needs: [setup]
-    # Always run for pull_request, or after setup for workflow_dispatch
-    if: always() && (github.event_name == 'pull_request' || needs.setup.result == 'success')
     permissions:
-      checks: write
       contents: read
       pull-requests: read
     steps:
@@ -111,8 +34,10 @@ jobs:
             echo "number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
             echo "base_ref=${{ github.base_ref }}" >> $GITHUB_OUTPUT
           else
-            echo "number=${{ needs.setup.outputs.pr_number }}" >> $GITHUB_OUTPUT
-            echo "base_ref=${{ needs.setup.outputs.base_ref }}" >> $GITHUB_OUTPUT
+            PR_INFO=$(gh pr view "${{ inputs.pr_number }}" --repo "${{ github.repository }}" --json baseRefName)
+            BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
+            echo "number=${{ inputs.pr_number }}" >> $GITHUB_OUTPUT
+            echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
           fi
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,34 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Update check run (success)
-        if: github.event_name == 'workflow_dispatch' && success()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ needs.setup.outputs.pr_checks_id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="success"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Update check run (failure)
-        if: github.event_name == 'workflow_dispatch' && failure()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ needs.setup.outputs.pr_checks_id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="failure"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
   ci:
     name: CI
-    needs: [setup]
-    # Skip on title/body edits - only run on code changes (always run for workflow_dispatch)
-    if: always() && (github.event_name == 'workflow_dispatch' && needs.setup.result == 'success') || (github.event_name == 'pull_request' && github.event.action != 'edited')
+    # Skip on title/body edits - only run on code changes
+    if: github.event_name == 'workflow_dispatch' || github.event.action != 'edited'
     runs-on: ${{ matrix.os }}
     permissions:
-      checks: write
       contents: read
       pull-requests: read
     strategy:
@@ -186,20 +89,12 @@ jobs:
           if [ -n "${{ github.event.pull_request.number }}" ]; then
             echo "base_ref=${{ github.base_ref }}" >> $GITHUB_OUTPUT
           else
-            echo "base_ref=${{ needs.setup.outputs.base_ref }}" >> $GITHUB_OUTPUT
+            PR_INFO=$(gh pr view "${{ inputs.pr_number }}" --repo "${{ github.repository }}" --json baseRefName)
+            BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
+            echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
           fi
         env:
           GH_TOKEN: ${{ github.token }}
-
-      - name: Get check run ID
-        id: check
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          if [ "${{ matrix.os }}" == "ubuntu-latest" ]; then
-            echo "id=${{ needs.setup.outputs.ci_ubuntu_id }}" >> $GITHUB_OUTPUT
-          else
-            echo "id=${{ needs.setup.outputs.ci_macos_id }}" >> $GITHUB_OUTPUT
-          fi
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
@@ -214,23 +109,3 @@ jobs:
 
       - name: Run CI
         uses: ./.github/actions/ci
-
-      - name: Update check run (success)
-        if: github.event_name == 'workflow_dispatch' && success()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="success"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Update check run (failure)
-        if: github.event_name == 'workflow_dispatch' && failure()
-        run: |
-          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
-            -X PATCH \
-            -f status="completed" \
-            -f conclusion="failure"
-        env:
-          GH_TOKEN: ${{ github.token }}

@@ -31,6 +31,7 @@ jobs:
 
     permissions:
       actions: write  # Trigger workflows
+      checks: write  # Create check suites
       contents: write  # Push commits, tags, branches
       pull-requests: write  # Create PRs
 
@@ -109,6 +110,18 @@ jobs:
             echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
           fi
           echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
+
+      - name: Create check suite for PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Get the head SHA of the final branch
+          HEAD_SHA=$(git rev-parse "origin/${{ steps.pr.outputs.head_branch }}")
+
+          # Create a check suite for the PR's head commit
+          # This ensures the workflow run will be associated with the PR
+          gh api "repos/${{ github.repository }}/check-suites" \
+            -f head_sha="$HEAD_SHA" || true
 
       - name: Trigger PR validation
         env:

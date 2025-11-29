@@ -86,6 +86,7 @@ jobs:
     if: needs.plan.outputs.has_releases == 'true' && inputs.dry_run == false
     permissions:
       actions: write  # Trigger workflows
+      checks: write  # Create check suites
       contents: write
       pull-requests: write
     steps:
@@ -161,6 +162,17 @@ jobs:
           PR_NUMBER=$(echo "$PR_URL" | grep -oE '[0-9]+$')
           echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
           echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
+
+      - name: Create check suite for PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Get the head SHA of the final branch
+          HEAD_SHA=$(git rev-parse "origin/${{ steps.create-pr.outputs.head_branch }}")
+
+          # Create a check suite for the PR's head commit
+          gh api "repos/${{ github.repository }}/check-suites" \
+            -f head_sha="$HEAD_SHA" || true
 
       - name: Trigger PR validation
         env:
