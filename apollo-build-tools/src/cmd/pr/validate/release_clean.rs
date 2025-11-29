@@ -37,8 +37,10 @@ impl ReleaseCleanCmd {
         }
 
         // Parse the base branch to get release info
+        // base_ref() returns "origin/branch-name", so strip the prefix
         let base_ref = pr_info.base_ref();
-        let Some(info) = ReleaseBranchInfo::parse(&base_ref) else {
+        let branch_name = base_ref.strip_prefix("origin/").unwrap_or(&base_ref);
+        let Some(info) = ReleaseBranchInfo::parse(branch_name) else {
             println!("  ✓ Base branch is not a release branch, skipping validation");
             return Ok(());
         };
