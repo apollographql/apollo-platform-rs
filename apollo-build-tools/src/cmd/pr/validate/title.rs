@@ -72,6 +72,11 @@ impl TitleCmd {
         parsed: &conventional::ConventionalCommit,
         pr_info: &github::PrInfo,
     ) -> Result<()> {
+        // Skip validation for automated commit types that don't need scope
+        if matches!(parsed.commit_type.as_str(), "release" | "merge") {
+            return Ok(());
+        }
+
         let base_ref = pr_info.base_ref();
 
         // Determine which crate to check:

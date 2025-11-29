@@ -173,10 +173,7 @@ impl UpdateCmd {
         }
 
         // Commit and force push (RC branch is ephemeral and reset each time)
-        let rc_msg = format!(
-            "chore(release): {} v{}-rc.{}",
-            crate_list, info.version, rc_number
-        );
+        let rc_msg = format!("release: {} v{}-rc.{}", crate_list, info.version, rc_number);
         git::add_all(workspace_root)?;
         git::commit(workspace_root, &rc_msg)?;
         git::force_push_branch(workspace_root, self.dry_run)?;
@@ -255,7 +252,7 @@ impl UpdateCmd {
             }
 
             // Commit and push
-            let final_msg = format!("chore(release): {} v{}", crate_list, info.version);
+            let final_msg = format!("release: {} v{}", crate_list, info.version);
             git::add_all(workspace_root)?;
             git::commit(workspace_root, &final_msg)?;
             git::push_branch(workspace_root, self.dry_run)?;

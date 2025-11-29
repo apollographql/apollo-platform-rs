@@ -18,7 +18,7 @@ const REQUIRED_SECTIONS: &[(&str, &str)] = &[
 
 /// Check if a PR title indicates a release PR (exempt from body validation)
 fn is_release_pr(title: &str) -> bool {
-    title.starts_with("chore(release):")
+    title.starts_with("release:")
 }
 
 /// Help text for PR body format
@@ -161,13 +161,13 @@ mod tests {
     #[test]
     fn test_is_release_pr() {
         // Release PR titles should be detected
-        assert!(is_release_pr("chore(release): apollo-errors v0.0.0"));
-        assert!(is_release_pr("chore(release): apollo-cache v1.2.3"));
+        assert!(is_release_pr("release: apollo-errors v0.0.0"));
+        assert!(is_release_pr("release: apollo-cache v1.2.3"));
 
         // Non-release PR titles should not be detected
         assert!(!is_release_pr("feat: add new feature"));
         assert!(!is_release_pr("fix: resolve bug"));
         assert!(!is_release_pr("chore: update dependencies"));
-        assert!(!is_release_pr("release: v1.0.0")); // wrong format
+        assert!(!is_release_pr("chore(release): old format"));
     }
 }

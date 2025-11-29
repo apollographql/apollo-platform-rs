@@ -17,6 +17,8 @@ Types:
   test     - Adding or updating tests
   chore    - Build/tooling changes
   ci       - CI/CD changes
+  release  - Release-related commits (automated)
+  merge    - Merge commits (automated)
 
 Breaking changes:
   Add `!` after the type (before `:`) to indicate a breaking change.
@@ -42,7 +44,7 @@ impl ConventionalCommit {
     /// Parse a title into conventional commit parts
     pub fn parse(title: &str) -> Option<Self> {
         let re =
-            Regex::new(r"^(feat|fix|perf|docs|refactor|test|chore|ci)(?:\(([^)]+)\))?(!)?: (.+)$")
+            Regex::new(r"^(feat|fix|perf|docs|refactor|test|chore|ci|release|merge)(?:\(([^)]+)\))?(!)?: (.+)$")
                 .unwrap();
 
         re.captures(title).map(|caps| ConventionalCommit {
@@ -117,5 +119,46 @@ mod tests {
         assert!(ConventionalCommit::parse("invalid commit message").is_none());
         assert!(ConventionalCommit::parse("Added new feature").is_none());
         assert!(ConventionalCommit::parse("FEAT: uppercase type").is_none());
+    }
+
+    #[test]
+    fn test_parse_release_with_scope() {
+        let cc = ConventionalCommit::parse("release(apollo-errors): v0.1.0").unwrap();
+        assert_eq!(cc.commit_type, "release");
+        assert_eq!(cc.scope, Some("apollo-errors".to_string()));
+        assert_eq!(cc.description, "v0.1.0");
+    }
+
+    #[test]
+    fn test_parse_release_without_scope() {
+        let cc = ConventionalCommit::parse("release: apollo-errors v0.1.0").unwrap();
+        assert_eq!(cc.commit_type, "release");
+        assert_eq!(cc.scope, None);
+        assert_eq!(cc.description, "apollo-errors v0.1.0");
+    }
+
+    #[test]
+    fn test_parse_merge_without_scope() {
+        let cc = ConventionalCommit::parse(
+            "merge: release/apollo-errors-v0.1.0-final into release/apollo-errors-v0.1.0",
+        )
+        .unwrap();
+        assert_eq!(cc.commit_type, "merge");
+        assert_eq!(cc.scope, None);
+    }
+
+    /// Verify that release and merge types are recognized as valid for scope-optional validation
+    #[test]
+    fn test_automated_types_no_scope_required() {
+        // These types should parse successfully without scope
+        for title in ["release: v0.1.0", "merge: branch-a into branch-b"] {
+            let cc = ConventionalCommit::parse(title).expect(title);
+            assert!(
+                matches!(cc.commit_type.as_str(), "release" | "merge"),
+                "Expected release or merge type for: {}",
+                title
+            );
+            assert_eq!(cc.scope, None, "Expected no scope for: {}", title);
+        }
     }
 }

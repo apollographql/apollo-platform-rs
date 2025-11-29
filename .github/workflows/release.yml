@@ -144,7 +144,7 @@ jobs:
           PR_URL=$(gh pr create \
             --base "$BRANCH" \
             --head "$FINAL_BRANCH" \
-            --title "chore(release): $CRATE v$VERSION" \
+            --title "release: $CRATE v$VERSION" \
             --body "## Summary
           Final release for $CRATE v$VERSION
 
