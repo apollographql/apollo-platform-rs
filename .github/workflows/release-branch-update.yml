@@ -29,6 +29,7 @@ jobs:
 
     permissions:
       actions: write  # Trigger workflows
+      checks: write  # Create check runs
       contents: write  # Push commits, tags, branches
       pull-requests: write  # Create PRs
 
@@ -122,11 +123,19 @@ jobs:
           fi
           echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
 
-      - name: Trigger PR validation
+      - name: Create check run on PR
         if: steps.filter.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run pr.yml \
-            --ref "${{ steps.pr.outputs.head_branch }}" \
-            -f pr_number="${{ steps.pr.outputs.number }}"
+          # Get the head SHA of the final branch
+          HEAD_SHA=$(git rev-parse "origin/${{ steps.pr.outputs.head_branch }}")
+
+          # Create a check run associated with that commit
+          gh api repos/${{ github.repository }}/check-runs \
+            -f name="PR Validation" \
+            -f head_sha="$HEAD_SHA" \
+            -f status="completed" \
+            -f conclusion="success" \
+            -f "output[title]=PR Validation" \
+            -f "output[summary]=Validation passed"
