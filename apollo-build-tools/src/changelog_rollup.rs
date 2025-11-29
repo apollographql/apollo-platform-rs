@@ -150,6 +150,29 @@ impl ChangelogCollector {
     fn find_pr_for_file(&self, file_path: &Path) -> Result<PrMetadata> {
         eprintln!("  Finding PR for file: {}", file_path.display());
 
+        // Debug: Show full git log for this file
+        eprintln!("  Debug: Full git log for file:");
+        let debug_output = Command::new("git")
+            .args(["log", "--oneline", "--follow", "--"])
+            .arg(file_path)
+            .current_dir(&self.workspace_root)
+            .output();
+        if let Ok(output) = debug_output {
+            for line in String::from_utf8_lossy(&output.stdout).lines().take(10) {
+                eprintln!("    {}", line);
+            }
+        }
+
+        // Debug: Check if shallow clone
+        let shallow_output = Command::new("git")
+            .args(["rev-parse", "--is-shallow-repository"])
+            .current_dir(&self.workspace_root)
+            .output();
+        if let Ok(output) = shallow_output {
+            let is_shallow = String::from_utf8_lossy(&output.stdout).trim() == "true";
+            eprintln!("  Is shallow repository: {}", is_shallow);
+        }
+
         // Get the commit that added this file
         let cmd = "git log --follow --diff-filter=A --format=%H -1 --";
         eprintln!("  Running: {} {}", cmd, file_path.display());
@@ -184,27 +207,68 @@ impl ChangelogCollector {
 
         let commit_hash = stdout.trim().to_string();
 
+        // Verify the commit actually contains this file (sanity check)
+        if !commit_hash.is_empty() {
+            let verify = Command::new("git")
+                .args(["show", "--name-only", "--format=", &commit_hash])
+                .current_dir(&self.workspace_root)
+                .output();
+            if let Ok(output) = verify {
+                let files = String::from_utf8_lossy(&output.stdout);
+                let file_name = file_path.file_name().and_then(|f| f.to_str()).unwrap_or("");
+                if !files.lines().any(|l| l.contains(file_name)) {
+                    eprintln!(
+                        "  ERROR: Commit {} does not contain file {}!",
+                        &commit_hash[..8.min(commit_hash.len())],
+                        file_name
+                    );
+                    eprintln!("  Files in commit: {}", files.trim().replace('\n', ", "));
+
+                    // Try without --diff-filter=A as fallback
+                    eprintln!("  Trying fallback: git log --follow --format=%H -1 --");
+                    let fallback = Command::new("git")
+                        .args(["log", "--follow", "--format=%H", "-1", "--"])
+                        .arg(file_path)
+                        .current_dir(&self.workspace_root)
+                        .output()
+                        .into_diagnostic()?;
+                    let fallback_hash = String::from_utf8_lossy(&fallback.stdout).trim().to_string();
+                    if !fallback_hash.is_empty() {
+                        eprintln!("  Fallback found commit: {}", fallback_hash);
+                        // Use the fallback hash instead
+                        return self.build_pr_metadata(&fallback_hash, file_path);
+                    }
+                }
+            }
+        }
+
         if commit_hash.is_empty() {
             bail!("No commit found that added file: {}", file_path.display());
         }
 
+        self.build_pr_metadata(&commit_hash, file_path)
+    }
+
+    /// Build PR metadata from a commit hash
+    fn build_pr_metadata(&self, commit_hash: &str, file_path: &Path) -> Result<PrMetadata> {
         // Check if this commit is a cherry-pick
-        let (is_cherry_pick, original_commit) = self.check_cherry_pick(&commit_hash)?;
+        let (is_cherry_pick, original_commit) = self.check_cherry_pick(commit_hash)?;
 
         // Get PR info from the commit (or original commit if cherry-picked)
+        let commit_hash_owned = commit_hash.to_string();
         let pr_commit = if is_cherry_pick {
             eprintln!("  Commit is a cherry-pick, using original commit for PR lookup");
-            original_commit.as_ref().unwrap_or(&commit_hash)
+            original_commit.as_ref().unwrap_or(&commit_hash_owned)
         } else {
-            &commit_hash
+            &commit_hash_owned
         };
 
         let (pr_number, pr_title) = self.extract_pr_from_commit(pr_commit)?;
-        let authors = self.get_commit_authors(&commit_hash)?;
+        let authors = self.get_commit_authors(commit_hash)?;
 
         let cherry_picked_from = if is_cherry_pick {
             // Try to get PR from original commit
-            self.extract_pr_from_commit(original_commit.as_ref().unwrap_or(&commit_hash))
+            self.extract_pr_from_commit(original_commit.as_ref().unwrap_or(&commit_hash_owned))
                 .ok()
                 .map(|(num, _)| num)
         } else {
@@ -221,7 +285,7 @@ impl ChangelogCollector {
             number: pr_number,
             title: pr_title,
             authors,
-            commit_hash,
+            commit_hash: commit_hash_owned,
             is_cherry_pick,
             cherry_picked_from,
         })
