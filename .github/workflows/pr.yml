@@ -95,14 +95,6 @@ jobs:
       - name: Validate commit messages
         run: ./target/release/apollo-build-tools validate commits --base origin/${{ steps.pr.outputs.base_ref }}
 
-      # For PRs targeting release branches, create tags locally and redirect git
-      - name: Setup local dependencies
-        if: startsWith(steps.pr.outputs.base_ref, 'release/')
-        uses: ./.github/actions/setup-local-deps
-        with:
-          create-tags: 'true'
-          release-branch: ${{ steps.pr.outputs.base_ref }}
-
       - name: Validate changesets
         run: ./target/release/apollo-build-tools pr validate changeset ${{ steps.pr.outputs.number }}
         env:
