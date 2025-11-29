@@ -85,7 +85,6 @@ jobs:
     if: needs.plan.outputs.has_releases == 'true' && inputs.dry_run == false
     permissions:
       actions: write  # Trigger workflows
-      checks: write  # Create check runs
       contents: write
       pull-requests: write
     steps:
@@ -162,26 +161,13 @@ jobs:
           echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
           echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
 
-      - name: Create check run and trigger PR validation
+      - name: Trigger PR validation
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Get the head SHA of the final branch
-          HEAD_SHA=$(git rev-parse "origin/${{ steps.create-pr.outputs.head_branch }}")
-
-          # Create check run immediately so it shows on PR
-          CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
-            -f name="PR Checks" \
-            -f head_sha="$HEAD_SHA" \
-            -f status="in_progress")
-          CHECK_RUN_ID=$(echo "$CHECK_RUN" | jq -r '.id')
-          echo "Created check run: $CHECK_RUN_ID"
-
-          # Trigger PR validation workflow, passing the check run ID
           gh workflow run pr.yml \
             --ref "${{ steps.create-pr.outputs.head_branch }}" \
-            -f pr_number="${{ steps.create-pr.outputs.number }}" \
-            -f pr_checks_checkrun_id="$CHECK_RUN_ID"
+            -f pr_number="${{ steps.create-pr.outputs.number }}"
 
       - name: Display next steps
         run: |
