@@ -134,7 +134,7 @@ pub struct ErrorRegistryEntry {
 ///
 /// Each error type adds an entry to this slice at compile time via linkme.
 ///
-/// Note: This is an internal implementation detail. Users should use [`error_metadata2()`]
+/// Note: This is an internal implementation detail. Users should use [`error_metadata()`]
 /// instead, which provides the same data in a more stable API.
 #[doc(hidden)]
 #[linkme::distributed_slice]
@@ -197,13 +197,13 @@ pub(crate) fn http_status(error: &(dyn StdError + 'static)) -> Option<u16> {
 /// # Example
 ///
 /// ```ignore
-/// use apollo_errors_core::get_all_errors;
+/// use apollo_errors_core::error_metadata;
 ///
-/// for entry in get_all_errors() {
+/// for entry in error_metadata() {
 ///     println!("Type: {}", entry.type_name);
 ///     println!("Metadata: {:?}", entry.metadata);
 /// }
 /// ```
-pub fn error_metadata2() -> &'static [ErrorRegistryEntry] {
+pub fn error_metadata() -> &'static [ErrorRegistryEntry] {
     &ERROR_REGISTRY
 }
