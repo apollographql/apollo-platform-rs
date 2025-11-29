@@ -1,4 +1,5 @@
 name: Release Publish
+run-name: "Publish ${{ github.ref_name }}"
 
 # Auto-publish when final branch is merged to release branch
 # Flow:

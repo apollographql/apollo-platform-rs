@@ -1,4 +1,5 @@
 name: Update Release Branches
+run-name: "Update ${{ github.ref_name }} → RC & Final"
 
 # This workflow automatically updates RC and final branches when someone
 # pushes to a release branch. It's a key part of the CI-driven release workflow.
