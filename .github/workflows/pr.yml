@@ -12,8 +12,12 @@ on:
         description: 'PR number to validate'
         required: true
         type: string
-      check_run_id:
-        description: 'Check run ID to update (created by caller)'
+      pr_checks_checkrun_id:
+        description: 'PR Checks check run ID (created by caller)'
+        required: false
+        type: string
+      ci_checkrun_id:
+        description: 'CI check run ID (created by caller)'
         required: false
         type: string
 
@@ -60,9 +64,9 @@ jobs:
         id: check
         if: github.event_name == 'workflow_dispatch'
         run: |
-          if [ -n "${{ inputs.check_run_id }}" ]; then
-            echo "Using provided check run ID: ${{ inputs.check_run_id }}"
-            echo "id=${{ inputs.check_run_id }}" >> $GITHUB_OUTPUT
+          if [ -n "${{ inputs.pr_checks_checkrun_id }}" ]; then
+            echo "Using provided check run ID: ${{ inputs.pr_checks_checkrun_id }}"
+            echo "id=${{ inputs.pr_checks_checkrun_id }}" >> $GITHUB_OUTPUT
           else
             echo "Creating check run for SHA: ${{ steps.pr.outputs.head_sha }}"
             CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
@@ -126,10 +130,13 @@ jobs:
 
   ci:
     name: CI
-    needs: validate
     # Skip on title/body edits - only run on code changes (always run for workflow_dispatch)
-    if: github.event.action != 'edited'
+    if: github.event_name == 'workflow_dispatch' || github.event.action != 'edited'
     runs-on: ${{ matrix.os }}
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
@@ -141,16 +148,70 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Get PR info
+        id: pr
+        run: |
+          if [ -n "${{ github.event.pull_request.number }}" ]; then
+            echo "base_ref=${{ github.base_ref }}" >> $GITHUB_OUTPUT
+            echo "head_sha=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
+          else
+            PR_NUMBER="${{ inputs.pr_number }}"
+            PR_INFO=$(gh pr view "$PR_NUMBER" --json baseRefName,headRefOid)
+            BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
+            HEAD_SHA=$(echo "$PR_INFO" | jq -r '.headRefOid')
+            echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
+            echo "head_sha=$HEAD_SHA" >> $GITHUB_OUTPUT
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Get check run ID
+        id: check
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -n "${{ inputs.ci_checkrun_id }}" ]; then
+            echo "Using provided check run ID: ${{ inputs.ci_checkrun_id }}"
+            echo "id=${{ inputs.ci_checkrun_id }}" >> $GITHUB_OUTPUT
+          else
+            CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
+              -f name="CI (${{ matrix.os }})" \
+              -f head_sha="${{ steps.pr.outputs.head_sha }}" \
+              -f status="in_progress")
+            echo "id=$(echo $CHECK_RUN | jq -r '.id')" >> $GITHUB_OUTPUT
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
       # For PRs targeting release branches, create tags locally and redirect git
       - name: Setup local dependencies
-        if: startsWith(needs.validate.outputs.base_ref, 'release/')
+        if: startsWith(steps.pr.outputs.base_ref, 'release/')
         uses: ./.github/actions/setup-local-deps
         with:
           create-tags: 'true'
-          release-branch: ${{ needs.validate.outputs.base_ref }}
+          release-branch: ${{ steps.pr.outputs.base_ref }}
 
       - name: Run CI
         uses: ./.github/actions/ci
+
+      - name: Update check run (success)
+        if: github.event_name == 'workflow_dispatch' && success()
+        run: |
+          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
+            -X PATCH \
+            -f status="completed" \
+            -f conclusion="success"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Update check run (failure)
+        if: github.event_name == 'workflow_dispatch' && failure()
+        run: |
+          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
+            -X PATCH \
+            -f status="completed" \
+            -f conclusion="failure"
+        env:
+          GH_TOKEN: ${{ github.token }}
