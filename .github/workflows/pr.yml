@@ -68,10 +68,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-
-      - name: Setup build tools
-        uses: ./.github/actions/setup-build-tools
-
       # For PRs targeting release branches, create tags locally and redirect git
       - name: Setup local dependencies
         if: startsWith(github.base_ref, 'release/')
@@ -79,6 +75,7 @@ jobs:
         with:
           create-tags: 'true'
           release-branch: ${{ github.base_ref }}
-
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
       - name: Run CI
         uses: ./.github/actions/ci
