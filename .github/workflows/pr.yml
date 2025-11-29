@@ -34,7 +34,7 @@ jobs:
         id: pr
         run: |
           PR_NUMBER="${{ inputs.pr_number }}"
-          PR_INFO=$(gh pr view "$PR_NUMBER" --json baseRefName,headRefOid)
+          PR_INFO=$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json baseRefName,headRefOid)
           BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
           HEAD_SHA=$(echo "$PR_INFO" | jq -r '.headRefOid')
           echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
