@@ -9,7 +9,7 @@ mod update;
 
 pub use abort::AbortCmd;
 pub use plan_cmd::PlanCmd;
-pub use prepare::PrepareCmd;
+pub use prepare::{PrepareCmd, ReleaseBranchInfo};
 pub use publish::PublishCmd;
 pub use rc::RcCmd;
 pub use update::UpdateCmd;
