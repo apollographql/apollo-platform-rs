@@ -32,18 +32,25 @@ runs:
         key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
         restore-keys: |
           ${{ runner.os }}-cargo-
-
-    - name: Build apollo-build-tools from main
-      shell: bash
-      run: |
-        # Always build from main branch to ensure consistent tooling
-        # We need to checkout the workspace files too, otherwise cargo tries
-        # to resolve git+tag dependencies from the release branch
-        CURRENT_REF=$(git rev-parse HEAD)
-        git fetch origin main
-        git checkout origin/main -- Cargo.toml Cargo.lock apollo-build-tools/
-        cargo build -p apollo-build-tools --release
-        git checkout "$CURRENT_REF" -- Cargo.toml Cargo.lock apollo-build-tools/ 2>/dev/null || true
     - name: Install components
       shell: bash
       run: rustup component add rustfmt clippy
+    - name: Build apollo-build-tools from main
+      shell: bash
+      run: |
+        # Clone just what we need into a separate directory to avoid contaminating the workspace
+        BUILD_TOOLS_DIR=$(mktemp -d)
+        git clone --depth 1 --branch main --filter=blob:none --sparse \
+          https://github.com/${{ github.repository }}.git "$BUILD_TOOLS_DIR"
+        cd "$BUILD_TOOLS_DIR"
+        git sparse-checkout set apollo-build-tools Cargo.toml Cargo.lock
+
+        cargo build -p apollo-build-tools --release
+
+        # Copy the binary back to the main workspace
+        mkdir -p "$GITHUB_WORKSPACE/target/release"
+        cp target/release/apollo-build-tools "$GITHUB_WORKSPACE/target/release/"
+
+        # Cleanup
+        rm -rf "$BUILD_TOOLS_DIR"
+
