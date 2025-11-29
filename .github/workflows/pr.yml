@@ -18,9 +18,15 @@ jobs:
   validate:
     name: PR Checks
     runs-on: ubuntu-latest
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: read
     outputs:
       pr_number: ${{ steps.pr.outputs.number }}
       base_ref: ${{ steps.pr.outputs.base_ref }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      check_run_id: ${{ steps.check.outputs.id }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,24 +39,42 @@ jobs:
           if [ -n "${{ github.event.pull_request.number }}" ]; then
             echo "number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
             echo "base_ref=${{ github.base_ref }}" >> $GITHUB_OUTPUT
+            echo "head_sha=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
           else
             PR_NUMBER="${{ inputs.pr_number }}"
-            BASE_REF=$(gh pr view "$PR_NUMBER" --json baseRefName -q '.baseRefName')
+            PR_INFO=$(gh pr view "$PR_NUMBER" --json baseRefName,headRefOid)
+            BASE_REF=$(echo "$PR_INFO" | jq -r '.baseRefName')
+            HEAD_SHA=$(echo "$PR_INFO" | jq -r '.headRefOid')
             echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
             echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
+            echo "head_sha=$HEAD_SHA" >> $GITHUB_OUTPUT
           fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Create check run
+        id: check
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
+            -f name="PR Checks" \
+            -f head_sha="${{ steps.pr.outputs.head_sha }}" \
+            -f status="in_progress")
+          echo "id=$(echo $CHECK_RUN | jq -r '.id')" >> $GITHUB_OUTPUT
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
+
       # For PRs targeting release branches, create tags locally and redirect git
       - name: Setup local dependencies
-        if: startsWith(needs.validate.outputs.base_ref, 'release/')
+        if: startsWith(steps.pr.outputs.base_ref, 'release/')
         uses: ./.github/actions/setup-local-deps
         with:
           create-tags: 'true'
-          release-branch: ${{ needs.validate.outputs.base_ref }}
+          release-branch: ${{ steps.pr.outputs.base_ref }}
+
       - name: Validate PR title
         run: ./target/release/apollo-build-tools pr validate title ${{ steps.pr.outputs.number }}
         env:
@@ -66,6 +90,26 @@ jobs:
 
       - name: Validate changesets
         run: ./target/release/apollo-build-tools pr validate changeset ${{ steps.pr.outputs.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Update check run (success)
+        if: github.event_name == 'workflow_dispatch' && success()
+        run: |
+          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
+            -X PATCH \
+            -f status="completed" \
+            -f conclusion="success"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Update check run (failure)
+        if: github.event_name == 'workflow_dispatch' && failure()
+        run: |
+          gh api repos/${{ github.repository }}/check-runs/${{ steps.check.outputs.id }} \
+            -X PATCH \
+            -f status="completed" \
+            -f conclusion="failure"
         env:
           GH_TOKEN: ${{ github.token }}
 
