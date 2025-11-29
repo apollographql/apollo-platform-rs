@@ -59,8 +59,6 @@ pub(crate) struct ChangelogCollector {
     cherry_pick_regex: Regex,
     /// Precompiled regex for PR number extraction
     pr_number_regex: Regex,
-    /// Precompiled regex for co-author extraction
-    co_author_regex: Regex,
 }
 
 impl ChangelogCollector {
@@ -70,8 +68,6 @@ impl ChangelogCollector {
             cherry_pick_regex: Regex::new(r"cherry picked from commit ([a-f0-9]+)")
                 .expect("Invalid cherry-pick regex"),
             pr_number_regex: Regex::new(r"\(#(\d+)\)").expect("Invalid PR number regex"),
-            co_author_regex: Regex::new(r"Co-authored-by:\s*([^<]+)")
-                .expect("Invalid co-author regex"),
         }
     }
 
@@ -192,22 +188,22 @@ impl ChangelogCollector {
             &commit_hash_owned
         };
 
-        // Try to extract PR info, but fall back to commit-only metadata if not found
-        let (pr_number, pr_title) = match self.extract_pr_from_commit(pr_commit) {
-            Ok((num, title)) => (Some(num), title),
+        // Try to extract PR info (including authors), fall back to commit-only metadata
+        let (pr_number, pr_title, authors) = match self.extract_pr_from_commit(pr_commit) {
+            Ok((num, title, authors)) => (Some(num), title, authors),
             Err(_) => {
-                // Fall back to commit subject as title
+                // Fall back to commit subject as title and git author
                 let title = self.get_commit_subject(commit_hash)?;
-                (None, title)
+                let authors = self.get_commit_author(commit_hash)?;
+                (None, title, authors)
             }
         };
-        let authors = self.get_commit_authors(commit_hash)?;
 
         let cherry_picked_from = if is_cherry_pick {
             // Try to get PR from original commit
             self.extract_pr_from_commit(original_commit.as_ref().unwrap_or(&commit_hash_owned))
                 .ok()
-                .map(|(num, _)| num)
+                .map(|(num, _, _)| num)
         } else {
             None
         };
@@ -257,8 +253,9 @@ impl ChangelogCollector {
         Ok((false, None))
     }
 
-    /// Extract PR number and title from a commit message or GitHub API
-    fn extract_pr_from_commit(&self, commit_hash: &str) -> Result<(u32, String)> {
+    /// Extract PR number, title, and authors from a commit message or GitHub API
+    /// Returns (pr_number, title, authors)
+    fn extract_pr_from_commit(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
         let output = Command::new("git")
             .args(["log", "-1", "--format=%s", commit_hash])
             .current_dir(&self.workspace_root)
@@ -282,12 +279,15 @@ impl ChangelogCollector {
                 .replace(&subject, "")
                 .trim()
                 .to_string();
-            return Ok((pr_number, title));
+
+            // Get authors from GitHub PR
+            let authors = self.get_pr_authors(pr_number).unwrap_or_default();
+            return Ok((pr_number, title, authors));
         }
 
-        // Try using gh CLI to find PR for this commit
-        if let Ok((pr_number, pr_title)) = self.find_pr_via_gh(commit_hash) {
-            return Ok((pr_number, pr_title));
+        // Try using gh CLI to find PR for this commit (returns authors too)
+        if let Ok((pr_number, pr_title, authors)) = self.find_pr_via_gh(commit_hash) {
+            return Ok((pr_number, pr_title, authors));
         }
 
         // If no PR number found, bail
@@ -298,8 +298,8 @@ impl ChangelogCollector {
         );
     }
 
-    /// Find PR for a commit using gh CLI
-    fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String)> {
+    /// Find PR for a commit using gh CLI, returns (number, title, authors)
+    fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
         let output = Command::new("gh")
             .args([
                 "pr",
@@ -309,7 +309,7 @@ impl ChangelogCollector {
                 "--state",
                 "merged",
                 "--json",
-                "number,title",
+                "number,title,author",
                 "--limit",
                 "1",
             ])
@@ -333,7 +333,13 @@ impl ChangelogCollector {
                 .as_u64()
                 .ok_or_else(|| miette::miette!("PR JSON missing 'number' field"))?;
             let title = pr["title"].as_str().unwrap_or("").to_string();
-            return Ok((number as u32, title));
+            let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
+            let authors = if author.is_empty() {
+                vec![]
+            } else {
+                vec![format!("@{}", author)]
+            };
+            return Ok((number as u32, title, authors));
         }
 
         bail!(
@@ -342,41 +348,50 @@ impl ChangelogCollector {
         );
     }
 
-    /// Get all authors who contributed to a commit
-    fn get_commit_authors(&self, commit_hash: &str) -> Result<Vec<String>> {
-        let output = Command::new("git")
-            .args(["log", "-1", "--format=%an%n%cn", commit_hash])
+    /// Get PR author from GitHub by PR number
+    fn get_pr_authors(&self, pr_number: u32) -> Result<Vec<String>> {
+        let output = Command::new("gh")
+            .args([
+                "pr",
+                "view",
+                &pr_number.to_string(),
+                "--json",
+                "author",
+            ])
             .current_dir(&self.workspace_root)
             .output()
-            .into_diagnostic()?;
+            .map_err(|e| miette::miette!("Failed to execute gh CLI: {}", e))?;
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let mut authors: Vec<String> = stdout
-            .lines()
-            .filter(|l| !l.is_empty())
-            .map(String::from)
-            .collect();
-
-        authors.dedup();
-
-        // Also check for Co-authored-by
-        let output = Command::new("git")
-            .args(["log", "-1", "--format=%b", commit_hash])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        let body = String::from_utf8_lossy(&output.stdout);
-        for captures in self.co_author_regex.captures_iter(&body) {
-            if let Some(name) = captures.get(1) {
-                let author = name.as_str().trim().to_string();
-                if !authors.contains(&author) {
-                    authors.push(author);
-                }
-            }
+        if !output.status.success() {
+            // Fall back to empty if we can't get PR info
+            return Ok(vec![]);
         }
 
-        Ok(authors)
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let pr: serde_json::Value = serde_json::from_str(&stdout).into_diagnostic()?;
+
+        let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
+        if author.is_empty() {
+            Ok(vec![])
+        } else {
+            Ok(vec![format!("@{}", author)])
+        }
+    }
+
+    /// Get author from git commit (fallback when PR info not available)
+    fn get_commit_author(&self, commit_hash: &str) -> Result<Vec<String>> {
+        let output = Command::new("git")
+            .args(["log", "-1", "--format=%an", commit_hash])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let author = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if author.is_empty() || author == "GitHub" {
+            Ok(vec![])
+        } else {
+            Ok(vec![author])
+        }
     }
 
     /// Get when a file was added to git
@@ -1043,9 +1058,10 @@ mod tests {
         // Commit 2dcc5a50658b469d113a83d7357857516f5b660e is from PR #53
         let result = collector.find_pr_via_gh("2dcc5a50658b469d113a83d7357857516f5b660e");
         assert!(result.is_ok(), "find_pr_via_gh failed: {:?}", result.err());
-        let (pr_number, pr_title) = result.unwrap();
+        let (pr_number, pr_title, authors) = result.unwrap();
         assert_eq!(pr_number, 53);
         assert_eq!(pr_title, "chore(apollo-errors): simple");
+        assert_eq!(authors, vec!["@BrynCooke"]);
     }
 
     #[test]
@@ -1088,7 +1104,7 @@ mod tests {
         PrMetadata {
             number: Some(number),
             title: format!("PR #{}", number),
-            authors: vec!["author".to_string()],
+            authors: vec!["@author".to_string()],
             commit_hash: "abc1234".to_string(),
             is_cherry_pick: false,
             cherry_picked_from: None,
@@ -1099,7 +1115,7 @@ mod tests {
         PrMetadata {
             number: None,
             title: "commit subject".to_string(),
-            authors: vec!["author".to_string()],
+            authors: vec!["@author".to_string()],
             commit_hash: "abc1234def5678".to_string(),
             is_cherry_pick: false,
             cherry_picked_from: None,
@@ -1129,9 +1145,7 @@ mod tests {
             false,
             Some(make_pr(123)),
         );
-        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
-#### add new feature ([#123](https://github.com/test-org/test-repo/pull/123)) by author
-");
+        insta::assert_snapshot!(rollup.format_entry(&entry), @"#### add new feature ([#123](https://github.com/test-org/test-repo/pull/123)) by @author");
     }
 
     #[test]
@@ -1144,9 +1158,7 @@ mod tests {
             false,
             Some(make_commit_only_metadata()),
         );
-        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
-#### add new feature ([abc1234](https://github.com/test-org/test-repo/commit/abc1234def5678)) by author
-");
+        insta::assert_snapshot!(rollup.format_entry(&entry), @"#### add new feature ([abc1234](https://github.com/test-org/test-repo/commit/abc1234def5678)) by @author");
     }
 
     #[test]
@@ -1176,13 +1188,13 @@ mod tests {
             false,
             Some(make_pr(456)),
         );
-        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
-#### add connection pooling ([#456](https://github.com/test-org/test-repo/pull/456)) by author
+        insta::assert_snapshot!(rollup.format_entry(&entry), @r###"
+        #### add connection pooling ([#456](https://github.com/test-org/test-repo/pull/456)) by @author
 
-Connections are now pooled and reused.
+        Connections are now pooled and reused.
 
-The pool size defaults to 10.
-");
+        The pool size defaults to 10.
+        "###);
     }
 
     #[test]
@@ -1219,14 +1231,13 @@ The pool size defaults to 10.
             false,
             Some(make_pr(100)),
         )];
-        insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "1.0.0"), @r"
-## [1.0.0]
+        insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "1.0.0"), @r###"
+        ## [1.0.0]
 
-### ✨ Features
+        ### ✨ Features
 
-#### add new feature ([#100](https://github.com/test-org/test-repo/pull/100)) by author
-
-");
+        #### add new feature ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+        "###);
     }
 
     #[test]
@@ -1249,21 +1260,20 @@ The pool size defaults to 10.
                 Some(make_pr(103)),
             ),
         ];
-        insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "1.1.0"), @r"
-## [1.1.0]
+        insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "1.1.0"), @r###"
+        ## [1.1.0]
 
-### ✨ Features
+        ### ✨ Features
 
-#### add feature A ([#101](https://github.com/test-org/test-repo/pull/101)) by author
+        #### add feature A ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
 
-#### add feature C ([#103](https://github.com/test-org/test-repo/pull/103)) by author
+        #### add feature C ([#103](https://github.com/test-org/test-repo/pull/103)) by @author
 
 
-### 🐛 Bug Fixes
+        ### 🐛 Bug Fixes
 
-#### fix bug B ([#102](https://github.com/test-org/test-repo/pull/102)) by author
-
-");
+        #### fix bug B ([#102](https://github.com/test-org/test-repo/pull/102)) by @author
+        "###);
     }
 
     #[test]
@@ -1285,21 +1295,20 @@ The pool size defaults to 10.
                 Some(make_pr(201)),
             ),
         ];
-        insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "2.0.0"), @r"
-## [2.0.0]
+        insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "2.0.0"), @r###"
+        ## [2.0.0]
 
-### 💥 Breaking Changes
+        ### 💥 Breaking Changes
 
-#### rename Config::new to Config::builder ([#200](https://github.com/test-org/test-repo/pull/200)) by author
+        #### rename Config::new to Config::builder ([#200](https://github.com/test-org/test-repo/pull/200)) by @author
 
-Migration: Replace `Config::new()` with `Config::builder().build()`.
+        Migration: Replace `Config::new()` with `Config::builder().build()`.
 
 
-### ✨ Features
+        ### ✨ Features
 
-#### add helper method ([#201](https://github.com/test-org/test-repo/pull/201)) by author
-
-");
+        #### add helper method ([#201](https://github.com/test-org/test-repo/pull/201)) by @author
+        "###);
     }
 
     #[test]
@@ -1324,18 +1333,16 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
         let result = rollup
             .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
             .unwrap();
-        insta::assert_snapshot!(result, @r"
-# Changelog
+        insta::assert_snapshot!(result, @r###"
+        # Changelog
 
-## [1.0.0]
+        ## [1.0.0]
 
-### ✨ Features
+        ### ✨ Features
 
-- existing feature ([#100])
-#### new feature ([#101](https://github.com/test-org/test-repo/pull/101)) by author
-
-
-");
+        - existing feature ([#100])
+        #### new feature ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+        "###);
     }
 
     #[test]
@@ -1360,20 +1367,19 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
         let result = rollup
             .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
             .unwrap();
-        insta::assert_snapshot!(result, @r"
-# Changelog
+        insta::assert_snapshot!(result, @r###"
+        # Changelog
 
-## [1.0.0]
+        ## [1.0.0]
 
-### ✨ Features
+        ### ✨ Features
 
-- existing feature ([#100])
+        - existing feature ([#100])
 
-### 🐛 Bug Fixes
+        ### 🐛 Bug Fixes
 
-#### fix a bug ([#101](https://github.com/test-org/test-repo/pull/101)) by author
-
-");
+        #### fix a bug ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+        "###);
     }
 
     #[test]
@@ -1434,24 +1440,23 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
         let result = rollup
             .merge_entries_into_changelog(existing, &new_entries, "1.1.0")
             .unwrap();
-        insta::assert_snapshot!(result, @r"
-# Changelog
+        insta::assert_snapshot!(result, @r###"
+        # Changelog
 
-## [1.1.0]
+        ## [1.1.0]
 
-### ✨ Features
+        ### ✨ Features
 
-- feature in 1.1 ([#200])
-#### new feature ([#201](https://github.com/test-org/test-repo/pull/201)) by author
+        - feature in 1.1 ([#200])
+        #### new feature ([#201](https://github.com/test-org/test-repo/pull/201)) by @author
 
 
-## [1.0.0]
+        ## [1.0.0]
 
-### ✨ Features
+        ### ✨ Features
 
-- feature in 1.0 ([#100])
-
-");
+        - feature in 1.0 ([#100])
+        "###);
     }
 
     #[test]
@@ -1503,20 +1508,18 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
         let result = rollup
             .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
             .unwrap();
-        insta::assert_snapshot!(result, @r#"
-# Changelog
+        insta::assert_snapshot!(result, @r###"
+        # Changelog
 
-## [1.0.0]
+        ## [1.0.0]
 
-### 🔧 Other Changes
+        ### 🔧 Other Changes
 
-#### rename `error_metadata` to `error_metadata2` in public API ([#53](https://github.com/test-org/test-repo/pull/53)) by Bryn Cooke, GitHub, bryn
+        #### rename `error_metadata` to `error_metadata2` in public API ([#53](https://github.com/test-org/test-repo/pull/53)) by Bryn Cooke, GitHub, bryn
 
-#### rename error_metadata2 to error_metadata ([#73](https://github.com/test-org/test-repo/pull/73)) by author
+        #### rename error_metadata2 to error_metadata ([#73](https://github.com/test-org/test-repo/pull/73)) by @author
 
-Removes the `2` suffix from the registry function.
-
-
-"#);
+        Removes the `2` suffix from the registry function.
+        "###);
     }
 }
