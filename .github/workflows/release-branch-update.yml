@@ -28,6 +28,7 @@ jobs:
     if: github.actor != 'github-actions[bot]'
 
     permissions:
+      actions: write  # Trigger workflows
       contents: write  # Push commits, tags, branches
       pull-requests: write  # Create PRs
 
@@ -73,6 +74,7 @@ jobs:
           ./target/release/apollo-build-tools release update "${{ github.ref_name }}"
 
       - name: Create or update final PR
+        id: pr
         if: steps.filter.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -90,6 +92,7 @@ jobs:
 
           if [ -n "$EXISTING_PR" ]; then
             echo "PR #$EXISTING_PR already exists for $FINAL_BRANCH → $BRANCH"
+            echo "number=$EXISTING_PR" >> $GITHUB_OUTPUT
           else
             echo "Creating PR: $FINAL_BRANCH → $BRANCH"
 
@@ -109,9 +112,21 @@ jobs:
           EOF
           )
 
-            gh pr create \
+            PR_URL=$(gh pr create \
               --base "$BRANCH" \
               --head "$FINAL_BRANCH" \
               --title "chore(release): $CRATE v$VERSION" \
-              --body "$PR_BODY"
+              --body "$PR_BODY")
+            PR_NUMBER=$(echo "$PR_URL" | grep -oE '[0-9]+$')
+            echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
           fi
+          echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
+
+      - name: Trigger PR validation
+        if: steps.filter.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run pr.yml \
+            --ref "${{ steps.pr.outputs.head_branch }}" \
+            -f pr_number="${{ steps.pr.outputs.number }}"

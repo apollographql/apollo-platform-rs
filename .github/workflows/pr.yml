@@ -6,43 +6,68 @@ on:
       - main
       - 'release/**'
     types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number to validate'
+        required: true
+        type: string
 
 jobs:
   # Validation only needs to run once (not per-platform)
   validate:
     name: PR Checks
     runs-on: ubuntu-latest
+    outputs:
+      pr_number: ${{ steps.pr.outputs.number }}
+      base_ref: ${{ steps.pr.outputs.base_ref }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: Get PR info
+        id: pr
+        run: |
+          if [ -n "${{ github.event.pull_request.number }}" ]; then
+            echo "number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
+            echo "base_ref=${{ github.base_ref }}" >> $GITHUB_OUTPUT
+          else
+            PR_NUMBER="${{ inputs.pr_number }}"
+            BASE_REF=$(gh pr view "$PR_NUMBER" --json baseRefName -q '.baseRefName')
+            echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
+            echo "base_ref=$BASE_REF" >> $GITHUB_OUTPUT
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
       - name: Validate PR title
-        run: ./target/release/apollo-build-tools pr validate title ${{ github.event.pull_request.number }}
+        run: ./target/release/apollo-build-tools pr validate title ${{ steps.pr.outputs.number }}
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Validate PR body
-        run: ./target/release/apollo-build-tools pr validate body ${{ github.event.pull_request.number }}
+        run: ./target/release/apollo-build-tools pr validate body ${{ steps.pr.outputs.number }}
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Validate commit messages
-        run: ./target/release/apollo-build-tools validate commits --base origin/${{ github.base_ref }}
+        run: ./target/release/apollo-build-tools validate commits --base origin/${{ steps.pr.outputs.base_ref }}
 
       - name: Validate changesets
-        run: ./target/release/apollo-build-tools pr validate changeset ${{ github.event.pull_request.number }}
+        run: ./target/release/apollo-build-tools pr validate changeset ${{ steps.pr.outputs.number }}
         env:
           GH_TOKEN: ${{ github.token }}
 
   ci:
     name: CI
-    # Skip on title/body edits - only run on code changes
-    if: github.event.action != 'edited'
+    needs: validate
+    # Skip on title/body edits - only run on code changes (always run for workflow_dispatch)
+    if: github.event_name == 'workflow_dispatch' || github.event.action != 'edited'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -60,11 +85,11 @@ jobs:
 
       # For PRs targeting release branches, create tags locally and redirect git
       - name: Setup local dependencies
-        if: startsWith(github.base_ref, 'release/')
+        if: startsWith(needs.validate.outputs.base_ref, 'release/')
         uses: ./.github/actions/setup-local-deps
         with:
           create-tags: 'true'
-          release-branch: ${{ github.base_ref }}
+          release-branch: ${{ needs.validate.outputs.base_ref }}
 
       - name: Run CI
         uses: ./.github/actions/ci

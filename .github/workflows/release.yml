@@ -84,6 +84,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.has_releases == 'true' && inputs.dry_run == false
     permissions:
+      actions: write  # Trigger workflows
       contents: write
       pull-requests: write
     steps:
@@ -120,6 +121,7 @@ jobs:
           ./target/release/apollo-build-tools release update "${{ steps.branch.outputs.name }}"
 
       - name: Create final PR
+        id: create-pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -129,7 +131,7 @@ jobs:
           VERSION=$(echo "$BRANCH" | sed 's|.*-v||')
 
           echo "Creating PR: $FINAL_BRANCH → $BRANCH"
-          gh pr create \
+          PR_URL=$(gh pr create \
             --base "$BRANCH" \
             --head "$FINAL_BRANCH" \
             --title "chore(release): $CRATE v$VERSION" \
@@ -144,7 +146,19 @@ jobs:
           - Create git tags for all crates
           - Create GitHub releases with changelogs
           - Publish to crates.io (if configured)
-          - Open a reconciliation PR to main"
+          - Open a reconciliation PR to main")
+
+          PR_NUMBER=$(echo "$PR_URL" | grep -oE '[0-9]+$')
+          echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
+          echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
+
+      - name: Trigger PR validation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run pr.yml \
+            --ref "${{ steps.create-pr.outputs.head_branch }}" \
+            -f pr_number="${{ steps.create-pr.outputs.number }}"
 
       - name: Display next steps
         run: |
