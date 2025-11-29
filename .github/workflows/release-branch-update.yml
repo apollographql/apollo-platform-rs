@@ -1,7 +1,7 @@
 name: Update Release Branches
-run-name: "Update ${{ github.ref_name }} → RC & Final"
+run-name: "Update ${{ github.ref_name }} → Final"
 
-# This workflow automatically updates RC and final branches when someone
+# This workflow automatically updates the final branch when someone
 # pushes to a release branch. It's a key part of the CI-driven release workflow.
 #
 # See: apollo-build-tools/book/src/github-actions.md for detailed documentation
@@ -21,11 +21,11 @@ env:
   RUSTUP_MAX_RETRIES: 10
 
 jobs:
-  update-derivative-branches:
-    name: Update Derivative Branches
+  update-final-branch:
+    name: Update Final Branch
     runs-on: ubuntu-latest
     # CRITICAL: Skip if this push was from CI itself to avoid infinite loops.
-    # When CI updates derivative branches, it pushes commits which would
+    # When CI updates the final branch, it pushes commits which would
     # trigger this workflow again without this check.
     if: github.actor != 'github-actions[bot]'
 
@@ -58,7 +58,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Update derivative branches
+      - name: Update final branch
         run: |
           ./target/release/apollo-build-tools release update "${{ github.ref_name }}"
 
@@ -81,6 +81,7 @@ jobs:
           if [ -n "$EXISTING_PR" ]; then
             echo "PR #$EXISTING_PR already exists for $FINAL_BRANCH → $BRANCH"
             echo "number=$EXISTING_PR" >> $GITHUB_OUTPUT
+            echo "created=false" >> $GITHUB_OUTPUT
           else
             echo "Creating PR: $FINAL_BRANCH → $BRANCH"
 
@@ -107,5 +108,14 @@ jobs:
               --body "$PR_BODY")
             PR_NUMBER=$(echo "$PR_URL" | grep -oE '[0-9]+$')
             echo "number=$PR_NUMBER" >> $GITHUB_OUTPUT
+            echo "created=true" >> $GITHUB_OUTPUT
           fi
           echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
+
+      - name: Trigger CI on new PR
+        if: steps.pr.outputs.created == 'true'
+        run: |
+          # Push an empty commit to trigger CI on the new PR
+          git checkout "${{ steps.pr.outputs.head_branch }}"
+          git commit --allow-empty -m "chore: trigger CI"
+          git push

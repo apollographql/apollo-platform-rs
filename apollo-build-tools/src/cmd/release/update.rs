@@ -1,18 +1,14 @@
-//! Update RC and final branches from release branch state
+//! Update final branch from release branch state
 //!
 //! This command is primarily used by CI. When someone pushes to a release branch,
-//! CI calls this command to:
-//! 1. Reset the RC branch with the next RC version
-//! 2. Merge the release branch into the final branch (preserving changelog curation)
+//! CI calls this command to merge the release branch into the final branch
+//! (preserving changelog curation).
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::prepare::ReleaseBranchInfo;
 use crate::core::{cargo, config::ReleaseConfig, git};
 use crate::release_plan::create_release_plan;
-use crate::version::{
-    convert_path_to_release_deps, make_rc_version, update_cargo_toml_version,
-    update_dependency_versions,
-};
+use crate::version::{convert_path_to_release_deps, update_cargo_toml_version};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -21,12 +17,11 @@ use semver::Version;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Update RC and final branches from current release branch state
+/// Update final branch from current release branch state
 ///
 /// This command is primarily used by CI. When someone pushes to a release branch,
-/// CI calls this command to:
-/// 1. Reset the RC branch with the next RC version (ephemeral, recreated each time)
-/// 2. Merge the release branch into the final branch (preserving changelog curation)
+/// CI calls this command to merge the release branch into the final branch
+/// (preserving changelog curation).
 #[derive(Args)]
 pub struct UpdateCmd {
     /// Release branch name (e.g., release/apollo-errors-v0.2.0)
@@ -56,7 +51,7 @@ impl UpdateCmd {
         }
 
         println!(
-            "Updating derivative branches for: {}",
+            "Updating final branch for: {}",
             info.branch_name.cyan()
         );
         println!();
@@ -73,13 +68,7 @@ impl UpdateCmd {
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
-        // 1. Update RC branch (ephemeral - reset from scratch)
-        self.update_rc_branch(workspace_root, &info, &workspace, &plan, &crate_list)?;
-
-        // Return to release branch
-        git::checkout_branch(workspace_root, &info.branch_name)?;
-
-        // 2. Update final branch (merge to preserve changelog curation)
+        // Update final branch (merge to preserve changelog curation)
         self.update_final_branch(workspace_root, &info, &workspace, &plan, &crate_list)?;
 
         // Return to original branch
@@ -92,93 +81,8 @@ impl UpdateCmd {
         println!();
         println!(
             "{}",
-            "Derivative branches updated successfully!".green().bold()
+            "Final branch updated successfully!".green().bold()
         );
-
-        Ok(())
-    }
-
-    /// Update the RC branch by resetting it from scratch
-    fn update_rc_branch(
-        &self,
-        workspace_root: &Path,
-        info: &ReleaseBranchInfo,
-        workspace: &Workspace,
-        plan: &crate::release_plan::ReleasePlan,
-        crate_list: &str,
-    ) -> Result<()> {
-        println!("{}", "Updating RC branch (reset):".bold());
-
-        let rc_branch = info.rc_branch_name();
-
-        // Delete the existing RC branch if it exists
-        if git::branch_exists(workspace_root, &rc_branch)? {
-            println!("  Deleting existing RC branch: {}", rc_branch.dimmed());
-            if !self.dry_run {
-                // Delete local and remote
-                git::delete_branch(workspace_root, &rc_branch)?;
-                git::delete_remote_branch(workspace_root, &rc_branch, self.dry_run)?;
-            }
-        }
-
-        // Determine next RC number from tags
-        let rc_number = info.next_rc_number(workspace_root)?;
-
-        println!("  Creating: {} (rc.{})", rc_branch.cyan(), rc_number);
-
-        if self.dry_run {
-            println!(
-                "  {} Would bump versions to -rc.{}",
-                "[dry-run]".yellow(),
-                rc_number
-            );
-            return Ok(());
-        }
-
-        // Create new RC branch from release branch
-        git::create_branch(workspace_root, &rc_branch)?;
-
-        // Build version map for all releasing crates (needed for dependency updates)
-        let version_map: HashMap<String, Version> = plan
-            .releases
-            .iter()
-            .map(|r| (r.name.clone(), make_rc_version(&r.new_version, rc_number)))
-            .collect();
-
-        // Update versions to -rc.N
-        let rollup = ChangelogRollup::new(workspace_root);
-        for release in &plan.releases {
-            let rc_version = make_rc_version(&release.new_version, rc_number);
-            let crate_info = workspace.get_crate(&release.name).unwrap();
-            let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-            update_cargo_toml_version(&cargo_toml, &rc_version)?;
-
-            // Update internal dependency versions to match RC versions
-            update_dependency_versions(&cargo_toml, &version_map)?;
-
-            // Roll up changelog
-            let crate_path = workspace_root.join(&crate_info.path);
-            rollup.rollup(&crate_path, &rc_version.to_string(), false)?;
-        }
-
-        // Update Cargo.lock only if releasing a binary crate
-        let has_binary = plan.releases.iter().any(|r| {
-            workspace
-                .get_crate(&r.name)
-                .map(|c| c.is_binary)
-                .unwrap_or(false)
-        });
-        if has_binary {
-            cargo::update_lockfile(workspace_root)?;
-        }
-
-        // Commit and force push (RC branch is ephemeral and reset each time)
-        let rc_msg = format!("release: {} v{}-rc.{}", crate_list, info.version, rc_number);
-        git::add_all(workspace_root)?;
-        git::commit(workspace_root, &rc_msg)?;
-        git::force_push_branch(workspace_root, self.dry_run)?;
-
-        println!("  {} RC branch updated", "✓".green());
 
         Ok(())
     }

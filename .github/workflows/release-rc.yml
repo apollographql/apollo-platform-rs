@@ -1,0 +1,97 @@
+name: Release RC
+run-name: "RC for ${{ inputs.branch }}"
+
+# Manually triggered to create an RC release
+# This creates/recreates the RC branch, updates versions, runs CI, and tags
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Release branch (e.g., release/apollo-errors-v0.1.0)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Preview mode (no actual changes)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: short
+  RUSTUP_MAX_RETRIES: 10
+
+jobs:
+  create-rc:
+    name: Create RC
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      rc_branch: ${{ steps.rc.outputs.branch }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup SSH deploy key
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_KEY }}
+
+      - name: Configure git for SSH
+        run: |
+          git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Create RC release
+        id: rc
+        run: |
+          BRANCH="${{ inputs.branch }}"
+
+          # Strip -rc suffix if present
+          BASE_BRANCH="${BRANCH%-rc}"
+          RC_BRANCH="${BASE_BRANCH}-rc"
+
+          echo "branch=$RC_BRANCH" >> $GITHUB_OUTPUT
+
+          if [ "${{ inputs.dry_run }}" == "true" ]; then
+            ./target/release/apollo-build-tools release rc "$BASE_BRANCH" --dry-run
+          else
+            ./target/release/apollo-build-tools release rc "$BASE_BRANCH"
+          fi
+
+  ci:
+    name: CI
+    needs: create-rc
+    if: inputs.dry_run == false
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout RC branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.create-rc.outputs.rc_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Run CI
+        uses: ./.github/actions/ci
