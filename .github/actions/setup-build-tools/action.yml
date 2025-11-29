@@ -22,6 +22,47 @@ runs:
         [net]
         git-fetch-with-cli = true
         EOF
+    - name: Get build-tools cache key
+      id: build-tools-hash
+      shell: bash
+      run: |
+        # Fetch main to get the hash of build-tools source
+        git fetch origin main --depth=1
+        HASH=$(git ls-tree origin/main apollo-build-tools Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)
+        echo "hash=$HASH" >> $GITHUB_OUTPUT
+
+    - name: Restore apollo-build-tools binary
+      id: build-tools-cache
+      uses: actions/cache@v4
+      with:
+        path: /opt/apollo-build-tools/apollo-build-tools
+        key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
+
+    - name: Build apollo-build-tools from main
+      if: steps.build-tools-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # Build in a separate worktree to avoid contaminating the main workspace
+        BUILD_TOOLS_DIR=$(mktemp -d)
+        git worktree add "$BUILD_TOOLS_DIR" origin/main --detach
+
+        cd "$BUILD_TOOLS_DIR"
+        cargo build -p apollo-build-tools --release
+
+        # Install binary to a fixed location outside the workspace
+        sudo mkdir -p /opt/apollo-build-tools
+        sudo cp target/release/apollo-build-tools /opt/apollo-build-tools/
+
+        # Cleanup
+        cd "$GITHUB_WORKSPACE"
+        git worktree remove "$BUILD_TOOLS_DIR" --force
+
+    - name: Link apollo-build-tools to workspace
+      shell: bash
+      run: |
+        mkdir -p target/release
+        ln -sf /opt/apollo-build-tools/apollo-build-tools target/release/apollo-build-tools
+
     - name: Restore cargo cache
       uses: actions/cache@v4
       with:
@@ -32,26 +73,8 @@ runs:
         key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
         restore-keys: |
           ${{ runner.os }}-cargo-
+
     - name: Install components
       shell: bash
       run: rustup component add rustfmt clippy
-    - name: Build apollo-build-tools from main
-      shell: bash
-      run: |
-        # Build in a separate worktree to avoid contaminating the main workspace
-        BUILD_TOOLS_DIR=$(mktemp -d)
-
-        git fetch origin main --depth=1
-        git worktree add "$BUILD_TOOLS_DIR" origin/main --detach
-
-        cd "$BUILD_TOOLS_DIR"
-        cargo build -p apollo-build-tools --release
-
-        # Copy the binary back to the main workspace
-        mkdir -p "$GITHUB_WORKSPACE/target/release"
-        cp target/release/apollo-build-tools "$GITHUB_WORKSPACE/target/release/"
-
-        # Cleanup
-        cd "$GITHUB_WORKSPACE"
-        git worktree remove "$BUILD_TOOLS_DIR" --force
 
