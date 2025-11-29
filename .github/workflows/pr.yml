@@ -128,7 +128,7 @@ jobs:
     name: CI
     needs: validate
     # Skip on title/body edits - only run on code changes (always run for workflow_dispatch)
-    if: github.event_name == 'workflow_dispatch' || github.event.action != 'edited'
+    if: github.event.action != 'edited'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
