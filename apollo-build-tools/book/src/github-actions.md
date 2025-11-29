@@ -170,7 +170,7 @@ The final branch is **merged** (not reset) to preserve changelog curation:
 
 1. **Checkout final branch**
 2. **Merge release branch** into final (regular merge, not rebase)
-3. **Smart-merge changelogs**:
+3. **Smart-merge changesets**:
    - Parse existing CHANGELOG.md sections
    - Roll up new entries from `changesets/` directory
    - Add new entries to existing sections (sorted by type)
@@ -182,7 +182,7 @@ The final branch is **merged** (not reset) to preserve changelog curation:
 ```
 For each change_type in [Breaking, Features, Fixes, Other]:
     existing_entries = final_branch.changelog[version][change_type]
-    new_entries = rolled_up_from_changelogs_dir[change_type]
+    new_entries = rolled_up_from_changesets_dir[change_type]
 
     for entry in new_entries:
         if entry.title not in existing_entries:

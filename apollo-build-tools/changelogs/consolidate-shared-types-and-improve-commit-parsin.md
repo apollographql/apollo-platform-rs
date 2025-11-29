@@ -1,3 +1,0 @@
-refactor: consolidate shared types and improve commit parsing
-
-Extracts `ChangeType` and `BumpLevel` into a shared `core::commit_types` module, adds `github` module for PR info retrieval, and improves commit parsing to track changed files for more accurate crate-scope detection. Also precompiles regex patterns in `ChangelogCollector` for better performance and filters out dev/build dependencies from the dependency graph.
