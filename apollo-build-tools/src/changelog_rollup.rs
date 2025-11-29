@@ -233,7 +233,7 @@ impl ChangelogCollector {
         Ok((false, None))
     }
 
-    /// Extract PR number and title from a commit message
+    /// Extract PR number and title from a commit message or GitHub API
     fn extract_pr_from_commit(&self, commit_hash: &str) -> Result<(u32, String)> {
         let output = Command::new("git")
             .args(["log", "-1", "--format=%s", commit_hash])
@@ -261,12 +261,53 @@ impl ChangelogCollector {
             return Ok((pr_number, title));
         }
 
+        // Try using gh CLI to find PR for this commit
+        if let Ok((pr_number, pr_title)) = self.find_pr_via_gh(commit_hash) {
+            return Ok((pr_number, pr_title));
+        }
+
         // If no PR number found, use commit hash as fallback
         bail!(
             "Could not extract PR number from commit {}: {}",
             &commit_hash[..8.min(commit_hash.len())],
             subject
         );
+    }
+
+    /// Find PR for a commit using gh CLI
+    fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String)> {
+        let output = Command::new("gh")
+            .args([
+                "pr",
+                "list",
+                "--search",
+                commit_hash,
+                "--state",
+                "merged",
+                "--json",
+                "number,title",
+                "--limit",
+                "1",
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            bail!("gh pr list failed");
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let prs: Vec<serde_json::Value> =
+            serde_json::from_str(&stdout).into_diagnostic()?;
+
+        if let Some(pr) = prs.first() {
+            let number = pr["number"].as_u64().ok_or_else(|| miette::miette!("No PR number"))?;
+            let title = pr["title"].as_str().unwrap_or("").to_string();
+            return Ok((number as u32, title));
+        }
+
+        bail!("No PR found for commit {}", commit_hash);
     }
 
     /// Get all authors who contributed to a commit
@@ -391,38 +432,36 @@ impl ChangelogRollup {
         output
     }
 
-    /// Format a single changelog entry
+    /// Format a single changelog entry as a level-4 heading with PR link
     fn format_entry(&self, entry: &ChangelogEntry) -> String {
         let mut output = String::new();
 
-        // Start with bullet point and description
-        output.push_str("- ");
-        output.push_str(&entry.description);
-
-        // Add PR reference if available
+        // Create heading with PR link if available
         if let Some(ref pr) = entry.pr {
-            output.push_str(&format!(" ([#{}])", pr.number));
+            // #### Description ([#123](url))
+            output.push_str(&format!(
+                "#### {} ([#{}](https://github.com/apollographql/apollo-platform-rs/pull/{}))\n",
+                entry.description, pr.number, pr.number
+            ));
 
             if pr.is_cherry_pick {
                 if let Some(original) = pr.cherry_picked_from {
-                    output.push_str(&format!(" (cherry-picked from #{})", original));
+                    output.push_str(&format!(
+                        "\n*Cherry-picked from [#{}](https://github.com/apollographql/apollo-platform-rs/pull/{})*\n",
+                        original, original
+                    ));
                 }
             }
+        } else {
+            // No PR info - just heading
+            output.push_str(&format!("#### {}\n", entry.description));
         }
 
-        // Add body content if present (indented under the bullet)
+        // Add body content if present
         if !entry.body.is_empty() {
-            output.push_str("\n\n");
-            // Indent each non-empty line of the body
-            for (i, line) in entry.body.lines().enumerate() {
-                if i > 0 {
-                    output.push('\n');
-                }
-                if !line.is_empty() {
-                    output.push_str("  ");
-                    output.push_str(line);
-                }
-            }
+            output.push('\n');
+            output.push_str(&entry.body);
+            output.push('\n');
         }
 
         output
