@@ -38,13 +38,13 @@ runs:
     - name: Build apollo-build-tools from main
       shell: bash
       run: |
-        # Clone just what we need into a separate directory to avoid contaminating the workspace
+        # Build in a separate worktree to avoid contaminating the main workspace
         BUILD_TOOLS_DIR=$(mktemp -d)
-        git clone --depth 1 --branch main --filter=blob:none --sparse \
-          https://github.com/${{ github.repository }}.git "$BUILD_TOOLS_DIR"
-        cd "$BUILD_TOOLS_DIR"
-        git sparse-checkout set apollo-build-tools Cargo.toml Cargo.lock
 
+        git fetch origin main --depth=1
+        git worktree add "$BUILD_TOOLS_DIR" origin/main --detach
+
+        cd "$BUILD_TOOLS_DIR"
         cargo build -p apollo-build-tools --release
 
         # Copy the binary back to the main workspace
@@ -52,5 +52,6 @@ runs:
         cp target/release/apollo-build-tools "$GITHUB_WORKSPACE/target/release/"
 
         # Cleanup
-        rm -rf "$BUILD_TOOLS_DIR"
+        cd "$GITHUB_WORKSPACE"
+        git worktree remove "$BUILD_TOOLS_DIR" --force
 
