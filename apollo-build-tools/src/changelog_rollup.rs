@@ -16,14 +16,14 @@ use std::process::Command;
 // Re-export ChangeType for backwards compatibility
 pub use crate::core::commit_types::ChangeType;
 
-/// Metadata about a PR that introduced a changelog entry
+/// Metadata about a PR or commit that introduced a changelog entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct PrMetadata {
-    /// PR number
-    pub number: u32,
-    /// PR title
+    /// PR number (None if commit couldn't be linked to a PR)
+    pub number: Option<u32>,
+    /// PR title (or commit subject if no PR)
     pub title: String,
-    /// Authors who contributed to the PR
+    /// Authors who contributed to the PR/commit
     pub authors: Vec<String>,
     /// The merge commit or cherry-pick commit
     pub commit_hash: String,
@@ -148,35 +148,7 @@ impl ChangelogCollector {
 
     /// Find the PR that added a file by tracing git history
     fn find_pr_for_file(&self, file_path: &Path) -> Result<PrMetadata> {
-        eprintln!("  Finding PR for file: {}", file_path.display());
-
-        // Debug: Show full git log for this file
-        eprintln!("  Debug: Full git log for file:");
-        let debug_output = Command::new("git")
-            .args(["log", "--oneline", "--follow", "--"])
-            .arg(file_path)
-            .current_dir(&self.workspace_root)
-            .output();
-        if let Ok(output) = debug_output {
-            for line in String::from_utf8_lossy(&output.stdout).lines().take(10) {
-                eprintln!("    {}", line);
-            }
-        }
-
-        // Debug: Check if shallow clone
-        let shallow_output = Command::new("git")
-            .args(["rev-parse", "--is-shallow-repository"])
-            .current_dir(&self.workspace_root)
-            .output();
-        if let Ok(output) = shallow_output {
-            let is_shallow = String::from_utf8_lossy(&output.stdout).trim() == "true";
-            eprintln!("  Is shallow repository: {}", is_shallow);
-        }
-
         // Get the commit that added this file
-        let cmd = "git log --follow --diff-filter=A --format=%H -1 --";
-        eprintln!("  Running: {} {}", cmd, file_path.display());
-
         let output = Command::new("git")
             .args([
                 "log",
@@ -191,56 +163,14 @@ impl ChangelogCollector {
             .output()
             .into_diagnostic()?;
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!("  Exit status: {}", output.status);
-        if !stdout.trim().is_empty() {
-            eprintln!("  stdout: {}", stdout.trim());
-        }
-        if !stderr.trim().is_empty() {
-            eprintln!("  stderr: {}", stderr.trim());
-        }
-
         if !output.status.success() {
-            bail!("Failed to find commit for file: {}", stderr);
+            bail!(
+                "Failed to find commit for file: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
 
-        let commit_hash = stdout.trim().to_string();
-
-        // Verify the commit actually contains this file (sanity check)
-        if !commit_hash.is_empty() {
-            let verify = Command::new("git")
-                .args(["show", "--name-only", "--format=", &commit_hash])
-                .current_dir(&self.workspace_root)
-                .output();
-            if let Ok(output) = verify {
-                let files = String::from_utf8_lossy(&output.stdout);
-                let file_name = file_path.file_name().and_then(|f| f.to_str()).unwrap_or("");
-                if !files.lines().any(|l| l.contains(file_name)) {
-                    eprintln!(
-                        "  ERROR: Commit {} does not contain file {}!",
-                        &commit_hash[..8.min(commit_hash.len())],
-                        file_name
-                    );
-                    eprintln!("  Files in commit: {}", files.trim().replace('\n', ", "));
-
-                    // Try without --diff-filter=A as fallback
-                    eprintln!("  Trying fallback: git log --follow --format=%H -1 --");
-                    let fallback = Command::new("git")
-                        .args(["log", "--follow", "--format=%H", "-1", "--"])
-                        .arg(file_path)
-                        .current_dir(&self.workspace_root)
-                        .output()
-                        .into_diagnostic()?;
-                    let fallback_hash = String::from_utf8_lossy(&fallback.stdout).trim().to_string();
-                    if !fallback_hash.is_empty() {
-                        eprintln!("  Fallback found commit: {}", fallback_hash);
-                        // Use the fallback hash instead
-                        return self.build_pr_metadata(&fallback_hash, file_path);
-                    }
-                }
-            }
-        }
+        let commit_hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
 
         if commit_hash.is_empty() {
             bail!("No commit found that added file: {}", file_path.display());
@@ -250,20 +180,27 @@ impl ChangelogCollector {
     }
 
     /// Build PR metadata from a commit hash
-    fn build_pr_metadata(&self, commit_hash: &str, file_path: &Path) -> Result<PrMetadata> {
+    fn build_pr_metadata(&self, commit_hash: &str, _file_path: &Path) -> Result<PrMetadata> {
         // Check if this commit is a cherry-pick
         let (is_cherry_pick, original_commit) = self.check_cherry_pick(commit_hash)?;
 
         // Get PR info from the commit (or original commit if cherry-picked)
         let commit_hash_owned = commit_hash.to_string();
         let pr_commit = if is_cherry_pick {
-            eprintln!("  Commit is a cherry-pick, using original commit for PR lookup");
             original_commit.as_ref().unwrap_or(&commit_hash_owned)
         } else {
             &commit_hash_owned
         };
 
-        let (pr_number, pr_title) = self.extract_pr_from_commit(pr_commit)?;
+        // Try to extract PR info, but fall back to commit-only metadata if not found
+        let (pr_number, pr_title) = match self.extract_pr_from_commit(pr_commit) {
+            Ok((num, title)) => (Some(num), title),
+            Err(_) => {
+                // Fall back to commit subject as title
+                let title = self.get_commit_subject(commit_hash)?;
+                (None, title)
+            }
+        };
         let authors = self.get_commit_authors(commit_hash)?;
 
         let cherry_picked_from = if is_cherry_pick {
@@ -275,12 +212,6 @@ impl ChangelogCollector {
             None
         };
 
-        eprintln!(
-            "  Found PR #{} for file {}",
-            pr_number,
-            file_path.display()
-        );
-
         Ok(PrMetadata {
             number: pr_number,
             title: pr_title,
@@ -291,11 +222,19 @@ impl ChangelogCollector {
         })
     }
 
+    /// Get the commit subject line
+    fn get_commit_subject(&self, commit_hash: &str) -> Result<String> {
+        let output = Command::new("git")
+            .args(["log", "-1", "--format=%s", commit_hash])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
     /// Check if a commit is a cherry-pick and find the original commit
     fn check_cherry_pick(&self, commit_hash: &str) -> Result<(bool, Option<String>)> {
-        let cmd = format!("git log -1 --format=%B {}", commit_hash);
-        eprintln!("  Running: {}", cmd);
-
         let output = Command::new("git")
             .args(["log", "-1", "--format=%B", commit_hash])
             .current_dir(&self.workspace_root)
@@ -303,17 +242,14 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let message = String::from_utf8_lossy(&output.stdout);
-        eprintln!("  Exit status: {}", output.status);
 
         // Look for "(cherry picked from commit <hash>)" pattern
         if let Some(line) = message
             .lines()
             .find(|l| l.contains("cherry picked from commit"))
         {
-            eprintln!("  Found cherry-pick marker: {}", line);
             if let Some(captures) = self.cherry_pick_regex.captures(line) {
                 let original_hash = captures.get(1).map(|m| m.as_str().to_string());
-                eprintln!("  Original commit: {:?}", original_hash);
                 return Ok((true, original_hash));
             }
         }
@@ -323,9 +259,6 @@ impl ChangelogCollector {
 
     /// Extract PR number and title from a commit message or GitHub API
     fn extract_pr_from_commit(&self, commit_hash: &str) -> Result<(u32, String)> {
-        let cmd = format!("git log -1 --format=%s {}", commit_hash);
-        eprintln!("  Running: {}", cmd);
-
         let output = Command::new("git")
             .args(["log", "-1", "--format=%s", commit_hash])
             .current_dir(&self.workspace_root)
@@ -333,8 +266,6 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let subject = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        eprintln!("  Exit status: {}", output.status);
-        eprintln!("  Commit subject: {}", subject);
 
         // Try to extract PR number from subject line (e.g., "feat: something (#123)")
         if let Some(captures) = self.pr_number_regex.captures(&subject) {
@@ -354,23 +285,12 @@ impl ChangelogCollector {
             return Ok((pr_number, title));
         }
 
-        eprintln!(
-            "  No PR number in commit message for {}, trying gh CLI...",
-            &commit_hash[..8.min(commit_hash.len())]
-        );
-
         // Try using gh CLI to find PR for this commit
-        match self.find_pr_via_gh(commit_hash) {
-            Ok((pr_number, pr_title)) => {
-                eprintln!("  Found PR #{} via gh CLI", pr_number);
-                return Ok((pr_number, pr_title));
-            }
-            Err(e) => {
-                eprintln!("  gh CLI lookup failed: {}", e);
-            }
+        if let Ok((pr_number, pr_title)) = self.find_pr_via_gh(commit_hash) {
+            return Ok((pr_number, pr_title));
         }
 
-        // If no PR number found, use commit hash as fallback
+        // If no PR number found, bail
         bail!(
             "Could not extract PR number from commit {}: {}",
             &commit_hash[..8.min(commit_hash.len())],
@@ -380,12 +300,6 @@ impl ChangelogCollector {
 
     /// Find PR for a commit using gh CLI
     fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String)> {
-        let cmd = format!(
-            "gh pr list --search {} --state merged --json number,title --limit 1",
-            commit_hash
-        );
-        eprintln!("  Running: {}", cmd);
-
         let output = Command::new("gh")
             .args([
                 "pr",
@@ -400,66 +314,37 @@ impl ChangelogCollector {
                 "1",
             ])
             .current_dir(&self.workspace_root)
-            .output();
-
-        let output = match output {
-            Ok(o) => o,
-            Err(e) => {
-                eprintln!("  Failed to execute gh: {}", e);
-                bail!("Failed to execute gh CLI: {} (is gh installed?)", e);
-            }
-        };
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!("  Exit status: {}", output.status);
-        if !stdout.trim().is_empty() {
-            eprintln!("  stdout: {}", stdout.trim());
-        }
-        if !stderr.trim().is_empty() {
-            eprintln!("  stderr: {}", stderr.trim());
-        }
+            .output()
+            .map_err(|e| miette::miette!("Failed to execute gh CLI: {} (is gh installed?)", e))?;
 
         if !output.status.success() {
             bail!(
                 "gh pr list failed with status {}: {}",
                 output.status,
-                stderr.trim()
+                String::from_utf8_lossy(&output.stderr).trim()
             );
         }
 
-        let prs: Vec<serde_json::Value> = match serde_json::from_str(&stdout) {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("  JSON parse error: {}", e);
-                bail!(
-                    "Failed to parse gh output as JSON: {} (output: {})",
-                    e,
-                    stdout.trim()
-                );
-            }
-        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let prs: Vec<serde_json::Value> =
+            serde_json::from_str(&stdout).into_diagnostic()?;
 
         if let Some(pr) = prs.first() {
             let number = pr["number"]
                 .as_u64()
-                .ok_or_else(|| miette::miette!("PR JSON missing 'number' field: {}", pr))?;
+                .ok_or_else(|| miette::miette!("PR JSON missing 'number' field"))?;
             let title = pr["title"].as_str().unwrap_or("").to_string();
-            eprintln!("  Found PR #{}: {}", number, title);
             return Ok((number as u32, title));
         }
 
         bail!(
-            "No merged PR found for commit {} (gh returned empty list)",
+            "No merged PR found for commit {}",
             &commit_hash[..8.min(commit_hash.len())]
         );
     }
 
     /// Get all authors who contributed to a commit
     fn get_commit_authors(&self, commit_hash: &str) -> Result<Vec<String>> {
-        let cmd = format!("git log -1 --format=%an%n%cn {}", commit_hash);
-        eprintln!("  Running: {}", cmd);
-
         let output = Command::new("git")
             .args(["log", "-1", "--format=%an%n%cn", commit_hash])
             .current_dir(&self.workspace_root)
@@ -467,9 +352,6 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let stdout = String::from_utf8_lossy(&output.stdout);
-        eprintln!("  Exit status: {}", output.status);
-        eprintln!("  Authors from commit: {}", stdout.trim().replace('\n', ", "));
-
         let mut authors: Vec<String> = stdout
             .lines()
             .filter(|l| !l.is_empty())
@@ -479,9 +361,6 @@ impl ChangelogCollector {
         authors.dedup();
 
         // Also check for Co-authored-by
-        let cmd = format!("git log -1 --format=%b {}", commit_hash);
-        eprintln!("  Running: {}", cmd);
-
         let output = Command::new("git")
             .args(["log", "-1", "--format=%b", commit_hash])
             .current_dir(&self.workspace_root)
@@ -493,21 +372,16 @@ impl ChangelogCollector {
             if let Some(name) = captures.get(1) {
                 let author = name.as_str().trim().to_string();
                 if !authors.contains(&author) {
-                    eprintln!("  Found co-author: {}", author);
                     authors.push(author);
                 }
             }
         }
 
-        eprintln!("  Final authors: {:?}", authors);
         Ok(authors)
     }
 
     /// Get when a file was added to git
     fn get_file_added_date(&self, file_path: &Path) -> Result<DateTime<Utc>> {
-        let cmd = "git log --follow --diff-filter=A --format=%aI -1 --";
-        eprintln!("  Running: {} {}", cmd, file_path.display());
-
         let output = Command::new("git")
             .args([
                 "log",
@@ -523,8 +397,6 @@ impl ChangelogCollector {
             .into_diagnostic()?;
 
         let date_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        eprintln!("  Exit status: {}", output.status);
-        eprintln!("  Date: {}", if date_str.is_empty() { "(empty, using now)" } else { &date_str });
 
         if date_str.is_empty() {
             return Ok(Utc::now());
@@ -550,14 +422,76 @@ struct ParsedChangelog {
 pub(crate) struct ChangelogRollup {
     workspace_root: PathBuf,
     collector: ChangelogCollector,
+    /// GitHub repository in "owner/repo" format
+    github_repo: String,
 }
 
 impl ChangelogRollup {
     pub fn new(workspace_root: &Path) -> Self {
+        let github_repo = Self::detect_github_repo(workspace_root);
         Self {
             workspace_root: workspace_root.to_path_buf(),
             collector: ChangelogCollector::new(workspace_root),
+            github_repo,
         }
+    }
+
+    #[cfg(test)]
+    fn new_with_repo(workspace_root: &Path, github_repo: &str) -> Self {
+        Self {
+            workspace_root: workspace_root.to_path_buf(),
+            collector: ChangelogCollector::new(workspace_root),
+            github_repo: github_repo.to_string(),
+        }
+    }
+
+    /// Detect the GitHub repository from environment or git remote
+    fn detect_github_repo(workspace_root: &Path) -> String {
+        // First try GITHUB_REPOSITORY env var (set in GitHub Actions)
+        if let Ok(repo) = std::env::var("GITHUB_REPOSITORY") {
+            return repo;
+        }
+
+        // Fall back to parsing git remote
+        if let Ok(output) = Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .current_dir(workspace_root)
+            .output()
+        {
+            let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            // Parse owner/repo from various URL formats:
+            // - git@github.com:owner/repo.git
+            // - https://github.com/owner/repo.git
+            // - https://github.com/owner/repo
+            if let Some(repo) = Self::parse_github_repo_from_url(&url) {
+                return repo;
+            }
+        }
+
+        // Default fallback (should not happen in practice)
+        "unknown/unknown".to_string()
+    }
+
+    /// Parse owner/repo from a GitHub URL
+    fn parse_github_repo_from_url(url: &str) -> Option<String> {
+        // SSH format: git@github.com:owner/repo.git
+        if let Some(rest) = url.strip_prefix("git@github.com:") {
+            let repo = rest.trim_end_matches(".git");
+            return Some(repo.to_string());
+        }
+
+        // HTTPS format: https://github.com/owner/repo.git or https://github.com/owner/repo
+        if let Some(rest) = url.strip_prefix("https://github.com/") {
+            let repo = rest.trim_end_matches(".git");
+            return Some(repo.to_string());
+        }
+
+        None
+    }
+
+    /// Get the GitHub URL base for this repository
+    fn github_url(&self) -> String {
+        format!("https://github.com/{}", self.github_repo)
     }
 
     /// Generate a changelog section for a version
@@ -596,20 +530,37 @@ impl ChangelogRollup {
     /// Format a single changelog entry as a level-4 heading with PR link
     fn format_entry(&self, entry: &ChangelogEntry) -> String {
         let mut output = String::new();
+        let github_url = self.github_url();
 
         // Create heading with PR link if available
         if let Some(ref pr) = entry.pr {
-            // #### Description ([#123](url))
-            output.push_str(&format!(
-                "#### {} ([#{}](https://github.com/apollographql/apollo-platform-rs/pull/{}))\n",
-                entry.description, pr.number, pr.number
-            ));
+            let authors = if pr.authors.is_empty() {
+                String::new()
+            } else {
+                format!(" by {}", pr.authors.join(", "))
+            };
+
+            if let Some(pr_number) = pr.number {
+                // #### Description ([#123](url)) by author1, author2
+                output.push_str(&format!(
+                    "#### {} ([#{}]({}/pull/{})){}\n",
+                    entry.description, pr_number, github_url, pr_number, authors
+                ));
+            } else {
+                // No PR number - fall back to commit hash
+                // #### Description (abc123) by author1, author2
+                let short_hash = &pr.commit_hash[..7.min(pr.commit_hash.len())];
+                output.push_str(&format!(
+                    "#### {} ([{}]({}/commit/{})){}\n",
+                    entry.description, short_hash, github_url, pr.commit_hash, authors
+                ));
+            }
 
             if pr.is_cherry_pick {
                 if let Some(original) = pr.cherry_picked_from {
                     output.push_str(&format!(
-                        "\n*Cherry-picked from [#{}](https://github.com/apollographql/apollo-platform-rs/pull/{})*\n",
-                        original, original
+                        "\n*Cherry-picked from [#{}]({}/pull/{})*\n",
+                        original, github_url, original
                     ));
                 }
             }
@@ -1093,18 +1044,33 @@ mod tests {
 
     fn make_pr(number: u32) -> PrMetadata {
         PrMetadata {
-            number,
+            number: Some(number),
             title: format!("PR #{}", number),
             authors: vec!["author".to_string()],
-            commit_hash: "abc123".to_string(),
+            commit_hash: "abc1234".to_string(),
             is_cherry_pick: false,
             cherry_picked_from: None,
         }
     }
 
+    fn make_commit_only_metadata() -> PrMetadata {
+        PrMetadata {
+            number: None,
+            title: "commit subject".to_string(),
+            authors: vec!["author".to_string()],
+            commit_hash: "abc1234def5678".to_string(),
+            is_cherry_pick: false,
+            cherry_picked_from: None,
+        }
+    }
+
+    fn make_rollup() -> ChangelogRollup {
+        ChangelogRollup::new_with_repo(Path::new("/tmp"), "test-org/test-repo")
+    }
+
     #[test]
     fn test_format_entry_simple() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entry = make_entry("add new feature", "", ChangeType::Feature, false, None);
         insta::assert_snapshot!(rollup.format_entry(&entry), @r"
 #### add new feature
@@ -1113,7 +1079,7 @@ mod tests {
 
     #[test]
     fn test_format_entry_with_pr() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entry = make_entry(
             "add new feature",
             "",
@@ -1122,13 +1088,28 @@ mod tests {
             Some(make_pr(123)),
         );
         insta::assert_snapshot!(rollup.format_entry(&entry), @r"
-#### add new feature ([#123](https://github.com/apollographql/apollo-platform-rs/pull/123))
+#### add new feature ([#123](https://github.com/test-org/test-repo/pull/123)) by author
+");
+    }
+
+    #[test]
+    fn test_format_entry_commit_hash_fallback() {
+        let rollup = make_rollup();
+        let entry = make_entry(
+            "add new feature",
+            "",
+            ChangeType::Feature,
+            false,
+            Some(make_commit_only_metadata()),
+        );
+        insta::assert_snapshot!(rollup.format_entry(&entry), @r"
+#### add new feature ([abc1234](https://github.com/test-org/test-repo/commit/abc1234def5678)) by author
 ");
     }
 
     #[test]
     fn test_format_entry_with_body() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entry = make_entry(
             "add connection pooling",
             "Connections are now pooled and reused.",
@@ -1145,7 +1126,7 @@ mod tests {
 
     #[test]
     fn test_format_entry_with_multiline_body() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entry = make_entry(
             "add connection pooling",
             "Connections are now pooled and reused.\n\nThe pool size defaults to 10.",
@@ -1154,24 +1135,24 @@ mod tests {
             Some(make_pr(456)),
         );
         insta::assert_snapshot!(rollup.format_entry(&entry), @r"
-        #### add connection pooling ([#456](https://github.com/apollographql/apollo-platform-rs/pull/456))
+#### add connection pooling ([#456](https://github.com/test-org/test-repo/pull/456)) by author
 
-        Connections are now pooled and reused.
+Connections are now pooled and reused.
 
-        The pool size defaults to 10.
-        ");
+The pool size defaults to 10.
+");
     }
 
     #[test]
     fn test_format_entry_cherry_pick() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entry = make_entry(
             "fix critical bug",
             "",
             ChangeType::Fix,
             false,
             Some(PrMetadata {
-                number: 789,
+                number: Some(789),
                 title: "PR #789".to_string(),
                 authors: vec!["author".to_string()],
                 commit_hash: "def456".to_string(),
@@ -1180,15 +1161,15 @@ mod tests {
             }),
         );
         insta::assert_snapshot!(rollup.format_entry(&entry), @r"
-        #### fix critical bug ([#789](https://github.com/apollographql/apollo-platform-rs/pull/789))
+#### fix critical bug ([#789](https://github.com/test-org/test-repo/pull/789)) by author
 
-        *Cherry-picked from [#123](https://github.com/apollographql/apollo-platform-rs/pull/123)*
-        ");
+*Cherry-picked from [#123](https://github.com/test-org/test-repo/pull/123)*
+");
     }
 
     #[test]
     fn test_generate_version_changelog_single_feature() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entries = vec![make_entry(
             "add new feature",
             "",
@@ -1197,18 +1178,18 @@ mod tests {
             Some(make_pr(100)),
         )];
         insta::assert_snapshot!(rollup.generate_version_changelog(&entries, "1.0.0"), @r"
-        ## [1.0.0]
+## [1.0.0]
 
-        ### ✨ Features
+### ✨ Features
 
-        #### add new feature ([#100](https://github.com/apollographql/apollo-platform-rs/pull/100))
+#### add new feature ([#100](https://github.com/test-org/test-repo/pull/100)) by author
 
-        ");
+");
     }
 
     #[test]
     fn test_generate_version_changelog_multiple_types() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entries = vec![
             make_entry(
                 "add feature A",
@@ -1231,21 +1212,21 @@ mod tests {
 
 ### ✨ Features
 
-#### add feature A ([#101](https://github.com/apollographql/apollo-platform-rs/pull/101))
+#### add feature A ([#101](https://github.com/test-org/test-repo/pull/101)) by author
 
-#### add feature C ([#103](https://github.com/apollographql/apollo-platform-rs/pull/103))
+#### add feature C ([#103](https://github.com/test-org/test-repo/pull/103)) by author
 
 
 ### 🐛 Bug Fixes
 
-#### fix bug B ([#102](https://github.com/apollographql/apollo-platform-rs/pull/102))
+#### fix bug B ([#102](https://github.com/test-org/test-repo/pull/102)) by author
 
 ");
     }
 
     #[test]
     fn test_generate_version_changelog_with_breaking() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let entries = vec![
             make_entry(
                 "rename Config::new to Config::builder",
@@ -1267,21 +1248,21 @@ mod tests {
 
 ### 💥 Breaking Changes
 
-#### rename Config::new to Config::builder ([#200](https://github.com/apollographql/apollo-platform-rs/pull/200))
+#### rename Config::new to Config::builder ([#200](https://github.com/test-org/test-repo/pull/200)) by author
 
 Migration: Replace `Config::new()` with `Config::builder().build()`.
 
 
 ### ✨ Features
 
-#### add helper method ([#201](https://github.com/apollographql/apollo-platform-rs/pull/201))
+#### add helper method ([#201](https://github.com/test-org/test-repo/pull/201)) by author
 
 ");
     }
 
     #[test]
     fn test_merge_entries_into_changelog_adds_new_entry() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let existing = r"# Changelog
 
 ## [1.0.0]
@@ -1302,22 +1283,22 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
             .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
             .unwrap();
         insta::assert_snapshot!(result, @r"
-        # Changelog
+# Changelog
 
-        ## [1.0.0]
+## [1.0.0]
 
-        ### ✨ Features
+### ✨ Features
 
-        - existing feature ([#100])
-        #### new feature ([#101](https://github.com/apollographql/apollo-platform-rs/pull/101))
+- existing feature ([#100])
+#### new feature ([#101](https://github.com/test-org/test-repo/pull/101)) by author
 
 
-        ");
+");
     }
 
     #[test]
     fn test_merge_entries_into_changelog_adds_new_section() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let existing = r"# Changelog
 
 ## [1.0.0]
@@ -1338,24 +1319,24 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
             .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
             .unwrap();
         insta::assert_snapshot!(result, @r"
-        # Changelog
+# Changelog
 
-        ## [1.0.0]
+## [1.0.0]
 
-        ### ✨ Features
+### ✨ Features
 
-        - existing feature ([#100])
+- existing feature ([#100])
 
-        ### 🐛 Bug Fixes
+### 🐛 Bug Fixes
 
-        #### fix a bug ([#101](https://github.com/apollographql/apollo-platform-rs/pull/101))
+#### fix a bug ([#101](https://github.com/test-org/test-repo/pull/101)) by author
 
-        ");
+");
     }
 
     #[test]
     fn test_merge_entries_into_changelog_skips_duplicates() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let existing = r"# Changelog
 
 ## [1.0.0]
@@ -1385,7 +1366,7 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
 
     #[test]
     fn test_merge_entries_preserves_other_versions() {
-        let rollup = ChangelogRollup::new(Path::new("/tmp"));
+        let rollup = make_rollup();
         let existing = r"# Changelog
 
 ## [1.1.0]
@@ -1419,7 +1400,7 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
 ### ✨ Features
 
 - feature in 1.1 ([#200])
-#### new feature ([#201](https://github.com/apollographql/apollo-platform-rs/pull/201))
+#### new feature ([#201](https://github.com/test-org/test-repo/pull/201)) by author
 
 
 ## [1.0.0]
@@ -1429,5 +1410,32 @@ Migration: Replace `Config::new()` with `Config::builder().build()`.
 - feature in 1.0 ([#100])
 
 ");
+    }
+
+    #[test]
+    fn test_parse_github_repo_from_ssh_url() {
+        let url = "git@github.com:apollographql/apollo-platform-rs.git";
+        assert_eq!(
+            ChangelogRollup::parse_github_repo_from_url(url),
+            Some("apollographql/apollo-platform-rs".to_string())
+        );
+    }
+
+    #[test]
+    fn test_parse_github_repo_from_https_url() {
+        let url = "https://github.com/apollographql/apollo-platform-rs.git";
+        assert_eq!(
+            ChangelogRollup::parse_github_repo_from_url(url),
+            Some("apollographql/apollo-platform-rs".to_string())
+        );
+    }
+
+    #[test]
+    fn test_parse_github_repo_from_https_url_no_git_suffix() {
+        let url = "https://github.com/apollographql/apollo-platform-rs";
+        assert_eq!(
+            ChangelogRollup::parse_github_repo_from_url(url),
+            Some("apollographql/apollo-platform-rs".to_string())
+        );
     }
 }

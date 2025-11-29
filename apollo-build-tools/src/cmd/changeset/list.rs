@@ -45,7 +45,13 @@ impl ListCmd {
                     entry.change_type.section_title()
                 );
                 if let Some(ref pr) = entry.pr {
-                    println!("     PR #{} by {}", pr.number, pr.authors.join(", "));
+                    let authors = pr.authors.join(", ");
+                    if let Some(pr_number) = pr.number {
+                        println!("     PR #{} by {}", pr_number, authors);
+                    } else {
+                        let short_hash = &pr.commit_hash[..7.min(pr.commit_hash.len())];
+                        println!("     commit {} by {}", short_hash, authors);
+                    }
                     if pr.is_cherry_pick {
                         println!("     🍒 Cherry-picked");
                     }
