@@ -261,9 +261,20 @@ impl ChangelogCollector {
             return Ok((pr_number, title));
         }
 
+        eprintln!(
+            "  No PR number in commit message for {}, trying gh CLI...",
+            &commit_hash[..8.min(commit_hash.len())]
+        );
+
         // Try using gh CLI to find PR for this commit
-        if let Ok((pr_number, pr_title)) = self.find_pr_via_gh(commit_hash) {
-            return Ok((pr_number, pr_title));
+        match self.find_pr_via_gh(commit_hash) {
+            Ok((pr_number, pr_title)) => {
+                eprintln!("  Found PR #{} via gh CLI", pr_number);
+                return Ok((pr_number, pr_title));
+            }
+            Err(e) => {
+                eprintln!("  gh CLI lookup failed: {}", e);
+            }
         }
 
         // If no PR number found, use commit hash as fallback
@@ -290,25 +301,44 @@ impl ChangelogCollector {
                 "1",
             ])
             .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
+            .output();
+
+        let output = match output {
+            Ok(o) => o,
+            Err(e) => {
+                bail!("Failed to execute gh CLI: {} (is gh installed?)", e);
+            }
+        };
 
         if !output.status.success() {
-            bail!("gh pr list failed");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!(
+                "gh pr list failed with status {}: {}",
+                output.status,
+                stderr.trim()
+            );
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let prs: Vec<serde_json::Value> = serde_json::from_str(&stdout).into_diagnostic()?;
+        let prs: Vec<serde_json::Value> = match serde_json::from_str(&stdout) {
+            Ok(p) => p,
+            Err(e) => {
+                bail!("Failed to parse gh output as JSON: {} (output: {})", e, stdout.trim());
+            }
+        };
 
         if let Some(pr) = prs.first() {
             let number = pr["number"]
                 .as_u64()
-                .ok_or_else(|| miette::miette!("No PR number"))?;
+                .ok_or_else(|| miette::miette!("PR JSON missing 'number' field: {}", pr))?;
             let title = pr["title"].as_str().unwrap_or("").to_string();
             return Ok((number as u32, title));
         }
 
-        bail!("No PR found for commit {}", commit_hash);
+        bail!(
+            "No merged PR found for commit {} (gh returned empty list)",
+            &commit_hash[..8.min(commit_hash.len())]
+        );
     }
 
     /// Get all authors who contributed to a commit
