@@ -37,11 +37,13 @@ runs:
       shell: bash
       run: |
         # Always build from main branch to ensure consistent tooling
+        # We need to checkout the workspace files too, otherwise cargo tries
+        # to resolve git+tag dependencies from the release branch
         CURRENT_REF=$(git rev-parse HEAD)
         git fetch origin main
-        git checkout origin/main -- apollo-build-tools/
+        git checkout origin/main -- Cargo.toml Cargo.lock apollo-build-tools/
         cargo build -p apollo-build-tools --release
-        git checkout "$CURRENT_REF" -- apollo-build-tools/ 2>/dev/null || true
+        git checkout "$CURRENT_REF" -- Cargo.toml Cargo.lock apollo-build-tools/ 2>/dev/null || true
     - name: Install components
       shell: bash
       run: rustup component add rustfmt clippy
