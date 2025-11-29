@@ -351,13 +351,7 @@ impl ChangelogCollector {
     /// Get PR author from GitHub by PR number
     fn get_pr_authors(&self, pr_number: u32) -> Result<Vec<String>> {
         let output = Command::new("gh")
-            .args([
-                "pr",
-                "view",
-                &pr_number.to_string(),
-                "--json",
-                "author",
-            ])
+            .args(["pr", "view", &pr_number.to_string(), "--json", "author"])
             .current_dir(&self.workspace_root)
             .output()
             .map_err(|e| miette::miette!("Failed to execute gh CLI: {}", e))?;
