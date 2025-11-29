@@ -25,7 +25,7 @@ impl WorkspaceLoader {
     fn load(&self) -> Result<Workspace> {
         let metadata = MetadataCommand::new()
             .manifest_path(self.workspace_root.join("Cargo.toml"))
-            .no_deps()  // Don't resolve dependencies - avoids network calls for git deps
+            .no_deps() // Don't resolve dependencies - avoids network calls for git deps
             .exec()
             .into_diagnostic()?;
 
