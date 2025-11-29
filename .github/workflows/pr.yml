@@ -12,6 +12,10 @@ on:
         description: 'PR number to validate'
         required: true
         type: string
+      check_run_id:
+        description: 'Check run ID to update (created by caller)'
+        required: false
+        type: string
 
 jobs:
   # Validation only needs to run once (not per-platform)
@@ -52,28 +56,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Create check run
+      - name: Get check run ID
         id: check
         if: github.event_name == 'workflow_dispatch'
         run: |
-          CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
-            -f name="PR Checks" \
-            -f head_sha="${{ steps.pr.outputs.head_sha }}" \
-            -f status="in_progress")
-          echo "id=$(echo $CHECK_RUN | jq -r '.id')" >> $GITHUB_OUTPUT
+          if [ -n "${{ inputs.check_run_id }}" ]; then
+            echo "Using provided check run ID: ${{ inputs.check_run_id }}"
+            echo "id=${{ inputs.check_run_id }}" >> $GITHUB_OUTPUT
+          else
+            echo "Creating check run for SHA: ${{ steps.pr.outputs.head_sha }}"
+            CHECK_RUN=$(gh api repos/${{ github.repository }}/check-runs \
+              -f name="PR Checks" \
+              -f head_sha="${{ steps.pr.outputs.head_sha }}" \
+              -f status="in_progress")
+            echo "Response: $CHECK_RUN"
+            echo "id=$(echo $CHECK_RUN | jq -r '.id')" >> $GITHUB_OUTPUT
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-
-      # For PRs targeting release branches, create tags locally and redirect git
-      - name: Setup local dependencies
-        if: startsWith(steps.pr.outputs.base_ref, 'release/')
-        uses: ./.github/actions/setup-local-deps
-        with:
-          create-tags: 'true'
-          release-branch: ${{ steps.pr.outputs.base_ref }}
 
       - name: Validate PR title
         run: ./target/release/apollo-build-tools pr validate title ${{ steps.pr.outputs.number }}
