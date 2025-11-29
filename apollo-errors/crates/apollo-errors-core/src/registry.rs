@@ -197,9 +197,9 @@ pub(crate) fn http_status(error: &(dyn StdError + 'static)) -> Option<u16> {
 /// # Example
 ///
 /// ```ignore
-/// use apollo_errors_core::get_all_errors;
+/// use apollo_errors_core::error_metadata;
 ///
-/// for entry in get_all_errors() {
+/// for entry in error_metadata() {
 ///     println!("Type: {}", entry.type_name);
 ///     println!("Metadata: {:?}", entry.metadata);
 /// }
