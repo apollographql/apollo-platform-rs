@@ -109,10 +109,10 @@ jobs:
           fi
           echo "head_branch=$FINAL_BRANCH" >> $GITHUB_OUTPUT
 
-      - name: Trigger PR validation
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh workflow run pr.yml \
-            --ref "${{ steps.pr.outputs.head_branch }}" \
-            -f pr_number="${{ steps.pr.outputs.number }}"
+#      - name: Trigger PR validation
+#        env:
+#          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+#        run: |
+#          gh workflow run pr.yml \
+#            --ref "${{ steps.pr.outputs.head_branch }}" \
+#            -f pr_number="${{ steps.pr.outputs.number }}"
