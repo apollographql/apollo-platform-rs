@@ -96,6 +96,7 @@ jobs:
         run: ./target/release/apollo-build-tools validate commits --base origin/${{ steps.pr.outputs.base_ref }}
 
       - name: Validate changesets
+        if: "!startsWith(steps.pr.outputs.base_ref, 'release/')"
         run: ./target/release/apollo-build-tools pr validate changeset ${{ steps.pr.outputs.number }}
         env:
           GH_TOKEN: ${{ github.token }}
