@@ -33,7 +33,7 @@ runs:
 
     - name: Restore apollo-build-tools binary
       id: build-tools-cache
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: /opt/apollo-build-tools/apollo-build-tools
         key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
@@ -56,6 +56,13 @@ runs:
         # Cleanup
         cd "$GITHUB_WORKSPACE"
         git worktree remove "$BUILD_TOOLS_DIR" --force
+
+    - name: Save apollo-build-tools binary to cache
+      if: steps.build-tools-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: /opt/apollo-build-tools/apollo-build-tools
+        key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
 
     - name: Link apollo-build-tools to workspace
       shell: bash
