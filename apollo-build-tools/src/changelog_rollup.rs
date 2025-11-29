@@ -326,8 +326,7 @@ impl ChangelogCollector {
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let prs: Vec<serde_json::Value> =
-            serde_json::from_str(&stdout).into_diagnostic()?;
+        let prs: Vec<serde_json::Value> = serde_json::from_str(&stdout).into_diagnostic()?;
 
         if let Some(pr) = prs.first() {
             let number = pr["number"]
