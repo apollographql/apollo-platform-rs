@@ -823,19 +823,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         let mut current_entry: Option<String> = None;
 
         // Helper to flush current entry to section
-        let flush_entry =
-            |current_entry: &mut Option<String>,
-             current_section_title: &Option<String>,
-             sections: &mut HashMap<String, Vec<String>>| {
-                if let (Some(entry), Some(section_title)) =
-                    (current_entry.take(), current_section_title.as_ref())
-                {
-                    sections
-                        .entry(section_title.clone())
-                        .or_default()
-                        .push(entry);
-                }
-            };
+        let flush_entry = |current_entry: &mut Option<String>,
+                           current_section_title: &Option<String>,
+                           sections: &mut HashMap<String, Vec<String>>| {
+            if let (Some(entry), Some(section_title)) =
+                (current_entry.take(), current_section_title.as_ref())
+            {
+                sections
+                    .entry(section_title.clone())
+                    .or_default()
+                    .push(entry);
+            }
+        };
 
         for child in &root.children {
             match child {

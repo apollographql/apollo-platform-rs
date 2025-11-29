@@ -148,7 +148,11 @@ impl PrepareCmd {
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
 
         // Resolve the ref to push - use origin/<ref> for branch names to ensure we push remote state
-        let source_ref = if self.git_ref.starts_with("origin/") || self.git_ref.contains('/') {
+        // but don't prefix commit hashes (40 hex chars) or already-qualified refs
+        let source_ref = if self.git_ref.starts_with("origin/")
+            || self.git_ref.contains('/')
+            || is_commit_hash(&self.git_ref)
+        {
             self.git_ref.clone()
         } else {
             format!("origin/{}", self.git_ref)
@@ -211,4 +215,9 @@ impl PrepareCmd {
 
         Ok(())
     }
+}
+
+/// Check if a string looks like a git commit hash (40 hex characters)
+fn is_commit_hash(s: &str) -> bool {
+    s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
