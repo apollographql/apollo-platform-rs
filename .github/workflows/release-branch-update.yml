@@ -21,13 +21,42 @@ env:
   RUSTUP_MAX_RETRIES: 10
 
 jobs:
+  # First check if this is a merge from the final branch - if so, skip
+  # (release-publish.yml handles final merges)
+  check-merge:
+    name: Check if final merge
+    runs-on: ubuntu-latest
+    outputs:
+      is_final_merge: ${{ steps.check.outputs.is_final_merge }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Check for final branch merge
+        id: check
+        run: |
+          # Check if this is a merge commit from a -final branch
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          if echo "$COMMIT_MSG" | grep -q "Merge.*-final"; then
+            echo "Detected merge from -final branch - skipping update"
+            echo "is_final_merge=true" >> $GITHUB_OUTPUT
+          else
+            echo "Not a merge from -final branch"
+            echo "is_final_merge=false" >> $GITHUB_OUTPUT
+          fi
+
   update-final-branch:
     name: Update Final Branch
     runs-on: ubuntu-latest
-    # CRITICAL: Skip if this push was from CI itself to avoid infinite loops.
-    # When CI updates the final branch, it pushes commits which would
-    # trigger this workflow again without this check.
-    if: github.actor != 'github-actions[bot]'
+    needs: check-merge
+    # Skip if:
+    # - This is a merge from the -final branch (release-publish handles that)
+    # - This push was from CI itself (avoid infinite loops)
+    if: |
+      needs.check-merge.outputs.is_final_merge != 'true' &&
+      github.actor != 'github-actions[bot]'
 
     permissions:
       actions: write  # Trigger workflows
@@ -91,13 +120,12 @@ jobs:
 
           This PR contains the final version bumps and curated changelog.
 
-          **Merge this PR to trigger the final release.**
+          **After merging this PR, manually trigger the Release Publish workflow.**
 
-          When merged, CI will:
+          The Release Publish workflow will:
           - Create git tags for all crates
           - Create GitHub releases with changelogs
           - Publish to crates.io (if configured)
-          - Open a reconciliation PR to main
           EOF
           )
 

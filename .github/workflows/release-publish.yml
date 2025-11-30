@@ -1,49 +1,26 @@
 name: Release Publish
-run-name: "Publish ${{ github.ref_name }}"
+run-name: "Publish ${{ inputs.branch }}"
 
-# Auto-publish when final branch is merged to release branch
+# Manual trigger to publish a release after the final PR is merged
 # Flow:
 # 1. Create release tags locally and run CI with git redirected to local workspace
 # 2. If CI passes, push tags to public repo
 # 3. Create GitHub releases
 on:
-  push:
-    branches:
-      - 'release/**'
-      - '!release/**-rc'
-      - '!release/**-final'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Release branch to publish (e.g., release/apollo-errors-v0.1.0)'
+        required: true
+        type: string
+
+env:
+  RELEASE_BRANCH: ${{ inputs.branch }}
 
 jobs:
-  # Check if this push is a merge from a -final branch
-  check-merge:
-    name: Check if final merge
-    runs-on: ubuntu-latest
-    outputs:
-      is_final_merge: ${{ steps.check.outputs.is_final_merge }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-
-      - name: Check for final branch merge
-        id: check
-        run: |
-          # Check if this is a merge commit from a -final branch
-          COMMIT_MSG=$(git log -1 --pretty=%B)
-          if echo "$COMMIT_MSG" | grep -q "Merge.*-final"; then
-            echo "Detected merge from -final branch"
-            echo "is_final_merge=true" >> $GITHUB_OUTPUT
-          else
-            echo "Not a merge from -final branch"
-            echo "is_final_merge=false" >> $GITHUB_OUTPUT
-          fi
-
   # Run CI with tags created locally and git redirected to local workspace
   ci:
     name: CI
-    needs: [check-merge]
-    if: ${{ needs.check-merge.outputs.is_final_merge == 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -53,6 +30,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -63,7 +41,7 @@ jobs:
         uses: ./.github/actions/setup-local-deps
         with:
           create-tags: 'true'
-          release-branch: ${{ github.ref_name }}
+          release-branch: ${{ env.RELEASE_BRANCH }}
 
       - name: Run CI
         uses: ./.github/actions/ci
@@ -71,8 +49,7 @@ jobs:
   # Push tags to public repo after CI passes
   publish-tags:
     name: Publish Tags
-    needs: [check-merge, ci]
-    if: ${{ needs.check-merge.outputs.is_final_merge == 'true' && needs.ci.result == 'success' }}
+    needs: [ci]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,6 +57,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0
 
       - name: Setup build tools
@@ -92,14 +70,13 @@ jobs:
 
       - name: Create and push tags to public repo
         run: |
-          ./target/release/apollo-build-tools release publish "${{ github.ref_name }}" --local
-          ./target/release/apollo-build-tools release publish "${{ github.ref_name }}" --push
+          ./target/release/apollo-build-tools release publish "${{ env.RELEASE_BRANCH }}" --local
+          ./target/release/apollo-build-tools release publish "${{ env.RELEASE_BRANCH }}" --push
 
   # Create GitHub releases only after tags are published
   create-releases:
     name: Create GitHub Releases
-    needs: [check-merge, publish-tags]
-    if: ${{ needs.check-merge.outputs.is_final_merge == 'true' && needs.publish-tags.result == 'success' }}
+    needs: [publish-tags]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,6 +84,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0
 
       - name: Setup build tools
@@ -116,7 +94,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          BRANCH="${{ github.ref_name }}"
+          BRANCH="${{ env.RELEASE_BRANCH }}"
           CRATE=$(echo "$BRANCH" | sed 's|release/||' | sed 's/-v[0-9].*//')
           TAG=$(git tag --list "${CRATE}-v*" --sort=-version:refname | grep -v 'rc\.' | head -1)
 
