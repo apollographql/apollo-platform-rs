@@ -37,13 +37,15 @@ jobs:
       - name: Check for final branch merge
         id: check
         run: |
-          # Check if this is a merge commit from a -final branch
-          COMMIT_MSG=$(git log -1 --pretty=%B)
-          if echo "$COMMIT_MSG" | grep -q "Merge.*-final"; then
-            echo "Detected merge from -final branch - skipping update"
+          # Check if this is a merge from -final branch
+          # Final PRs have title "release: <crate> v<version>" which becomes the commit message
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          echo "Commit message: $COMMIT_MSG"
+          if echo "$COMMIT_MSG" | grep -qE "^release:.*v[0-9]"; then
+            echo "Detected final release merge - skipping update"
             echo "is_final_merge=true" >> $GITHUB_OUTPUT
           else
-            echo "Not a merge from -final branch"
+            echo "Not a final release merge"
             echo "is_final_merge=false" >> $GITHUB_OUTPUT
           fi
 
