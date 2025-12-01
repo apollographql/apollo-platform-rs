@@ -247,13 +247,13 @@ pub enum TransparentWrapperError {
 }
 
 /// Simple struct error for testing
-#[derive(Error)]
+#[derive(Error, Clone)]
 #[error("Simple struct error occurred")]
 #[diagnostic(code(struct_test::simple))]
 pub struct SimpleStructError;
 
 /// Struct error with fields
-#[derive(Error)]
+#[derive(Error, Clone)]
 #[error("Configuration error: invalid port {port}")]
 #[diagnostic(code(struct_test::config_error), help("Check your configuration file"))]
 #[http_status(400)]
@@ -266,7 +266,7 @@ pub struct ConfigStructError {
 }
 
 /// Struct error with redaction
-#[derive(Error)]
+#[derive(Error, Clone)]
 #[error("Authentication failed for user {username}")]
 #[diagnostic(code(struct_test::auth_failed))]
 pub struct AuthStructError {
@@ -276,4 +276,19 @@ pub struct AuthStructError {
     #[extension]
     #[redact(password)]
     pub password: String,
+}
+
+/// Enum with transparent variant wrapping a struct error
+#[derive(Error, Clone)]
+#[allow(dead_code)]
+pub enum TransparentToStructError {
+    #[error("Direct enum error")]
+    #[diagnostic(code(wrapper::direct))]
+    Direct,
+
+    #[error(transparent)]
+    Config(ConfigStructError),
+
+    #[error(transparent)]
+    Simple(SimpleStructError),
 }

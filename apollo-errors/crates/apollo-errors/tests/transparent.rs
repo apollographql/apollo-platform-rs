@@ -3,7 +3,10 @@
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use common::{InnerError, TransparentWrapperError};
+use common::{
+    ConfigStructError, InnerError, SimpleStructError, TransparentToStructError,
+    TransparentWrapperError,
+};
 use insta::assert_json_snapshot;
 
 // ============================================================================
@@ -161,6 +164,149 @@ fn test_regular_variant_in_mixed_enum_still_works() {
     {
       "error": "APP_ERROR",
       "message": "Application error"
+    }
+    "#);
+}
+
+// ============================================================================
+// Transparent variant wrapping struct tests
+// ============================================================================
+
+#[test]
+fn test_transparent_to_struct_display() {
+    let error = TransparentToStructError::Simple(SimpleStructError);
+    assert_eq!(error.to_string(), "Simple struct error occurred");
+}
+
+#[test]
+fn test_transparent_to_struct_with_fields_display() {
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 9999,
+        config_path: "/app/config.yaml".to_string(),
+    });
+    assert_eq!(error.to_string(), "Configuration error: invalid port 9999");
+}
+
+#[test]
+fn test_transparent_to_struct_json() {
+    let error = TransparentToStructError::Simple(SimpleStructError);
+    let json = error.to_json().unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "error": "STRUCT_TEST_SIMPLE",
+      "message": "Simple struct error occurred"
+    }
+    "#);
+}
+
+#[test]
+fn test_transparent_to_struct_with_fields_json() {
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 8080,
+        config_path: "/etc/app.toml".to_string(),
+    });
+    let json = error.to_json().unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "configPath": "/etc/app.toml",
+      "error": "STRUCT_TEST_CONFIG_ERROR",
+      "message": "Configuration error: invalid port {port}",
+      "port": 8080
+    }
+    "#);
+}
+
+#[test]
+fn test_transparent_to_struct_graphql() {
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 443,
+        config_path: "/config.json".to_string(),
+    });
+    let graphql = error.to_graphql().unwrap();
+    assert_json_snapshot!(graphql, @r#"
+    {
+      "extensions": {
+        "code": "STRUCT_TEST_CONFIG_ERROR",
+        "configPath": "/config.json",
+        "port": 443
+      },
+      "message": "Configuration error: invalid port {port}"
+    }
+    "#);
+}
+
+#[test]
+fn test_transparent_to_struct_http_status() {
+    // SimpleStructError uses default 500
+    let error = TransparentToStructError::Simple(SimpleStructError);
+    assert_eq!(error.http_status(), 500);
+}
+
+#[test]
+fn test_transparent_to_struct_custom_http_status() {
+    // ConfigStructError has custom 400
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 80,
+        config_path: "config".to_string(),
+    });
+    assert_eq!(error.http_status(), 400);
+}
+
+#[test]
+fn test_transparent_to_struct_text() {
+    let error = TransparentToStructError::Simple(SimpleStructError);
+    assert_eq!(
+        error.to_text(),
+        "[STRUCT_TEST_SIMPLE] Simple struct error occurred"
+    );
+}
+
+#[test]
+fn test_transparent_to_struct_diagnostic_code() {
+    use miette::Diagnostic;
+
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 80,
+        config_path: "config".to_string(),
+    });
+    let code = error.code().map(|c| c.to_string());
+    assert_eq!(code, Some("STRUCT_TEST_CONFIG_ERROR".to_string()));
+}
+
+#[test]
+fn test_transparent_to_struct_diagnostic_help() {
+    use miette::Diagnostic;
+
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 80,
+        config_path: "config".to_string(),
+    });
+    let help = error.help().map(|h| h.to_string());
+    assert_eq!(help, Some("Check your configuration file".to_string()));
+}
+
+#[test]
+fn test_transparent_to_struct_source_returns_inner() {
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 80,
+        config_path: "config".to_string(),
+    });
+    let source = std::error::Error::source(&error);
+    assert!(source.is_some());
+    assert_eq!(
+        source.unwrap().to_string(),
+        "Configuration error: invalid port 80"
+    );
+}
+
+#[test]
+fn test_direct_variant_in_transparent_to_struct_enum() {
+    let error = TransparentToStructError::Direct;
+    let json = error.to_json().unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "error": "WRAPPER_DIRECT",
+      "message": "Direct enum error"
     }
     "#);
 }
