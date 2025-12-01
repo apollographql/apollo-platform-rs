@@ -245,3 +245,35 @@ pub enum TransparentWrapperError {
     #[error(transparent)]
     Inner(InnerError),
 }
+
+/// Simple struct error for testing
+#[derive(Error)]
+#[error("Simple struct error occurred")]
+#[diagnostic(code(struct_test::simple))]
+pub struct SimpleStructError;
+
+/// Struct error with fields
+#[derive(Error)]
+#[error("Configuration error: invalid port {port}")]
+#[diagnostic(code(struct_test::config_error), help("Check your configuration file"))]
+#[http_status(400)]
+pub struct ConfigStructError {
+    #[extension]
+    pub port: u16,
+
+    #[extension]
+    pub config_path: String,
+}
+
+/// Struct error with redaction
+#[derive(Error)]
+#[error("Authentication failed for user {username}")]
+#[diagnostic(code(struct_test::auth_failed))]
+pub struct AuthStructError {
+    #[extension]
+    pub username: String,
+
+    #[extension]
+    #[redact(password)]
+    pub password: String,
+}
