@@ -54,6 +54,15 @@ pub fn parse_struct(
         Fields::Unit => Vec::new(),
     };
 
+    // Validate at most one #[from] field
+    let from_count = fields.iter().filter(|f| f.is_from).count();
+    if from_count > 1 {
+        return Err(syn::Error::new_spanned(
+            &name,
+            "struct can have at most one #[from] field",
+        ));
+    }
+
     Ok(StructDefinition {
         name,
         generics,

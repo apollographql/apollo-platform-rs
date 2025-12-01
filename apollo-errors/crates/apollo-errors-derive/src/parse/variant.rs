@@ -67,6 +67,15 @@ fn parse_regular_variant(
         Fields::Unit => Vec::new(),
     };
 
+    // Validate at most one #[from] field
+    let from_count = fields.iter().filter(|f| f.is_from).count();
+    if from_count > 1 {
+        return Err(syn::Error::new_spanned(
+            &variant.ident,
+            "variant can have at most one #[from] field",
+        ));
+    }
+
     Ok(VariantDefinition::Regular(RegularVariantDefinition {
         name: variant.ident,
         error_message,
