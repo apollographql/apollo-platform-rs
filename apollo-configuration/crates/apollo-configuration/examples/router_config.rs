@@ -1,5 +1,5 @@
-use apollo_configuration::Overridable;
 use apollo_configuration::configuration;
+use apollo_configuration::Overridable;
 use std::num::NonZeroUsize;
 
 /// Router level Automatic Persisted Queries (APQ) configuration

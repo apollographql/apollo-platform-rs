@@ -1,8 +1,8 @@
 //! Traits and types to customize `${}` expansion functionality.
 
-use crate::YamlLocationData;
 use crate::errors::ExpandError;
 use crate::errors::ExpandErrorKind;
+use crate::YamlLocationData;
 use jsonschema::paths::LazyLocation;
 use jsonschema::paths::Location;
 use miette::SourceSpan;
@@ -135,9 +135,9 @@ pub(crate) fn expand(
 
 #[cfg(test)]
 mod tests {
+    use super::expand;
     use super::MapVariables;
     use super::VariableProvider;
-    use super::expand;
     use miette::EyreContext as _;
     use serde_json::json;
     use std::collections::HashMap;

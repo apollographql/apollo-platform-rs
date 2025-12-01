@@ -1,5 +1,5 @@
-use quote::ToTokens;
 use quote::quote;
+use quote::ToTokens;
 
 #[derive(Debug, Clone)]
 pub(crate) enum DefaultValue {

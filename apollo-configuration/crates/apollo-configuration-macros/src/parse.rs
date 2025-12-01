@@ -1,8 +1,8 @@
 use quote::quote;
-use syn::Attribute;
-use syn::Token;
 use syn::parenthesized;
 use syn::spanned::Spanned as _;
+use syn::Attribute;
+use syn::Token;
 
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
