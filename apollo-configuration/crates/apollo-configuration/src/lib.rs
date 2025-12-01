@@ -137,6 +137,7 @@
 //! In the future, apollo-configuration may provide a shorthand to simplify this common case.
 use std::sync::Arc;
 
+use jsonschema::paths::LazyLocation;
 use jsonschema::paths::Location;
 use miette::SourceSpan;
 use saphyr::LoadableYamlNode as _;
@@ -182,16 +183,26 @@ fn to_miette_span(yaml_span: saphyr_parser::Span) -> SourceSpan {
     SourceSpan::new(start.into(), end - start)
 }
 
+fn empty_span() -> SourceSpan {
+    SourceSpan::new(0.into(), 0)
+}
+
 // We have to do multiple things with our YAML values.
 // 1. Validate according to JSON Schema: this requires a dynamic `serde_json::Value`.
 // 2. Report errors with source location. This requires a parse tree with location data
 // 2. Parse into a Rust struct with source locations. This requires serde + a parse tree with
 //    location data
-fn yaml_to_json(
+fn yaml_to_json<'a, 'b>(
     location_data: &YamlLocationData,
+    location: LazyLocation<'a, 'b>,
     yaml: serde_yaml::Value,
 ) -> Result<serde_json::Value, YamlToJsonError> {
     let source_code = location_data.source_code.clone().unwrap();
+    let make_span = || {
+        location_data
+            .resolve_instance_span(&(&location).into())
+            .unwrap_or_else(empty_span)
+    };
 
     Ok(match yaml {
         serde_yaml::Value::Null => serde_json::Value::Null,
@@ -202,37 +213,38 @@ fn yaml_to_json(
             } else if let Some(inner) = value.as_f64() {
                 serde_json::Number::from_f64(inner).ok_or_else(|| InvalidNumberError {
                     source_code: source_code.clone(),
-                    // TODO Resolve position using a MarkedYaml structure on the side
-                    label: miette::SourceSpan::new(0.into(), 0),
+                    label: make_span(),
                 })?
             } else {
                 return Err(InvalidNumberError {
                     source_code: source_code.clone(),
-                    // TODO Resolve position using a MarkedYaml structure on the side
-                    label: miette::SourceSpan::new(0.into(), 0),
+                    label: make_span(),
                 }
                 .into());
             })
         }
         serde_yaml::Value::String(value) => serde_json::Value::String(value),
-        serde_yaml::Value::Tagged(tagged) => yaml_to_json(location_data, tagged.value)?,
+        serde_yaml::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
         serde_yaml::Value::Mapping(value) => serde_json::Value::Object(
             value
                 .into_iter()
                 .map(|(key, value)| {
                     let key = key.as_str().ok_or_else(|| InvalidMappingError {
                         source_code: source_code.clone(),
-                        // TODO Resolve position using a MarkedYaml structure on the side
-                        label: miette::SourceSpan::new(0.into(), 0),
+                        label: make_span(),
                     })?;
-                    Ok::<_, YamlToJsonError>((key.to_string(), yaml_to_json(location_data, value)?))
+                    Ok::<_, YamlToJsonError>((
+                        key.to_string(),
+                        yaml_to_json(location_data, location.push(key), value)?,
+                    ))
                 })
                 .collect::<Result<_, _>>()?,
         ),
         serde_yaml::Value::Sequence(value) => serde_json::Value::Array(
             value
                 .into_iter()
-                .map(|value| yaml_to_json(location_data, value))
+                .enumerate()
+                .map(|(index, value)| yaml_to_json(location_data, location.push(index), value))
                 .collect::<Result<_, _>>()?,
         ),
     })
@@ -317,7 +329,8 @@ pub fn parse_yaml<T: Configuration>(
     let location_data = YamlLocationData::parse(text)?;
 
     let instance = serde_yaml::from_str(text)?;
-    let mut instance: serde_json::Value = yaml_to_json(&location_data, instance)?;
+    let mut instance: serde_json::Value =
+        yaml_to_json(&location_data, LazyLocation::new(), instance)?;
 
     if let Some(variables) = options.variables.as_deref() {
         expansion::expand(&mut instance, variables, Some(&location_data))?;
