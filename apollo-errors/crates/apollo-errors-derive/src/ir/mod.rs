@@ -26,39 +26,6 @@ pub enum Definition {
     Struct(StructDefinition),
 }
 
-impl Definition {
-    /// Get the name of the error type
-    pub fn name(&self) -> &Ident {
-        match self {
-            Self::Enum(e) => &e.name,
-            Self::Struct(s) => &s.name,
-        }
-    }
-
-    /// Get the generics of the error type
-    pub fn generics(&self) -> &Generics {
-        match self {
-            Self::Enum(e) => &e.generics,
-            Self::Struct(s) => &s.generics,
-        }
-    }
-
-    /// Get the code prefix if any
-    pub fn code_prefix(&self) -> Option<&str> {
-        match self {
-            Self::Enum(e) => e.code_prefix.as_deref(),
-            Self::Struct(s) => s.code_prefix.as_deref(),
-        }
-    }
-
-    /// Validate the definition
-    pub fn validate(&self) -> syn::Result<()> {
-        match self {
-            Self::Enum(e) => e.validate(),
-            Self::Struct(s) => s.validate(),
-        }
-    }
-}
 
 /// A validated error enum definition ready for code generation
 #[derive(Debug, Clone)]
