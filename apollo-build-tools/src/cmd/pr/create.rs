@@ -1,8 +1,9 @@
-//! Create PR with AI-generated title (with manual fallback)
+//! Create PR with AI-generated title and body (with manual fallback)
 
 use crate::core::{ai, conventional, git, semver};
 use clap::Args;
 use miette::{bail, IntoDiagnostic, Result};
+use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Command;
@@ -66,8 +67,11 @@ impl CreateCmd {
             generate_title_with_fallback(workspace_root, &diff, &crate_scope, &semver_result)?
         };
 
+        // Generate body (AI-filled template or fallback to empty template)
+        let body = generate_body(workspace_root, &diff, self.no_ai)?;
+
         // Create the PR
-        create_github_pr(workspace_root, &title, &self.base, self.draft)?;
+        create_github_pr(workspace_root, &title, &body, &self.base, self.draft)?;
 
         Ok(())
     }
@@ -287,6 +291,78 @@ fn prompt_for_title(
     validate_and_fix_title(title, semver_result)
 }
 
+/// Generate PR body by having AI fill in the template
+fn generate_body(workspace_root: &Path, diff: &str, no_ai: bool) -> Result<String> {
+    let template_path = workspace_root.join(".github/PULL_REQUEST_TEMPLATE.md");
+    let template = if template_path.exists() {
+        fs::read_to_string(&template_path).into_diagnostic()?
+    } else {
+        // Default minimal template if none exists
+        String::from(
+            "## Change\n\n## Impact\n\n## Review Strategy\n\n## Changeset\n\n- [ ] No changeset required\n",
+        )
+    };
+
+    if no_ai {
+        return Ok(template);
+    }
+
+    match ai::detect_ai_cli() {
+        Ok(_) => {
+            println!("Generating PR body...");
+            let prompt = build_body_prompt(diff, &template);
+            match ai::run_prompt(workspace_root, &prompt) {
+                Ok(body) => {
+                    println!("Generated PR body from template");
+                    Ok(body)
+                }
+                Err(e) => {
+                    eprintln!("AI body generation failed: {}", e);
+                    eprintln!("Using empty template...\n");
+                    Ok(template)
+                }
+            }
+        }
+        Err(_) => Ok(template),
+    }
+}
+
+fn build_body_prompt(diff: &str, template: &str) -> String {
+    let mut prompt = String::from(
+        r#"Fill in this Pull Request template based on the code changes provided.
+
+## Instructions
+
+1. Replace the HTML comments (<!-- ... -->) with actual content
+2. Keep all section headers (## Change, ## Impact, etc.) exactly as they are
+3. Write concise, informative descriptions for each section
+4. For the Changeset section, leave the checkbox unchecked (- [ ]) - humans will decide this
+5. Do NOT include the HTML comment instructions in your output
+
+"#,
+    );
+
+    prompt.push_str("## Template to fill in\n\n```markdown\n");
+    prompt.push_str(template);
+    prompt.push_str("\n```\n\n");
+
+    // Add the diff (truncated)
+    prompt.push_str("## Code changes to analyze\n\n```diff\n");
+    let diff = if diff.len() > 10000 {
+        format!("{}...\n[diff truncated]", &diff[..10000])
+    } else {
+        diff.to_string()
+    };
+    prompt.push_str(&diff);
+    prompt.push_str("\n```\n\n");
+
+    prompt.push_str(
+        "Output ONLY the filled-in template content. No additional text, no code fences, no explanation.",
+    );
+
+    prompt
+}
+
 fn build_title_prompt(
     diff: &str,
     crate_scope: &Option<String>,
@@ -409,20 +485,27 @@ fn validate_and_fix_title(title: &str, semver_result: &semver::SemverResult) -> 
     Ok(parsed.to_title())
 }
 
-fn create_github_pr(workspace_root: &Path, title: &str, base: &str, draft: bool) -> Result<()> {
+fn create_github_pr(
+    workspace_root: &Path,
+    title: &str,
+    body: &str,
+    base: &str,
+    draft: bool,
+) -> Result<()> {
     // Push current branch
     println!("Pushing current branch...");
     git::push_branch(workspace_root, false)?;
 
-    // Create PR using gh (uses .github/PULL_REQUEST_TEMPLATE.md automatically)
+    // Create PR with the generated body
     let mut args = vec![
         "pr".to_string(),
         "create".to_string(),
         "--title".to_string(),
         title.to_string(),
+        "--body".to_string(),
+        body.to_string(),
         "--base".to_string(),
         base.to_string(),
-        "--fill-first".to_string(),
     ];
 
     if draft {
@@ -445,10 +528,6 @@ fn create_github_pr(workspace_root: &Path, title: &str, base: &str, draft: bool)
 
     let pr_url = String::from_utf8_lossy(&output.stdout).trim().to_string();
     println!("\n✅ PR created: {}", pr_url);
-    println!("\n⚠️  Don't forget to fill in the PR body sections:");
-    println!("   - ## Change");
-    println!("   - ## Impact");
-    println!("   - ## Review Strategy");
 
     Ok(())
 }
