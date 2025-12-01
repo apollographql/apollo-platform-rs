@@ -7,7 +7,8 @@ This page documents the GitHub Actions workflows used for CI/CD.
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
 | `main.yml` | Push to main | Run CI on main branch |
-| `pr.yml` | Pull Request | Validate commits, changesets, build & test |
+| `pr-validate.yml` | Pull Request (incl. edits) | Validate commits, title, body, changesets |
+| `pr.yml` | Pull Request (code changes) | Build & test |
 | `release-branch-update.yml` | Push to release branch | Auto-update final branch and create PR |
 | `release-rc.yml` | Manual dispatch | Create RC branch and tags |
 | `release-publish.yml` | Manual dispatch | Publish final release (tags + GitHub releases) |
@@ -18,82 +19,37 @@ This page documents the GitHub Actions workflows used for CI/CD.
 .github/
 └── workflows/
     ├── main.yml                  # CI on main branch
-    ├── pr.yml                    # PR validation
+    ├── pr-validate.yml           # PR validation (triggers on edits)
+    ├── pr.yml                    # PR CI (does not trigger on edits)
     ├── release-branch-update.yml # Auto-update final branch (push-triggered)
     ├── release-rc.yml            # Create RC release (manual)
     └── release-publish.yml       # Publish final release (manual)
 ```
 
-## PR Workflow (`pr.yml`)
+## PR Workflows
 
-Runs on every pull request to `main`.
+PR validation is split into two workflows to prevent CI status from being invalidated when PR descriptions are edited:
 
-### Jobs
+### PR Validation (`pr-validate.yml`)
 
-```yaml
-jobs:
-  lint-commits:     # Validate conventional commit format
-  check-breaking:   # Run cargo-semver-checks
-  build:            # Build, test, clippy, fmt
-  doc:              # Build documentation
-```
+Triggers on: `opened`, `synchronize`, `reopened`, **`edited`**
 
-### lint-commits
+Validates PR metadata that users might need to fix without pushing code:
+- Commit messages follow conventional format
+- PR title and body are valid
+- Changesets are present (for library changes)
 
-Validates all commit messages follow conventional commit format:
+### PR CI (`pr.yml`)
 
-```yaml
-- name: Validate commit messages
-  run: |
-    ./target/release/apollo-build-tools validate commits --base origin/main
-```
+Triggers on: `opened`, `synchronize`, `reopened` (NOT `edited`)
 
-### check-breaking
+Runs the full CI suite:
+- Format check (`cargo fmt`)
+- Clippy lints
+- Tests
+- Doc build
 
-Detects breaking changes and ensures they're marked with `!`:
-
-```yaml
-- name: Get changed crates
-  id: changed
-  run: |
-    CHANGED_FILES=$(git diff --name-only origin/main...HEAD)
-    # ... parse to get crate names ...
-
-- name: Check breaking changes for modified crates
-  run: |
-    for crate in ${{ steps.changed.outputs.crates }}; do
-      cargo semver-checks --package "$crate" --baseline-rev origin/main
-    done
-```
-
-### build
-
-Standard Rust CI checks:
-
-```yaml
-- name: Check formatting
-  run: cargo fmt --all -- --check
-
-- name: Clippy
-  run: cargo clippy --all-targets --all-features -- -D warnings
-
-- name: Build
-  run: cargo build --all-targets
-
-- name: Test
-  run: cargo test --all-targets
-```
-
-### doc
-
-Ensures documentation builds without warnings:
-
-```yaml
-- name: Build docs
-  run: cargo doc --no-deps --all-features
-  env:
-    RUSTDOCFLAGS: -D warnings
-```
+By excluding `edited` from PR CI triggers, changing the PR title or description won't invalidate CI status.
 
 ## Release Branch Update Workflow (`release-branch-update.yml`)
 
@@ -208,7 +164,7 @@ on:
 flowchart TD
     subgraph Development
         Dev[Make Changes] --> PR[Open PR]
-        PR --> CI[pr.yml runs]
+        PR --> CI[PR workflows run]
         CI --> Merge[Merge to main]
     end
 
