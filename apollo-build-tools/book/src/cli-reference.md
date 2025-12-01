@@ -399,7 +399,7 @@ apollo-build-tools info select-path
 
 ### pr create
 
-Create a PR with AI-generated conventional commit title.
+Create a PR with AI-generated title and body.
 
 ```bash
 apollo-build-tools pr create [OPTIONS]
@@ -408,7 +408,30 @@ apollo-build-tools pr create [OPTIONS]
 **Options:**
 - `--base <BRANCH>` - Base branch (default: main)
 - `--draft` - Create as draft PR
-- `--crate-path <PATH>` - Crate path for scope
+- `--crate-path <PATH>` - Crate path for scope detection
+- `--title <TITLE>` - Manually specify title (skips AI generation)
+- `--no-ai` - Skip AI and prompt for manual title input
+
+**What it does:**
+
+1. **Title generation** - Uses AI to generate a conventional commit title based on the diff. Runs cargo-semver-checks to detect breaking changes and automatically adds `!` if needed.
+
+2. **Body generation** - Reads `.github/PULL_REQUEST_TEMPLATE.md` and uses AI to fill in the template sections (Change, Impact, Review Strategy) based on the diff.
+
+3. **Fallback** - If AI is unavailable, prompts for manual title input and uses the empty template for the body.
+
+**Example:**
+
+```bash
+# Create PR with AI-generated title and body
+just pr
+
+# Create PR against a specific base branch
+apollo-build-tools pr create --base develop
+
+# Create draft PR without AI
+apollo-build-tools pr create --draft --no-ai
+```
 
 ---
 
