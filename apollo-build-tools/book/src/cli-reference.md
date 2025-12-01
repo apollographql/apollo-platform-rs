@@ -303,7 +303,7 @@ apollo-build-tools check pr [PR_NUMBER] [OPTIONS]
 - `--changesets` - Validate changeset files exist for changed crates
 - `--no-unprocessed-changesets` - Validate no unprocessed changesets remain (for release PRs)
 
-If no flags are specified, runs `--title --body --changesets` by default.
+At least one validation flag must be specified.
 
 **What it validates:**
 
@@ -315,11 +315,14 @@ If no flags are specified, runs `--title --body --changesets` by default.
 **Examples:**
 
 ```bash
-# Regular PR: validate title, body, and changesets (default)
-apollo-build-tools check pr 123
+# Regular PR: validate title and changesets
+apollo-build-tools check pr 123 --title --changesets
 
-# Release PR: validate title, body, and no unprocessed changesets
-apollo-build-tools check pr 123 --title --body --no-unprocessed-changesets
+# Release PR: validate title and no unprocessed changesets
+apollo-build-tools check pr 123 --title --no-unprocessed-changesets
+
+# Full validation: title, body, and changesets
+apollo-build-tools check pr 123 --title --body --changesets
 ```
 
 **Bypass:**

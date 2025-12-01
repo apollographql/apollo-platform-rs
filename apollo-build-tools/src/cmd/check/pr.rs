@@ -75,19 +75,25 @@ pub struct PrCmd {
 
 impl PrCmd {
     pub fn run(&self, workspace_root: &Path) -> Result<()> {
+        // Require at least one validation flag
+        if !self.title && !self.body && !self.changesets && !self.no_unprocessed_changesets {
+            bail!(
+                "No validation flags specified. Use one or more of:\n  \
+                 --title        Validate PR title (conventional commit format)\n  \
+                 --body         Validate PR body (required sections)\n  \
+                 --changesets   Validate changeset files exist for changed crates\n  \
+                 --no-unprocessed-changesets  Validate no unprocessed changesets remain"
+            );
+        }
+
         let pr_info = github::get_pr_info(workspace_root, self.pr_number)?;
 
         println!("Validating PR #{}: {}", pr_info.number, pr_info.title);
         println!();
 
-        // Determine which validations to run:
-        // - If no flags specified, run default set (title, body, changesets)
-        // - If any flags specified, run only those specified
-        let no_flags =
-            !self.title && !self.body && !self.changesets && !self.no_unprocessed_changesets;
-        let check_title = self.title || no_flags;
-        let check_body = self.body || no_flags;
-        let check_changesets = self.changesets || no_flags;
+        let check_title = self.title;
+        let check_body = self.body;
+        let check_changesets = self.changesets;
         let check_no_unprocessed = self.no_unprocessed_changesets;
 
         let mut all_passed = true;
