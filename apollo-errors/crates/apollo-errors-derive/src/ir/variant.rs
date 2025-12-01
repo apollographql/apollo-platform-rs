@@ -1,13 +1,33 @@
 //! Variant definition
 
-use syn::Ident;
+use syn::{Ident, Type};
 
 use super::code::DiagnosticCode;
 use super::field::FieldDefinition;
 
-/// A single variant of an error enum
+/// A single variant of an error enum - either regular or transparent
 #[derive(Debug, Clone)]
-pub struct VariantDefinition {
+pub enum VariantDefinition {
+    /// A regular error variant with message, code, and fields
+    Regular(RegularVariantDefinition),
+
+    /// A transparent variant that forwards to an inner error type
+    Transparent(TransparentVariantDefinition),
+}
+
+impl VariantDefinition {
+    /// Validate the variant definition
+    pub fn validate(&self) -> syn::Result<()> {
+        match self {
+            Self::Regular(v) => v.validate(),
+            Self::Transparent(v) => v.validate(),
+        }
+    }
+}
+
+/// A regular error variant with its own message, code, and status
+#[derive(Debug, Clone)]
+pub struct RegularVariantDefinition {
     /// The variant name
     pub name: Ident,
 
@@ -33,7 +53,7 @@ pub struct VariantDefinition {
     pub fields: Vec<FieldDefinition>,
 }
 
-impl VariantDefinition {
+impl RegularVariantDefinition {
     /// Validate the variant definition
     pub fn validate(&self) -> syn::Result<()> {
         if self.error_message.is_empty() {
@@ -50,6 +70,24 @@ impl VariantDefinition {
             ));
         }
 
+        Ok(())
+    }
+}
+
+/// A transparent variant that forwards to an inner error type
+#[derive(Debug, Clone)]
+pub struct TransparentVariantDefinition {
+    /// The variant name
+    pub name: Ident,
+
+    /// The inner error type this variant forwards to
+    pub inner_type: Type,
+}
+
+impl TransparentVariantDefinition {
+    /// Validate the variant definition
+    pub fn validate(&self) -> syn::Result<()> {
+        // Transparent variants just need a valid inner type, which is ensured at parse time
         Ok(())
     }
 }

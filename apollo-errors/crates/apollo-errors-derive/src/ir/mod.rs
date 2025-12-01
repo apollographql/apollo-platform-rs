@@ -10,7 +10,7 @@ mod variant;
 
 pub use code::DiagnosticCode;
 pub use field::{FieldDefinition, RedactionStrategy};
-pub use variant::VariantDefinition;
+pub use variant::{RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition};
 
 use syn::{Generics, Ident};
 
