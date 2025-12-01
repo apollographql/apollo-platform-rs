@@ -146,7 +146,7 @@ impl ::apollo_errors_core::Error for SimpleError {
 }
 static _APOLLO_ERROR_SIMPLEERROR_FIELDS_SIMPLE: &[::apollo_errors_core::FieldMetadata] = &[];
 static _APOLLO_ERROR_SIMPLEERROR_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "Simple",
         message: "Something went wrong",
         code: "TEST_SIMPLE",
@@ -155,7 +155,7 @@ static _APOLLO_ERROR_SIMPLEERROR_VARIANTS: &[::apollo_errors_core::VariantMetada
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_SIMPLEERROR_FIELDS_SIMPLE,
-    },
+    }),
 ];
 static _APOLLO_ERROR_SIMPLEERROR_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "SimpleError",

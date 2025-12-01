@@ -244,7 +244,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND: &[::apollo_errors_core
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED: &[::apollo_errors_core::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors_core::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "NotFound",
         message: "Resource not found",
         code: "RESOURCE_NOT_FOUND",
@@ -253,8 +253,8 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND,
-    },
-    ::apollo_errors_core::VariantMetadata {
+    }),
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "Unauthorized",
         message: "Unauthorized access",
         code: "AUTH_UNAUTHORIZED",
@@ -263,8 +263,8 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED,
-    },
-    ::apollo_errors_core::VariantMetadata {
+    }),
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "InternalError",
         message: "Internal server error",
         code: "SERVER_INTERNAL",
@@ -273,7 +273,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR,
-    },
+    }),
 ];
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithHttpStatus",

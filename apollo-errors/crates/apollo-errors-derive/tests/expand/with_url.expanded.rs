@@ -162,7 +162,7 @@ impl ::apollo_errors_core::Error for ErrorWithUrl {
 }
 static _APOLLO_ERROR_ERRORWITHURL_FIELDS_CONNECTIONFAILED: &[::apollo_errors_core::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHURL_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "ConnectionFailed",
         message: "Database connection failed",
         code: "DB_CONNECTION_FAILED",
@@ -171,7 +171,7 @@ static _APOLLO_ERROR_ERRORWITHURL_VARIANTS: &[::apollo_errors_core::VariantMetad
         url: Some("https://docs.example.com/errors/db-connection"),
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHURL_FIELDS_CONNECTIONFAILED,
-    },
+    }),
 ];
 static _APOLLO_ERROR_ERRORWITHURL_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithUrl",

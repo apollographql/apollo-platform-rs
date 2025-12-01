@@ -88,16 +88,18 @@ fn generate_variant_metadata(
     };
 
     let variant_metadata = quote! {
-        ::apollo_errors_core::VariantMetadata {
-            name: #variant_name,
-            message: #message,
-            code: #code,
-            http_status: #http_status,
-            help: #help,
-            url: #url,
-            severity: #severity,
-            fields: #fields_static_name,
-        }
+        ::apollo_errors_core::VariantMetadata::Regular(
+            ::apollo_errors_core::RegularVariantMetadata {
+                name: #variant_name,
+                message: #message,
+                code: #code,
+                http_status: #http_status,
+                help: #help,
+                url: #url,
+                severity: #severity,
+                fields: #fields_static_name,
+            }
+        )
     };
 
     (fields_static, variant_metadata)

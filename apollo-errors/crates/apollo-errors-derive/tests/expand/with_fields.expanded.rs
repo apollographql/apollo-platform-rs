@@ -249,7 +249,7 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT: &[::apollo_errors_core:
     },
 ];
 static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "InvalidPort",
         message: "Invalid port",
         code: "CONFIG_INVALID_PORT",
@@ -258,7 +258,7 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors_core::VariantMe
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT,
-    },
+    }),
 ];
 static _APOLLO_ERROR_ERRORWITHFIELDS_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithFields",

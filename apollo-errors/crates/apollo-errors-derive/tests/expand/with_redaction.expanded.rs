@@ -260,7 +260,7 @@ static _APOLLO_ERROR_ERRORWITHREDACTION_FIELDS_FAILED: &[::apollo_errors_core::F
     },
 ];
 static _APOLLO_ERROR_ERRORWITHREDACTION_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "Failed",
         message: "Auth failed",
         code: "AUTH_FAILED",
@@ -269,7 +269,7 @@ static _APOLLO_ERROR_ERRORWITHREDACTION_VARIANTS: &[::apollo_errors_core::Varian
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHREDACTION_FIELDS_FAILED,
-    },
+    }),
 ];
 static _APOLLO_ERROR_ERRORWITHREDACTION_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithRedaction",

@@ -81,7 +81,10 @@ pub use error::Error;
 pub use ext::{ErrorExt, HeapErrorExt};
 
 // Metadata types for error introspection
-pub use metadata::{ErrorMetadata, FieldMetadata, VariantMetadata};
+pub use metadata::{
+    ErrorMetadata, FieldMetadata, RegularVariantMetadata, TransparentVariantMetadata,
+    VariantMetadata,
+};
 
 // Redaction strategy enum (used in FieldMetadata)
 pub use redaction::RedactionStrategy;
