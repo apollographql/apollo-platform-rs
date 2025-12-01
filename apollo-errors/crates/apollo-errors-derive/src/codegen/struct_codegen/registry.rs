@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::codegen::helpers::redaction_strategy_to_tokens;
+use crate::codegen::helpers::{generate_downcast_attempts, generate_field_metadata};
 use crate::ir::StructDefinition;
 
 /// Generate the registry entry for a struct error
@@ -22,28 +22,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let metadata_static_name = syn::Ident::new(&format!("{static_prefix}_METADATA"), name.span());
 
     // Generate field metadata
-    let field_metadata: Vec<_> = ir
-        .fields
-        .iter()
-        .map(|field| {
-            let rust_name = field.rust_name.to_string();
-            let output_name = &field.output_name;
-            let ty = &field.ty;
-            let ty_str = quote!(#ty).to_string();
-            let is_extension = field.is_extension;
-            let redaction = redaction_strategy_to_tokens(&field.redaction);
-
-            quote! {
-                ::apollo_errors_core::FieldMetadata {
-                    rust_name: #rust_name,
-                    output_name: #output_name,
-                    ty: #ty_str,
-                    is_extension: #is_extension,
-                    redaction: #redaction,
-                }
-            }
-        })
-        .collect();
+    let field_metadata: Vec<_> = ir.fields.iter().map(generate_field_metadata).collect();
 
     let help = if let Some(h) = &ir.help_text {
         quote! { Some(#h) }
@@ -96,31 +75,12 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     );
 
     // Generate downcast bodies
-    let downcast_body = |method: &str| {
-        let method_ident = syn::Ident::new(method, name.span());
-        quote! {
-            if let Some(concrete) = error.downcast_ref::<#name>() {
-                return Some(::apollo_errors_core::Error::#method_ident(concrete));
-            }
-            if let Some(boxed) = error.downcast_ref::<Box<#name>>() {
-                return Some(::apollo_errors_core::Error::#method_ident(boxed.as_ref()));
-            }
-            if let Some(arc) = error.downcast_ref::<std::sync::Arc<#name>>() {
-                return Some(::apollo_errors_core::Error::#method_ident(arc.as_ref()));
-            }
-            if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<#name>>>() {
-                return Some(::apollo_errors_core::Error::#method_ident(box_arc.as_ref().as_ref()));
-            }
-            None
-        }
-    };
-
-    let json_body = downcast_body("to_json");
-    let debug_body = downcast_body("to_debug");
-    let html_body = downcast_body("to_html");
-    let graphql_body = downcast_body("to_graphql");
-    let text_body = downcast_body("to_text");
-    let http_status_body = downcast_body("http_status");
+    let json_body = generate_downcast_attempts(name, "to_json");
+    let debug_body = generate_downcast_attempts(name, "to_debug");
+    let html_body = generate_downcast_attempts(name, "to_html");
+    let graphql_body = generate_downcast_attempts(name, "to_graphql");
+    let text_body = generate_downcast_attempts(name, "to_text");
+    let http_status_body = generate_downcast_attempts(name, "http_status");
 
     quote! {
         // Field metadata static

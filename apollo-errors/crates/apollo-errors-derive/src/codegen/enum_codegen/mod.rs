@@ -13,12 +13,12 @@ use quote::quote;
 
 use crate::ir::EnumDefinition;
 
-pub use apollo::generate_apollo_error_impl;
-pub use debug::generate_debug_impl;
-pub use diagnostic::generate_diagnostic_impl;
-pub use display::generate_display_impl;
-pub use error::generate_error_impl;
-pub use registry::generate_registry_entry;
+use apollo::generate_apollo_error_impl;
+use debug::generate_debug_impl;
+use diagnostic::generate_diagnostic_impl;
+use display::generate_display_impl;
+use error::generate_error_impl;
+use registry::generate_registry_entry;
 
 /// Generate all trait implementations for an enum error
 pub fn generate_enum_impl(ir: &EnumDefinition) -> TokenStream {
