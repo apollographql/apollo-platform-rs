@@ -3,3 +3,4 @@
 target
 .claude
 **/book/build
+*.pending-snap

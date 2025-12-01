@@ -121,7 +121,10 @@ fn test_transparent_http_status_with_different_status() {
 #[test]
 fn test_transparent_text_forwards_to_inner() {
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
-    assert_eq!(error.to_text(), "[DB_CONNECTION_FAILED] Database connection failed");
+    assert_eq!(
+        error.to_text(),
+        "[DB_CONNECTION_FAILED] Database connection failed"
+    );
 }
 
 // ============================================================================

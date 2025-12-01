@@ -114,11 +114,13 @@ pub fn generate_display_impl(ir: &ErrorDefinition) -> TokenStream {
                             .iter()
                             .map(|field_name| {
                                 // Find the field definition
-                                let field = regular.fields.iter().find(|f| f.rust_name == field_name);
+                                let field =
+                                    regular.fields.iter().find(|f| f.rust_name == field_name);
 
                                 if let Some(field) = field {
                                     let field_ident = &field.rust_name;
-                                    let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
+                                    let strategy_tokens =
+                                        redaction_strategy_to_tokens(&field.redaction);
                                     let redacted_name = syn::Ident::new(
                                         &format!("{field_name}_redacted"),
                                         field_ident.span(),

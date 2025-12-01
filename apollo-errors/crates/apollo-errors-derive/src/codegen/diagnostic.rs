@@ -24,11 +24,15 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     });
 
     // Generate code() method for transparent variants (delegate to inner)
-    let code_transparent_arms = generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
-        quote! { ::miette::Diagnostic::code(inner) }
-    });
+    let code_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::code(inner) }
+        });
 
-    let code_arms: Vec<_> = code_regular_arms.into_iter().chain(code_transparent_arms).collect();
+    let code_arms: Vec<_> = code_regular_arms
+        .into_iter()
+        .chain(code_transparent_arms)
+        .collect();
 
     // Generate help() method for regular variants
     let help_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
@@ -44,11 +48,15 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     });
 
     // Generate help() method for transparent variants (delegate to inner)
-    let help_transparent_arms = generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
-        quote! { ::miette::Diagnostic::help(inner) }
-    });
+    let help_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::help(inner) }
+        });
 
-    let help_arms: Vec<_> = help_regular_arms.into_iter().chain(help_transparent_arms).collect();
+    let help_arms: Vec<_> = help_regular_arms
+        .into_iter()
+        .chain(help_transparent_arms)
+        .collect();
 
     // Generate url() method for regular variants
     let url_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
@@ -64,11 +72,15 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     });
 
     // Generate url() method for transparent variants (delegate to inner)
-    let url_transparent_arms = generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
-        quote! { ::miette::Diagnostic::url(inner) }
-    });
+    let url_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::url(inner) }
+        });
 
-    let url_arms: Vec<_> = url_regular_arms.into_iter().chain(url_transparent_arms).collect();
+    let url_arms: Vec<_> = url_regular_arms
+        .into_iter()
+        .chain(url_transparent_arms)
+        .collect();
 
     // Generate severity() method for regular variants
     let severity_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
@@ -86,11 +98,15 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     });
 
     // Generate severity() method for transparent variants (delegate to inner)
-    let severity_transparent_arms = generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
-        quote! { ::miette::Diagnostic::severity(inner) }
-    });
+    let severity_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::severity(inner) }
+        });
 
-    let severity_arms: Vec<_> = severity_regular_arms.into_iter().chain(severity_transparent_arms).collect();
+    let severity_arms: Vec<_> = severity_regular_arms
+        .into_iter()
+        .chain(severity_transparent_arms)
+        .collect();
 
     // Generate related() method
     let related_arms: Vec<TokenStream> = ir
@@ -103,7 +119,8 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
                     let pattern = build_variant_pattern(regular);
 
                     // Find fields marked with #[related]
-                    let related_fields: Vec<_> = regular.fields.iter().filter(|f| f.is_related).collect();
+                    let related_fields: Vec<_> =
+                        regular.fields.iter().filter(|f| f.is_related).collect();
 
                     let arm = if related_fields.is_empty() {
                         quote! {
