@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::RedactionStrategy;
+use crate::ir::{FieldDefinition, RedactionStrategy};
 
 /// Convert RedactionStrategy to tokens for code generation
 pub fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream {
@@ -66,4 +66,24 @@ pub fn parse_format_string(format_str: &str) -> Vec<String> {
     }
 
     fields
+}
+
+/// Generate field metadata tokens for a single field
+pub fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
+    let rust_name = field.rust_name.to_string();
+    let output_name = &field.output_name;
+    let ty = &field.ty;
+    let ty_str = quote!(#ty).to_string();
+    let is_extension = field.is_extension;
+    let redaction = redaction_strategy_to_tokens(&field.redaction);
+
+    quote! {
+        ::apollo_errors_core::FieldMetadata {
+            rust_name: #rust_name,
+            output_name: #output_name,
+            ty: #ty_str,
+            is_extension: #is_extension,
+            redaction: #redaction,
+        }
+    }
 }

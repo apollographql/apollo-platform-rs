@@ -3,31 +3,10 @@
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
-use crate::codegen::helpers::redaction_strategy_to_tokens;
+use crate::codegen::helpers::generate_field_metadata;
 use crate::ir::{
-    EnumDefinition, FieldDefinition, RegularVariantDefinition, TransparentVariantDefinition,
-    VariantDefinition,
+    EnumDefinition, RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,
 };
-
-/// Generate field metadata for a single field
-fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
-    let rust_name = field.rust_name.to_string();
-    let output_name = &field.output_name;
-    let ty = &field.ty;
-    let ty_str = quote!(#ty).to_string();
-    let is_extension = field.is_extension;
-    let redaction = redaction_strategy_to_tokens(&field.redaction);
-
-    quote! {
-        ::apollo_errors_core::FieldMetadata {
-            rust_name: #rust_name,
-            output_name: #output_name,
-            ty: #ty_str,
-            is_extension: #is_extension,
-            redaction: #redaction,
-        }
-    }
-}
 
 /// Generate variant metadata for a single variant
 fn generate_variant_metadata(

@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::codegen::helpers::redaction_strategy_to_tokens;
+use crate::codegen::helpers::generate_field_metadata;
 use crate::ir::StructDefinition;
 
 /// Generate the registry entry for a struct error
@@ -22,28 +22,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let metadata_static_name = syn::Ident::new(&format!("{static_prefix}_METADATA"), name.span());
 
     // Generate field metadata
-    let field_metadata: Vec<_> = ir
-        .fields
-        .iter()
-        .map(|field| {
-            let rust_name = field.rust_name.to_string();
-            let output_name = &field.output_name;
-            let ty = &field.ty;
-            let ty_str = quote!(#ty).to_string();
-            let is_extension = field.is_extension;
-            let redaction = redaction_strategy_to_tokens(&field.redaction);
-
-            quote! {
-                ::apollo_errors_core::FieldMetadata {
-                    rust_name: #rust_name,
-                    output_name: #output_name,
-                    ty: #ty_str,
-                    is_extension: #is_extension,
-                    redaction: #redaction,
-                }
-            }
-        })
-        .collect();
+    let field_metadata: Vec<_> = ir.fields.iter().map(generate_field_metadata).collect();
 
     let help = if let Some(h) = &ir.help_text {
         quote! { Some(#h) }
