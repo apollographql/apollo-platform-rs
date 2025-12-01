@@ -63,6 +63,7 @@
 //! ```
 
 // Internal modules - users should use the re-exports below
+mod catalog;
 mod error;
 mod ext;
 mod metadata;
@@ -91,6 +92,9 @@ pub use redaction::RedactionStrategy;
 
 // Registry for error introspection (catalog, documentation generation)
 pub use registry::{error_metadata, ErrorRegistryEntry};
+
+// Catalog with expanded transparent variants
+pub use catalog::{error_catalog, CatalogErrorEntry, CatalogVariantEntry};
 
 // === Hidden (internal use only) ===
 #[doc(hidden)]
