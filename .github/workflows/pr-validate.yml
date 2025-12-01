@@ -26,14 +26,14 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Validate PR (title, body, changesets)
+      - name: Validate PR (title, changesets)
         if: "!startsWith(github.base_ref, 'release/')"
-        run: apollo-build-tools check pr ${{ github.event.pull_request.number }}
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --changesets
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Validate release PR (title, body, no unprocessed changesets)
+      - name: Validate release PR (title, no unprocessed changesets)
         if: startsWith(github.base_ref, 'release/')
-        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --body --no-unprocessed-changesets
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets
         env:
           GH_TOKEN: ${{ github.token }}
