@@ -25,7 +25,7 @@ impl<T: Debug + Display> RedactionStrategy<T> for NoRedactor {
     }
 }
 
-/// A redactor that just writes "[REDACTED]". This strategy can redact values of any type.
+/// A redactor that just writes "\[REDACTED]". This strategy can redact values of any type.
 #[derive(Default, Clone)]
 pub struct SimpleRedactor;
 
