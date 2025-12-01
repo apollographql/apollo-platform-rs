@@ -1,50 +1,240 @@
-//! Secure redaction of sensitive values for Apollo platform.
+//! Redaction utility for sensitive data in error messages, debug logs, etc.
 //!
-//! This crate provides automatic redaction of sensitive fields:
-//! - Display/Debug redaction - show `[REDACTED]` instead of actual values
-//! - Partial redaction - show prefix/suffix while hiding middle
-//! - Serialization redaction - redact when serializing for external systems
-//! - Logging integration - automatic redaction in tracing/log macros
+//! # Usage
+//! Wrap values in [`Redacted`] to prevent them from being printed directly.
 //!
-//! ## What to Redact
+//! ```rust
+//! use apollo_redaction::Redacted;
+//! use apollo_redaction::strategy::SimpleRedactor;
 //!
-//! **Always redact:**
-//! - Passwords, passphrases
-//! - API keys, tokens, credentials
-//! - Private keys, certificates
-//! - Database connection strings with credentials
-//! - OAuth client secrets
-//! - Signing keys, encryption keys
+//! let secret = Redacted::<_, SimpleRedactor>::new("hunter2");
+//! assert_eq!(secret.to_string(), "[REDACTED]");
+//! assert_eq!(secret.unredact().to_string(), "hunter2");
+//! ```
 //!
-//! ## Example
+//! ## Deserialization
 //!
-//! ```rust,ignore
+//! Often, you won't create [`Redacted`] instances manually. Instead, you might deserialize them
+//! from a configuration structure:
+//!
+//! ```rust
 //! use apollo_redaction::Redacted;
 //!
-//! let secret = Redacted::new("super_secret_password");
-//! println!("{}", secret);  // Output: [REDACTED]
-//! let value = secret.expose();  // Access actual value
+//! #[derive(Debug, serde::Deserialize)]
+//! struct RedisConfig {
+//!     username: Redacted<String>,
+//!     password: Redacted<String>,
+//! }
+//!
+//! let redis_config: RedisConfig = serde_json::from_str(r#"
+//!     {
+//!         "username": "admin",
+//!         "password": "topsecret"
+//!     }
+//! "#).unwrap();
+//!
+//! // If you did eg. `dbg!(redis_config)`...
+//! assert_eq!(
+//!     format!("{redis_config:?}"),
+//!     r#"RedisConfig { username: [REDACTED], password: [REDACTED] }"#,
+//! );
 //! ```
+//!
+//! ## Serialization
+//!
+//! Values wrapped in a [`Redacted`] cannot be serialized with [serde]. This is to prevent
+//! accidentally serializing either the redacted or the unredacted form when you don't expect it.
+//! You can use the `#[serde(serialize_with)]` attribute to serialize a [`Redacted`] field.
+//!
+//! apollo-redaction comes with serialization helpers:
+//! - [`ser::unredacted`] - serializes the unredacted representation
+//! - [`ser::display_redacted`] - serializes the redacted [`Display`] representation
+//!
+//! # Strategies
+//!
+//! A strategy must be provided as a type parameter. For example:
+//!
+//! ```rust
+//! use apollo_redaction::Redacted;
+//! use apollo_redaction::strategy::UrlHostRedactor;
+//! use apollo_redaction::strategy::EmailRedactor;
+//!
+//! // when deserializing a field...
+//! struct TelemetryConfig {
+//!     url: Redacted<String, UrlHostRedactor>,
+//! }
+//! // when constructing a value manually...
+//! let email = Redacted::<_, EmailRedactor>::new("myemail@address.com");
+//! ```
+//!
+//! | Strategy | Sample input | Sample output |
+//! |----------|--------------|---------------|
+//! | [`SimpleRedactor`] | any | `[REDACTED]` |
+//! | [`IpRedactor`] | `192.168.1.100` | `192.168.*.*` |
+//! | [`UrlHostRedactor`] | `https://username:passwd@mytelemetryhost.com/v1/traces` | `****/v1/traces` |
+//! | [`EmailRedactor`] | `janedoe@gmail.com` | `j***e@gmail.com` |
+//!
+//! [`IpRedactor`]: crate::strategy::IpRedactor
+//! [`UrlHostRedactor`]: crate::strategy::UrlHostRedactor
+//! [`EmailRedactor`]: crate::strategy::EmailRedactor
+//!
+//! # Feature flags
+//! - `schemars` enables a transparent [`schemars::JsonSchema`] implementation for `Redacted<T>` when `T`
+//!   implements `schemars::JsonSchema`.
 
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
+use crate::strategy::SimpleRedactor;
+use std::fmt;
+use std::fmt::Debug;
+use std::fmt::Display;
 
-/// Redacted value wrapper
-pub mod redacted {
-    // TODO: Implement Redacted<T> wrapper
+pub mod ser;
+pub mod strategy;
+
+/// A redaction strategy tells apollo-redaction how to redact values for `Display` and `Debug`.
+///
+/// The trait is generic over the value being redacted. If you know your redaction strategy is just
+/// going to be used for a single type, you can write:
+///
+/// ```rust,ignore
+/// use url::Url;
+/// use apollo_redaction::RedactionStrategy;
+///
+/// #[derive(Default, Clone)]
+/// struct UrlRedactor;
+/// impl RedactionStrategy<Url> for UrlRedactor {
+///     // ...
+/// }
+/// ```
+///
+/// ## Bounds and deserialization
+/// It's strongly recommended that all your redaction strategies derive [`Default`] and [`Clone`].
+/// Without [`Default`], a redacted value cannot be deserialized with [serde], making it
+/// significantly less useful.
+pub trait RedactionStrategy<T> {
+    /// How to redact the value for the [`Debug`] (`{:?}`) implementation. By default, this
+    /// delegates to [`RedactionStrategy::display`].
+    fn debug(&self, value: &T, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.display(value, f)
+    }
+
+    /// How to redact the value for the [`Display`] (`{}`) implementation.
+    fn display(&self, value: &T, f: &mut fmt::Formatter<'_>) -> fmt::Result;
 }
 
-/// Partial redaction (show prefix/suffix)
-pub mod partial {
-    // TODO: Implement partial redaction
+/// A wrapper type for redacting values, so the actual values are not accidentally printed out.
+///
+/// A redacted value comes with a redaction strategy. The strategy provides the [`Display`] and
+/// [`Debug`] implementations for the inner type.
+///
+/// To access the redacted value proper, you must use the [`Redacted::unredact`] method.
+#[derive(Default, Clone)]
+pub struct Redacted<T, R = SimpleRedactor> {
+    value: T,
+    strategy: R,
 }
 
-/// Custom redactors
-pub mod redactor {
-    // TODO: Implement Redactor trait
+impl<T, R: Default> Redacted<T, R> {
+    /// Create a new redacted value with a [`Default`] redaction strategy.
+    ///
+    /// ```rust
+    /// use apollo_redaction::Redacted;
+    /// use apollo_redaction::strategy::SimpleRedactor;
+    ///
+    /// let redacted = Redacted::<_, SimpleRedactor>::new("password for all the company's secrets");
+    /// ```
+    pub fn new(value: T) -> Self {
+        Self::from(value)
+    }
 }
 
-/// Serialization with redaction
-pub mod serialize {
-    // TODO: Implement redacted serialization
+impl<T, R> Redacted<T, R> {
+    /// Create a new redacted value with a redaction strategy.
+    pub fn with_strategy(value: T, strategy: R) -> Self {
+        Self { value, strategy }
+    }
+}
+
+impl<T, R: Default> From<T> for Redacted<T, R> {
+    /// Wrap a value in [`Redacted`] with a [`Default`] redaction strategy.
+    ///
+    /// ```rust
+    /// use apollo_redaction::Redacted;
+    /// use apollo_redaction::strategy::SimpleRedactor;
+    ///
+    /// let redacted = Redacted::<_, SimpleRedactor>::from("password for all the company's secrets");
+    /// ```
+    fn from(value: T) -> Self {
+        Self::with_strategy(value, Default::default())
+    }
+}
+
+impl<'de, T: serde::Deserialize<'de>, R: Default> serde::Deserialize<'de> for Redacted<T, R> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        T::deserialize(deserializer).map(Self::new)
+    }
+}
+
+impl<T, R> Redacted<T, R> {
+    /// Access the underlying value.
+    pub fn unredact(&self) -> &T {
+        &self.value
+    }
+
+    /// Access the underlying value.
+    pub fn unredact_mut(&mut self) -> &mut T {
+        &mut self.value
+    }
+}
+
+impl<T, R: RedactionStrategy<T>> Display for Redacted<T, R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.strategy.display(&self.value, f)
+    }
+}
+
+impl<T, R: RedactionStrategy<T>> Debug for Redacted<T, R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.strategy.debug(&self.value, f)
+    }
+}
+
+#[cfg(feature = "schemars")]
+impl<T, R> schemars::JsonSchema for Redacted<T, R>
+where
+    T: schemars::JsonSchema,
+{
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        T::schema_id()
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        T::schema_name()
+    }
+
+    fn inline_schema() -> bool {
+        T::inline_schema()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        T::json_schema(generator)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unredact() {
+        let redacted = Redacted::<_, SimpleRedactor>::new(1234);
+        assert_eq!(*redacted.unredact(), 1234);
+        let mut redacted = redacted;
+        assert_eq!(*redacted.unredact_mut(), 1234);
+
+        *redacted.unredact_mut() = 1235;
+        assert_eq!(*redacted.unredact(), 1235);
+    }
 }
