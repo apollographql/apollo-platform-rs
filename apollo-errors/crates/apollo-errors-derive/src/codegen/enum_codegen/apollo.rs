@@ -5,8 +5,7 @@ use quote::quote;
 
 use crate::codegen::helpers::redaction_strategy_to_tokens;
 use crate::ir::{
-    EnumDefinition, FieldDefinition, RedactionStrategy, RegularVariantDefinition,
-    VariantDefinition,
+    EnumDefinition, FieldDefinition, RedactionStrategy, RegularVariantDefinition, VariantDefinition,
 };
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
