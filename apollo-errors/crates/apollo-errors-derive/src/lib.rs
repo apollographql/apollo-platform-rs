@@ -87,6 +87,7 @@ mod parse;
 /// - `#[redact(first4)]` - Show first 4 characters only
 /// - `#[redact(fixed = N)]` - Show first N characters, redact rest
 /// - `#[redact(all)]` - Fully redact this field
+/// - `#[from]` - Generate `From<FieldType>` impl for this error (implies `#[source]`)
 #[proc_macro_derive(
     Error,
     attributes(
@@ -97,6 +98,7 @@ mod parse;
         redact,
         http_status,
         source,
+        from,
         related,
         source_code,
         label

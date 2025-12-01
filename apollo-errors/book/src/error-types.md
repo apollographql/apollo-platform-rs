@@ -155,6 +155,57 @@ pub enum ApiError {
 - INTERNAL, EXECUTION -> 500 Internal Server Error
 - NETWORK -> 502 Bad Gateway
 
+## From Attribute
+
+Use `#[from]` to automatically generate `From<T>` implementations for error conversion:
+
+```rust
+use apollo_errors::Error;
+
+#[derive(Debug, Error)]
+pub enum ServiceError {
+    #[error("IO operation failed")]
+    #[diagnostic(code(service::io_failed))]
+    Io {
+        #[from]
+        source: std::io::Error,
+    },
+
+    #[error("Parse error")]
+    #[diagnostic(code(service::parse_failed))]
+    Parse {
+        #[from]
+        source: serde_json::Error,
+    },
+}
+
+// Now you can use the ? operator
+fn read_config() -> Result<Config, ServiceError> {
+    let content = std::fs::read_to_string("config.json")?;  // IoError -> ServiceError::Io
+    let config: Config = serde_json::from_str(&content)?;   // JsonError -> ServiceError::Parse
+    Ok(config)
+}
+```
+
+**`#[from]` behavior:**
+- Generates `impl From<FieldType> for ErrorType`
+- Implies `#[source]` - the field becomes the error source for `Error::source()`
+- Works on both enum variants and struct errors
+
+**Struct example:**
+```rust
+#[derive(Debug, Error)]
+#[error("Configuration failed")]
+#[diagnostic(code(config::failed))]
+pub struct ConfigError {
+    #[from]
+    source: std::io::Error,
+}
+
+// ConfigError can be created from std::io::Error
+let error: ConfigError = io_error.into();
+```
+
 ## Transparent Variants
 
 Use `#[error(transparent)]` to forward all error behavior to an inner error type:
