@@ -7,6 +7,7 @@ mod debug;
 mod diagnostic;
 mod display;
 mod error;
+mod from;
 mod helpers;
 mod registry;
 
@@ -20,6 +21,7 @@ use debug::generate_debug_impl;
 use diagnostic::generate_diagnostic_impl;
 use display::generate_display_impl;
 use error::generate_error_impl;
+use from::generate_from_impl;
 use registry::generate_registry_entry;
 
 /// Generate all trait implementations for a struct error
@@ -29,6 +31,7 @@ pub fn generate_struct_impl(ir: &StructDefinition) -> TokenStream {
     let error_impl = generate_error_impl(ir);
     let diagnostic_impl = generate_diagnostic_impl(ir);
     let apollo_impl = generate_apollo_impl(ir);
+    let from_impl = generate_from_impl(ir);
     let registry_entry = generate_registry_entry(ir);
 
     quote! {
@@ -37,6 +40,7 @@ pub fn generate_struct_impl(ir: &StructDefinition) -> TokenStream {
         #error_impl
         #diagnostic_impl
         #apollo_impl
+        #from_impl
         #registry_entry
     }
 }
