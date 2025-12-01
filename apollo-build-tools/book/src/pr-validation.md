@@ -269,8 +269,11 @@ Update your PR title to follow conventional commit format.
 Run validation locally before pushing:
 
 ```bash
-# Validate PR (title, body, changesets)
-apollo-build-tools check pr
+# Validate PR title and changesets
+apollo-build-tools check pr --title --changesets
+
+# Full validation including body
+apollo-build-tools check pr --title --body --changesets
 
 # Validate commits
 apollo-build-tools check commits
