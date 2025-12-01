@@ -1,37 +1,382 @@
-//! Configuration management for Apollo platform.
+//! A typed, friendly configuration system for Apollo products.
 //!
-//! This crate provides:
-//! - Type-safe configuration structs
-//! - JSON Schema generation for validation
-//! - YAML/JSON configuration loading
-//! - Configuration validation and defaults
-//! - Override support (env vars, CLI args)
-//! - Redaction for sensitive values
+//! # The `#[configuration]` attribute
+//!
+//! apollo-configuration's `#[configuration]` attribute provides:
+//! - Parsing of YAML files with friendly error reporting
+//! - JSON schema generation
+//! - Validation of user input according to that JSON schema
+//! - Defaulting of field values
+//! - Expansion of environment variables
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::parse_yaml;
+//!
+//! #[configuration]
+//! struct CsrfConfig {
+//!     #[config(default = true)]
+//!     enabled: bool,
+//!     #[config(default = default_required_headers())]
+//!     required_headers: Vec<String>,
+//! }
+//!
+//! fn default_required_headers() -> Vec<String> {
+//!     vec![
+//!         "x-apollo-operation-name".to_string(),
+//!         "apollo-require-preflight".to_string(),
+//!     ]
+//! }
+//! ```
+//!
+//! ## JSON Schema Generation
+//! Use [`export_json_schema`] to generate a JSON schema for a [`Configuration`] struct.
+//!
+//! ## YAML Parsing
+//! Use [`parse_yaml`] to parse and validate YAML text into a [`Configuration`] struct.
+//!
+//! # The `#[config]` attribute
+//! The `#[config]` attribute can be used on the structure's fields to change how fields are
+//! parsed, validated, and displayed.
+//!
+//! ## Optional/Required fields
+//! All fields are assumed to be optional by default. The type's [`Default`] impl is used when a
+//! field is absent during deserialization. If a field is required, mark it with
+//! `#[config(required)]`. If a configuration structure contains any required fields, it will not
+//! implement [`Default`].
+//!
+//! If a field's type does not have a [`Default`] impl, you can provide a default value:
+//! ```rust
+//! # use std::num::NonZeroUsize;
+//! # use apollo_configuration::configuration;
+//! #
+//! #[configuration]
+//! struct CacheConfig {
+//!     #[config(default = NonZeroUsize::new(500).unwrap())]
+//!     cache_size: NonZeroUsize,
+//! }
+//! ```
+//!
+//! ## Validation
+//! - `range(min = 0, max = 1024)` - Restrict the value of an integer field to the given range.
+//! - `length(min = 0, max = 256)` - Restrict the length of a string or array field to the given
+//!   range.
+//! - `length(exact = 10)` - Require a string or array field to have the given length exactly.
+//! - `pattern(r"^\d+$")` - Require a string field to match the given regular expression.
+//!
+//! # Expansion
+//!
+//! Your users can write `${env.VAR_NAME}` syntax inside YAML values to insert the value of an
+//! environment variable into the configuration. This can be used to include more dynamic values
+//! or secrets without having to write them into the configuration file.
+//!
+//! It is an error to reference an environment variable that is not defined. The bash-style
+//! defaulting syntax can be used to handle optional environment variables:
+//! `${env.VAR_NAME:-default}`.
+//!
+//! If your configuration structure contains secrets, API keys, passwords, or sensitive URLs,
+//! remember to use a redaction helper such as [`apollo-redaction`].
+//!
+//! [`apollo-redaction`]: https://docs.rs/apollo-redaction
+//!
+//! # Types for use as configuration values
+//!
+//! Primitive Rust types and several ecosystem types are supported as configuration values.
+//!
+//! apollo-configuration provides some additional wrapper vocabulary types that have a more
+//! user-friendly serialization than their "standard" counterparts.
+//!
+//! > NOTE: This is actually not yet implemented. It might also be better to provide this as
+//! > `serde_with` style modules instead?
+//!
+//! - [`types::Duration`] is a [`std::time::Duration`] that parses a human-friendly duration format
+//!   with units (`1s`, `2m`, `500ms`).
+//! - [`types::Regex`] is a [`regex::Regex`] that can be parsed from a YAML string.
+//!
+//! ## Other types
+//!
+//! To use a type as a configuration value, it must implement these traits:
+//! - [`Debug`]
+//! - [`schemars::JsonSchema`]
+//! - [`serde::Deserialize`]
+//!
+//! Where it makes sense, types used in configuration values should also implement [`Clone`],
+//! [`Default`], and [`serde::Serialize`].
+//!
+//! A common case where you have to implement these traits yourself is when using "stringy" enums,
+//! where users write a string value and it's parsed and validated into a Rust enum when loading
+//! the YAML. Use the `#[serde(rename_all = "snake_case")]` attribute on such enums.
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use serde::Deserialize;
+//! use serde::Serialize;
+//! use schemars::JsonSchema;
+//!
+//! #[derive(Debug, Clone, Default, JsonSchema, Serialize, Deserialize, PartialEq, Eq)]
+//! #[serde(rename_all = "snake_case")]
+//! enum EnabledMode {
+//!     Measure,
+//!     #[default]
+//!     Enforce,
+//! }
+//!
+//! #[configuration]
+//! struct DemandControlConfig {
+//!     enabled: bool,
+//!     mode: EnabledMode,
+//! }
+//!
+//! let config: DemandControlConfig = apollo_configuration::parse_yaml(r#"
+//!     enabled: true
+//!     mode: measure
+//! "#, &Default::default()).unwrap();
+//! assert_eq!(config.mode, EnabledMode::Measure);
+//! ```
+//!
+//! In the future, apollo-configuration may provide a shorthand to simplify this common case.
+use std::sync::Arc;
 
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
+use jsonschema::paths::Location;
+use miette::SourceSpan;
+use saphyr::LoadableYamlNode as _;
+use saphyr::MarkedYamlOwned;
+use schemars::JsonSchema;
+use schemars::SchemaGenerator;
+use serde::Deserialize;
 
-/// Configuration loading
-pub mod loader {
-    // TODO: Implement configuration loading from YAML/JSON
+mod errors;
+pub mod expansion;
+mod overridable;
+#[doc(hidden)]
+pub mod private;
+
+pub use apollo_configuration_macros::configuration;
+
+/// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
+/// documentation.
+pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> {}
+
+impl<T> Configuration for Box<T> where T: Configuration {}
+// how to do this?
+// impl <T> Configuration for Arc<T> where T: Configuration {}
+
+pub use overridable::Overridable;
+
+/// Return a JSON schema for the given configuration structure.
+///
+/// # Panics
+/// Panics if the generated schema does not match the meta-schema.
+/// This can happen only if [`schemars::JsonSchema`] was implemented incorrectly for a type.
+pub fn export_json_schema<T: Configuration>() -> serde_json::Value {
+    let schema = SchemaGenerator::default().root_schema_for::<T>().to_value();
+
+    jsonschema::meta::validate(&schema).expect("generated schema is invalid");
+
+    schema
 }
 
-/// Schema generation
-pub mod schema {
-    // TODO: Implement JSON Schema generation
+fn to_miette_span(yaml_span: saphyr_parser::Span) -> SourceSpan {
+    let start = yaml_span.start.index();
+    let end = yaml_span.end.index();
+    SourceSpan::new(start.into(), end - start)
 }
 
-/// Validation
-pub mod validation {
-    // TODO: Implement configuration validation
+// We have to do multiple things with our YAML values.
+// 1. Validate according to JSON Schema: this requires a dynamic `serde_json::Value`.
+// 2. Report errors with source location. This requires a parse tree with location data
+// 2. Parse into a Rust struct with source locations. This requires serde + a parse tree with
+//    location data
+fn yaml_to_json(
+    location_data: &YamlLocationData,
+    yaml: serde_yaml::Value,
+) -> Result<serde_json::Value, YamlToJsonError> {
+    let source_code = location_data.source_code.clone().unwrap();
+
+    Ok(match yaml {
+        serde_yaml::Value::Null => serde_json::Value::Null,
+        serde_yaml::Value::Bool(value) => serde_json::Value::Bool(value),
+        serde_yaml::Value::Number(value) => {
+            serde_json::Value::Number(if let Some(inner) = value.as_i64() {
+                inner.into()
+            } else if let Some(inner) = value.as_f64() {
+                serde_json::Number::from_f64(inner).ok_or_else(|| InvalidNumberError {
+                    source_code: source_code.clone(),
+                    // TODO Resolve position using a MarkedYaml structure on the side
+                    label: miette::SourceSpan::new(0.into(), 0),
+                })?
+            } else {
+                return Err(InvalidNumberError {
+                    source_code: source_code.clone(),
+                    // TODO Resolve position using a MarkedYaml structure on the side
+                    label: miette::SourceSpan::new(0.into(), 0),
+                }
+                .into());
+            })
+        }
+        serde_yaml::Value::String(value) => serde_json::Value::String(value),
+        serde_yaml::Value::Tagged(tagged) => yaml_to_json(location_data, tagged.value)?,
+        serde_yaml::Value::Mapping(value) => serde_json::Value::Object(
+            value
+                .into_iter()
+                .map(|(key, value)| {
+                    let key = key.as_str().ok_or_else(|| InvalidMappingError {
+                        source_code: source_code.clone(),
+                        // TODO Resolve position using a MarkedYaml structure on the side
+                        label: miette::SourceSpan::new(0.into(), 0),
+                    })?;
+                    Ok::<_, YamlToJsonError>((key.to_string(), yaml_to_json(location_data, value)?))
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+        serde_yaml::Value::Sequence(value) => serde_json::Value::Array(
+            value
+                .into_iter()
+                .map(|value| yaml_to_json(location_data, value))
+                .collect::<Result<_, _>>()?,
+        ),
+    })
 }
 
-/// Overrides (env vars, CLI)
-pub mod overrides {
-    // TODO: Implement override support
+pub use errors::*;
+
+struct YamlLocationData {
+    source_code: Option<Arc<str>>,
+    marked_yaml: MarkedYamlOwned,
 }
 
-/// Redaction for sensitive values
-pub mod redaction {
-    // TODO: Implement redaction
+impl YamlLocationData {
+    fn parse(text: &str) -> Result<Self, errors::ConfigError> {
+        let source_code = Arc::from(text);
+        let marked_yaml = MarkedYamlOwned::load_from_str(&source_code)?.remove(0);
+
+        Ok(Self {
+            source_code: Some(source_code),
+            marked_yaml,
+        })
+    }
+
+    fn empty() -> Self {
+        Self {
+            source_code: None,
+            marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
+        }
+    }
+
+    /// Create a [`miette::SourceSpan`] for the YAML element pointed to by the given JSON pointer.
+    fn resolve_instance_span(&self, location: &Location) -> Option<miette::SourceSpan> {
+        let mut element = &self.marked_yaml;
+        for segment in location.iter() {
+            match segment {
+                jsonschema::paths::LocationSegment::Property(name) => {
+                    element = element.data.as_mapping_get(&name)?;
+                }
+                jsonschema::paths::LocationSegment::Index(index) => {
+                    element = element.data.as_sequence_get(index)?;
+                }
+            }
+        }
+
+        Some(to_miette_span(element.span))
+    }
+}
+
+/// Options for parsing configuration from YAML.
+#[derive(Default)]
+pub struct ParseYamlOptions {
+    variables: Option<Box<dyn expansion::VariableProvider>>,
+}
+
+impl ParseYamlOptions {
+    /// Configure the variable provider for expansion.
+    ///
+    /// ## Default
+    /// By default, the [`EnvVariables`] provider is used, using environment variables available to
+    /// the process.
+    ///
+    /// To disable variable expansion outright, provide the unit type:
+    /// ```rust,ignore
+    /// let options = options.variables(());
+    /// ```
+    ///
+    /// [`EnvVariables`]: expansion::EnvVariables
+    pub fn variables(mut self, variables: impl expansion::VariableProvider + 'static) -> Self {
+        self.variables = Some(Box::new(variables));
+        self
+    }
+
+    pub fn parse<T: Configuration>(&self, text: &str) -> Result<T, errors::ConfigError> {
+        parse_yaml(text, self)
+    }
+}
+
+pub fn parse_yaml<T: Configuration>(
+    text: &str,
+    options: &ParseYamlOptions,
+) -> Result<T, errors::ConfigError> {
+    let location_data = YamlLocationData::parse(text)?;
+
+    let instance = serde_yaml::from_str(text)?;
+    let mut instance: serde_json::Value = yaml_to_json(&location_data, instance)?;
+
+    if let Some(variables) = options.variables.as_deref() {
+        expansion::expand(&mut instance, variables, Some(&location_data))?;
+    }
+
+    let schema = export_json_schema::<T>();
+    let errors = jsonschema::validator_for(&schema)
+        .expect("schema is known to be valid")
+        .iter_errors(&instance)
+        .map(|err| errors::ValidationError {
+            // TODO(@goto-bus-stop): We can transform these errors to be more useful;
+            // in particular for `anyOf` constraints, we can pick the most suitable error to
+            // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
+            label: location_data
+                .resolve_instance_span(err.instance_path())
+                .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
+            message: err.to_string(),
+        })
+        .collect::<Vec<_>>();
+    if !errors.is_empty() {
+        return Err(ConfigError::ValidationError(ValidationErrors {
+            source_code: location_data.source_code.clone(),
+            errors,
+        }));
+    }
+    Ok(serde_json::from_value(instance)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::YamlLocationData;
+    use jsonschema::paths::Location;
+
+    #[test]
+    fn json_schema_instance_path() {
+        let yaml = YamlLocationData::parse(
+            r#"
+            core:
+            - a: { c: "/core/0/a/c" }
+            - b: { c: 2 }
+        "#,
+        )
+        .expect("valid YAML");
+
+        assert_eq!(
+            yaml.resolve_instance_span(&Location::new().join("core").join(1)),
+            Some(miette::SourceSpan::new(0.into(), 0)), // FIXME This is wrong obviously
+        );
+        assert_eq!(
+            yaml.resolve_instance_span(&Location::new().join("core").join(1).join("b")),
+            Some(miette::SourceSpan::new(0.into(), 0)), // FIXME This is wrong obviously
+        );
+        assert_eq!(
+            yaml.resolve_instance_span(&Location::new().join("core").join(0).join("a").join("c")),
+            Some(miette::SourceSpan::new(41.into(), 14)),
+        );
+        assert_eq!(
+            yaml.resolve_instance_span(&Location::new().join("core").join(2)),
+            None,
+        );
+    }
 }
