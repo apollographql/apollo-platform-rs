@@ -3,9 +3,9 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{ErrorDefinition, RedactionStrategy};
+use crate::ir::{ErrorDefinition, RedactionStrategy, VariantDefinition};
 
-use super::helpers::build_variant_pattern;
+use super::helpers::{build_transparent_pattern, build_variant_pattern};
 
 /// Parse a format string to find {field_name} placeholders
 fn parse_format_string(format_str: &str) -> Vec<String> {
@@ -93,64 +93,78 @@ pub fn generate_display_impl(ir: &ErrorDefinition) -> TokenStream {
     let match_arms: Vec<_> = ir
         .variants
         .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let message = &variant.error_message;
-            let pattern = build_variant_pattern(variant);
+        .flat_map(|variant| {
+            match variant {
+                VariantDefinition::Regular(regular) => {
+                    let variant_name = &regular.name;
+                    let message = &regular.error_message;
+                    let pattern = build_variant_pattern(regular);
 
-            // Find which fields are referenced in the format string
-            let referenced_fields = parse_format_string(message);
+                    // Find which fields are referenced in the format string
+                    let referenced_fields = parse_format_string(message);
 
-            if referenced_fields.is_empty() {
-                // Simple case: no field interpolation
-                quote! {
-                    Self::#variant_name #pattern => write!(f, #message),
-                }
-            } else {
-                // Complex case: need to redact fields before formatting
-                let field_redactions: Vec<_> = referenced_fields
-                    .iter()
-                    .map(|field_name| {
-                        // Find the field definition
-                        let field = variant.fields.iter().find(|f| f.rust_name == field_name);
+                    let arm = if referenced_fields.is_empty() {
+                        // Simple case: no field interpolation
+                        quote! {
+                            Self::#variant_name #pattern => write!(f, #message),
+                        }
+                    } else {
+                        // Complex case: need to redact fields before formatting
+                        let field_redactions: Vec<_> = referenced_fields
+                            .iter()
+                            .map(|field_name| {
+                                // Find the field definition
+                                let field =
+                                    regular.fields.iter().find(|f| f.rust_name == field_name);
 
-                        if let Some(field) = field {
-                            let field_ident = &field.rust_name;
-                            let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
-                            let redacted_name = syn::Ident::new(
-                                &format!("{field_name}_redacted"),
-                                field_ident.span(),
-                            );
+                                if let Some(field) = field {
+                                    let field_ident = &field.rust_name;
+                                    let strategy_tokens =
+                                        redaction_strategy_to_tokens(&field.redaction);
+                                    let redacted_name = syn::Ident::new(
+                                        &format!("{field_name}_redacted"),
+                                        field_ident.span(),
+                                    );
 
-                            quote! {
-                                let #redacted_name = ::apollo_errors_core::redact_value(
-                                    &#field_ident.to_string(),
-                                    #strategy_tokens
+                                    quote! {
+                                        let #redacted_name = ::apollo_errors_core::redact_value(
+                                            &#field_ident.to_string(),
+                                            #strategy_tokens
+                                        );
+                                    }
+                                } else {
+                                    // Field not found in variant - will use as-is
+                                    quote! {}
+                                }
+                            })
+                            .collect();
+
+                        // Build format string with _redacted suffix for redacted fields
+                        let mut display_message = message.clone();
+                        for field_name in &referenced_fields {
+                            if regular.fields.iter().any(|f| f.rust_name == field_name) {
+                                display_message = display_message.replace(
+                                    &format!("{{{field_name}}}"),
+                                    &format!("{{{field_name}_redacted}}"),
                                 );
                             }
-                        } else {
-                            // Field not found in variant - will use as-is
-                            quote! {}
                         }
-                    })
-                    .collect();
 
-                // Build format string with _redacted suffix for redacted fields
-                let mut display_message = message.clone();
-                for field_name in &referenced_fields {
-                    if variant.fields.iter().any(|f| f.rust_name == field_name) {
-                        display_message = display_message.replace(
-                            &format!("{{{field_name}}}"),
-                            &format!("{{{field_name}_redacted}}"),
-                        );
-                    }
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                #(#field_redactions)*
+                                write!(f, #display_message)
+                            }
+                        }
+                    };
+                    vec![arm]
                 }
-
-                quote! {
-                    Self::#variant_name #pattern => {
-                        #(#field_redactions)*
-                        write!(f, #display_message)
-                    }
+                VariantDefinition::Transparent(transparent) => {
+                    let variant_name = &transparent.name;
+                    let pattern = build_transparent_pattern(transparent);
+                    vec![quote! {
+                        Self::#variant_name #pattern => ::std::fmt::Display::fmt(inner, f),
+                    }]
                 }
             }
         })

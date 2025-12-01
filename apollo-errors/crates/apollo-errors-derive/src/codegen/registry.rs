@@ -3,7 +3,10 @@
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
-use crate::ir::{ErrorDefinition, FieldDefinition, RedactionStrategy, VariantDefinition};
+use crate::ir::{
+    ErrorDefinition, FieldDefinition, RedactionStrategy, RegularVariantDefinition,
+    TransparentVariantDefinition, VariantDefinition,
+};
 
 /// Convert RedactionStrategy to TokenStream for metadata
 fn redaction_strategy_tokens(strategy: RedactionStrategy) -> TokenStream {
@@ -49,6 +52,21 @@ fn generate_variant_metadata(
     variant: &VariantDefinition,
     static_prefix: &str,
 ) -> (TokenStream, TokenStream) {
+    match variant {
+        VariantDefinition::Regular(regular) => {
+            generate_regular_variant_metadata(regular, static_prefix)
+        }
+        VariantDefinition::Transparent(transparent) => {
+            generate_transparent_variant_metadata(transparent)
+        }
+    }
+}
+
+/// Generate metadata for a regular variant
+fn generate_regular_variant_metadata(
+    variant: &RegularVariantDefinition,
+    static_prefix: &str,
+) -> (TokenStream, TokenStream) {
     let variant_name = variant.name.to_string();
     let message = &variant.error_message;
     let code = &variant.diagnostic_code.full_code;
@@ -88,16 +106,41 @@ fn generate_variant_metadata(
     };
 
     let variant_metadata = quote! {
-        ::apollo_errors_core::VariantMetadata {
-            name: #variant_name,
-            message: #message,
-            code: #code,
-            http_status: #http_status,
-            help: #help,
-            url: #url,
-            severity: #severity,
-            fields: #fields_static_name,
-        }
+        ::apollo_errors_core::VariantMetadata::Regular(
+            ::apollo_errors_core::RegularVariantMetadata {
+                name: #variant_name,
+                message: #message,
+                code: #code,
+                http_status: #http_status,
+                help: #help,
+                url: #url,
+                severity: #severity,
+                fields: #fields_static_name,
+            }
+        )
+    };
+
+    (fields_static, variant_metadata)
+}
+
+/// Generate metadata for a transparent variant
+fn generate_transparent_variant_metadata(
+    variant: &TransparentVariantDefinition,
+) -> (TokenStream, TokenStream) {
+    let variant_name = variant.name.to_string();
+    let inner_type = &variant.inner_type;
+    let forward_to = quote!(#inner_type).to_string();
+
+    // Transparent variants don't have field statics
+    let fields_static = quote! {};
+
+    let variant_metadata = quote! {
+        ::apollo_errors_core::VariantMetadata::Transparent(
+            ::apollo_errors_core::TransparentVariantMetadata {
+                name: #variant_name,
+                forward_to: #forward_to,
+            }
+        )
     };
 
     (fields_static, variant_metadata)

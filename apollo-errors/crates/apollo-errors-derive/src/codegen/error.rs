@@ -3,8 +3,8 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::codegen::helpers::build_variant_pattern;
-use crate::ir::ErrorDefinition;
+use crate::codegen::helpers::{build_transparent_pattern, build_variant_pattern};
+use crate::ir::{ErrorDefinition, VariantDefinition};
 
 /// Generate the std::error::Error trait implementation
 pub fn generate_error_impl(ir: &ErrorDefinition) -> TokenStream {
@@ -15,25 +15,40 @@ pub fn generate_error_impl(ir: &ErrorDefinition) -> TokenStream {
     let source_arms: Vec<TokenStream> = ir
         .variants
         .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_variant_pattern(variant);
+        .flat_map(|variant| {
+            match variant {
+                VariantDefinition::Regular(regular) => {
+                    let variant_name = &regular.name;
+                    let pattern = build_variant_pattern(regular);
 
-            // Find field marked with #[source]
-            let source_field = variant.fields.iter().find(|f| f.is_source);
+                    // Find field marked with #[source]
+                    let source_field = regular.fields.iter().find(|f| f.is_source);
 
-            if let Some(field) = source_field {
-                let field_name = &field.rust_name;
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::Some(#field_name as &(dyn ::std::error::Error + 'static))
-                    }
+                    let arm = if let Some(field) = source_field {
+                        let field_name = &field.rust_name;
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::Some(#field_name as &(dyn ::std::error::Error + 'static))
+                            }
+                        }
+                    } else {
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::None
+                            }
+                        }
+                    };
+                    vec![arm]
                 }
-            } else {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::None
-                    }
+                VariantDefinition::Transparent(transparent) => {
+                    // For transparent variants, the inner error IS the source
+                    let variant_name = &transparent.name;
+                    let pattern = build_transparent_pattern(transparent);
+                    vec![quote! {
+                        Self::#variant_name #pattern => {
+                            ::std::option::Option::Some(inner as &(dyn ::std::error::Error + 'static))
+                        }
+                    }]
                 }
             }
         })

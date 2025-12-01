@@ -149,7 +149,7 @@ impl ::apollo_errors_core::Error for ErrorWithPrefix {
 }
 static _APOLLO_ERROR_ERRORWITHPREFIX_FIELDS_TESTERROR: &[::apollo_errors_core::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHPREFIX_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "TestError",
         message: "Something went wrong",
         code: "MY_APP_TEST_ERROR",
@@ -158,7 +158,7 @@ static _APOLLO_ERROR_ERRORWITHPREFIX_VARIANTS: &[::apollo_errors_core::VariantMe
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHPREFIX_FIELDS_TESTERROR,
-    },
+    }),
 ];
 static _APOLLO_ERROR_ERRORWITHPREFIX_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithPrefix",

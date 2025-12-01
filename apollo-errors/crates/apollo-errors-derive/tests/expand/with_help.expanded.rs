@@ -164,7 +164,7 @@ impl ::apollo_errors_core::Error for ErrorWithHelp {
 }
 static _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG: &[::apollo_errors_core::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "InvalidConfig",
         message: "Invalid configuration",
         code: "CONFIG_INVALID",
@@ -173,7 +173,7 @@ static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors_core::VariantMeta
         url: None,
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG,
-    },
+    }),
 ];
 static _APOLLO_ERROR_ERRORWITHHELP_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithHelp",

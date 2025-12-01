@@ -23,10 +23,10 @@ pub struct FieldMetadata {
     pub redaction: RedactionStrategy,
 }
 
-/// Metadata for a single error variant
+/// Metadata for a regular error variant with its own message, code, and status
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct VariantMetadata {
+pub struct RegularVariantMetadata {
     /// The variant name
     pub name: &'static str,
 
@@ -53,6 +53,28 @@ pub struct VariantMetadata {
 
     /// Fields in this variant
     pub fields: &'static [FieldMetadata],
+}
+
+/// Metadata for a transparent variant that forwards to another error type
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransparentVariantMetadata {
+    /// The variant name
+    pub name: &'static str,
+
+    /// The type name this variant forwards to
+    pub forward_to: &'static str,
+}
+
+/// Metadata for a single error variant
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum VariantMetadata {
+    /// A regular error variant
+    Regular(RegularVariantMetadata),
+
+    /// A transparent variant that forwards to another error type
+    Transparent(TransparentVariantMetadata),
 }
 
 /// Metadata for an error enum type

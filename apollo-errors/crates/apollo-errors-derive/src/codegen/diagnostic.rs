@@ -3,25 +3,39 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::ErrorDefinition;
+use crate::ir::{ErrorDefinition, VariantDefinition};
 
-use super::helpers::{build_variant_pattern, generate_match_arms};
+use super::helpers::{
+    build_transparent_pattern, build_variant_pattern, generate_regular_match_arms,
+    generate_transparent_match_arms,
+};
 
 /// Generate the miette::Diagnostic trait implementation
 pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 
-    // Generate code() method
-    let code_arms = generate_match_arms(&ir.variants, |variant, _pattern| {
+    // Generate code() method for regular variants
+    let code_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
         let code = &variant.diagnostic_code.full_code;
         quote! {
             ::std::option::Option::Some(::std::boxed::Box::new(#code))
         }
     });
 
-    // Generate help() method
-    let help_arms = generate_match_arms(&ir.variants, |variant, _pattern| {
+    // Generate code() method for transparent variants (delegate to inner)
+    let code_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::code(inner) }
+        });
+
+    let code_arms: Vec<_> = code_regular_arms
+        .into_iter()
+        .chain(code_transparent_arms)
+        .collect();
+
+    // Generate help() method for regular variants
+    let help_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
         if let Some(help) = &variant.help_text {
             quote! {
                 ::std::option::Option::Some(::std::boxed::Box::new(#help))
@@ -33,8 +47,19 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
         }
     });
 
-    // Generate url() method
-    let url_arms = generate_match_arms(&ir.variants, |variant, _pattern| {
+    // Generate help() method for transparent variants (delegate to inner)
+    let help_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::help(inner) }
+        });
+
+    let help_arms: Vec<_> = help_regular_arms
+        .into_iter()
+        .chain(help_transparent_arms)
+        .collect();
+
+    // Generate url() method for regular variants
+    let url_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
         if let Some(url) = &variant.url {
             quote! {
                 ::std::option::Option::Some(::std::boxed::Box::new(#url))
@@ -46,8 +71,19 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
         }
     });
 
-    // Generate severity() method
-    let severity_arms = generate_match_arms(&ir.variants, |variant, _pattern| {
+    // Generate url() method for transparent variants (delegate to inner)
+    let url_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::url(inner) }
+        });
+
+    let url_arms: Vec<_> = url_regular_arms
+        .into_iter()
+        .chain(url_transparent_arms)
+        .collect();
+
+    // Generate severity() method for regular variants
+    let severity_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
         if let Some(severity) = &variant.severity {
             // Parse severity as an ident/path for the miette::Severity enum
             let severity_ident = syn::Ident::new(severity, proc_macro2::Span::call_site());
@@ -61,54 +97,80 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
         }
     });
 
+    // Generate severity() method for transparent variants (delegate to inner)
+    let severity_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::miette::Diagnostic::severity(inner) }
+        });
+
+    let severity_arms: Vec<_> = severity_regular_arms
+        .into_iter()
+        .chain(severity_transparent_arms)
+        .collect();
+
     // Generate related() method
     let related_arms: Vec<TokenStream> = ir
         .variants
         .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_variant_pattern(variant);
+        .flat_map(|variant| {
+            match variant {
+                VariantDefinition::Regular(regular) => {
+                    let variant_name = &regular.name;
+                    let pattern = build_variant_pattern(regular);
 
-            // Find fields marked with #[related]
-            let related_fields: Vec<_> = variant.fields.iter().filter(|f| f.is_related).collect();
+                    // Find fields marked with #[related]
+                    let related_fields: Vec<_> =
+                        regular.fields.iter().filter(|f| f.is_related).collect();
 
-            if related_fields.is_empty() {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::None
-                    }
-                }
-            } else {
-                // Build iterator over all related fields
-                let field_iters: Vec<_> = related_fields
-                    .iter()
-                    .map(|f| {
-                        let field_name = &f.rust_name;
+                    let arm = if related_fields.is_empty() {
                         quote! {
-                            #field_name.iter().map(|e| e as &dyn ::miette::Diagnostic)
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::None
+                            }
                         }
-                    })
-                    .collect();
+                    } else {
+                        // Build iterator over all related fields
+                        let field_iters: Vec<_> = related_fields
+                            .iter()
+                            .map(|f| {
+                                let field_name = &f.rust_name;
+                                quote! {
+                                    #field_name.iter().map(|e| e as &dyn ::miette::Diagnostic)
+                                }
+                            })
+                            .collect();
 
-                // Chain all iterators together
-                if field_iters.len() == 1 {
-                    let iter = &field_iters[0];
-                    quote! {
-                        Self::#variant_name #pattern => {
-                            ::std::option::Option::Some(::std::boxed::Box::new(#iter))
+                        // Chain all iterators together
+                        if field_iters.len() == 1 {
+                            let iter = &field_iters[0];
+                            quote! {
+                                Self::#variant_name #pattern => {
+                                    ::std::option::Option::Some(::std::boxed::Box::new(#iter))
+                                }
+                            }
+                        } else {
+                            // Chain multiple iterators
+                            let first = &field_iters[0];
+                            let rest = &field_iters[1..];
+                            quote! {
+                                Self::#variant_name #pattern => {
+                                    ::std::option::Option::Some(::std::boxed::Box::new(
+                                        #first #(.chain(#rest))*
+                                    ))
+                                }
+                            }
                         }
-                    }
-                } else {
-                    // Chain multiple iterators
-                    let first = &field_iters[0];
-                    let rest = &field_iters[1..];
-                    quote! {
+                    };
+                    vec![arm]
+                }
+                VariantDefinition::Transparent(transparent) => {
+                    let variant_name = &transparent.name;
+                    let pattern = build_transparent_pattern(transparent);
+                    vec![quote! {
                         Self::#variant_name #pattern => {
-                            ::std::option::Option::Some(::std::boxed::Box::new(
-                                #first #(.chain(#rest))*
-                            ))
+                            ::miette::Diagnostic::related(inner)
                         }
-                    }
+                    }]
                 }
             }
         })
@@ -118,25 +180,39 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     let diagnostic_source_arms: Vec<TokenStream> = ir
         .variants
         .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_variant_pattern(variant);
+        .flat_map(|variant| {
+            match variant {
+                VariantDefinition::Regular(regular) => {
+                    let variant_name = &regular.name;
+                    let pattern = build_variant_pattern(regular);
 
-            // Find field marked with #[source]
-            let source_field = variant.fields.iter().find(|f| f.is_source);
+                    // Find field marked with #[source]
+                    let source_field = regular.fields.iter().find(|f| f.is_source);
 
-            if let Some(field) = source_field {
-                let field_name = &field.rust_name;
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::Some(#field_name as &dyn ::miette::Diagnostic)
-                    }
+                    let arm = if let Some(field) = source_field {
+                        let field_name = &field.rust_name;
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::Some(#field_name as &dyn ::miette::Diagnostic)
+                            }
+                        }
+                    } else {
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::None
+                            }
+                        }
+                    };
+                    vec![arm]
                 }
-            } else {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::None
-                    }
+                VariantDefinition::Transparent(transparent) => {
+                    let variant_name = &transparent.name;
+                    let pattern = build_transparent_pattern(transparent);
+                    vec![quote! {
+                        Self::#variant_name #pattern => {
+                            ::miette::Diagnostic::diagnostic_source(inner)
+                        }
+                    }]
                 }
             }
         })
@@ -146,25 +222,39 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     let source_code_arms: Vec<TokenStream> = ir
         .variants
         .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_variant_pattern(variant);
+        .flat_map(|variant| {
+            match variant {
+                VariantDefinition::Regular(regular) => {
+                    let variant_name = &regular.name;
+                    let pattern = build_variant_pattern(regular);
 
-            // Find field marked with #[source_code]
-            let source_field = variant.fields.iter().find(|f| f.is_source_code);
+                    // Find field marked with #[source_code]
+                    let source_field = regular.fields.iter().find(|f| f.is_source_code);
 
-            if let Some(field) = source_field {
-                let field_name = &field.rust_name;
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::Some(#field_name as &dyn ::miette::SourceCode)
-                    }
+                    let arm = if let Some(field) = source_field {
+                        let field_name = &field.rust_name;
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::Some(#field_name as &dyn ::miette::SourceCode)
+                            }
+                        }
+                    } else {
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::None
+                            }
+                        }
+                    };
+                    vec![arm]
                 }
-            } else {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::None
-                    }
+                VariantDefinition::Transparent(transparent) => {
+                    let variant_name = &transparent.name;
+                    let pattern = build_transparent_pattern(transparent);
+                    vec![quote! {
+                        Self::#variant_name #pattern => {
+                            ::miette::Diagnostic::source_code(inner)
+                        }
+                    }]
                 }
             }
         })
@@ -174,52 +264,66 @@ pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
     let labels_arms: Vec<TokenStream> = ir
         .variants
         .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_variant_pattern(variant);
+        .flat_map(|variant| {
+            match variant {
+                VariantDefinition::Regular(regular) => {
+                    let variant_name = &regular.name;
+                    let pattern = build_variant_pattern(regular);
 
-            // Find fields marked with #[label]
-            let label_fields: Vec<_> = variant
-                .fields
-                .iter()
-                .filter(|f| f.label.is_some())
-                .collect();
+                    // Find fields marked with #[label]
+                    let label_fields: Vec<_> = regular
+                        .fields
+                        .iter()
+                        .filter(|f| f.label.is_some())
+                        .collect();
 
-            if label_fields.is_empty() {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::None
-                    }
+                    let arm = if label_fields.is_empty() {
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::None
+                            }
+                        }
+                    } else {
+                        // Build labeled spans from fields
+                        let labels: Vec<_> = label_fields
+                            .iter()
+                            .filter_map(|f| {
+                                let field_name = &f.rust_name;
+                                // Use if let to safely access the label
+                                let label_text = f.label.as_ref()?;
+
+                                Some(if label_text.is_empty() {
+                                    // Use field name as label if no text provided
+                                    let field_name_str = field_name.to_string();
+                                    quote! {
+                                        ::miette::LabeledSpan::at(#field_name.clone(), #field_name_str)
+                                    }
+                                } else {
+                                    quote! {
+                                        ::miette::LabeledSpan::at(#field_name.clone(), #label_text)
+                                    }
+                                })
+                            })
+                            .collect();
+
+                        quote! {
+                            Self::#variant_name #pattern => {
+                                ::std::option::Option::Some(::std::boxed::Box::new(
+                                    vec![#(#labels),*].into_iter()
+                                ))
+                            }
+                        }
+                    };
+                    vec![arm]
                 }
-            } else {
-                // Build labeled spans from fields
-                let labels: Vec<_> = label_fields
-                    .iter()
-                    .filter_map(|f| {
-                        let field_name = &f.rust_name;
-                        // Use if let to safely access the label
-                        let label_text = f.label.as_ref()?;
-
-                        Some(if label_text.is_empty() {
-                            // Use field name as label if no text provided
-                            let field_name_str = field_name.to_string();
-                            quote! {
-                                ::miette::LabeledSpan::at(#field_name.clone(), #field_name_str)
-                            }
-                        } else {
-                            quote! {
-                                ::miette::LabeledSpan::at(#field_name.clone(), #label_text)
-                            }
-                        })
-                    })
-                    .collect();
-
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::option::Option::Some(::std::boxed::Box::new(
-                            vec![#(#labels),*].into_iter()
-                        ))
-                    }
+                VariantDefinition::Transparent(transparent) => {
+                    let variant_name = &transparent.name;
+                    let pattern = build_transparent_pattern(transparent);
+                    vec![quote! {
+                        Self::#variant_name #pattern => {
+                            ::miette::Diagnostic::labels(inner)
+                        }
+                    }]
                 }
             }
         })

@@ -2,7 +2,7 @@
 
 mod common;
 
-use apollo_errors::error_metadata;
+use apollo_errors::{error_catalog, error_metadata};
 use insta::assert_json_snapshot;
 
 /// Helper to find an error type by name in the catalog
@@ -379,6 +379,54 @@ fn test_prefixed_error_catalog() {
           "httpStatus": 500,
           "message": "Schema error",
           "name": "SchemaError"
+        }
+      ]
+    }
+    "#);
+}
+
+#[test]
+fn test_transparent_wrapper_error_catalog() {
+    // Use error_catalog() which expands transparent variants
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
+    let transparent_wrapper = find_error_by_name(errors, "TransparentWrapperError").unwrap();
+
+    // Transparent variants are expanded to show the inner type's variants
+    assert_json_snapshot!(transparent_wrapper, @r#"
+    {
+      "typeName": "TransparentWrapperError",
+      "variants": [
+        {
+          "code": "APP_ERROR",
+          "fields": [],
+          "httpStatus": 500,
+          "message": "Application error",
+          "name": "ApplicationError"
+        },
+        {
+          "code": "DB_CONNECTION_FAILED",
+          "fields": [],
+          "help": "Check your database credentials",
+          "httpStatus": 503,
+          "message": "Database connection failed",
+          "name": "DatabaseError"
+        },
+        {
+          "code": "NETWORK_TIMEOUT",
+          "fields": [
+            {
+              "isExtension": true,
+              "outputName": "timeoutMs",
+              "redaction": "none",
+              "rustName": "timeout_ms",
+              "ty": "u64"
+            }
+          ],
+          "httpStatus": 504,
+          "message": "Network timeout after {timeout_ms}ms",
+          "name": "NetworkTimeout"
         }
       ]
     }

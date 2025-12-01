@@ -3,9 +3,12 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{ErrorDefinition, FieldDefinition, RedactionStrategy, VariantDefinition};
+use crate::ir::{
+    ErrorDefinition, FieldDefinition, RedactionStrategy, RegularVariantDefinition,
+    VariantDefinition,
+};
 
-use super::helpers::{build_variant_pattern, generate_match_arms};
+use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 
 /// Convert a RedactionStrategy to its corresponding TokenStream for code generation
 fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream {
@@ -50,7 +53,7 @@ fn generate_field_value_with_redaction(field: &FieldDefinition) -> TokenStream {
 }
 
 /// Generate redacted field values for extension fields in a variant
-fn generate_extension_field_values(variant: &VariantDefinition) -> Vec<TokenStream> {
+fn generate_extension_field_values(variant: &RegularVariantDefinition) -> Vec<TokenStream> {
     variant
         .fields
         .iter()
@@ -70,12 +73,19 @@ pub fn generate_apollo_error_impl(ir: &ErrorDefinition) -> TokenStream {
     let to_graphql_arms = generate_to_graphql_arms(&ir.variants);
     let to_text_arms = generate_to_text_arms(&ir.variants);
 
-    // Generate http_status() method
-    let http_status_arms = generate_match_arms(&ir.variants, |variant, _pattern| {
-        // Default to 500 if not specified
-        let status = variant.http_status.unwrap_or(500);
-        quote! { #status }
-    });
+    // Generate http_status() method for regular variants
+    let http_status_regular_arms =
+        generate_regular_match_arms(&ir.variants, |variant, _pattern| {
+            // Default to 500 if not specified
+            let status = variant.http_status.unwrap_or(500);
+            quote! { #status }
+        });
+
+    // Generate http_status() method for transparent variants (delegates to inner)
+    let http_status_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::apollo_errors_core::Error::http_status(inner) }
+        });
 
     quote! {
         #[automatically_derived]
@@ -112,7 +122,8 @@ pub fn generate_apollo_error_impl(ir: &ErrorDefinition) -> TokenStream {
 
             fn http_status(&self) -> u16 {
                 match self {
-                    #(#http_status_arms)*
+                    #(#http_status_regular_arms)*
+                    #(#http_status_transparent_arms)*
                 }
             }
         }
@@ -121,208 +132,195 @@ pub fn generate_apollo_error_impl(ir: &ErrorDefinition) -> TokenStream {
 
 /// Generate match arms for to_json method (returns serde_json::Value)
 fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
-    variants
-        .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let message = &variant.error_message;
-            let code = &variant.diagnostic_code.full_code;
-            let pattern = build_variant_pattern(variant);
+    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
+        let message = &variant.error_message;
+        let code = &variant.diagnostic_code.full_code;
+        let field_values = generate_extension_field_values(variant);
 
-            let field_values = generate_extension_field_values(variant);
-
-            if field_values.is_empty() {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::result::Result::Ok(serde_json::json!({
-                            "error": #code,
-                            "message": #message
-                        }))
-                    }
-                }
-            } else {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        let mut obj = serde_json::json!({
-                            "error": #code,
-                            "message": #message
-                        });
-                        if let serde_json::Value::Object(ref mut map) = obj {
-                            #(
-                                let (key, value) = #field_values;
-                                map.insert(key.to_string(), value);
-                            )*
-                        }
-                        ::std::result::Result::Ok(obj)
-                    }
-                }
+        if field_values.is_empty() {
+            quote! {
+                ::std::result::Result::Ok(serde_json::json!({
+                    "error": #code,
+                    "message": #message
+                }))
             }
-        })
-        .collect()
+        } else {
+            quote! {
+                let mut obj = serde_json::json!({
+                    "error": #code,
+                    "message": #message
+                });
+                if let serde_json::Value::Object(ref mut map) = obj {
+                    #(
+                        let (key, value) = #field_values;
+                        map.insert(key.to_string(), value);
+                    )*
+                }
+                ::std::result::Result::Ok(obj)
+            }
+        }
+    });
+
+    let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
+        quote! { ::apollo_errors_core::Error::to_json(inner) }
+    });
+
+    regular_arms.into_iter().chain(transparent_arms).collect()
 }
 
 /// Generate match arms for to_debug method
 fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
-    variants
-        .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_variant_pattern(variant);
+    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
+        // Generate field debug strings with redaction
+        let field_debug_items: Vec<_> = variant
+            .fields
+            .iter()
+            .map(|field| {
+                let rust_name = &field.rust_name;
+                let field_name_str = rust_name.to_string();
 
-            // Generate field debug strings with redaction
-            let field_debug_items: Vec<_> = variant
-                .fields
-                .iter()
-                .map(|field| {
-                    let rust_name = &field.rust_name;
-                    let field_name_str = rust_name.to_string();
-
-                    let value_expr = match field.redaction {
-                        RedactionStrategy::None | RedactionStrategy::Skip => {
-                            quote! { format!("{:?}", #rust_name) }
+                let value_expr = match field.redaction {
+                    RedactionStrategy::None | RedactionStrategy::Skip => {
+                        quote! { format!("{:?}", #rust_name) }
+                    }
+                    _ => {
+                        let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
+                        quote! {
+                            ::apollo_errors_core::redact_value(
+                                &#rust_name.to_string(),
+                                #strategy_tokens
+                            )
                         }
-                        _ => {
-                            let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
-                            quote! {
-                                ::apollo_errors_core::redact_value(
-                                    &#rust_name.to_string(),
-                                    #strategy_tokens
-                                )
-                            }
-                        }
-                    };
+                    }
+                };
 
-                    quote! {
-                        format!("{}: {}", #field_name_str, #value_expr)
-                    }
-                })
-                .collect();
+                quote! {
+                    format!("{}: {}", #field_name_str, #value_expr)
+                }
+            })
+            .collect();
 
-            if field_debug_items.is_empty() {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        format!("{}", stringify!(#variant_name))
-                    }
-                }
-            } else {
-                // Generate compile-time string concatenation instead of runtime Vec allocation
-                quote! {
-                    Self::#variant_name #pattern => {
-                        format!("{} {{ {} }}", stringify!(#variant_name), [#(#field_debug_items),*].join(", "))
-                    }
-                }
+        let variant_name = &variant.name;
+        if field_debug_items.is_empty() {
+            quote! {
+                format!("{}", stringify!(#variant_name))
             }
-        })
-        .collect()
+        } else {
+            // Generate compile-time string concatenation instead of runtime Vec allocation
+            quote! {
+                format!("{} {{ {} }}", stringify!(#variant_name), [#(#field_debug_items),*].join(", "))
+            }
+        }
+    });
+
+    let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
+        quote! { ::apollo_errors_core::Error::to_debug(inner) }
+    });
+
+    regular_arms.into_iter().chain(transparent_arms).collect()
 }
 
 /// Generate match arms for to_graphql method (returns serde_json::Value)
 fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
-    variants
-        .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let message = &variant.error_message;
-            let code = &variant.diagnostic_code.full_code;
-            let pattern = build_variant_pattern(variant);
+    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
+        let message = &variant.error_message;
+        let code = &variant.diagnostic_code.full_code;
+        let extension_fields = generate_extension_field_values(variant);
 
-            let extension_fields = generate_extension_field_values(variant);
-
-            if extension_fields.is_empty() {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        ::std::result::Result::Ok(serde_json::json!({
-                            "message": #message,
-                            "extensions": {
-                                "code": #code
-                            }
-                        }))
+        if extension_fields.is_empty() {
+            quote! {
+                ::std::result::Result::Ok(serde_json::json!({
+                    "message": #message,
+                    "extensions": {
+                        "code": #code
                     }
-                }
-            } else {
-                quote! {
-                    Self::#variant_name #pattern => {
-                        let mut extensions = serde_json::json!({
-                            "code": #code
-                        });
-                        if let serde_json::Value::Object(ref mut map) = extensions {
-                            #(
-                                let (key, value) = #extension_fields;
-                                map.insert(key.to_string(), value);
-                            )*
-                        }
-                        ::std::result::Result::Ok(serde_json::json!({
-                            "message": #message,
-                            "extensions": extensions
-                        }))
-                    }
-                }
+                }))
             }
-        })
-        .collect()
+        } else {
+            quote! {
+                let mut extensions = serde_json::json!({
+                    "code": #code
+                });
+                if let serde_json::Value::Object(ref mut map) = extensions {
+                    #(
+                        let (key, value) = #extension_fields;
+                        map.insert(key.to_string(), value);
+                    )*
+                }
+                ::std::result::Result::Ok(serde_json::json!({
+                    "message": #message,
+                    "extensions": extensions
+                }))
+            }
+        }
+    });
+
+    let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
+        quote! { ::apollo_errors_core::Error::to_graphql(inner) }
+    });
+
+    regular_arms.into_iter().chain(transparent_arms).collect()
 }
 
 /// Generate match arms for to_text method
 fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
-    variants
-        .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let message = &variant.error_message;
-            let code = &variant.diagnostic_code.full_code;
-            let pattern = build_variant_pattern(variant);
+    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
+        let message = &variant.error_message;
+        let code = &variant.diagnostic_code.full_code;
 
-            quote! {
-                Self::#variant_name #pattern => {
-                    format!("[{}] {}", #code, #message)
-                }
-            }
-        })
-        .collect()
+        quote! {
+            format!("[{}] {}", #code, #message)
+        }
+    });
+
+    let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
+        quote! { ::apollo_errors_core::Error::to_text(inner) }
+    });
+
+    regular_arms.into_iter().chain(transparent_arms).collect()
 }
 
 /// Generate match arms for to_html method
 fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
-    variants
-        .iter()
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let message = &variant.error_message;
-            let code = &variant.diagnostic_code.full_code;
-            let pattern = build_variant_pattern(variant);
+    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
+        let message = &variant.error_message;
+        let code = &variant.diagnostic_code.full_code;
 
-            // Generate help section at runtime
-            let help_section = if let Some(help) = &variant.help_text {
-                quote! {
-                    format!("<p class=\"error-help\">{}</p>", #help)
-                }
-            } else {
-                quote! {
-                    ::std::string::String::new()
-                }
-            };
-
-            // Generate extension fields with redaction for HTML
-            let extension_fields = generate_extension_field_html(variant);
-
+        // Generate help section at runtime
+        let help_section = if let Some(help) = &variant.help_text {
             quote! {
-                Self::#variant_name #pattern => {
-                    let help_html = #help_section;
-                    let extensions_html = #extension_fields;
-                    format!(
-                        "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                        #code,
-                        #message,
-                        help_html,
-                        extensions_html
-                    )
-                }
+                format!("<p class=\"error-help\">{}</p>", #help)
             }
-        })
-        .collect()
+        } else {
+            quote! {
+                ::std::string::String::new()
+            }
+        };
+
+        // Generate extension fields with redaction for HTML
+        let extension_fields = generate_extension_field_html(variant);
+
+        quote! {
+            let help_html = #help_section;
+            let extensions_html = #extension_fields;
+            format!(
+                "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                #code,
+                #message,
+                help_html,
+                extensions_html
+            )
+        }
+    });
+
+    let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
+        quote! { ::apollo_errors_core::Error::to_html(inner) }
+    });
+
+    regular_arms.into_iter().chain(transparent_arms).collect()
 }
 
-fn generate_extension_field_html(variant: &VariantDefinition) -> TokenStream {
+fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStream {
     let field_items: Vec<_> = variant
         .fields
         .iter()
