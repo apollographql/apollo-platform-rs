@@ -3,90 +3,13 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{ErrorDefinition, RedactionStrategy, VariantDefinition};
+use crate::codegen::helpers::{parse_format_string, redaction_strategy_to_tokens};
+use crate::ir::{EnumDefinition, VariantDefinition};
 
 use super::helpers::{build_transparent_pattern, build_variant_pattern};
 
-/// Parse a format string to find {field_name} placeholders
-fn parse_format_string(format_str: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut chars = format_str.chars().peekable();
-
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            if chars.peek() == Some(&'{') {
-                // Escaped brace {{
-                chars.next();
-                continue;
-            }
-
-            // Collect field name
-            let mut field_name = String::new();
-            while let Some(&ch) = chars.peek() {
-                if ch == '}' {
-                    chars.next();
-                    break;
-                } else if ch == ':' {
-                    // Skip format specifiers like {field:?}
-                    while let Some(&ch2) = chars.peek() {
-                        chars.next();
-                        if ch2 == '}' {
-                            break;
-                        }
-                    }
-                    break;
-                }
-                field_name.push(ch);
-                chars.next();
-            }
-
-            if !field_name.is_empty() {
-                fields.push(field_name);
-            }
-        }
-    }
-
-    fields
-}
-
-/// Convert RedactionStrategy to tokens for runtime use
-fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream {
-    match strategy {
-        RedactionStrategy::None | RedactionStrategy::Skip => {
-            quote! { ::apollo_errors_core::RedactionStrategy::None }
-        }
-        RedactionStrategy::Fixed(n) => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Fixed(#n) }
-        }
-        RedactionStrategy::Full => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Full }
-        }
-        RedactionStrategy::Last4 => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Last4 }
-        }
-        RedactionStrategy::First4 => {
-            quote! { ::apollo_errors_core::RedactionStrategy::First4 }
-        }
-        RedactionStrategy::Card => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Card }
-        }
-        RedactionStrategy::Password => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Password }
-        }
-        RedactionStrategy::Email => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Email }
-        }
-        RedactionStrategy::Ip => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Ip }
-        }
-        RedactionStrategy::Url => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Url }
-        }
-    }
-}
-
 /// Generate the Display trait implementation
-pub fn generate_display_impl(ir: &ErrorDefinition) -> TokenStream {
+pub fn generate_display_impl(ir: &EnumDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 

@@ -3,11 +3,11 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::codegen::helpers::{build_transparent_pattern, build_variant_pattern};
-use crate::ir::{ErrorDefinition, VariantDefinition};
+use super::helpers::{build_transparent_pattern, build_variant_pattern};
+use crate::ir::{EnumDefinition, VariantDefinition};
 
 /// Generate the std::error::Error trait implementation
-pub fn generate_error_impl(ir: &ErrorDefinition) -> TokenStream {
+pub fn generate_error_impl(ir: &EnumDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 

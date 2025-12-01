@@ -3,29 +3,11 @@
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
+use crate::codegen::helpers::redaction_strategy_to_tokens;
 use crate::ir::{
-    ErrorDefinition, FieldDefinition, RedactionStrategy, RegularVariantDefinition,
-    TransparentVariantDefinition, VariantDefinition,
+    EnumDefinition, FieldDefinition, RegularVariantDefinition, TransparentVariantDefinition,
+    VariantDefinition,
 };
-
-/// Convert RedactionStrategy to TokenStream for metadata
-fn redaction_strategy_tokens(strategy: RedactionStrategy) -> TokenStream {
-    match strategy {
-        RedactionStrategy::None => quote! { ::apollo_errors_core::RedactionStrategy::None },
-        RedactionStrategy::Skip => quote! { ::apollo_errors_core::RedactionStrategy::Skip },
-        RedactionStrategy::Fixed(n) => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Fixed(#n) }
-        }
-        RedactionStrategy::Full => quote! { ::apollo_errors_core::RedactionStrategy::Full },
-        RedactionStrategy::Last4 => quote! { ::apollo_errors_core::RedactionStrategy::Last4 },
-        RedactionStrategy::First4 => quote! { ::apollo_errors_core::RedactionStrategy::First4 },
-        RedactionStrategy::Card => quote! { ::apollo_errors_core::RedactionStrategy::Card },
-        RedactionStrategy::Password => quote! { ::apollo_errors_core::RedactionStrategy::Password },
-        RedactionStrategy::Email => quote! { ::apollo_errors_core::RedactionStrategy::Email },
-        RedactionStrategy::Ip => quote! { ::apollo_errors_core::RedactionStrategy::Ip },
-        RedactionStrategy::Url => quote! { ::apollo_errors_core::RedactionStrategy::Url },
-    }
-}
 
 /// Generate field metadata for a single field
 fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
@@ -34,7 +16,7 @@ fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let ty = &field.ty;
     let ty_str = quote!(#ty).to_string();
     let is_extension = field.is_extension;
-    let redaction = redaction_strategy_tokens(field.redaction);
+    let redaction = redaction_strategy_to_tokens(&field.redaction);
 
     quote! {
         ::apollo_errors_core::FieldMetadata {
@@ -167,7 +149,7 @@ fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> TokenStre
 }
 
 /// Generate the registry entry for this error type
-pub fn generate_registry_entry(ir: &ErrorDefinition) -> TokenStream {
+pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     let name = &ir.name;
     let name_str = name.to_string();
 
