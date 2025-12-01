@@ -4,46 +4,56 @@ mod diagnostic;
 mod field;
 mod http_status;
 mod prefix;
+mod struct_parse;
 mod variant;
 
 use syn::{Data, DeriveInput, Result};
 
-use crate::ir::ErrorDefinition;
+use crate::ir::{Definition, EnumDefinition};
 
 use prefix::parse_code_prefix;
+use struct_parse::parse_struct;
 use variant::parse_variant;
 
-/// Parse a DeriveInput into an ErrorDefinition
-pub fn parse_error_derive(input: DeriveInput) -> Result<ErrorDefinition> {
-    // Only enums are supported
-    let Data::Enum(data_enum) = input.data else {
-        return Err(syn::Error::new_spanned(
+/// Parse a DeriveInput into a Definition (enum or struct)
+pub fn parse_error_derive(input: DeriveInput) -> Result<Definition> {
+    match input.data {
+        Data::Enum(data_enum) => {
+            // Parse enum-level attributes
+            let code_prefix = parse_code_prefix(&input.attrs)?;
+
+            // Parse each variant
+            let mut variants = Vec::new();
+            for variant in data_enum.variants {
+                let variant_def = parse_variant(variant, code_prefix.as_deref())?;
+                variants.push(variant_def);
+            }
+
+            let error_def = EnumDefinition {
+                name: input.ident,
+                generics: input.generics,
+                code_prefix,
+                variants,
+            };
+
+            // Validate the error definition
+            error_def.validate()?;
+
+            Ok(Definition::Enum(error_def))
+        }
+        Data::Struct(data_struct) => {
+            let struct_def = parse_struct(input.ident, input.generics, &input.attrs, data_struct)?;
+
+            // Validate the struct definition
+            struct_def.validate()?;
+
+            Ok(Definition::Struct(struct_def))
+        }
+        Data::Union(_) => Err(syn::Error::new_spanned(
             input,
-            "#[derive(Error)] can only be used on enums",
-        ));
-    };
-
-    // Parse enum-level attributes
-    let code_prefix = parse_code_prefix(&input.attrs)?;
-
-    // Parse each variant
-    let mut variants = Vec::new();
-    for variant in data_enum.variants {
-        let variant_def = parse_variant(variant, code_prefix.as_deref())?;
-        variants.push(variant_def);
+            "#[derive(Error)] cannot be used on unions",
+        )),
     }
-
-    let error_def = ErrorDefinition {
-        name: input.ident,
-        generics: input.generics,
-        code_prefix,
-        variants,
-    };
-
-    // Validate the error definition
-    error_def.validate()?;
-
-    Ok(error_def)
 }
 
 #[cfg(test)]
@@ -66,7 +76,9 @@ mod tests {
         let result = parse_error_derive(parsed);
         assert!(result.is_ok());
 
-        let error_def = result.unwrap();
+        let Definition::Enum(error_def) = result.unwrap() else {
+            panic!("Expected Enum definition");
+        };
         assert_eq!(error_def.variants.len(), 1);
 
         let VariantDefinition::Regular(variant) = &error_def.variants[0] else {
@@ -91,7 +103,9 @@ mod tests {
         let result = parse_error_derive(parsed);
         assert!(result.is_ok());
 
-        let error_def = result.unwrap();
+        let Definition::Enum(error_def) = result.unwrap() else {
+            panic!("Expected Enum definition");
+        };
         assert_eq!(error_def.code_prefix, Some("MY_APP".to_string()));
 
         let VariantDefinition::Regular(variant) = &error_def.variants[0] else {
@@ -121,7 +135,9 @@ mod tests {
         let result = parse_error_derive(parsed);
         assert!(result.is_ok());
 
-        let error_def = result.unwrap();
+        let Definition::Enum(error_def) = result.unwrap() else {
+            panic!("Expected Enum definition");
+        };
         let VariantDefinition::Regular(variant) = &error_def.variants[0] else {
             panic!("Expected Regular variant");
         };
@@ -141,16 +157,28 @@ mod tests {
     }
 
     #[test]
-    fn test_reject_struct() {
+    fn test_parse_struct() {
         let input = quote! {
+            #[error("Something went wrong")]
+            #[diagnostic(code(test::error))]
             struct MyError {
+                #[extension]
                 field: String,
             }
         };
 
         let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
-        assert!(result.is_err());
+        assert!(result.is_ok(), "Parsing failed: {result:?}");
+
+        let Definition::Struct(struct_def) = result.unwrap() else {
+            panic!("Expected Struct definition");
+        };
+        assert_eq!(struct_def.name, "MyError");
+        assert_eq!(struct_def.error_message, "Something went wrong");
+        assert_eq!(struct_def.diagnostic_code.constant, "TEST_ERROR");
+        assert_eq!(struct_def.fields.len(), 1);
+        assert_eq!(struct_def.fields[0].rust_name, "field");
     }
 
     #[test]
@@ -167,7 +195,9 @@ mod tests {
         let result = parse_error_derive(parsed);
         assert!(result.is_ok(), "Parsing failed: {result:?}");
 
-        let error_def = result.unwrap();
+        let Definition::Enum(error_def) = result.unwrap() else {
+            panic!("Expected Enum definition");
+        };
         let VariantDefinition::Regular(variant) = &error_def.variants[0] else {
             panic!("Expected Regular variant");
         };
@@ -193,7 +223,9 @@ mod tests {
         let result = parse_error_derive(parsed);
         assert!(result.is_ok(), "Parsing failed: {result:?}");
 
-        let error_def = result.unwrap();
+        let Definition::Enum(error_def) = result.unwrap() else {
+            panic!("Expected Enum definition");
+        };
         assert_eq!(error_def.variants.len(), 2);
 
         let VariantDefinition::Regular(regular) = &error_def.variants[0] else {

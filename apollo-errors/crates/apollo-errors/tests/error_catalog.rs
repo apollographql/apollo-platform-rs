@@ -432,3 +432,58 @@ fn test_transparent_wrapper_error_catalog() {
     }
     "#);
 }
+
+#[test]
+fn test_transparent_to_struct_error_catalog() {
+    // Use error_catalog() which expands transparent variants pointing to structs
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
+    let transparent_to_struct = find_error_by_name(errors, "TransparentToStructError").unwrap();
+
+    // Transparent variants pointing to structs are expanded to show the struct's single variant
+    assert_json_snapshot!(transparent_to_struct, @r#"
+    {
+      "typeName": "TransparentToStructError",
+      "variants": [
+        {
+          "code": "WRAPPER_DIRECT",
+          "fields": [],
+          "httpStatus": 500,
+          "message": "Direct enum error",
+          "name": "Direct"
+        },
+        {
+          "code": "STRUCT_TEST_CONFIG_ERROR",
+          "fields": [
+            {
+              "isExtension": true,
+              "outputName": "port",
+              "redaction": "none",
+              "rustName": "port",
+              "ty": "u16"
+            },
+            {
+              "isExtension": true,
+              "outputName": "configPath",
+              "redaction": "none",
+              "rustName": "config_path",
+              "ty": "String"
+            }
+          ],
+          "help": "Check your configuration file",
+          "httpStatus": 400,
+          "message": "Configuration error: invalid port {port}",
+          "name": "ConfigStructError"
+        },
+        {
+          "code": "STRUCT_TEST_SIMPLE",
+          "fields": [],
+          "httpStatus": 500,
+          "message": "Simple struct error occurred",
+          "name": "SimpleStructError"
+        }
+      ]
+    }
+    "#);
+}

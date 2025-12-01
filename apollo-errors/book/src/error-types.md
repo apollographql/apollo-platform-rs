@@ -155,6 +155,94 @@ pub enum ApiError {
 - INTERNAL, EXECUTION -> 500 Internal Server Error
 - NETWORK -> 502 Bad Gateway
 
+## Transparent Variants
+
+Use `#[error(transparent)]` to forward all error behavior to an inner error type:
+
+```rust
+use apollo_errors::Error;
+
+#[derive(Debug, Error)]
+pub enum InnerError {
+    #[error("Database connection failed")]
+    #[diagnostic(code(db::connection_failed), help("Check your database credentials"))]
+    #[http_status(503)]
+    DatabaseError,
+
+    #[error("Network timeout after {timeout_ms}ms")]
+    #[diagnostic(code(network::timeout))]
+    #[http_status(504)]
+    NetworkTimeout {
+        #[extension]
+        timeout_ms: u64,
+    },
+}
+
+#[derive(Debug, Error)]
+pub enum ServiceError {
+    #[error("Service configuration invalid")]
+    #[diagnostic(code(service::config_invalid))]
+    ConfigInvalid,
+
+    // Transparent variant forwards all behavior to InnerError
+    #[error(transparent)]
+    Inner(InnerError),
+}
+```
+
+**Transparent variant behavior:**
+- `Display` - Delegates to inner error's message
+- `Error::source()` - Returns inner error as the source
+- `to_json()` / `to_graphql()` - Uses inner error's code, message, and fields
+- `http_status()` - Returns inner error's HTTP status
+- `Diagnostic` - Forwards code, help, and other diagnostic attributes
+
+**Error catalog expansion:**
+When using `error_catalog()`, transparent variants are expanded to show the inner type's variants directly. This means the catalog shows all possible error codes without intermediate wrapper types.
+
+## Struct Errors
+
+For single-variant errors, you can use a struct instead of an enum:
+
+```rust
+use apollo_errors::Error;
+
+#[derive(Debug, Error)]
+#[error("Configuration error: invalid port {port}")]
+#[diagnostic(code(config::invalid_port), help("Port must be between 1 and 65535"))]
+#[http_status(400)]
+pub struct ConfigError {
+    #[extension]
+    pub port: u16,
+
+    #[extension]
+    pub config_path: String,
+}
+```
+
+**Struct error attributes:**
+- `#[error("...")]` - Error message (required, at struct level)
+- `#[diagnostic(code(...))]` - Error code (required, at struct level)
+- `#[diagnostic(help(...))]` - Help text (optional)
+- `#[http_status(...)]` - HTTP status code (optional, defaults to 500)
+- `#[extension]` - Mark fields as extension fields
+- `#[redact(...)]` - Redaction strategies on fields
+
+Struct errors support all the same features as enum variants, including field interpolation, redaction, and transparent wrapping:
+
+```rust
+#[derive(Debug, Error)]
+pub enum WrapperError {
+    #[error("Direct error")]
+    #[diagnostic(code(wrapper::direct))]
+    Direct,
+
+    // Transparent variant can wrap a struct error
+    #[error(transparent)]
+    Config(ConfigError),
+}
+```
+
 ## Supported Field Types
 
 - Primitives: `String`, `u32`, `i64`, `bool`, etc.
