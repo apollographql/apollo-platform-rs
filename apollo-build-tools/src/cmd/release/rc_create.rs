@@ -138,17 +138,9 @@ impl RcCreateCmd {
             rollup.rollup(&crate_path, &rc_version.to_string(), false)?;
         }
 
-        // Update Cargo.lock only if releasing a binary crate
-        let has_binary = plan.releases.iter().any(|r| {
-            workspace
-                .get_crate(&r.name)
-                .map(|c| c.is_binary)
-                .unwrap_or(false)
-        });
-        if has_binary {
-            println!("{}", "Updating Cargo.lock...".dimmed());
-            cargo::update_lockfile(workspace_root)?;
-        }
+        // Update Cargo.lock to reflect version changes
+        println!("{}", "Updating Cargo.lock...".dimmed());
+        cargo::update_lockfile(workspace_root)?;
 
         // Commit and push RC branch
         println!("{}", "Committing and pushing...".bold());

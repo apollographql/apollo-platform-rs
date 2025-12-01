@@ -247,16 +247,8 @@ The Release Publish workflow will:
                 rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
             }
 
-            // Update Cargo.lock only if releasing a binary crate
-            let has_binary = plan.releases.iter().any(|r| {
-                workspace
-                    .get_crate(&r.name)
-                    .map(|c| c.is_binary)
-                    .unwrap_or(false)
-            });
-            if has_binary {
-                cargo::update_lockfile(workspace_root)?;
-            }
+            // Update Cargo.lock to reflect version changes
+            cargo::update_lockfile(workspace_root)?;
 
             // Commit and push
             let final_msg = format!("release: {} v{}", crate_list, info.version);
@@ -311,16 +303,8 @@ The Release Publish workflow will:
                         rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
                     }
 
-                    // Update Cargo.lock only if releasing a binary crate
-                    let has_binary = plan.releases.iter().any(|r| {
-                        workspace
-                            .get_crate(&r.name)
-                            .map(|c| c.is_binary)
-                            .unwrap_or(false)
-                    });
-                    if has_binary {
-                        cargo::update_lockfile(workspace_root)?;
-                    }
+                    // Update Cargo.lock to reflect version changes
+                    cargo::update_lockfile(workspace_root)?;
 
                     // Commit any changelog/lockfile changes
                     if git::has_uncommitted_changes(workspace_root)? {
