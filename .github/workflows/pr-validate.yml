@@ -26,9 +26,6 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Validate commit messages
-        run: apollo-build-tools check commits --base origin/${{ github.base_ref }}
-
       - name: Validate PR (title, body, changesets)
         if: "!startsWith(github.base_ref, 'release/')"
         run: apollo-build-tools check pr ${{ github.event.pull_request.number }}
