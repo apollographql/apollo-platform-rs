@@ -22,10 +22,7 @@ fn test_struct_with_fields_display() {
         port: 8080,
         config_path: "/etc/config.toml".to_string(),
     };
-    assert_eq!(
-        error.to_string(),
-        "Configuration error: invalid port 8080"
-    );
+    assert_eq!(error.to_string(), "Configuration error: invalid port 8080");
 }
 
 #[test]
@@ -35,10 +32,7 @@ fn test_struct_with_redaction_display() {
         password: "secret123".to_string(),
     };
     // Password should be redacted
-    assert_eq!(
-        error.to_string(),
-        "Authentication failed for user alice"
-    );
+    assert_eq!(error.to_string(), "Authentication failed for user alice");
 }
 
 // ============================================================================

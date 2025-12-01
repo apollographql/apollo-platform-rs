@@ -42,8 +42,7 @@ pub fn parse_error_derive(input: DeriveInput) -> Result<Definition> {
             Ok(Definition::Enum(error_def))
         }
         Data::Struct(data_struct) => {
-            let struct_def =
-                parse_struct(input.ident, input.generics, &input.attrs, data_struct)?;
+            let struct_def = parse_struct(input.ident, input.generics, &input.attrs, data_struct)?;
 
             // Validate the struct definition
             struct_def.validate()?;

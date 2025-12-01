@@ -26,7 +26,6 @@ pub enum Definition {
     Struct(StructDefinition),
 }
 
-
 /// A validated error enum definition ready for code generation
 #[derive(Debug, Clone)]
 pub struct EnumDefinition {
