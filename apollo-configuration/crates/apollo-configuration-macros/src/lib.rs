@@ -45,10 +45,11 @@ fn derive_configuration_struct(input: syn::ItemStruct) -> syn::Result<proc_macro
             .into_iter()
             .map(parse::parse_named_field)
             .collect::<Result<Vec<_>, _>>()?,
-        syn::Fields::Unnamed(_fields) => {
-            // TODO(@goto-bus-stop): Should tuple structs even be allowed?
-            // If so, a tuple struct should only support one member.
-            todo!()
+        syn::Fields::Unnamed(fields) => {
+            return Err(syn::Error::new_spanned(
+                fields,
+                "tuple structs are not yet supported",
+            ))
         }
     };
 
@@ -65,6 +66,8 @@ fn derive_configuration_struct(input: syn::ItemStruct) -> syn::Result<proc_macro
 }
 
 fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::TokenStream> {
+    // TODO(@goto-bus-stop): This should have a similar parse -> ir -> codegen system like structs
+    // do, so we can implement more features. For now, it only provides some default attributes.
     let token_stream = quote::quote! {
         #[derive(
             ::std::fmt::Debug,
@@ -79,31 +82,21 @@ fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::T
     };
 
     Ok(token_stream)
+}
 
-    /*
-    let syn::ItemEnum {
-        attrs,
-        generics,
-        ident,
-        enum_token,
-        vis,
-        variants,
-        brace_token: _,
-    } = input;
+#[cfg(test)]
+mod tests {
+    use super::derive_configuration_struct;
 
-    let variants = variants.into_iter()
-        .map(parse::parse_variant)
-        .collect::<Result<Vec<_>, _>>()?;
+    #[test]
+    fn deny_tuple_struct() {
+        let result = derive_configuration_struct(syn::parse_quote! {
+            struct MyConfig(Inner);
+        });
 
-    let ir = ir::ConfigEnumDefinition {
-        enum_token,
-        name: ident,
-        vis,
-        generics,
-        attrs,
-        variants,
-    };
-
-    Ok(codegen::generate_configuration_struct(ir))
-    */
+        let Err(err) = result else {
+            panic!("tuple struct should return error");
+        };
+        assert_eq!(err.to_string(), "tuple structs are not yet supported");
+    }
 }

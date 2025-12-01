@@ -1,7 +1,7 @@
 use quote::quote;
 use quote::ToTokens;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) enum DefaultValue {
     Value(syn::Expr),
     Default,
@@ -17,7 +17,6 @@ impl ToTokens for DefaultValue {
 }
 
 /// A (named) field within a configuration structure.
-#[derive(Debug)]
 pub(crate) struct FieldDefinition {
     pub(crate) name: syn::Ident,
 
@@ -53,7 +52,6 @@ impl FieldDefinition {
     }
 }
 
-#[derive(Debug)]
 pub(crate) struct ConfigStructDefinition {
     pub(crate) struct_token: syn::Token![struct],
 
@@ -68,26 +66,4 @@ pub(crate) struct ConfigStructDefinition {
 
     // XXX(@goto-bus-stop): Only named fields are supported currently.
     pub(crate) fields: Vec<FieldDefinition>,
-}
-
-#[derive(Debug)]
-pub(crate) struct VariantDefinition {
-    // TODO
-}
-
-#[derive(Debug)]
-pub(crate) struct ConfigEnumDefinition {
-    pub(crate) enum_token: syn::Token![enum],
-
-    pub(crate) name: syn::Ident,
-
-    pub(crate) vis: syn::Visibility,
-
-    pub(crate) generics: syn::Generics,
-
-    /// Non-apollo-configuration field attributes to pass through to the output.
-    pub(crate) attrs: Vec<syn::Attribute>,
-
-    // XXX(@goto-bus-stop): Only named fields are supported currently.
-    pub(crate) variants: Vec<VariantDefinition>,
 }

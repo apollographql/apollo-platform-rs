@@ -6,10 +6,9 @@ use syn::Token;
 
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
-use crate::ir::VariantDefinition;
 
 /// The arguments to a `#[config]` field attribute.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct FieldArgs {
     /// `Some` if the field is marked as required.
     required: Option<syn::Ident>,
@@ -112,26 +111,6 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
     })
 }
 
-pub(crate) fn parse_variant(input: syn::Variant) -> syn::Result<VariantDefinition> {
-    let fields = match input.fields {
-        syn::Fields::Unit => {
-            vec![]
-        }
-        syn::Fields::Named(fields) => fields
-            .named
-            .into_iter()
-            .map(parse_named_field)
-            .collect::<Result<Vec<_>, _>>()?,
-        syn::Fields::Unnamed(_fields) => {
-            // TODO(@goto-bus-stop): Should tuple variants even be allowed?
-            // If so, a tuple variant should only support one member.
-            todo!()
-        }
-    };
-
-    Ok(VariantDefinition {})
-}
-
 #[cfg(test)]
 mod tests {
     use syn::parse_quote;
@@ -146,8 +125,9 @@ mod tests {
         let args = parse_config_attribute(&parse_quote!(#[config(required)])).unwrap();
         assert!(args.required.is_some());
 
-        let err = parse_config_attribute(&parse_quote!(#[config(required, required)]))
-            .expect_err("should error on duplicate required");
+        let Err(err) = parse_config_attribute(&parse_quote!(#[config(required, required)])) else {
+            panic!("should error on duplicate required");
+        };
         assert_eq!(err.to_string(), "duplicate #[config] attribute `required`");
     }
 }
