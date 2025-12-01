@@ -384,3 +384,32 @@ fn test_prefixed_error_catalog() {
     }
     "#);
 }
+
+#[test]
+fn test_transparent_wrapper_error_catalog() {
+    let entries = error_metadata();
+    let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
+    let catalog = serde_json::to_value(&metadata).unwrap();
+    let errors = catalog.as_array().unwrap();
+    let transparent_wrapper = find_error_by_name(errors, "TransparentWrapperError").unwrap();
+
+    // Transparent variants show "forwardTo" instead of message/code/fields
+    assert_json_snapshot!(transparent_wrapper, @r#"
+    {
+      "typeName": "TransparentWrapperError",
+      "variants": [
+        {
+          "code": "APP_ERROR",
+          "fields": [],
+          "httpStatus": 500,
+          "message": "Application error",
+          "name": "ApplicationError"
+        },
+        {
+          "forwardTo": "InnerError",
+          "name": "Inner"
+        }
+      ]
+    }
+    "#);
+}
