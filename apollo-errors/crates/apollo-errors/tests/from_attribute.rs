@@ -159,3 +159,84 @@ fn test_from_variant_json() {
     assert_eq!(json["error"], "IO_FAILED");
     assert_eq!(json["message"], "IO operation failed");
 }
+
+// ============================================================================
+// Struct error with #[from]
+// ============================================================================
+
+/// Struct error that wraps an IoError via #[from]
+#[derive(Error)]
+#[error("Wrapped IO error")]
+#[diagnostic(code(wrapper::io))]
+pub struct WrappedIoError {
+    #[from]
+    source: IoError,
+}
+
+// ============================================================================
+// Struct #[from] tests
+// ============================================================================
+
+#[test]
+fn test_struct_from_impl() {
+    let io_error = IoError {
+        message: "connection reset".to_string(),
+    };
+
+    let error: WrappedIoError = io_error.into();
+    assert_eq!(error.source.message, "connection reset");
+}
+
+#[test]
+fn test_struct_from_question_mark() {
+    fn may_fail() -> Result<(), IoError> {
+        Err(IoError {
+            message: "timeout".to_string(),
+        })
+    }
+
+    fn wrapper() -> Result<(), WrappedIoError> {
+        may_fail()?;
+        Ok(())
+    }
+
+    let result = wrapper();
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().source.message, "timeout");
+}
+
+#[test]
+fn test_struct_from_implies_source() {
+    let error: WrappedIoError = IoError {
+        message: "broken pipe".to_string(),
+    }
+    .into();
+
+    let source = std::error::Error::source(&error);
+    assert!(source.is_some());
+    assert_eq!(source.unwrap().to_string(), "IO error: broken pipe");
+}
+
+#[test]
+fn test_struct_from_display() {
+    let error: WrappedIoError = IoError {
+        message: "any".to_string(),
+    }
+    .into();
+
+    assert_eq!(error.to_string(), "Wrapped IO error");
+}
+
+#[test]
+fn test_struct_from_json() {
+    use apollo_errors::Error as ErrorTrait;
+
+    let error: WrappedIoError = IoError {
+        message: "any".to_string(),
+    }
+    .into();
+
+    let json = error.to_json().unwrap();
+    assert_eq!(json["error"], "WRAPPER_IO");
+    assert_eq!(json["message"], "Wrapped IO error");
+}
