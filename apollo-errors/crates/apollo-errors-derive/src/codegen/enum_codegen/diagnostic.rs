@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{ErrorDefinition, VariantDefinition};
+use crate::ir::{EnumDefinition, VariantDefinition};
 
 use super::helpers::{
     build_transparent_pattern, build_variant_pattern, generate_regular_match_arms,
@@ -11,7 +11,7 @@ use super::helpers::{
 };
 
 /// Generate the miette::Diagnostic trait implementation
-pub fn generate_diagnostic_impl(ir: &ErrorDefinition) -> TokenStream {
+pub fn generate_diagnostic_impl(ir: &EnumDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 

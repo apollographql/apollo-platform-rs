@@ -1,78 +1,69 @@
-//! Code generation helpers
+//! Shared helper functions for code generation
 
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition};
+use crate::ir::RedactionStrategy;
 
-/// Build a pattern for destructuring a regular variant
-pub fn build_variant_pattern(variant: &RegularVariantDefinition) -> TokenStream {
-    if variant.fields.is_empty() {
-        // Unit variant
-        quote! {}
-    } else {
-        // Named fields variant
-        let field_names: Vec<_> = variant.fields.iter().map(|f| &f.rust_name).collect();
-
-        quote! {
-            { #(#field_names),* }
+/// Convert RedactionStrategy to tokens for code generation
+pub fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream {
+    match strategy {
+        RedactionStrategy::None => quote! { ::apollo_errors_core::RedactionStrategy::None },
+        RedactionStrategy::Skip => quote! { ::apollo_errors_core::RedactionStrategy::Skip },
+        RedactionStrategy::Fixed(n) => {
+            quote! { ::apollo_errors_core::RedactionStrategy::Fixed(#n) }
         }
+        RedactionStrategy::Full => quote! { ::apollo_errors_core::RedactionStrategy::Full },
+        RedactionStrategy::Last4 => quote! { ::apollo_errors_core::RedactionStrategy::Last4 },
+        RedactionStrategy::First4 => quote! { ::apollo_errors_core::RedactionStrategy::First4 },
+        RedactionStrategy::Card => quote! { ::apollo_errors_core::RedactionStrategy::Card },
+        RedactionStrategy::Password => {
+            quote! { ::apollo_errors_core::RedactionStrategy::Password }
+        }
+        RedactionStrategy::Email => quote! { ::apollo_errors_core::RedactionStrategy::Email },
+        RedactionStrategy::Ip => quote! { ::apollo_errors_core::RedactionStrategy::Ip },
+        RedactionStrategy::Url => quote! { ::apollo_errors_core::RedactionStrategy::Url },
     }
 }
 
-/// Build a pattern for destructuring a transparent variant
-pub fn build_transparent_pattern(_variant: &TransparentVariantDefinition) -> TokenStream {
-    quote! { (inner) }
-}
+/// Parse a format string to find {field_name} placeholders
+pub fn parse_format_string(format_str: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut chars = format_str.chars().peekable();
 
-/// Generate match arms for regular variants using a closure for the body
-pub fn generate_regular_match_arms<F>(
-    variants: &[VariantDefinition],
-    body_fn: F,
-) -> Vec<TokenStream>
-where
-    F: Fn(&RegularVariantDefinition, &TokenStream) -> TokenStream,
-{
-    variants
-        .iter()
-        .filter_map(|v| match v {
-            VariantDefinition::Regular(regular) => Some(regular),
-            VariantDefinition::Transparent(_) => None,
-        })
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_variant_pattern(variant);
-            let body = body_fn(variant, &pattern);
-
-            quote! {
-                Self::#variant_name #pattern => { #body }
+    while let Some(c) = chars.next() {
+        if c == '{' {
+            if chars.peek() == Some(&'{') {
+                // Escaped brace {{
+                chars.next();
+                continue;
             }
-        })
-        .collect()
-}
 
-/// Generate match arms for transparent variants using a closure for the body
-pub fn generate_transparent_match_arms<F>(
-    variants: &[VariantDefinition],
-    body_fn: F,
-) -> Vec<TokenStream>
-where
-    F: Fn(&TransparentVariantDefinition, &TokenStream) -> TokenStream,
-{
-    variants
-        .iter()
-        .filter_map(|v| match v {
-            VariantDefinition::Regular(_) => None,
-            VariantDefinition::Transparent(transparent) => Some(transparent),
-        })
-        .map(|variant| {
-            let variant_name = &variant.name;
-            let pattern = build_transparent_pattern(variant);
-            let body = body_fn(variant, &pattern);
-
-            quote! {
-                Self::#variant_name #pattern => { #body }
+            // Collect field name
+            let mut field_name = String::new();
+            while let Some(&ch) = chars.peek() {
+                if ch == '}' {
+                    chars.next();
+                    break;
+                } else if ch == ':' {
+                    // Skip format specifiers like {field:?}
+                    while let Some(&ch2) = chars.peek() {
+                        chars.next();
+                        if ch2 == '}' {
+                            break;
+                        }
+                    }
+                    break;
+                }
+                field_name.push(ch);
+                chars.next();
             }
-        })
-        .collect()
+
+            if !field_name.is_empty() {
+                fields.push(field_name);
+            }
+        }
+    }
+
+    fields
 }

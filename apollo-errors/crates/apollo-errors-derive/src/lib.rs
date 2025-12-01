@@ -13,16 +13,16 @@
 //!    - Handles field-level attributes like `#[redact]`, `#[label]`, `#[related]`
 //!
 //! 2. **Intermediate Representation (`ir/`)** - Transforms parsed data into code-gen ready form
-//!    - `ErrorDefinition` - Top-level error type with generics and variants
+//!    - `Definition` - Top-level error definition (enum or struct)
+//!    - `EnumDefinition` - Enum error type with generics and variants
+//!    - `StructDefinition` - Struct error type (single-variant)
 //!    - `VariantDefinition` - Each enum variant with message, code, and fields
 //!    - `FieldDefinition` - Field info including redaction strategy and output name
 //!    - `DiagnosticCode` - Structured error code with path components and prefixes
 //!
 //! 3. **Code Generation (`codegen/`)** - Produces TokenStream implementations
-//!    - `apollo.rs` - Generates `apollo_errors::Error` trait (to_json, to_graphql, etc.)
-//!    - `diagnostic.rs` - Generates `miette::Diagnostic` trait
-//!    - `error.rs` - Generates `std::error::Error` and `Display`
-//!    - `registry.rs` - Generates global error registry entries
+//!    - `enum_codegen/` - Generates implementations for enum errors
+//!    - `struct_codegen.rs` - Generates implementations for struct errors
 //!
 //! # Example
 //!

@@ -3,12 +3,12 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::ErrorDefinition;
+use crate::ir::EnumDefinition;
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 
 /// Generate the Debug trait implementation
-pub fn generate_debug_impl(ir: &ErrorDefinition) -> TokenStream {
+pub fn generate_debug_impl(ir: &EnumDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 
