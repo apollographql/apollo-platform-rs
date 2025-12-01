@@ -68,6 +68,29 @@ pub fn parse_format_string(format_str: &str) -> Vec<String> {
     fields
 }
 
+/// Generate downcast attempts for registry render functions
+///
+/// This generates the downcast chain that tries to match the error type
+/// in various wrapper forms (direct, Box, Arc, Box<Arc>).
+pub fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> TokenStream {
+    let method_ident = syn::Ident::new(method_name, name.span());
+    quote! {
+        if let Some(concrete) = error.downcast_ref::<#name>() {
+            return Some(::apollo_errors_core::Error::#method_ident(concrete));
+        }
+        if let Some(boxed) = error.downcast_ref::<Box<#name>>() {
+            return Some(::apollo_errors_core::Error::#method_ident(boxed.as_ref()));
+        }
+        if let Some(arc) = error.downcast_ref::<std::sync::Arc<#name>>() {
+            return Some(::apollo_errors_core::Error::#method_ident(arc.as_ref()));
+        }
+        if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<#name>>>() {
+            return Some(::apollo_errors_core::Error::#method_ident(box_arc.as_ref().as_ref()));
+        }
+        None
+    }
+}
+
 /// Generate field metadata tokens for a single field
 pub fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let rust_name = field.rust_name.to_string();
