@@ -215,3 +215,33 @@ pub enum ErrorWithRelated {
         validation_errors: Vec<ValidationError>,
     },
 }
+
+/// Inner error type for transparent variant testing
+#[derive(Error, Clone)]
+#[allow(dead_code)]
+pub enum InnerError {
+    #[error("Database connection failed")]
+    #[diagnostic(code(db::connection_failed), help("Check your database credentials"))]
+    #[http_status(503)]
+    DatabaseError,
+
+    #[error("Network timeout after {timeout_ms}ms")]
+    #[diagnostic(code(network::timeout))]
+    #[http_status(504)]
+    NetworkTimeout {
+        #[extension]
+        timeout_ms: u64,
+    },
+}
+
+/// Error with transparent variant that wraps InnerError
+#[derive(Error, Clone)]
+#[allow(dead_code)]
+pub enum TransparentWrapperError {
+    #[error("Application error")]
+    #[diagnostic(code(app::error))]
+    ApplicationError,
+
+    #[error(transparent)]
+    Inner(InnerError),
+}
