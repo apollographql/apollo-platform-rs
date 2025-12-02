@@ -215,3 +215,80 @@ pub enum ErrorWithRelated {
         validation_errors: Vec<ValidationError>,
     },
 }
+
+/// Inner error type for transparent variant testing
+#[derive(Error, Clone)]
+#[allow(dead_code)]
+pub enum InnerError {
+    #[error("Database connection failed")]
+    #[diagnostic(code(db::connection_failed), help("Check your database credentials"))]
+    #[http_status(503)]
+    DatabaseError,
+
+    #[error("Network timeout after {timeout_ms}ms")]
+    #[diagnostic(code(network::timeout))]
+    #[http_status(504)]
+    NetworkTimeout {
+        #[extension]
+        timeout_ms: u64,
+    },
+}
+
+/// Error with transparent variant that wraps InnerError
+#[derive(Error, Clone)]
+#[allow(dead_code)]
+pub enum TransparentWrapperError {
+    #[error("Application error")]
+    #[diagnostic(code(app::error))]
+    ApplicationError,
+
+    #[error(transparent)]
+    Inner(InnerError),
+}
+
+/// Simple struct error for testing
+#[derive(Error, Clone)]
+#[error("Simple struct error occurred")]
+#[diagnostic(code(struct_test::simple))]
+pub struct SimpleStructError;
+
+/// Struct error with fields
+#[derive(Error, Clone)]
+#[error("Configuration error: invalid port {port}")]
+#[diagnostic(code(struct_test::config_error), help("Check your configuration file"))]
+#[http_status(400)]
+pub struct ConfigStructError {
+    #[extension]
+    pub port: u16,
+
+    #[extension]
+    pub config_path: String,
+}
+
+/// Struct error with redaction
+#[derive(Error, Clone)]
+#[error("Authentication failed for user {username}")]
+#[diagnostic(code(struct_test::auth_failed))]
+pub struct AuthStructError {
+    #[extension]
+    pub username: String,
+
+    #[extension]
+    #[redact(password)]
+    pub password: String,
+}
+
+/// Enum with transparent variant wrapping a struct error
+#[derive(Error, Clone)]
+#[allow(dead_code)]
+pub enum TransparentToStructError {
+    #[error("Direct enum error")]
+    #[diagnostic(code(wrapper::direct))]
+    Direct,
+
+    #[error(transparent)]
+    Config(ConfigStructError),
+
+    #[error(transparent)]
+    Simple(SimpleStructError),
+}

@@ -3,50 +3,29 @@
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
-use crate::ir::{ErrorDefinition, FieldDefinition, RedactionStrategy, VariantDefinition};
-
-/// Convert RedactionStrategy to TokenStream for metadata
-fn redaction_strategy_tokens(strategy: RedactionStrategy) -> TokenStream {
-    match strategy {
-        RedactionStrategy::None => quote! { ::apollo_errors_core::RedactionStrategy::None },
-        RedactionStrategy::Skip => quote! { ::apollo_errors_core::RedactionStrategy::Skip },
-        RedactionStrategy::Fixed(n) => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Fixed(#n) }
-        }
-        RedactionStrategy::Full => quote! { ::apollo_errors_core::RedactionStrategy::Full },
-        RedactionStrategy::Last4 => quote! { ::apollo_errors_core::RedactionStrategy::Last4 },
-        RedactionStrategy::First4 => quote! { ::apollo_errors_core::RedactionStrategy::First4 },
-        RedactionStrategy::Card => quote! { ::apollo_errors_core::RedactionStrategy::Card },
-        RedactionStrategy::Password => quote! { ::apollo_errors_core::RedactionStrategy::Password },
-        RedactionStrategy::Email => quote! { ::apollo_errors_core::RedactionStrategy::Email },
-        RedactionStrategy::Ip => quote! { ::apollo_errors_core::RedactionStrategy::Ip },
-        RedactionStrategy::Url => quote! { ::apollo_errors_core::RedactionStrategy::Url },
-    }
-}
-
-/// Generate field metadata for a single field
-fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
-    let rust_name = field.rust_name.to_string();
-    let output_name = &field.output_name;
-    let ty = &field.ty;
-    let ty_str = quote!(#ty).to_string();
-    let is_extension = field.is_extension;
-    let redaction = redaction_strategy_tokens(field.redaction);
-
-    quote! {
-        ::apollo_errors_core::FieldMetadata {
-            rust_name: #rust_name,
-            output_name: #output_name,
-            ty: #ty_str,
-            is_extension: #is_extension,
-            redaction: #redaction,
-        }
-    }
-}
+use crate::codegen::helpers::{generate_downcast_attempts, generate_field_metadata};
+use crate::ir::{
+    EnumDefinition, RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,
+};
 
 /// Generate variant metadata for a single variant
 fn generate_variant_metadata(
     variant: &VariantDefinition,
+    static_prefix: &str,
+) -> (TokenStream, TokenStream) {
+    match variant {
+        VariantDefinition::Regular(regular) => {
+            generate_regular_variant_metadata(regular, static_prefix)
+        }
+        VariantDefinition::Transparent(transparent) => {
+            generate_transparent_variant_metadata(transparent)
+        }
+    }
+}
+
+/// Generate metadata for a regular variant
+fn generate_regular_variant_metadata(
+    variant: &RegularVariantDefinition,
     static_prefix: &str,
 ) -> (TokenStream, TokenStream) {
     let variant_name = variant.name.to_string();
@@ -88,43 +67,48 @@ fn generate_variant_metadata(
     };
 
     let variant_metadata = quote! {
-        ::apollo_errors_core::VariantMetadata {
-            name: #variant_name,
-            message: #message,
-            code: #code,
-            http_status: #http_status,
-            help: #help,
-            url: #url,
-            severity: #severity,
-            fields: #fields_static_name,
-        }
+        ::apollo_errors_core::VariantMetadata::Regular(
+            ::apollo_errors_core::RegularVariantMetadata {
+                name: #variant_name,
+                message: #message,
+                code: #code,
+                http_status: #http_status,
+                help: #help,
+                url: #url,
+                severity: #severity,
+                fields: #fields_static_name,
+            }
+        )
     };
 
     (fields_static, variant_metadata)
 }
 
-/// Helper macro to generate downcast attempts for all wrapper types
-fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> TokenStream {
-    let method_ident = syn::Ident::new(method_name, name.span());
-    quote! {
-        if let Some(concrete) = error.downcast_ref::<#name>() {
-            return Some(::apollo_errors_core::Error::#method_ident(concrete));
-        }
-        if let Some(boxed) = error.downcast_ref::<Box<#name>>() {
-            return Some(::apollo_errors_core::Error::#method_ident(boxed.as_ref()));
-        }
-        if let Some(arc) = error.downcast_ref::<std::sync::Arc<#name>>() {
-            return Some(::apollo_errors_core::Error::#method_ident(arc.as_ref()));
-        }
-        if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<#name>>>() {
-            return Some(::apollo_errors_core::Error::#method_ident(box_arc.as_ref().as_ref()));
-        }
-        None
-    }
+/// Generate metadata for a transparent variant
+fn generate_transparent_variant_metadata(
+    variant: &TransparentVariantDefinition,
+) -> (TokenStream, TokenStream) {
+    let variant_name = variant.name.to_string();
+    let inner_type = &variant.inner_type;
+    let forward_to = quote!(#inner_type).to_string();
+
+    // Transparent variants don't have field statics
+    let fields_static = quote! {};
+
+    let variant_metadata = quote! {
+        ::apollo_errors_core::VariantMetadata::Transparent(
+            ::apollo_errors_core::TransparentVariantMetadata {
+                name: #variant_name,
+                forward_to: #forward_to,
+            }
+        )
+    };
+
+    (fields_static, variant_metadata)
 }
 
 /// Generate the registry entry for this error type
-pub fn generate_registry_entry(ir: &ErrorDefinition) -> TokenStream {
+pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     let name = &ir.name;
     let name_str = name.to_string();
 

@@ -12,8 +12,11 @@ pub fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
     // Check if field has #[related] attribute
     let is_related = has_attribute(&field.attrs, "related");
 
-    // Check if field has #[source] attribute
-    let is_source = has_attribute(&field.attrs, "source");
+    // Check if field has #[from] attribute (implies #[source])
+    let is_from = has_attribute(&field.attrs, "from");
+
+    // Check if field has #[source] attribute (or #[from] which implies #[source])
+    let is_source = has_attribute(&field.attrs, "source") || is_from;
 
     // Check if field has #[source_code] attribute
     let is_source_code = has_attribute(&field.attrs, "source_code");
@@ -40,6 +43,7 @@ pub fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         redaction,
         is_related,
         is_source,
+        is_from,
         is_source_code,
         label,
     })

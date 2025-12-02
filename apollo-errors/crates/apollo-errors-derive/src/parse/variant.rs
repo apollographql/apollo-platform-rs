@@ -2,7 +2,7 @@
 
 use syn::{Attribute, Fields, Lit, Result};
 
-use crate::ir::VariantDefinition;
+use crate::ir::{RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition};
 
 use super::diagnostic::parse_diagnostic_attrs;
 use super::field::parse_field;
@@ -10,6 +10,19 @@ use super::http_status::parse_http_status;
 
 /// Parse a single variant
 pub fn parse_variant(
+    variant: syn::Variant,
+    code_prefix: Option<&str>,
+) -> Result<VariantDefinition> {
+    // Check for #[error(transparent)]
+    if is_transparent(&variant.attrs)? {
+        return parse_transparent_variant(variant);
+    }
+
+    parse_regular_variant(variant, code_prefix)
+}
+
+/// Parse a regular (non-transparent) variant
+fn parse_regular_variant(
     variant: syn::Variant,
     code_prefix: Option<&str>,
 ) -> Result<VariantDefinition> {
@@ -54,7 +67,16 @@ pub fn parse_variant(
         Fields::Unit => Vec::new(),
     };
 
-    Ok(VariantDefinition {
+    // Validate at most one #[from] field
+    let from_count = fields.iter().filter(|f| f.is_from).count();
+    if from_count > 1 {
+        return Err(syn::Error::new_spanned(
+            &variant.ident,
+            "variant can have at most one #[from] field",
+        ));
+    }
+
+    Ok(VariantDefinition::Regular(RegularVariantDefinition {
         name: variant.ident,
         error_message,
         diagnostic_code,
@@ -63,7 +85,43 @@ pub fn parse_variant(
         severity,
         http_status,
         fields,
-    })
+    }))
+}
+
+/// Parse a transparent variant
+fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition> {
+    // Transparent variants must have exactly one unnamed field
+    let inner_type = match variant.fields {
+        Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
+            fields.unnamed.into_iter().next().unwrap().ty
+        }
+        _ => return Err(syn::Error::new_spanned(
+            &variant,
+            "transparent variant must have exactly one unnamed field, e.g., `Variant(InnerError)`",
+        )),
+    };
+
+    Ok(VariantDefinition::Transparent(
+        TransparentVariantDefinition {
+            name: variant.ident,
+            inner_type,
+        },
+    ))
+}
+
+/// Check if the variant has #[error(transparent)]
+fn is_transparent(attrs: &[Attribute]) -> Result<bool> {
+    for attr in attrs {
+        if attr.path().is_ident("error") {
+            // Try to parse as an ident (for "transparent")
+            if let Ok(ident) = attr.parse_args::<syn::Ident>() {
+                if ident == "transparent" {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Parse #[error("message")] attribute

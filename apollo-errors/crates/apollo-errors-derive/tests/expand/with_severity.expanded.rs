@@ -150,7 +150,7 @@ impl ::apollo_errors_core::Error for ErrorWithSeverity {
 }
 static _APOLLO_ERROR_ERRORWITHSEVERITY_FIELDS_DEPRECATEDAPI: &[::apollo_errors_core::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata {
+    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "DeprecatedApi",
         message: "Deprecated API usage",
         code: "API_DEPRECATED",
@@ -159,7 +159,7 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors_core::Variant
         url: None,
         severity: Some("Warning"),
         fields: _APOLLO_ERROR_ERRORWITHSEVERITY_FIELDS_DEPRECATEDAPI,
-    },
+    }),
 ];
 static _APOLLO_ERROR_ERRORWITHSEVERITY_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithSeverity",

@@ -28,6 +28,9 @@ pub struct FieldDefinition {
     /// Whether this field has `#[source]` (implements both std::error::Error::source() and miette::Diagnostic::diagnostic_source())
     pub is_source: bool,
 
+    /// Whether this field has `#[from]` (generates From<T> impl, implies #[source])
+    pub is_from: bool,
+
     /// Whether this field has `#[source_code]` (for miette source code)
     pub is_source_code: bool,
 
