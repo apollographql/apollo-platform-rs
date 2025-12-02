@@ -10,7 +10,7 @@ use super::http_status::parse_http_status;
 use super::prefix::parse_code_prefix;
 
 /// Parse a struct into a StructDefinition
-pub fn parse_struct(
+pub(crate) fn parse_struct(
     name: Ident,
     generics: syn::Generics,
     attrs: &[Attribute],

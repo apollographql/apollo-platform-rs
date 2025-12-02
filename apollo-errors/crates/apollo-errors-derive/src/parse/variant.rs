@@ -9,7 +9,7 @@ use super::field::parse_field;
 use super::http_status::parse_http_status;
 
 /// Parse a single variant
-pub fn parse_variant(
+pub(crate) fn parse_variant(
     variant: syn::Variant,
     code_prefix: Option<&str>,
 ) -> Result<VariantDefinition> {

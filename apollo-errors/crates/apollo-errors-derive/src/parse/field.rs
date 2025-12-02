@@ -5,7 +5,7 @@ use syn::{Attribute, Result};
 use crate::ir::{FieldDefinition, RedactionStrategy};
 
 /// Parse a field
-pub fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
+pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
     // Check if field has #[extension] attribute
     let is_extension = has_attribute(&field.attrs, "extension");
 
@@ -50,7 +50,7 @@ pub fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
 }
 
 /// Parse #[label(...)] attribute
-pub fn parse_label(attrs: &[Attribute]) -> Result<Option<String>> {
+fn parse_label(attrs: &[Attribute]) -> Result<Option<String>> {
     for attr in attrs {
         if attr.path().is_ident("label") {
             // Check if it has arguments
@@ -66,12 +66,12 @@ pub fn parse_label(attrs: &[Attribute]) -> Result<Option<String>> {
 }
 
 /// Check if an attribute list contains a specific attribute
-pub fn has_attribute(attrs: &[Attribute], name: &str) -> bool {
+fn has_attribute(attrs: &[Attribute], name: &str) -> bool {
     attrs.iter().any(|attr| attr.path().is_ident(name))
 }
 
 /// Parse #[redact(...)] attribute
-pub fn parse_redaction(attrs: &[Attribute]) -> Result<RedactionStrategy> {
+fn parse_redaction(attrs: &[Attribute]) -> Result<RedactionStrategy> {
     let mut redaction = RedactionStrategy::None;
 
     for attr in attrs {

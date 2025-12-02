@@ -12,7 +12,7 @@ use enum_codegen::generate_enum_impl;
 use struct_codegen::generate_struct_impl;
 
 /// Generate all trait implementations for a Definition (enum or struct)
-pub fn generate(def: &Definition) -> TokenStream {
+pub(crate) fn generate(def: &Definition) -> TokenStream {
     match def {
         Definition::Enum(ir) => generate_enum_impl(ir),
         Definition::Struct(ir) => generate_struct_impl(ir),

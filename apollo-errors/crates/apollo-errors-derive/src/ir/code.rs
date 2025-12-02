@@ -2,16 +2,16 @@
 
 /// A diagnostic error code
 #[derive(Debug, Clone)]
-pub struct DiagnosticCode {
+pub(crate) struct DiagnosticCode {
     /// The path components (e.g., `["config", "invalid_port"]`)
-    pub path: Vec<String>,
+    pub(crate) path: Vec<String>,
 
     /// The constant name in SCREAMING_SNAKE_CASE (e.g., `"CONFIG_INVALID_PORT"`)
     #[allow(dead_code)]
-    pub constant: String,
+    pub(crate) constant: String,
 
     /// The full code with prefix (e.g., `"MY_APP_CONFIG_INVALID_PORT"`)
-    pub full_code: String,
+    pub(crate) full_code: String,
 }
 
 impl DiagnosticCode {
@@ -24,7 +24,7 @@ impl DiagnosticCode {
     /// # Returns
     /// A validated DiagnosticCode with the constant and full_code computed,
     /// or an error if validation fails
-    pub fn new(path: Vec<String>, code_prefix: Option<&str>) -> syn::Result<Self> {
+    pub(crate) fn new(path: Vec<String>, code_prefix: Option<&str>) -> syn::Result<Self> {
         // Validate path components
         for component in &path {
             if component.is_empty() {

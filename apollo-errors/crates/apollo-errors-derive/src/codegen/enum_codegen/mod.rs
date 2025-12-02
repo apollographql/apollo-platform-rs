@@ -23,7 +23,7 @@ use from::generate_from_impls;
 use registry::generate_registry_entry;
 
 /// Generate all trait implementations for an enum error
-pub fn generate_enum_impl(ir: &EnumDefinition) -> TokenStream {
+pub(crate) fn generate_enum_impl(ir: &EnumDefinition) -> TokenStream {
     let debug_impl = generate_debug_impl(ir);
     let display_impl = generate_display_impl(ir);
     let error_impl = generate_error_impl(ir);

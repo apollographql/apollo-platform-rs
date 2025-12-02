@@ -7,7 +7,7 @@ use super::field::FieldDefinition;
 
 /// A single variant of an error enum - either regular or transparent
 #[derive(Debug, Clone)]
-pub enum VariantDefinition {
+pub(crate) enum VariantDefinition {
     /// A regular error variant with message, code, and fields
     Regular(RegularVariantDefinition),
 
@@ -17,7 +17,7 @@ pub enum VariantDefinition {
 
 impl VariantDefinition {
     /// Validate the variant definition
-    pub fn validate(&self) -> syn::Result<()> {
+    pub(crate) fn validate(&self) -> syn::Result<()> {
         match self {
             Self::Regular(v) => v.validate(),
             Self::Transparent(v) => v.validate(),
@@ -27,35 +27,35 @@ impl VariantDefinition {
 
 /// A regular error variant with its own message, code, and status
 #[derive(Debug, Clone)]
-pub struct RegularVariantDefinition {
+pub(crate) struct RegularVariantDefinition {
     /// The variant name
-    pub name: Ident,
+    pub(crate) name: Ident,
 
     /// Error message from `#[error("...")]`
-    pub error_message: String,
+    pub(crate) error_message: String,
 
     /// Diagnostic code from `#[diagnostic(code(...))]`
-    pub diagnostic_code: DiagnosticCode,
+    pub(crate) diagnostic_code: DiagnosticCode,
 
     /// Optional help text from `#[diagnostic(help(...))]`
-    pub help_text: Option<String>,
+    pub(crate) help_text: Option<String>,
 
     /// Optional URL from `#[diagnostic(url(...))]`
-    pub url: Option<String>,
+    pub(crate) url: Option<String>,
 
     /// Optional severity from `#[diagnostic(severity(...))]`
-    pub severity: Option<String>,
+    pub(crate) severity: Option<String>,
 
     /// Optional HTTP status code from `#[http_status(...)]`
-    pub http_status: Option<u16>,
+    pub(crate) http_status: Option<u16>,
 
     /// Fields of this variant
-    pub fields: Vec<FieldDefinition>,
+    pub(crate) fields: Vec<FieldDefinition>,
 }
 
 impl RegularVariantDefinition {
     /// Validate the variant definition
-    pub fn validate(&self) -> syn::Result<()> {
+    fn validate(&self) -> syn::Result<()> {
         if self.error_message.is_empty() {
             return Err(syn::Error::new_spanned(
                 &self.name,
@@ -76,17 +76,17 @@ impl RegularVariantDefinition {
 
 /// A transparent variant that forwards to an inner error type
 #[derive(Debug, Clone)]
-pub struct TransparentVariantDefinition {
+pub(crate) struct TransparentVariantDefinition {
     /// The variant name
-    pub name: Ident,
+    pub(crate) name: Ident,
 
     /// The inner error type this variant forwards to
-    pub inner_type: Type,
+    pub(crate) inner_type: Type,
 }
 
 impl TransparentVariantDefinition {
     /// Validate the variant definition
-    pub fn validate(&self) -> syn::Result<()> {
+    fn validate(&self) -> syn::Result<()> {
         // Transparent variants just need a valid inner type, which is ensured at parse time
         Ok(())
     }
