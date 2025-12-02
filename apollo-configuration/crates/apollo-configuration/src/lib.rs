@@ -89,9 +89,9 @@
 //! > NOTE: This is actually not yet implemented. It might also be better to provide this as
 //! > `serde_with` style modules instead?
 //!
-//! - [`types::Duration`] is a [`std::time::Duration`] that parses a human-friendly duration format
+//! - \[`types::Duration`] is a [`std::time::Duration`] that parses a human-friendly duration format
 //!   with units (`1s`, `2m`, `500ms`).
-//! - [`types::Regex`] is a [`regex::Regex`] that can be parsed from a YAML string.
+//! - \[`types::Regex`] is a \[`regex::Regex`] that can be parsed from a YAML string.
 //!
 //! ## Other types
 //!
