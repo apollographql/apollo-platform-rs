@@ -10,15 +10,17 @@ mod field;
 mod struct_def;
 mod variant;
 
-pub use code::DiagnosticCode;
-pub use enum_def::EnumDefinition;
-pub use field::{FieldDefinition, RedactionStrategy};
-pub use struct_def::StructDefinition;
-pub use variant::{RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition};
+pub(crate) use code::DiagnosticCode;
+pub(crate) use enum_def::EnumDefinition;
+pub(crate) use field::{FieldDefinition, RedactionStrategy};
+pub(crate) use struct_def::StructDefinition;
+pub(crate) use variant::{
+    RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,
+};
 
 /// Top-level error definition - either an enum or a struct
 #[derive(Debug, Clone)]
-pub enum Definition {
+pub(crate) enum Definition {
     /// An enum error with multiple variants
     Enum(EnumDefinition),
 

@@ -6,7 +6,7 @@ use quote::quote;
 use crate::ir::{FieldDefinition, RedactionStrategy};
 
 /// Convert RedactionStrategy to tokens for code generation
-pub fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream {
+pub(crate) fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream {
     match strategy {
         RedactionStrategy::None => quote! { ::apollo_errors_core::RedactionStrategy::None },
         RedactionStrategy::Skip => quote! { ::apollo_errors_core::RedactionStrategy::Skip },
@@ -27,7 +27,7 @@ pub fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream
 }
 
 /// Parse a format string to find {field_name} placeholders
-pub fn parse_format_string(format_str: &str) -> Vec<String> {
+pub(crate) fn parse_format_string(format_str: &str) -> Vec<String> {
     let mut fields = Vec::new();
     let mut chars = format_str.chars().peekable();
 
@@ -72,7 +72,7 @@ pub fn parse_format_string(format_str: &str) -> Vec<String> {
 ///
 /// This generates the downcast chain that tries to match the error type
 /// in various wrapper forms (direct, Box, Arc, Box<Arc>).
-pub fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> TokenStream {
+pub(crate) fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> TokenStream {
     let method_ident = syn::Ident::new(method_name, name.span());
     quote! {
         if let Some(concrete) = error.downcast_ref::<#name>() {
@@ -92,7 +92,7 @@ pub fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> Token
 }
 
 /// Generate field metadata tokens for a single field
-pub fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
+pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let rust_name = field.rust_name.to_string();
     let output_name = &field.output_name;
     let ty = &field.ty;

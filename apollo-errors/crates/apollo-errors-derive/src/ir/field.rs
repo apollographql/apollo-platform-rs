@@ -6,41 +6,41 @@ use syn::{Ident, Type};
 /// A field within an error variant
 #[derive(Debug, Clone)]
 #[allow(clippy::struct_excessive_bools)]
-pub struct FieldDefinition {
+pub(crate) struct FieldDefinition {
     /// The Rust identifier for this field
-    pub rust_name: Ident,
+    pub(crate) rust_name: Ident,
 
     /// The output name in camelCase (for GraphQL/JSON)
-    pub output_name: String,
+    pub(crate) output_name: String,
 
     /// The type of this field (used for metadata generation)
-    pub ty: Type,
+    pub(crate) ty: Type,
 
     /// Whether this field has `#[extension]`
-    pub is_extension: bool,
+    pub(crate) is_extension: bool,
 
     /// Redaction strategy for this field
-    pub redaction: RedactionStrategy,
+    pub(crate) redaction: RedactionStrategy,
 
     /// Whether this field has `#[related]` (for miette related diagnostics)
-    pub is_related: bool,
+    pub(crate) is_related: bool,
 
     /// Whether this field has `#[source]` (implements both std::error::Error::source() and miette::Diagnostic::diagnostic_source())
-    pub is_source: bool,
+    pub(crate) is_source: bool,
 
     /// Whether this field has `#[from]` (generates From<T> impl, implies #[source])
-    pub is_from: bool,
+    pub(crate) is_from: bool,
 
     /// Whether this field has `#[source_code]` (for miette source code)
-    pub is_source_code: bool,
+    pub(crate) is_source_code: bool,
 
     /// Label text for `#[label]` attribute (for miette labeled spans)
-    pub label: Option<String>,
+    pub(crate) label: Option<String>,
 }
 
 /// Redaction strategy for a field
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RedactionStrategy {
+pub(crate) enum RedactionStrategy {
     /// No redaction - show value as-is
     None,
 
@@ -77,7 +77,7 @@ pub enum RedactionStrategy {
 
 impl FieldDefinition {
     /// Convert a Rust snake_case field name to camelCase
-    pub fn to_camel_case(s: &str) -> String {
+    pub(crate) fn to_camel_case(s: &str) -> String {
         s.to_lower_camel_case()
     }
 }

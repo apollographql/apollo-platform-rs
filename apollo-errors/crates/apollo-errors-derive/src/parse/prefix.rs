@@ -3,7 +3,7 @@
 use syn::{Attribute, Result};
 
 /// Parse enum-level `#[error_props(code_prefix = "...")]` attribute
-pub fn parse_code_prefix(attrs: &[Attribute]) -> Result<Option<String>> {
+pub(crate) fn parse_code_prefix(attrs: &[Attribute]) -> Result<Option<String>> {
     let mut code_prefix = None;
 
     for attr in attrs {

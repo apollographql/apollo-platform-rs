@@ -3,7 +3,7 @@
 use syn::{Attribute, Result};
 
 /// Parse #[http_status(code)] attribute
-pub fn parse_http_status(attrs: &[Attribute]) -> Result<Option<u16>> {
+pub(crate) fn parse_http_status(attrs: &[Attribute]) -> Result<Option<u16>> {
     for attr in attrs {
         if attr.path().is_ident("http_status") {
             let lit: syn::LitInt = attr.parse_args()?;

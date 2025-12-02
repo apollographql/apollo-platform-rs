@@ -16,7 +16,7 @@ use struct_parse::parse_struct;
 use variant::parse_variant;
 
 /// Parse a DeriveInput into a Definition (enum or struct)
-pub fn parse_error_derive(input: DeriveInput) -> Result<Definition> {
+pub(crate) fn parse_error_derive(input: DeriveInput) -> Result<Definition> {
     match input.data {
         Data::Enum(data_enum) => {
             // Parse enum-level attributes

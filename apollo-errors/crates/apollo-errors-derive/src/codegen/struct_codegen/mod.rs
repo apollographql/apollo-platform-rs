@@ -25,7 +25,7 @@ use from::generate_from_impl;
 use registry::generate_registry_entry;
 
 /// Generate all trait implementations for a struct error
-pub fn generate_struct_impl(ir: &StructDefinition) -> TokenStream {
+pub(crate) fn generate_struct_impl(ir: &StructDefinition) -> TokenStream {
     let debug_impl = generate_debug_impl(ir);
     let display_impl = generate_display_impl(ir);
     let error_impl = generate_error_impl(ir);

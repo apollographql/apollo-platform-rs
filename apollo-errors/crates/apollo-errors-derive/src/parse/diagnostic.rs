@@ -5,15 +5,15 @@ use syn::{Attribute, Result};
 use crate::ir::DiagnosticCode;
 
 /// Holds all parsed diagnostic attributes for a variant
-pub struct DiagnosticAttrs {
-    pub code: Option<DiagnosticCode>,
-    pub help: Option<String>,
-    pub url: Option<String>,
-    pub severity: Option<String>,
+pub(crate) struct DiagnosticAttrs {
+    pub(crate) code: Option<DiagnosticCode>,
+    pub(crate) help: Option<String>,
+    pub(crate) url: Option<String>,
+    pub(crate) severity: Option<String>,
 }
 
 /// Parse all #[diagnostic(...)] attributes in a single pass
-pub fn parse_diagnostic_attrs(
+pub(crate) fn parse_diagnostic_attrs(
     attrs: &[Attribute],
     code_prefix: Option<&str>,
 ) -> Result<DiagnosticAttrs> {

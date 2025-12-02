@@ -6,23 +6,23 @@ use super::VariantDefinition;
 
 /// A validated error enum definition ready for code generation
 #[derive(Debug, Clone)]
-pub struct EnumDefinition {
+pub(crate) struct EnumDefinition {
     /// The name of the error enum
-    pub name: Ident,
+    pub(crate) name: Ident,
 
     /// Generic parameters of the enum
-    pub generics: Generics,
+    pub(crate) generics: Generics,
 
     /// Optional code prefix for all error codes (from `#[error_props(code_prefix = "...")]`)
-    pub code_prefix: Option<String>,
+    pub(crate) code_prefix: Option<String>,
 
     /// The error variants
-    pub variants: Vec<VariantDefinition>,
+    pub(crate) variants: Vec<VariantDefinition>,
 }
 
 impl EnumDefinition {
     /// Validate the error definition
-    pub fn validate(&self) -> syn::Result<()> {
+    pub(crate) fn validate(&self) -> syn::Result<()> {
         if self.variants.is_empty() {
             return Err(syn::Error::new_spanned(
                 &self.name,
