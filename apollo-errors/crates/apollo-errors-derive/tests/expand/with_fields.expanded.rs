@@ -367,7 +367,9 @@ fn _apollo_error_errorwithfields_http_status(
     }
     None
 }
-#[linkme::distributed_slice(::apollo_errors_core::ERROR_REGISTRY)]
+#[::apollo_errors_core::private::linkme::distributed_slice(
+    ::apollo_errors_core::private::ERROR_REGISTRY
+)]
 #[doc(hidden)]
 static _APOLLO_ERROR_ERRORWITHFIELDS_REGISTRY_ENTRY: ::apollo_errors_core::ErrorRegistryEntry = ::apollo_errors_core::ErrorRegistryEntry {
     type_id: std::any::TypeId::of::<ErrorWithFields>(),

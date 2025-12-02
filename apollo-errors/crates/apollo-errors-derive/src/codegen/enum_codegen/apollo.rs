@@ -23,7 +23,7 @@ fn generate_field_value_with_redaction(field: &FieldDefinition) -> TokenStream {
             let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
             quote! {
                 (#output_name, serde_json::Value::String(
-                    ::apollo_errors_core::redact_value(
+                    ::apollo_errors_core::private::redact_value(
                         &#rust_name.to_string(),
                         #strategy_tokens
                     )
@@ -167,7 +167,7 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
                     _ => {
                         let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
                         quote! {
-                            ::apollo_errors_core::redact_value(
+                            ::apollo_errors_core::private::redact_value(
                                 &#rust_name.to_string(),
                                 #strategy_tokens
                             )
@@ -318,7 +318,7 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
                 _ => {
                     let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
                     quote! {
-                        ::apollo_errors_core::redact_value(
+                        ::apollo_errors_core::private::redact_value(
                             &#rust_name.to_string(),
                             #strategy_tokens
                         )

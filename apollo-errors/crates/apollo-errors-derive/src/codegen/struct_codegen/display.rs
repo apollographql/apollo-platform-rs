@@ -27,7 +27,7 @@ pub fn generate_display_impl(ir: &StructDefinition) -> TokenStream {
                     syn::Ident::new(&format!("{field_name}_redacted"), field_ident.span());
 
                 Some(quote! {
-                    let #redacted_name = ::apollo_errors_core::redact_value(
+                    let #redacted_name = ::apollo_errors_core::private::redact_value(
                         &self.#field_ident.to_string(),
                         #strategy_tokens
                     );

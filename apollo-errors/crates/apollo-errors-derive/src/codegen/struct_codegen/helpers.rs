@@ -19,7 +19,7 @@ pub fn generate_field_value_with_redaction(field: &FieldDefinition) -> TokenStre
             let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
             quote! {
                 (#output_name, serde_json::Value::String(
-                    ::apollo_errors_core::redact_value(
+                    ::apollo_errors_core::private::redact_value(
                         &self.#rust_name.to_string(),
                         #strategy_tokens
                     )
