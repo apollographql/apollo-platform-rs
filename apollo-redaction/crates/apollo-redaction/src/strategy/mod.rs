@@ -3,12 +3,24 @@ use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Display;
 
+mod card;
 mod email;
+mod first4;
+mod fixed;
+mod full;
 mod ip;
+mod last4;
+mod password;
 mod url;
 
+pub use card::CardRedactor;
 pub use email::EmailRedactor;
+pub use first4::First4Redactor;
+pub use fixed::FixedRedactor;
+pub use full::FullRedactor;
 pub use ip::IpRedactor;
+pub use last4::Last4Redactor;
+pub use password::PasswordRedactor;
 pub use url::UrlHostRedactor;
 
 /// A redactor that does not redact. The value to be redacted must implement both [`Display`] and

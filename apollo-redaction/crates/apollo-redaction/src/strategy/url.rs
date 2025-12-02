@@ -37,3 +37,41 @@ fn redact_url(url: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "[REDACTED: invalid URL]")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Redacted;
+
+    fn url(input: &str) -> String {
+        Redacted::<_, UrlHostRedactor>::new(input).to_string()
+    }
+
+    #[test]
+    fn test_https_with_path() {
+        assert_eq!(url("https://example.com/api/secret"), "****/api/secret");
+    }
+
+    #[test]
+    fn test_no_path() {
+        assert_eq!(url("https://example.com"), "****");
+    }
+
+    #[test]
+    fn test_with_credentials() {
+        assert_eq!(url("postgres://user:pass@host/db"), "****/db");
+    }
+
+    #[test]
+    fn test_invalid_url() {
+        assert_eq!(url("not a url"), "[REDACTED: invalid URL]");
+    }
+
+    #[test]
+    fn test_with_query_string() {
+        assert_eq!(
+            url("https://example.com/api?key=secret"),
+            "****/api?key=secret"
+        );
+    }
+}
