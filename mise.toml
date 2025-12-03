@@ -1,7 +1,7 @@
 [tools]
 rust = "1.91.1"
 just = "latest"
-"aqua:cargo-bins/cargo-binstall" = "1.16.2"
+"cargo:cargo-binstall" = "1.16.0"
 "cargo:cargo-expand" = "1.0.96"
 "cargo:cargo-llvm-cov" = "0.6.21"
 "cargo:cargo-semver-checks" = "0.45.0"
