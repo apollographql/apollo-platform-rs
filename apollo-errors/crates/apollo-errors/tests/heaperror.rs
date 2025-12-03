@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::HeapErrorExt;
-use common::{ErrorWithFields, ErrorWithRedaction, ErrorWithStatus, PrefixedError};
+use common::{ErrorWithFields, ErrorWithStatus, PrefixedError};
 use std::sync::Arc;
 use tower::BoxError;
 
@@ -160,24 +160,6 @@ fn test_box_with_nested_arc() {
       "error": "CONFIG_INVALID_PORT",
       "message": "Invalid port",
       "port": 7000
-    }
-    "###);
-}
-
-#[test]
-fn test_redacted_fields_to_json() {
-    let error: BoxError = Box::new(ErrorWithRedaction::AuthFailed {
-        username: "admin".to_string(),
-        password: "secret123".to_string(),
-    });
-
-    let json = error.to_json().unwrap();
-    insta::assert_json_snapshot!(json, @r###"
-    {
-      "error": "AUTH_FAILED",
-      "message": "Auth failed",
-      "password": "********",
-      "username": "admin"
     }
     "###);
 }

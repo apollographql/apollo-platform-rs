@@ -37,97 +37,6 @@ pub enum ErrorWithFields {
     },
 }
 
-/// Error with redaction strategies
-#[derive(Error, Clone)]
-#[allow(dead_code)]
-pub enum ErrorWithRedaction {
-    #[error("Auth failed")]
-    #[diagnostic(code(auth::failed))]
-    AuthFailed {
-        #[extension]
-        username: String,
-
-        #[extension]
-        #[redact(password)]
-        password: String,
-    },
-
-    #[error("API key invalid")]
-    #[diagnostic(code(auth::invalid_key))]
-    InvalidApiKey {
-        #[extension]
-        #[redact(all)]
-        api_key: String,
-    },
-
-    #[error("Connection failed")]
-    #[diagnostic(code(network::connection_failed))]
-    ConnectionFailed {
-        #[extension]
-        #[redact(url)]
-        url: String,
-
-        #[extension]
-        #[redact(ip)]
-        ip_address: String,
-    },
-
-    #[error("Email delivery failed")]
-    #[diagnostic(code(email::delivery_failed))]
-    EmailFailed {
-        #[extension]
-        #[redact(email)]
-        email: String,
-    },
-
-    #[error("Debug info")]
-    #[diagnostic(code(debug::info))]
-    DebugInfo {
-        #[extension]
-        #[redact(skip)]
-        sensitive_but_shown: String,
-    },
-
-    #[error("Payment failed")]
-    #[diagnostic(code(payment::failed))]
-    PaymentFailed {
-        #[extension]
-        #[redact(card)]
-        card_number: String,
-    },
-
-    #[error("Invalid API key")]
-    #[diagnostic(code(api::invalid_key))]
-    InvalidKey {
-        #[extension]
-        #[redact(first4)]
-        api_key: String,
-    },
-
-    #[error("Token expired")]
-    #[diagnostic(code(auth::token_expired))]
-    TokenExpired {
-        #[extension]
-        #[redact(last4)]
-        token: String,
-    },
-
-    #[error("Session invalid")]
-    #[diagnostic(code(auth::session_invalid))]
-    SessionInvalid {
-        #[extension]
-        #[redact(fixed = 4)]
-        session_id: String,
-    },
-
-    #[error("Request logged")]
-    #[diagnostic(code(debug::request_logged))]
-    RequestLogged {
-        #[extension]
-        request_id: String, // no redaction (none is default)
-    },
-}
-
 /// Error with custom HTTP status codes
 #[derive(Error, Clone)]
 #[allow(dead_code)]
@@ -263,19 +172,6 @@ pub struct ConfigStructError {
 
     #[extension]
     pub config_path: String,
-}
-
-/// Struct error with redaction
-#[derive(Error, Clone)]
-#[error("Authentication failed for user {username}")]
-#[diagnostic(code(struct_test::auth_failed))]
-pub struct AuthStructError {
-    #[extension]
-    pub username: String,
-
-    #[extension]
-    #[redact(password)]
-    pub password: String,
 }
 
 /// Enum with transparent variant wrapping a struct error

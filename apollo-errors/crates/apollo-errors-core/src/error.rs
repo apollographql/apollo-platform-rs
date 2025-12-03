@@ -2,22 +2,20 @@
 
 /// The core trait for apollo errors.
 ///
-/// This trait extends `std::error::Error`, `thiserror::Error`, and `miette::Diagnostic`
-/// to provide multi-format rendering with automatic redaction.
+/// This trait extends `std::error::Error` and `miette::Diagnostic`
+/// to provide multi-format rendering.
 ///
 /// # Derive Macro
 ///
 /// Use `#[derive(apollo_errors::Error)]` to automatically implement this trait.
-/// The derive macro generates format renderers that integrate with veil for redaction.
+/// The derive macro generates format renderers for JSON, GraphQL, HTML, and text output.
 ///
 /// # Example
 ///
 /// ```ignore
 /// use apollo_errors::Error;
-/// use veil::Redact;
 ///
-/// #[derive(Debug, Error, Redact)]
-/// #[redact(all)]
+/// #[derive(Debug, Error)]
 /// pub enum MyError {
 ///     #[error("Something went wrong")]
 ///     #[diagnostic(code(my_product::component::error_name))]

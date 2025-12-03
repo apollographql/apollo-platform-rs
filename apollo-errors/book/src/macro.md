@@ -44,7 +44,6 @@ Uses `syn` to parse the Rust AST and extract:
 **Extension fields:**
 - Fields marked with `#[extension]`
 - Field names (automatically converted to camelCase for output)
-- Redaction settings from `#[redact(...)]` attribute
 - Field types for serialization
 
 **Source fields:**
@@ -65,13 +64,11 @@ Parsed data is transformed into a validated intermediate representation:
 **FieldDefinition:**
 - Resolved field names (snake_case -> camelCase conversion)
 - Type information for serialization
-- Redaction strategies
 - Field roles (extension, source, label, etc.)
 
 **Validation:**
 - Error codes follow `{product}::{component}::{error}` format
 - Field names are valid identifiers
-- Redaction strategies are valid
 - All variants have diagnostic codes
 
 ## Stage 3: Code Generation
@@ -80,7 +77,7 @@ Generates Rust code from intermediate representation:
 
 **Generated trait implementations:**
 ```rust
-// Display trait with field interpolation and redaction
+// Display trait with field interpolation
 impl std::fmt::Display for MyError { /* ... */ }
 
 // Standard error trait with source chaining
@@ -118,7 +115,6 @@ static ENTRY: ErrorRegistryEntry = ErrorRegistryEntry {
 
 Format renderers apply:
 - Field name case conversion (snake_case -> camelCase)
-- Redaction rules
 - JSON serialization for field values
 
 ## Runtime Flow
@@ -128,7 +124,7 @@ Format renderers apply:
 2. `ErrorExt` (blanket implementation for `E: std::error::Error + 'static`) consults `ERROR_REGISTRY`
 3. Registry downcasts to concrete type using TypeId matching
 4. Calls generated `apollo_errors::Error` implementation
-5. Returns formatted error with applied redaction
+5. Returns formatted error
 
 **When `HeapErrorExt` is called on heap-allocated types:**
 1. Service returns `Box<dyn std::error::Error + Send + Sync>` or `Arc<dyn std::error::Error + Send + Sync>`
@@ -136,7 +132,7 @@ Format renderers apply:
 3. `HeapErrorExt` unwraps the heap allocation to `&dyn std::error::Error`
 4. Checks for nested wrappers (e.g., `Box<Arc<T>>`) and unwraps them
 5. Consults `ERROR_REGISTRY` with the inner error
-6. Returns formatted error with applied redaction, or falls back to generic formatting
+6. Returns formatted error, or falls back to generic formatting
 
 ## Key Design Choices
 

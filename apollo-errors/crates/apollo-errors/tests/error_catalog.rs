@@ -54,7 +54,7 @@ fn test_error_with_fields_catalog() {
     let errors = catalog.as_array().unwrap();
     let error_with_fields = find_error_by_name(errors, "ErrorWithFields").unwrap();
 
-    assert_json_snapshot!(error_with_fields, @r#"
+    assert_json_snapshot!(error_with_fields, @r###"
     {
       "typeName": "ErrorWithFields",
       "variants": [
@@ -64,14 +64,12 @@ fn test_error_with_fields_catalog() {
             {
               "isExtension": true,
               "outputName": "port",
-              "redaction": "none",
               "rustName": "port",
               "ty": "u16"
             },
             {
               "isExtension": true,
               "outputName": "configFile",
-              "redaction": "none",
               "rustName": "config_file",
               "ty": "String"
             }
@@ -86,7 +84,6 @@ fn test_error_with_fields_catalog() {
             {
               "isExtension": true,
               "outputName": "expectedPath",
-              "redaction": "none",
               "rustName": "expected_path",
               "ty": "String"
             }
@@ -94,189 +91,6 @@ fn test_error_with_fields_catalog() {
           "httpStatus": 500,
           "message": "Missing configuration",
           "name": "MissingConfig"
-        }
-      ]
-    }
-    "#);
-}
-
-#[test]
-fn test_error_with_redaction_catalog() {
-    let entries = error_metadata();
-    let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
-    let catalog = serde_json::to_value(&metadata).unwrap();
-    let errors = catalog.as_array().unwrap();
-    let error_with_redaction = find_error_by_name(errors, "ErrorWithRedaction").unwrap();
-
-    assert_json_snapshot!(error_with_redaction, @r###"
-    {
-      "typeName": "ErrorWithRedaction",
-      "variants": [
-        {
-          "code": "AUTH_FAILED",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "username",
-              "redaction": "none",
-              "rustName": "username",
-              "ty": "String"
-            },
-            {
-              "isExtension": true,
-              "outputName": "password",
-              "redaction": "password",
-              "rustName": "password",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Auth failed",
-          "name": "AuthFailed"
-        },
-        {
-          "code": "AUTH_INVALID_KEY",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "apiKey",
-              "redaction": "full",
-              "rustName": "api_key",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "API key invalid",
-          "name": "InvalidApiKey"
-        },
-        {
-          "code": "NETWORK_CONNECTION_FAILED",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "url",
-              "redaction": "url",
-              "rustName": "url",
-              "ty": "String"
-            },
-            {
-              "isExtension": true,
-              "outputName": "ipAddress",
-              "redaction": "ip",
-              "rustName": "ip_address",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Connection failed",
-          "name": "ConnectionFailed"
-        },
-        {
-          "code": "EMAIL_DELIVERY_FAILED",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "email",
-              "redaction": "email",
-              "rustName": "email",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Email delivery failed",
-          "name": "EmailFailed"
-        },
-        {
-          "code": "DEBUG_INFO",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "sensitiveButShown",
-              "redaction": "skip",
-              "rustName": "sensitive_but_shown",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Debug info",
-          "name": "DebugInfo"
-        },
-        {
-          "code": "PAYMENT_FAILED",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "cardNumber",
-              "redaction": "card",
-              "rustName": "card_number",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Payment failed",
-          "name": "PaymentFailed"
-        },
-        {
-          "code": "API_INVALID_KEY",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "apiKey",
-              "redaction": "first4",
-              "rustName": "api_key",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Invalid API key",
-          "name": "InvalidKey"
-        },
-        {
-          "code": "AUTH_TOKEN_EXPIRED",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "token",
-              "redaction": "last4",
-              "rustName": "token",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Token expired",
-          "name": "TokenExpired"
-        },
-        {
-          "code": "AUTH_SESSION_INVALID",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "sessionId",
-              "redaction": {
-                "fixed": 4
-              },
-              "rustName": "session_id",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Session invalid",
-          "name": "SessionInvalid"
-        },
-        {
-          "code": "DEBUG_REQUEST_LOGGED",
-          "fields": [
-            {
-              "isExtension": true,
-              "outputName": "requestId",
-              "redaction": "none",
-              "rustName": "request_id",
-              "ty": "String"
-            }
-          ],
-          "httpStatus": 500,
-          "message": "Request logged",
-          "name": "RequestLogged"
         }
       ]
     }
@@ -394,7 +208,7 @@ fn test_transparent_wrapper_error_catalog() {
     let transparent_wrapper = find_error_by_name(errors, "TransparentWrapperError").unwrap();
 
     // Transparent variants are expanded to show the inner type's variants
-    assert_json_snapshot!(transparent_wrapper, @r#"
+    assert_json_snapshot!(transparent_wrapper, @r###"
     {
       "typeName": "TransparentWrapperError",
       "variants": [
@@ -419,7 +233,6 @@ fn test_transparent_wrapper_error_catalog() {
             {
               "isExtension": true,
               "outputName": "timeoutMs",
-              "redaction": "none",
               "rustName": "timeout_ms",
               "ty": "u64"
             }
@@ -430,7 +243,7 @@ fn test_transparent_wrapper_error_catalog() {
         }
       ]
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -442,7 +255,7 @@ fn test_transparent_to_struct_error_catalog() {
     let transparent_to_struct = find_error_by_name(errors, "TransparentToStructError").unwrap();
 
     // Transparent variants pointing to structs are expanded to show the struct's single variant
-    assert_json_snapshot!(transparent_to_struct, @r#"
+    assert_json_snapshot!(transparent_to_struct, @r###"
     {
       "typeName": "TransparentToStructError",
       "variants": [
@@ -459,14 +272,12 @@ fn test_transparent_to_struct_error_catalog() {
             {
               "isExtension": true,
               "outputName": "port",
-              "redaction": "none",
               "rustName": "port",
               "ty": "u16"
             },
             {
               "isExtension": true,
               "outputName": "configPath",
-              "redaction": "none",
               "rustName": "config_path",
               "ty": "String"
             }
@@ -485,5 +296,5 @@ fn test_transparent_to_struct_error_catalog() {
         }
       ]
     }
-    "#);
+    "###);
 }

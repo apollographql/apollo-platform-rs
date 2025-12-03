@@ -23,9 +23,11 @@ MACROTEST=overwrite cargo test --test macrotest
 
 - `simple.rs` - Basic error enum with no fields
 - `with_fields.rs` - Error with extension fields
-- `with_redaction.rs` - Error with redaction strategies
 - `with_prefix.rs` - Error with code prefix
 - `with_help.rs` - Error with help text
+- `with_http_status.rs` - Error with custom HTTP status codes
+- `with_severity.rs` - Error with severity levels
+- `with_url.rs` - Error with documentation URL
 
 ## Adding New Test Cases
 

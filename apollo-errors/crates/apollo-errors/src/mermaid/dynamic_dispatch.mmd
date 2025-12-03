@@ -8,5 +8,5 @@ sequenceDiagram
     E->>R: Lookup TypeId
     R->>R: Try T, Box#lt;T#gt;, Arc#lt;T#gt;, Box#lt;Arc#lt;T#gt;#gt;
     R->>H: Found handler
-    H->>H: Apply redaction
+    H->>H: Format output
     H->>C: JSON output

@@ -12,7 +12,7 @@ mod variant;
 
 pub(crate) use code::DiagnosticCode;
 pub(crate) use enum_def::EnumDefinition;
-pub(crate) use field::{FieldDefinition, RedactionStrategy};
+pub(crate) use field::FieldDefinition;
 pub(crate) use struct_def::StructDefinition;
 pub(crate) use variant::{
     RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,

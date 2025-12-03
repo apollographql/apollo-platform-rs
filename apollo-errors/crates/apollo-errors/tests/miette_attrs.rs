@@ -14,26 +14,6 @@ pub enum InnerError {
     Inner,
 }
 
-/// Error with redaction in Display
-#[derive(Error)]
-pub enum ErrorWithRedactedDisplay {
-    #[error("Authentication failed for user {username} with password {password}")]
-    #[diagnostic(code(auth::failed))]
-    AuthFailed {
-        username: String,
-
-        #[redact(password)]
-        password: String,
-    },
-
-    #[error("Payment declined for card {card_number}")]
-    #[diagnostic(code(payment::declined))]
-    PaymentDeclined {
-        #[redact(card)]
-        card_number: String,
-    },
-}
-
 /// Error with source
 #[derive(Error)]
 pub enum ErrorWithSource {
@@ -522,25 +502,4 @@ fn test_render_severity_advice() {
 
       ☞ Advice for improvement
     "#);
-}
-
-#[test]
-fn test_display_with_field_interpolation() {
-    let error = ErrorWithRedactedDisplay::AuthFailed {
-        username: "alice".to_string(),
-        password: "secret123".to_string(),
-    };
-
-    let display = error.to_string();
-    assert_snapshot!(display, @"Authentication failed for user alice with password ********");
-}
-
-#[test]
-fn test_display_with_card_redaction() {
-    let error = ErrorWithRedactedDisplay::PaymentDeclined {
-        card_number: "4111-1111-1111-1111".to_string(),
-    };
-
-    let display = error.to_string();
-    assert_snapshot!(display, @"Payment declined for card ****-****-****-1111");
 }

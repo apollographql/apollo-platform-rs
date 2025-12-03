@@ -59,7 +59,7 @@ pub(crate) fn parse_error_derive(input: DeriveInput) -> Result<Definition> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{RedactionStrategy, VariantDefinition};
+    use crate::ir::VariantDefinition;
     use quote::quote;
 
     #[test]
@@ -122,7 +122,6 @@ mod tests {
                 #[diagnostic(code(config::invalid_port))]
                 InvalidPort {
                     #[extension]
-                    #[redact(fixed = 4)]
                     port: u16,
 
                     #[extension]
@@ -147,13 +146,11 @@ mod tests {
         assert_eq!(port_field.rust_name, "port");
         assert_eq!(port_field.output_name, "port");
         assert!(port_field.is_extension);
-        assert_eq!(port_field.redaction, RedactionStrategy::Fixed(4));
 
         let config_field = &variant.fields[1];
         assert_eq!(config_field.rust_name, "config_file");
         assert_eq!(config_field.output_name, "configFile");
         assert!(config_field.is_extension);
-        assert_eq!(config_field.redaction, RedactionStrategy::None);
     }
 
     #[test]

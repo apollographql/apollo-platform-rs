@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithRedaction, ErrorWithStatus, PrefixedError};
+use common::{ErrorWithFields, ErrorWithStatus, PrefixedError};
 use http::{header, Request, Response, StatusCode};
 use http_body::{Body, Frame};
 use tower::{BoxError, Layer, Service, ServiceExt};
@@ -52,26 +52,6 @@ struct RealErrorService {
 impl Service<Request<()>> for RealErrorService {
     type Response = Response<TestBody>;
     type Error = ErrorWithFields;
-    type Future = Ready<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, _req: Request<()>) -> Self::Future {
-        std::future::ready(Err(self.error.clone()))
-    }
-}
-
-// Service that returns errors with redaction
-#[derive(Clone)]
-struct RedactionErrorService {
-    error: ErrorWithRedaction,
-}
-
-impl Service<Request<()>> for RedactionErrorService {
-    type Response = Response<TestBody>;
-    type Error = ErrorWithRedaction;
     type Future = Ready<Result<Self::Response, Self::Error>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
@@ -253,66 +233,6 @@ async fn test_error_with_503_status() {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     handle_task.await.unwrap();
-}
-
-#[tokio::test]
-async fn test_error_with_redaction_json() {
-    let layer = ErrorLayer::new();
-    let service = RedactionErrorService {
-        error: ErrorWithRedaction::AuthFailed {
-            username: "admin".to_string(),
-            password: "secret123".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
-
-    let req = Request::builder()
-        .header(header::ACCEPT, "application/json")
-        .body(())
-        .unwrap();
-
-    let response = service.ready().await.unwrap().call(req).await.unwrap();
-
-    let body = collect_body(response.into_body()).await;
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-
-    insta::assert_json_snapshot!(json, @r###"
-    {
-      "error": "AUTH_FAILED",
-      "message": "Auth failed",
-      "password": "********",
-      "username": "admin"
-    }
-    "###);
-}
-
-#[tokio::test]
-async fn test_error_with_card_redaction() {
-    let layer = ErrorLayer::new();
-    let service = RedactionErrorService {
-        error: ErrorWithRedaction::PaymentFailed {
-            card_number: "4111111111111111".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
-
-    let req = Request::builder()
-        .header(header::ACCEPT, "application/json")
-        .body(())
-        .unwrap();
-
-    let response = service.ready().await.unwrap().call(req).await.unwrap();
-
-    let body = collect_body(response.into_body()).await;
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-
-    insta::assert_json_snapshot!(json, @r###"
-    {
-      "cardNumber": "************1111",
-      "error": "PAYMENT_FAILED",
-      "message": "Payment failed"
-    }
-    "###);
 }
 
 #[tokio::test]
