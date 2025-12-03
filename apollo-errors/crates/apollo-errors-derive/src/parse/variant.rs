@@ -101,12 +101,10 @@ fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition>
         Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
             fields.unnamed.into_iter().next().unwrap().ty
         }
-        _ => {
-            return Err(syn::Error::new_spanned(
-                &variant,
-                "transparent variant must have exactly one unnamed field, e.g., `Variant(InnerError)`",
-            ))
-        }
+        _ => return Err(syn::Error::new_spanned(
+            &variant,
+            "transparent variant must have exactly one unnamed field, e.g., `Variant(InnerError)`",
+        )),
     };
 
     Ok(VariantDefinition::Transparent(
