@@ -75,7 +75,7 @@
 //! | [`IpRedactor`] | `192.168.1.100` | `192.168.*.*` |
 //! | [`UrlHostRedactor`] | `https://username:passwd@mytelemetryhost.com/v1/traces` | `****/v1/traces` |
 //! | [`EmailRedactor`] | `janedoe@gmail.com` | `j***e@gmail.com` |
-//! | [`First4Redactor`] | `sk_live_abc123` | `sk_l***` |
+//! | [`First4Redactor`] | `sk_live_abc123` | `sk_l****` |
 //! | [`Last4Redactor`] | `4242424242424242` | `************4242` |
 //! | [`CardRedactor`] | `4242-4242-4242-4242` | `****-****-****-4242` |
 //! | [`FixedRedactor<N>`] | `password123` (N=4) | `pass*******` |
