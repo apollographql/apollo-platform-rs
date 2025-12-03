@@ -182,7 +182,7 @@ mod tests {
                 #[diagnostic(code(test::error))]
                 Regular,
 
-                #[error(transparent)]
+                #[diagnostic(transparent)]
                 Inner(std::io::Error),
             }
         };

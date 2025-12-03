@@ -8,6 +8,7 @@ pub(crate) struct DiagnosticAttrs {
     pub(crate) help: Option<String>,
     pub(crate) url: Option<String>,
     pub(crate) severity: Option<String>,
+    pub(crate) transparent: bool,
 }
 
 /// Parse all #[diagnostic(...)] attributes in a single pass
@@ -17,6 +18,7 @@ pub(crate) fn parse_diagnostic_attrs(attrs: &[Attribute]) -> Result<DiagnosticAt
         help: None,
         url: None,
         severity: None,
+        transparent: false,
     };
 
     for attr in attrs {
@@ -55,10 +57,14 @@ pub(crate) fn parse_diagnostic_attrs(attrs: &[Attribute]) -> Result<DiagnosticAt
                     let ident: syn::Ident = content.parse()?;
                     diagnostic_attrs.severity = Some(ident.to_string());
                     Ok(())
+                } else if meta.path.is_ident("transparent") {
+                    // transparent is a bare identifier, no parentheses
+                    diagnostic_attrs.transparent = true;
+                    Ok(())
                 } else {
-                    Err(meta.error(
-                        "unknown diagnostic attribute; expected one of: code, help, url, severity",
-                    ))
+                    // Allow other diagnostic attributes that miette handles
+                    // (e.g., forward, related) - we just skip them
+                    Ok(())
                 }
             })?;
         }

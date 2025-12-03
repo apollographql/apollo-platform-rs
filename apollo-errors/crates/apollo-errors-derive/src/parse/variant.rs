@@ -1,25 +1,31 @@
 //! Variant parsing
 
-use syn::{Attribute, Fields, Lit, Result};
+use syn::{Fields, Lit, Result};
 
 use crate::ir::{RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition};
 
-use super::diagnostic::parse_diagnostic_attrs;
+use super::diagnostic::{parse_diagnostic_attrs, DiagnosticAttrs};
 use super::field::parse_field;
 use super::http_status::parse_http_status;
 
 /// Parse a single variant
 pub(crate) fn parse_variant(variant: syn::Variant) -> Result<VariantDefinition> {
-    // Check for #[error(transparent)]
-    if is_transparent(&variant.attrs)? {
+    // Parse diagnostic attrs first to check for transparent
+    let diagnostic_attrs = parse_diagnostic_attrs(&variant.attrs)?;
+
+    // Check for #[diagnostic(transparent)]
+    if diagnostic_attrs.transparent {
         return parse_transparent_variant(variant);
     }
 
-    parse_regular_variant(variant)
+    parse_regular_variant(variant, diagnostic_attrs)
 }
 
 /// Parse a regular (non-transparent) variant
-fn parse_regular_variant(variant: syn::Variant) -> Result<VariantDefinition> {
+fn parse_regular_variant(
+    variant: syn::Variant,
+    diagnostic_attrs: DiagnosticAttrs,
+) -> Result<VariantDefinition> {
     // Parse #[error("...")] attribute
     let error_message = parse_error_message(&variant.attrs)?.ok_or_else(|| {
         syn::Error::new_spanned(
@@ -27,9 +33,6 @@ fn parse_regular_variant(variant: syn::Variant) -> Result<VariantDefinition> {
             "variant must have #[error(\"message\")] attribute",
         )
     })?;
-
-    // Parse #[diagnostic(...)] attributes
-    let diagnostic_attrs = parse_diagnostic_attrs(&variant.attrs)?;
 
     let diagnostic_code = diagnostic_attrs.code.ok_or_else(|| {
         syn::Error::new_spanned(
@@ -103,23 +106,8 @@ fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition>
     ))
 }
 
-/// Check if the variant has #[error(transparent)]
-fn is_transparent(attrs: &[Attribute]) -> Result<bool> {
-    for attr in attrs {
-        if attr.path().is_ident("error") {
-            // Try to parse as an ident (for "transparent")
-            if let Ok(ident) = attr.parse_args::<syn::Ident>() {
-                if ident == "transparent" {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(false)
-}
-
 /// Parse #[error("message")] attribute
-fn parse_error_message(attrs: &[Attribute]) -> Result<Option<String>> {
+fn parse_error_message(attrs: &[syn::Attribute]) -> Result<Option<String>> {
     for attr in attrs {
         if attr.path().is_ident("error") {
             // Parse the string literal directly from the attribute

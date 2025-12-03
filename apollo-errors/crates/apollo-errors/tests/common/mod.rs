@@ -188,7 +188,6 @@ pub enum TransparentWrapperError {
     #[diagnostic(code(app::error))]
     ApplicationError,
 
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Inner(InnerError),
 }
@@ -233,11 +232,9 @@ pub enum TransparentToStructError {
     #[diagnostic(code(wrapper::direct))]
     Direct,
 
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Config(ConfigStructError),
 
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Simple(SimpleStructError),
 }
