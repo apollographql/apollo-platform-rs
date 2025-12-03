@@ -3,7 +3,7 @@
 use apollo_errors::Error;
 
 /// Simple error with just a message
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[allow(dead_code)]
 pub enum SimpleError {
     #[error("Something went wrong")]
@@ -16,7 +16,7 @@ pub enum SimpleError {
 }
 
 /// Error with extension fields
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithFields {
     #[error("Invalid port")]
@@ -38,7 +38,7 @@ pub enum ErrorWithFields {
 }
 
 /// Error with custom HTTP status codes
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithStatus {
     #[error("Resource not found")]
@@ -62,7 +62,7 @@ pub enum ErrorWithStatus {
 }
 
 /// Error with help text
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithHelp {
     #[error("Configuration error")]
@@ -71,7 +71,7 @@ pub enum ErrorWithHelp {
 }
 
 /// Error with code prefix
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[error_props(code_prefix = "APOLLO")]
 #[allow(dead_code)]
 pub enum PrefixedError {
@@ -85,7 +85,7 @@ pub enum PrefixedError {
 }
 
 /// Simple validation error for use in related errors
-#[derive(Error)]
+#[derive(Debug, Error)]
 #[allow(dead_code)]
 pub enum ValidationError {
     #[error("Field '{field}' is required")]
@@ -104,7 +104,7 @@ pub enum ValidationError {
 }
 
 /// Error with related diagnostics
-#[derive(Error)]
+#[derive(Debug, Error)]
 #[allow(dead_code)]
 pub enum ErrorWithRelated {
     #[error("Multiple validation errors occurred")]
@@ -126,7 +126,7 @@ pub enum ErrorWithRelated {
 }
 
 /// Inner error type for transparent variant testing
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[allow(dead_code)]
 pub enum InnerError {
     #[error("Database connection failed")]
@@ -144,7 +144,7 @@ pub enum InnerError {
 }
 
 /// Error with transparent variant that wraps InnerError
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[allow(dead_code)]
 pub enum TransparentWrapperError {
     #[error("Application error")]
@@ -156,13 +156,13 @@ pub enum TransparentWrapperError {
 }
 
 /// Simple struct error for testing
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[error("Simple struct error occurred")]
 #[diagnostic(code(struct_test::simple))]
 pub struct SimpleStructError;
 
 /// Struct error with fields
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[error("Configuration error: invalid port {port}")]
 #[diagnostic(code(struct_test::config_error), help("Check your configuration file"))]
 #[http_status(400)]
@@ -175,7 +175,7 @@ pub struct ConfigStructError {
 }
 
 /// Enum with transparent variant wrapping a struct error
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[allow(dead_code)]
 pub enum TransparentToStructError {
     #[error("Direct enum error")]

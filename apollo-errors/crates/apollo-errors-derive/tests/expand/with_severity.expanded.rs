@@ -5,11 +5,10 @@ enum ErrorWithSeverity {
     DeprecatedApi,
 }
 #[automatically_derived]
-impl ::std::fmt::Debug for ErrorWithSeverity {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match self {
-            Self::DeprecatedApi => f.debug_tuple("DeprecatedApi").finish(),
-        }
+impl ::core::fmt::Debug for ErrorWithSeverity {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(f, "DeprecatedApi")
     }
 }
 #[automatically_derived]

@@ -6,11 +6,10 @@ enum ErrorWithPrefix {
     TestError,
 }
 #[automatically_derived]
-impl ::std::fmt::Debug for ErrorWithPrefix {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match self {
-            Self::TestError => f.debug_tuple("TestError").finish(),
-        }
+impl ::core::fmt::Debug for ErrorWithPrefix {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(f, "TestError")
     }
 }
 #[automatically_derived]

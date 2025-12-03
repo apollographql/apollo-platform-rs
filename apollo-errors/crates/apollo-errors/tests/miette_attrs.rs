@@ -7,7 +7,7 @@ use insta::assert_snapshot;
 use miette::{Diagnostic, GraphicalReportHandler, GraphicalTheme, Severity, SourceSpan};
 
 /// Simple error for use as diagnostic source
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum InnerError {
     #[error("Inner error occurred")]
     #[diagnostic(code(inner::error))]
@@ -15,7 +15,7 @@ pub enum InnerError {
 }
 
 /// Error with source
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum ErrorWithSource {
     #[error("Outer error wrapping inner")]
     #[diagnostic(code(outer::error))]
@@ -26,7 +26,7 @@ pub enum ErrorWithSource {
 }
 
 /// Error with source code and labels
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum ErrorWithSourceCode {
     #[error("Parse error at position")]
     #[diagnostic(code(parse::error))]
@@ -53,7 +53,7 @@ pub enum ErrorWithSourceCode {
 }
 
 /// Error with help text
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum ErrorWithHelp {
     #[error("Configuration error")]
     #[diagnostic(code(config::error), help("Check your config file for typos"))]
@@ -65,7 +65,7 @@ pub enum ErrorWithHelp {
 }
 
 /// Error with URL
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum ErrorWithUrl {
     #[error("API error")]
     #[diagnostic(code(api::error), url("https://docs.example.com/errors/api"))]
@@ -77,7 +77,7 @@ pub enum ErrorWithUrl {
 }
 
 /// Error with severity
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum ErrorWithSeverity {
     #[error("Critical failure")]
     #[diagnostic(code(critical::error), severity(Error))]
@@ -97,7 +97,7 @@ pub enum ErrorWithSeverity {
 }
 
 /// Error with related diagnostics
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum ErrorWithRelatedDiagnostics {
     #[error("Multiple errors occurred")]
     #[diagnostic(code(multi::error))]
@@ -343,7 +343,7 @@ fn render_diagnostic(error: &dyn Diagnostic) -> String {
 }
 
 /// Error that exercises all miette features for rendering
-#[derive(Error)]
+#[derive(Debug, Error)]
 pub enum ComprehensiveError {
     #[error("Failed to parse configuration file")]
     #[diagnostic(

@@ -8,7 +8,7 @@
 //! ```rust
 //! use apollo_errors::Error;
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! #[error_props(code_prefix = "MY_APP")]
 //! pub enum AuthError {
 //!     #[error("Invalid credentials for user {username}")]
@@ -95,14 +95,14 @@
 //! ```rust
 //! use apollo_errors::Error;
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! pub enum InnerError {
 //!     #[error("inner error")]
 //!     #[diagnostic(code(app::inner_error))]
 //!     Inner,
 //! }
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! pub enum DatabaseError {
 //!     #[error("Failed to connect to database")]
 //!     #[diagnostic(code(db::connection_failed))]
@@ -123,7 +123,7 @@
 //! ```rust
 //! use apollo_errors::{Error, ErrorExt, HeapErrorExt};
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! pub enum TestError {
 //!     #[error("test error")]
 //!     #[diagnostic(code(test::error))]
