@@ -1,8 +1,7 @@
-//! Structured error handling with automatic format conversion and redaction.
+//! Structured error handling with automatic format conversion.
 //!
 //! This crate provides a comprehensive error handling solution that combines structured
-//! error types with automatic multi-format rendering, field-level redaction, and dynamic
-//! dispatch capabilities.
+//! error types with automatic multi-format rendering and dynamic dispatch capabilities.
 //!
 //! # Quick Start
 //!
@@ -10,34 +9,27 @@
 //! use apollo_errors::Error;
 //!
 //! #[derive(Error)]
-//! #[diagnostic(code_prefix = "MY_APP")]
+//! #[error_props(code_prefix = "MY_APP")]
 //! pub enum AuthError {
-//!     #[error("Invalid credentials for user {username} with password {password}")]
+//!     #[error("Invalid credentials for user {username}")]
 //!     #[diagnostic(code(auth::invalid_credentials))]
-//!     #[diagnostic(help("Check your username and password"))]
 //!     InvalidCredentials {
 //!         #[extension]
 //!         username: String,
-//!
-//!         #[extension]
-//!         #[redact(password)]
-//!         password: String,
 //!     },
 //! }
 //!
 //! // Use with automatic format conversion
 //! let error = AuthError::InvalidCredentials {
 //!     username: "alice".to_string(),
-//!     password: "secret".to_string(),
 //! };
 //!
-//! // Display output with automatic redaction
+//! // Display output
 //! let display = format!("{}", error);
 //! assert!(display.contains("alice"));
-//! assert!(display.contains("********")); // Password redacted
 //!
 //! // Multi-format rendering
-//! let graphql = error.to_graphql().unwrap(); // Password automatically redacted
+//! let graphql = error.to_graphql().unwrap();
 //! let json = error.to_json().unwrap();
 //! let html = error.to_html();
 //! let text = error.to_text();
@@ -56,8 +48,7 @@
 //!
 //! ## 2. Multi-Format Rendering
 //!
-//! Each error can be rendered to multiple formats with automatic field extraction
-//! and redaction:
+//! Each error can be rendered to multiple formats with automatic field extraction:
 //!
 #![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/multi_format_rendering.mmd"))]
 //!
@@ -83,70 +74,21 @@
 //! ## Field-level Attributes
 //!
 //! - `#[extension]` - Include field in error output
-//! - `#[redact(strategy)]` - Redaction strategy for this field
-//!
-//! # Redaction Strategies
-//!
-//! | Strategy | Example | Output | Use Case |
-//! |----------|---------|--------|----------|
-//! | `none` | `"value"` | `"value"` | Public fields |
-//! | `full` | `"secret"` | `"[REDACTED]"` | Complete hiding |
-//! | `password` | `"pass123"` | `"********"` | Passwords |
-//! | `email` | `"alice@example.com"` | `"a***e@example.com"` | Email addresses |
-//! | `ip` | `"192.168.1.100"` | `"192.168.*.*"` | IP addresses |
-//! | `url` | `"https://example.com/api/key"` | `"****/api/key"` | URLs |
-//! | `last4` | `"4111111111111111"` | `"************1111"` | Cards |
-//! | `first4` | `"4111111111111111"` | `"4111************"` | Accounts |
-//! | `card` | `"4111-1111-1111-1111"` | `"4111-****-****-1111"` | Formatted cards |
-//! | `fixed(n)` | `"secret"` | `"••••••"` (n chars) | Custom masking |
+//! - `#[source]` - Mark as error source for chaining
+//! - `#[from]` - Generate `From<T>` impl for this field (implies `#[source]`)
 //!
 //! # Important: Required Derives
 //!
-//! You must derive both traits:
-//! - `miette::Diagnostic` - For diagnostic codes and rich error reporting
-//! - `apollo_errors::Error` - For multi-format rendering and redaction
-//!
 //! The `apollo_errors::Error` derive macro automatically generates:
-//! - `impl std::fmt::Display` - Error message with field interpolation and automatic redaction
+//! - `impl std::fmt::Display` - Error message with field interpolation
 //! - `impl std::error::Error` - Standard error trait with source chaining
 //! - `impl miette::Diagnostic` - Diagnostic codes, help text, labels, and source code spans
 //! - `impl apollo_errors::Error` - Multi-format rendering (JSON, GraphQL, HTML, text)
 //! - Registry entries for dynamic dispatch
 //!
 //! The `#[error("message")]` attribute supports field interpolation using `{field_name}` syntax.
-//! Fields referenced in error messages are automatically redacted according to their `#[redact]`
-//! strategy in the Display output.
 //!
 //! # Examples
-//!
-//! ## Basic Error with Redaction
-//!
-//! ```rust
-//! use apollo_errors::Error;
-//!
-//! #[derive(Error)]
-//! pub enum PaymentError {
-//!     #[error("Payment failed for card {card_number}")]
-//!     #[diagnostic(code(payment::card_declined))]
-//!     #[http_status(402)]
-//!     CardDeclined {
-//!         #[extension]
-//!         #[redact(card)]
-//!         card_number: String,  // Automatically redacted in Display and extensions
-//!
-//!         #[extension]
-//!         amount: f64,
-//!     },
-//! }
-//!
-//! let error = PaymentError::CardDeclined {
-//!     card_number: "4111111111111111".to_string(),
-//!     amount: 99.99,
-//! };
-//! let display = format!("{}", error);
-//! // Card redaction shows ************ + last 4 digits (hides card length)
-//! assert!(display.contains("************1111"));
-//! ```
 //!
 //! ## Error with Source Chaining
 //!

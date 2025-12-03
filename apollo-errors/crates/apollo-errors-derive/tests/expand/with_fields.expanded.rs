@@ -129,14 +129,10 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                         format_args!(
                             "{0} {{ {1} }}", "InvalidPort",
                             [::alloc::__export::must_use({
-                            ::alloc::fmt::format(format_args!("{0}: {1}", "port",
-                            ::alloc::__export::must_use({
-                            ::alloc::fmt::format(format_args!("{0:?}", port)) }),),) }),
-                            ::alloc::__export::must_use({
-                            ::alloc::fmt::format(format_args!("{0}: {1}", "config_file",
-                            ::alloc::__export::must_use({
-                            ::alloc::fmt::format(format_args!("{0:?}", config_file))
-                            }),),) }),].join(", "),
+                            ::alloc::fmt::format(format_args!("{0}: {1:?}", "port",
+                            port),) }), ::alloc::__export::must_use({
+                            ::alloc::fmt::format(format_args!("{0}: {1:?}",
+                            "config_file", config_file),) }),].join(", "),
                         ),
                     )
                 })
@@ -155,8 +151,7 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                                 ::alloc::fmt::format(
                                     format_args!(
                                         "<div class=\"error-field\"><span class=\"field-name\">{0}:</span> <span class=\"field-value\">{1}</span></div>",
-                                        "port", ::alloc::__export::must_use({
-                                        ::alloc::fmt::format(format_args!("{0}", port)) }),
+                                        "port", port,
                                     ),
                                 )
                             }),
@@ -167,8 +162,7 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                                 ::alloc::fmt::format(
                                     format_args!(
                                         "<div class=\"error-field\"><span class=\"field-name\">{0}:</span> <span class=\"field-value\">{1}</span></div>",
-                                        "configFile", ::alloc::__export::must_use({
-                                        ::alloc::fmt::format(format_args!("{0}", config_file)) }),
+                                        "configFile", config_file,
                                     ),
                                 )
                             }),
@@ -238,14 +232,12 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT: &[::apollo_errors_core:
         output_name: "port",
         ty: "u16",
         is_extension: true,
-        redaction: ::apollo_errors_core::RedactionStrategy::None,
     },
     ::apollo_errors_core::FieldMetadata {
         rust_name: "config_file",
         output_name: "configFile",
         ty: "String",
         is_extension: true,
-        redaction: ::apollo_errors_core::RedactionStrategy::None,
     },
 ];
 static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[

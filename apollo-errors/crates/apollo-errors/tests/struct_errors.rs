@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use common::{AuthStructError, ConfigStructError, SimpleStructError};
+use common::{ConfigStructError, SimpleStructError};
 use insta::assert_json_snapshot;
 
 // ============================================================================
@@ -23,16 +23,6 @@ fn test_struct_with_fields_display() {
         config_path: "/etc/config.toml".to_string(),
     };
     assert_eq!(error.to_string(), "Configuration error: invalid port 8080");
-}
-
-#[test]
-fn test_struct_with_redaction_display() {
-    let error = AuthStructError {
-        username: "alice".to_string(),
-        password: "secret123".to_string(),
-    };
-    // Password should be redacted
-    assert_eq!(error.to_string(), "Authentication failed for user alice");
 }
 
 // ============================================================================
@@ -58,32 +48,14 @@ fn test_struct_with_fields_json() {
         config_path: "/etc/config.toml".to_string(),
     };
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
       "configPath": "/etc/config.toml",
       "error": "STRUCT_TEST_CONFIG_ERROR",
       "message": "Configuration error: invalid port {port}",
       "port": 8080
     }
-    "#);
-}
-
-#[test]
-fn test_struct_with_redaction_json() {
-    let error = AuthStructError {
-        username: "alice".to_string(),
-        password: "secret123".to_string(),
-    };
-    let json = error.to_json().unwrap();
-    // Password should be redacted with asterisks
-    assert_json_snapshot!(json, @r#"
-    {
-      "error": "STRUCT_TEST_AUTH_FAILED",
-      "message": "Authentication failed for user {username}",
-      "password": "********",
-      "username": "alice"
-    }
-    "#);
+    "###);
 }
 
 // ============================================================================
@@ -111,7 +83,7 @@ fn test_struct_with_fields_graphql() {
         config_path: "/etc/config.toml".to_string(),
     };
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
         "code": "STRUCT_TEST_CONFIG_ERROR",
@@ -120,7 +92,7 @@ fn test_struct_with_fields_graphql() {
       },
       "message": "Configuration error: invalid port {port}"
     }
-    "#);
+    "###);
 }
 
 // ============================================================================

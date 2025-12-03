@@ -3,43 +3,25 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::codegen::helpers::redaction_strategy_to_tokens;
-use crate::ir::{
-    EnumDefinition, FieldDefinition, RedactionStrategy, RegularVariantDefinition, VariantDefinition,
-};
+use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, VariantDefinition};
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 
-/// Generate code to serialize a field value with redaction applied
-fn generate_field_value_with_redaction(field: &FieldDefinition) -> TokenStream {
+/// Generate code to serialize a field value
+fn generate_field_value(field: &FieldDefinition) -> TokenStream {
     let rust_name = &field.rust_name;
     let output_name = &field.output_name;
 
-    match field.redaction {
-        RedactionStrategy::None | RedactionStrategy::Skip => {
-            quote! { (#output_name, serde_json::to_value(#rust_name).unwrap_or(serde_json::Value::Null)) }
-        }
-        _ => {
-            let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
-            quote! {
-                (#output_name, serde_json::Value::String(
-                    ::apollo_errors_core::private::redact_value(
-                        &#rust_name.to_string(),
-                        #strategy_tokens
-                    )
-                ))
-            }
-        }
-    }
+    quote! { (#output_name, serde_json::to_value(#rust_name).unwrap_or(serde_json::Value::Null)) }
 }
 
-/// Generate redacted field values for extension fields in a variant
+/// Generate field values for extension fields in a variant
 fn generate_extension_field_values(variant: &RegularVariantDefinition) -> Vec<TokenStream> {
     variant
         .fields
         .iter()
         .filter(|f| f.is_extension)
-        .map(generate_field_value_with_redaction)
+        .map(generate_field_value)
         .collect()
 }
 
@@ -152,7 +134,7 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 /// Generate match arms for to_debug method
 fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
-        // Generate field debug strings with redaction
+        // Generate field debug strings
         let field_debug_items: Vec<_> = variant
             .fields
             .iter()
@@ -160,23 +142,8 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
                 let rust_name = &field.rust_name;
                 let field_name_str = rust_name.to_string();
 
-                let value_expr = match field.redaction {
-                    RedactionStrategy::None | RedactionStrategy::Skip => {
-                        quote! { format!("{:?}", #rust_name) }
-                    }
-                    _ => {
-                        let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
-                        quote! {
-                            ::apollo_errors_core::private::redact_value(
-                                &#rust_name.to_string(),
-                                #strategy_tokens
-                            )
-                        }
-                    }
-                };
-
                 quote! {
-                    format!("{}: {}", #field_name_str, #value_expr)
+                    format!("{}: {:?}", #field_name_str, #rust_name)
                 }
             })
             .collect();
@@ -278,7 +245,7 @@ fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
             }
         };
 
-        // Generate extension fields with redaction for HTML
+        // Generate extension fields for HTML
         let extension_fields = generate_extension_field_html(variant);
 
         quote! {
@@ -310,26 +277,10 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
             let rust_name = &field.rust_name;
             let output_name = &field.output_name;
 
-            // Apply redaction
-            let value_expr = match field.redaction {
-                RedactionStrategy::None | RedactionStrategy::Skip => {
-                    quote! { format!("{}", #rust_name) }
-                }
-                _ => {
-                    let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
-                    quote! {
-                        ::apollo_errors_core::private::redact_value(
-                            &#rust_name.to_string(),
-                            #strategy_tokens
-                        )
-                    }
-                }
-            };
-
             quote! {
                 format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                     #output_name,
-                    #value_expr
+                    #rust_name
                 )
             }
         })

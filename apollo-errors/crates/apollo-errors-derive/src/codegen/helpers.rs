@@ -3,70 +3,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{FieldDefinition, RedactionStrategy};
-
-/// Convert RedactionStrategy to tokens for code generation
-pub(crate) fn redaction_strategy_to_tokens(strategy: &RedactionStrategy) -> TokenStream {
-    match strategy {
-        RedactionStrategy::None => quote! { ::apollo_errors_core::RedactionStrategy::None },
-        RedactionStrategy::Skip => quote! { ::apollo_errors_core::RedactionStrategy::Skip },
-        RedactionStrategy::Fixed(n) => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Fixed(#n) }
-        }
-        RedactionStrategy::Full => quote! { ::apollo_errors_core::RedactionStrategy::Full },
-        RedactionStrategy::Last4 => quote! { ::apollo_errors_core::RedactionStrategy::Last4 },
-        RedactionStrategy::First4 => quote! { ::apollo_errors_core::RedactionStrategy::First4 },
-        RedactionStrategy::Card => quote! { ::apollo_errors_core::RedactionStrategy::Card },
-        RedactionStrategy::Password => {
-            quote! { ::apollo_errors_core::RedactionStrategy::Password }
-        }
-        RedactionStrategy::Email => quote! { ::apollo_errors_core::RedactionStrategy::Email },
-        RedactionStrategy::Ip => quote! { ::apollo_errors_core::RedactionStrategy::Ip },
-        RedactionStrategy::Url => quote! { ::apollo_errors_core::RedactionStrategy::Url },
-    }
-}
-
-/// Parse a format string to find {field_name} placeholders
-pub(crate) fn parse_format_string(format_str: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut chars = format_str.chars().peekable();
-
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            if chars.peek() == Some(&'{') {
-                // Escaped brace {{
-                chars.next();
-                continue;
-            }
-
-            // Collect field name
-            let mut field_name = String::new();
-            while let Some(&ch) = chars.peek() {
-                if ch == '}' {
-                    chars.next();
-                    break;
-                } else if ch == ':' {
-                    // Skip format specifiers like {field:?}
-                    while let Some(&ch2) = chars.peek() {
-                        chars.next();
-                        if ch2 == '}' {
-                            break;
-                        }
-                    }
-                    break;
-                }
-                field_name.push(ch);
-                chars.next();
-            }
-
-            if !field_name.is_empty() {
-                fields.push(field_name);
-            }
-        }
-    }
-
-    fields
-}
+use crate::ir::FieldDefinition;
 
 /// Generate downcast attempts for registry render functions
 ///
@@ -98,7 +35,6 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let ty = &field.ty;
     let ty_str = quote!(#ty).to_string();
     let is_extension = field.is_extension;
-    let redaction = redaction_strategy_to_tokens(&field.redaction);
 
     quote! {
         ::apollo_errors_core::FieldMetadata {
@@ -106,7 +42,6 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
             output_name: #output_name,
             ty: #ty_str,
             is_extension: #is_extension,
-            redaction: #redaction,
         }
     }
 }

@@ -3,10 +3,9 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::codegen::helpers::redaction_strategy_to_tokens;
-use crate::ir::{RedactionStrategy, StructDefinition};
+use crate::ir::StructDefinition;
 
-use super::helpers::generate_field_value_with_redaction;
+use super::helpers::generate_field_value;
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
@@ -21,7 +20,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
         .fields
         .iter()
         .filter(|f| f.is_extension)
-        .map(generate_field_value_with_redaction)
+        .map(generate_field_value)
         .collect();
 
     let to_json_body = generate_to_json_body(message, code, &extension_fields);
@@ -94,7 +93,7 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str, code: &str) ->
         .fields
         .iter()
         .filter(|f| f.is_extension)
-        .map(generate_field_value_with_redaction)
+        .map(generate_field_value)
         .collect();
 
     if extension_fields.is_empty() {
@@ -136,22 +135,7 @@ fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
             let rust_name = &field.rust_name;
             let field_name_str = rust_name.to_string();
 
-            let value_expr = match field.redaction {
-                RedactionStrategy::None | RedactionStrategy::Skip => {
-                    quote! { format!("{:?}", self.#rust_name) }
-                }
-                _ => {
-                    let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
-                    quote! {
-                        ::apollo_errors_core::private::redact_value(
-                            &self.#rust_name.to_string(),
-                            #strategy_tokens
-                        )
-                    }
-                }
-            };
-
-            quote! { format!("{}: {}", #field_name_str, #value_expr) }
+            quote! { format!("{}: {:?}", #field_name_str, self.#rust_name) }
         })
         .collect();
 
@@ -185,25 +169,10 @@ fn generate_to_html_body(ir: &StructDefinition, code: &str, message: &str) -> To
             let rust_name = &field.rust_name;
             let output_name = &field.output_name;
 
-            let value_expr = match field.redaction {
-                RedactionStrategy::None | RedactionStrategy::Skip => {
-                    quote! { format!("{}", self.#rust_name) }
-                }
-                _ => {
-                    let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
-                    quote! {
-                        ::apollo_errors_core::private::redact_value(
-                            &self.#rust_name.to_string(),
-                            #strategy_tokens
-                        )
-                    }
-                }
-            };
-
             quote! {
                 format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                     #output_name,
-                    #value_expr
+                    self.#rust_name
                 )
             }
         })

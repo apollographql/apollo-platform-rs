@@ -2,7 +2,7 @@
 
 use syn::{Attribute, Result};
 
-use crate::ir::{FieldDefinition, RedactionStrategy};
+use crate::ir::FieldDefinition;
 
 /// Parse a field
 pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
@@ -24,9 +24,6 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
     // Parse #[label] attribute
     let label = parse_label(&field.attrs)?;
 
-    // Parse redaction strategy
-    let redaction = parse_redaction(&field.attrs)?;
-
     let rust_name = field
         .ident
         .clone()
@@ -40,7 +37,6 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         output_name,
         ty: field.ty,
         is_extension,
-        redaction,
         is_related,
         is_source,
         is_from,
@@ -68,53 +64,4 @@ fn parse_label(attrs: &[Attribute]) -> Result<Option<String>> {
 /// Check if an attribute list contains a specific attribute
 fn has_attribute(attrs: &[Attribute], name: &str) -> bool {
     attrs.iter().any(|attr| attr.path().is_ident(name))
-}
-
-/// Parse #[redact(...)] attribute
-fn parse_redaction(attrs: &[Attribute]) -> Result<RedactionStrategy> {
-    let mut redaction = RedactionStrategy::None;
-
-    for attr in attrs {
-        if attr.path().is_ident("redact") {
-            attr.parse_nested_meta(|meta| {
-                if meta.path.is_ident("skip") {
-                    redaction = RedactionStrategy::Skip;
-                    Ok(())
-                } else if meta.path.is_ident("all") {
-                    redaction = RedactionStrategy::Full;
-                    Ok(())
-                } else if meta.path.is_ident("fixed") {
-                    let value = meta.value()?;
-                    let n: syn::LitInt = value.parse()?;
-                    redaction = RedactionStrategy::Fixed(n.base10_parse()?);
-                    Ok(())
-                } else if meta.path.is_ident("last4") {
-                    redaction = RedactionStrategy::Last4;
-                    Ok(())
-                } else if meta.path.is_ident("first4") {
-                    redaction = RedactionStrategy::First4;
-                    Ok(())
-                } else if meta.path.is_ident("card") {
-                    redaction = RedactionStrategy::Card;
-                    Ok(())
-                } else if meta.path.is_ident("password") {
-                    redaction = RedactionStrategy::Password;
-                    Ok(())
-                } else if meta.path.is_ident("email") {
-                    redaction = RedactionStrategy::Email;
-                    Ok(())
-                } else if meta.path.is_ident("ip") {
-                    redaction = RedactionStrategy::Ip;
-                    Ok(())
-                } else if meta.path.is_ident("url") {
-                    redaction = RedactionStrategy::Url;
-                    Ok(())
-                } else {
-                    Err(meta.error("unknown redaction strategy; expected one of: skip, all, fixed, last4, first4, card, password, email, ip, url"))
-                }
-            })?;
-        }
-    }
-
-    Ok(redaction)
 }

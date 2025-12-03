@@ -1,6 +1,5 @@
 //! Metadata structures for error catalog
 
-use crate::redaction::RedactionStrategy;
 use serde::Serialize;
 
 /// Metadata for a field within an error variant
@@ -18,9 +17,6 @@ pub struct FieldMetadata {
 
     /// Whether this field is an extension field
     pub is_extension: bool,
-
-    /// Redaction strategy for this field
-    pub redaction: RedactionStrategy,
 }
 
 /// Metadata for a regular error variant with its own message, code, and status

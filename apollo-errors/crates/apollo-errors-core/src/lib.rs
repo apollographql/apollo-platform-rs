@@ -23,13 +23,6 @@
 //!
 #![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/dynamic_error_handling.mmd"))]
 //!
-//! ## Data Redaction
-//!
-//! Field-level redaction strategies protect sensitive data in error output. Use the
-//! `#[redact(...)]` attribute on error fields to apply redaction (e.g., `#[redact(password)]`).
-//!
-#![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/data_redaction.mmd"))]
-//!
 //! ## Error Metadata
 //!
 //! Types like [`ErrorMetadata`], [`FieldMetadata`], and [`VariantMetadata`] provide
@@ -67,7 +60,6 @@ mod catalog;
 mod error;
 mod ext;
 mod metadata;
-mod redaction;
 
 // Registry module must be public for the derive macro to access ERROR_REGISTRY
 mod registry;
@@ -86,9 +78,6 @@ pub use metadata::{
     VariantMetadata,
 };
 
-// Redaction strategy enum (used in FieldMetadata)
-pub use redaction::RedactionStrategy;
-
 // Registry for error introspection (catalog, documentation generation)
 pub use registry::{error_metadata, ErrorRegistryEntry};
 
@@ -98,7 +87,6 @@ pub use catalog::{error_catalog, CatalogErrorEntry, CatalogVariantEntry};
 // === Hidden (internal use only) ===
 #[doc(hidden)]
 pub mod private {
-    pub use crate::redaction::redact_value;
     pub use crate::registry::ERROR_REGISTRY;
     pub use linkme;
 }
