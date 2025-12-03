@@ -1,6 +1,6 @@
 # apollo-errors-rs
 
-A comprehensive Rust error handling library that provides structured error types with automatic multi-format rendering, field-level redaction, and dynamic dispatch capabilities.
+A comprehensive Rust error handling library that provides structured error types with automatic multi-format rendering and dynamic dispatch capabilities.
 
 [![Crates.io](https://img.shields.io/crates/v/apollo-errors.svg)](https://crates.io/crates/apollo-errors)
 [![Documentation](https://docs.rs/apollo-errors/badge.svg)](https://docs.rs/apollo-errors)
@@ -9,7 +9,6 @@ A comprehensive Rust error handling library that provides structured error types
 ## Features
 
 - 🎯 **Multi-format rendering** - JSON, GraphQL, HTML, and plain text
-- 🔒 **Field-level redaction** - Automatic PII/sensitive data redaction with multiple strategies
 - 🔄 **Dynamic dispatch** - Error registry with wrapper type support (Box, Arc, Box<Arc>)
 - 📊 **Diagnostic codes** - Integration with miette for rich diagnostics
 - 🌐 **HTTP integration** - Tower HTTP middleware for automatic error response formatting
@@ -34,16 +33,12 @@ use miette::Diagnostic;
 #[derive(Debug, Diagnostic, Error)]
 #[error_props(code_prefix = "MY_APP")]
 pub enum AuthError {
-    #[error("Invalid credentials for user {username} with password {password}")]
+    #[error("Invalid credentials for user {username}")]
     #[diagnostic(code(auth::invalid_credentials))]
     #[diagnostic(help("Check your username and password"))]
     InvalidCredentials {
         #[extension]
         username: String,
-
-        #[extension]
-        #[redact(password)]
-        password: String,
     },
 
     #[error("Session expired at {expired_at}")]
@@ -67,22 +62,20 @@ use apollo_errors::ErrorExt;
 fn main() {
     let error = AuthError::InvalidCredentials {
         username: "alice".to_string(),
-        password: "super-secret-password".to_string(),
     };
 
-    // Display output with automatic redaction
+    // Display output
     println!("{}", error);
-    // Output: "Invalid credentials for user alice with password ********"
+    // Output: "Invalid credentials for user alice"
 
-    // GraphQL format (password automatically redacted in extensions)
+    // GraphQL format
     let graphql = error.to_graphql();
     println!("{}", serde_json::to_string_pretty(&graphql).unwrap());
     // {
-    //   "message": "Invalid credentials for user alice with password ********",
+    //   "message": "Invalid credentials for user alice",
     //   "extensions": {
     //     "code": "MY_APP_AUTH_INVALID_CREDENTIALS",
-    //     "username": "alice",
-    //     "password": "********"
+    //     "username": "alice"
     //   }
     // }
 
@@ -118,7 +111,6 @@ sequenceDiagram
     App->>App: Create error instance
     App->>Reg: error.to_json()
     Reg->>Reg: Lookup TypeId<br/>Try T, Box, Arc...
-    Reg->>Reg: Apply redaction
     Reg->>App: Return formatted output
 ```
 
@@ -126,52 +118,6 @@ sequenceDiagram
 - **Compile-time registry** - Zero runtime overhead for registration
 - **Wrapper type support** - Works with `T`, `Box<T>`, `Arc<T>`, `Box<Arc<T>>`
 - **Multi-format rendering** - JSON, GraphQL, HTML, and plain text
-- **Automatic redaction** - Field-level PII protection
-
-## Redaction Strategies
-
-Protect sensitive data with field-level redaction:
-
-| Strategy | Example Input | Example Output | Use Case |
-|----------|--------------|----------------|----------|
-| `none` | `"sensitive"` | `"sensitive"` | Public fields |
-| `full` | `"sensitive"` | `"[REDACTED]"` | Completely hide |
-| `password` | `"password123"` | `"********"` | Passwords |
-| `email` | `"alice@example.com"` | `"a***e@example.com"` | Email addresses |
-| `ip` | `"192.168.1.100"` | `"192.168.*.*"` | IP addresses |
-| `url` | `"https://example.com/api/key"` | `"****/api/key"` | URLs |
-| `last4` | `"4111111111111111"` | `"************1111"` | Credit cards |
-| `first4` | `"4111111111111111"` | `"4111************"` | Bank accounts |
-| `card` | `"4111-1111-1111-1111"` | `"4111-****-****-1111"` | Credit cards (formatted) |
-| `fixed(n)` | `"secret"` | `"••••••"` (n chars) | Custom masking |
-
-Usage:
-
-```rust
-#[derive(Debug, Diagnostic, Error)]
-pub enum DataError {
-    #[error("Authentication failed for {email}")]
-    #[diagnostic(code(data::auth_failed))]
-    AuthFailed {
-        #[extension]
-        email: String,  // No redaction
-
-        #[extension]
-        #[redact(password)]
-        password: String,  // → "********" in Display and extensions
-
-        #[extension]
-        #[redact(partial)]
-        api_key: String,  // → "a***y" in extensions
-
-        #[extension]
-        #[redact(last4)]
-        credit_card: String,  // → "************1234" in extensions
-    },
-}
-```
-
-The `#[error]` attribute supports field interpolation with `{field_name}` syntax. Fields referenced in the error message are automatically redacted according to their `#[redact]` strategy in the Display output.
 
 ## Tower HTTP Integration
 
@@ -184,7 +130,6 @@ use tower::{ServiceBuilder, ServiceExt};
 async fn my_handler() -> Result<String, AuthError> {
     Err(AuthError::InvalidCredentials {
         username: "alice".to_string(),
-        password: "secret".to_string(),
     })
 }
 
@@ -281,21 +226,19 @@ pub enum ParseError {
 - **Zero-cost abstractions** - Registry built at compile time via linkme
 - **No dynamic allocation** - Static dispatch for concrete types
 - **Minimal overhead** - Registry lookup only for trait objects
-- **Efficient redaction** - Copy-on-write for redacted values
 
 ## Examples
 
 See the [examples](examples/) directory for complete examples:
 
 - `basic.rs` - Basic error definition and rendering
-- `redaction.rs` - Field-level redaction examples
 - `tower.rs` - HTTP service integration
 - `catalog.rs` - Runtime error introspection
 
 ## Crate Structure
 
 - **`apollo-errors`** - Main facade crate with derive macro re-export and `ErrorExt` trait
-- **`apollo-errors-core`** - Core types: `Error` trait, registry, redaction, and format types
+- **`apollo-errors-core`** - Core types: `Error` trait, registry, and format types
 - **`apollo-errors-derive`** - Procedural macro for code generation
 
 ## Comparison with Other Crates
@@ -304,13 +247,10 @@ See the [examples](examples/) directory for complete examples:
 |---------|--------------|-----------|--------|------|
 | Structured errors | ✅ | ✅ | ❌ | ❌ |
 | Multi-format rendering | ✅ | ❌ | ❌ | ❌ |
-| Field redaction | ✅ | ❌ | ❌ | ❌ |
 | Dynamic dispatch | ✅ | ❌ | ✅ | ✅ |
 | HTTP integration | ✅ | ❌ | ❌ | ❌ |
 | Error registry | ✅ | ❌ | ❌ | ❌ |
 | Diagnostic codes | ✅ | ❌ | ❌ | ❌ |
-
-**Note**: apollo-errors integrates with `miette` for diagnostic features and uses thiserror-style `#[error]` syntax, but generates its own Display implementation with automatic redaction support.
 
 ## License
 

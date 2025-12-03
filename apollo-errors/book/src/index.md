@@ -1,14 +1,14 @@
 # apollo-errors-rs
 
-**Part of the Apollo platform architecture** - structured error handling with automatic format conversion, redaction, and introspection.
+**Part of the Apollo platform architecture** - structured error handling with automatic format conversion and introspection.
 
 ## Why This Exists
 
-Products need to return structured errors in multiple formats (GraphQL JSON, JSON, HTML, plain text) while protecting sensitive data. Manual format conversion and redaction is error-prone - easy to leak passwords, tokens, or internal paths. No shared error handling infrastructure across Apollo products leads to inconsistent error codes and formats.
+Products need to return structured errors in multiple formats (GraphQL JSON, JSON, HTML, plain text). Manual format conversion is error-prone and no shared error handling infrastructure across Apollo products leads to inconsistent error codes and formats.
 
 ## Key Idea
 
-Define errors once, render anywhere - with automatic redaction.
+Define errors once, render anywhere.
 
 ```rust
 use apollo_errors::Error;
@@ -21,36 +21,27 @@ pub enum AuthError {
     Failed {
         #[extension]
         username: String,
-
-        #[extension]
-        #[redact(password)]  // Automatic redaction in all outputs
-        password: String,
     },
 }
 
 // Use it
 let error = AuthError::Failed {
     username: "alice".to_string(),
-    password: "secret123".to_string(),
 };
 
-// Renders in any format - password automatically redacted
-let json = error.to_json()?;        // {"error": "AUTH_FAILED", "username": "alice", "password": "********"}
+// Renders in any format
+let json = error.to_json()?;        // {"error": "AUTH_FAILED", "username": "alice"}
 let graphql = error.to_graphql()?;  // {"message": "...", "extensions": {"code": "AUTH_FAILED", ...}}
 let html = error.to_html();         // <div class="error">...</div>
 let status = error.http_status();   // 401
-println!("{:?}", error);            // Debug output also redacts password
 ```
 
-Errors carry metadata (codes, status, fields) and render to multiple formats with automatic redaction - including Debug output. Works seamlessly with Tower middleware for HTTP services.
+Errors carry metadata (codes, status, fields) and render to multiple formats. Works seamlessly with Tower middleware for HTTP services.
 
 ## What This Unlocks
 
 **Consistent errors across products:**
-Define errors once, reuse across multiple Apollo products with same codes, redaction, and introspection.
-
-**Security by default:**
-Mark sensitive fields once with `#[redact(strategy)]` - automatic redaction in all formats.
+Define errors once, reuse across multiple Apollo products with same codes and introspection.
 
 **Multi-client support:**
 Same error definition works for GraphQL clients, JSON APIs, browsers, and CLI tools.
@@ -64,7 +55,6 @@ Runtime introspection of all errors in an application enables automatic document
 - **[Macro Implementation](./macro.md)** - How the macro works internally
 - **[Output Formats](./formats.md)** - Output format specifications
 - **[Tower Layer](./tower.md)** - HTTP middleware for content negotiation
-- **[Redaction](./redaction.md)** - Protecting sensitive data
 - **[Registration & Introspection](./registration.md)** - Error introspection and catalog generation
 
 ## Related Documentation

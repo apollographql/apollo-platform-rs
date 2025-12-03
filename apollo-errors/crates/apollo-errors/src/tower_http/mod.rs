@@ -100,7 +100,7 @@
 //! # use tower::service_fn;
 //!
 //! #[derive(Error)]
-//! #[diagnostic(code_prefix = "API")]
+//! #[error_props(code_prefix = "API")]
 //! pub enum ApiError {
 //!     #[error("Resource not found: {resource}")]
 //!     #[diagnostic(code(not_found))]

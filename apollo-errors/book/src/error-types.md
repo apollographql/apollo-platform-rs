@@ -58,30 +58,6 @@ port: u16,
 field_name: String,  // Output as "customName" (snake_case -> camelCase)
 ```
 
-**Redacted field:**
-```rust
-/// API key
-#[extension]
-#[redact(all)]
-api_key: String,  // Fully redacted
-
-#[extension]
-#[redact(password)]
-password: String,  // Output as "********"
-```
-
-**Partial redaction:**
-```rust
-/// Connection string
-#[extension]
-#[redact(url)]
-connection_string: String,  // Shows path only
-
-#[extension]
-#[redact(last4)]
-credit_card: String,  // Shows last 4 chars
-```
-
 **Source errors (excluded from output):**
 ```rust
 #[source]
@@ -277,9 +253,8 @@ pub struct ConfigError {
 - `#[diagnostic(help(...))]` - Help text (optional)
 - `#[http_status(...)]` - HTTP status code (optional, defaults to 500)
 - `#[extension]` - Mark fields as extension fields
-- `#[redact(...)]` - Redaction strategies on fields
 
-Struct errors support all the same features as enum variants, including field interpolation, redaction, and transparent wrapping:
+Struct errors support all the same features as enum variants, including field interpolation and transparent wrapping:
 
 ```rust
 #[derive(Debug, Error)]
@@ -305,5 +280,4 @@ pub enum WrapperError {
 
 - **[Macro Implementation](./macro.md)** - How the macro works internally
 - **[Output Formats](./formats.md)** - Output format specifications
-- **[Redaction](./redaction.md)** - Redaction strategies
 - **[Introduction](./index.md)** - Main library documentation

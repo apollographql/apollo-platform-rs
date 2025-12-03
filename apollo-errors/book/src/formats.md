@@ -53,7 +53,7 @@ let graphql_response = error.to_graphql();
 - `message`: Human-readable error message from `#[error("...")]`
 - `extensions`: Structured error data
   - `code`: Machine-readable error code (required)
-  - Additional fields from `#[extension]` fields (with redaction applied)
+  - Additional fields from `#[extension]` fields
 
 **Note:** The generated format is a single GraphQL error object. To construct a full GraphQL response with `data`, `errors` array, `locations`, and `path`, you need to wrap this in your application layer.
 
@@ -81,7 +81,7 @@ let json_response = error.to_json();
 **Fields:**
 - `error`: Machine-readable error code (required)
 - `message`: Human-readable error message from `#[error("...")]`
-- Additional fields from `#[extension]` fields (with redaction applied)
+- Additional fields from `#[extension]` fields
 
 **Differences from GraphQL format:**
 - Uses `error` field instead of `extensions.code`
@@ -170,5 +170,4 @@ Default status code is 500 if not specified.
 ## Related Documentation
 
 - **[Macro Usage](./error-types.md)** - Defining errors
-- **[Redaction](./redaction.md)** - Protecting sensitive data
 - **[Introduction](./index.md)** - Main library documentation
