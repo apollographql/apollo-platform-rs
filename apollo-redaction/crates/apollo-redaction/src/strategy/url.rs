@@ -116,10 +116,7 @@ mod tests {
 
     #[test]
     fn test_with_fragment() {
-        assert_eq!(
-            url("https://example.com/page#section"),
-            "****/page#****"
-        );
+        assert_eq!(url("https://example.com/page#section"), "****/page#****");
     }
 
     #[test]
