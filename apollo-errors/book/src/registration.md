@@ -8,8 +8,9 @@ Errors are automatically registered at compile time using linkme:
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]  // Error macro triggers registration
+#[derive(Debug, Diagnostic, Error)]  // Both derives required
 pub enum QueryError {
     #[error("Invalid syntax")]
     #[diagnostic(code(apollo_router::query::syntax_error))]
@@ -21,7 +22,7 @@ pub enum QueryError {
 ```
 
 **What happens at compile time:**
-1. `#[derive(Error)]` macro runs
+1. `#[derive(Error)]` and `#[derive(Diagnostic)]` macros run
 2. Error metadata extracted (codes, fields, help text)
 3. Entry added to `ERROR_REGISTRY` static via linkme
 4. Downcasting handler registered for `Box<dyn Error>` conversion

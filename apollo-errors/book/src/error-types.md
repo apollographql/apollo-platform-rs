@@ -6,8 +6,9 @@ Complete reference for using the `#[derive(apollo_errors::Error)]` macro.
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Diagnostic, Error)]
 pub enum QueryValidationError {
     #[error("Unknown field '{field}' on type '{type_name}'")]
     #[diagnostic(
@@ -34,11 +35,10 @@ pub enum QueryValidationError {
 }
 ```
 
-The `apollo_errors::Error` derive macro generates implementations for `std::fmt::Display`, `std::error::Error`, `miette::Diagnostic`, and `apollo_errors::Error`.
-
 **Required derives:**
 - `Debug` - Standard debug output
-- `apollo_errors::Error` - Generates all trait implementations and registration
+- `miette::Diagnostic` - Provides error codes, help text, and diagnostic features
+- `apollo_errors::Error` - Generates Display, std::error::Error, multi-format rendering, and registry registration
 
 ## Extension Fields
 
@@ -124,7 +124,10 @@ Help text appears in error introspection and generated documentation.
 Override default status code mapping at the variant level:
 
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Diagnostic, Error)]
 pub enum ApiError {
     #[error("Rate limit exceeded")]
     #[diagnostic(code(apollo_product::rate_limit::exceeded))]
@@ -161,8 +164,9 @@ Use `#[from]` to automatically generate `From<T>` implementations for error conv
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Diagnostic, Error)]
 pub enum ServiceError {
     #[error("IO operation failed")]
     #[diagnostic(code(service::io_failed))]
@@ -194,7 +198,10 @@ fn read_config() -> Result<Config, ServiceError> {
 
 **Struct example:**
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Diagnostic, Error)]
 #[error("Configuration failed")]
 #[diagnostic(code(config::failed))]
 pub struct ConfigError {
@@ -208,12 +215,13 @@ let error: ConfigError = io_error.into();
 
 ## Transparent Variants
 
-Use `#[error(transparent)]` to forward all error behavior to an inner error type:
+Use `#[diagnostic(transparent)]` to forward all error behavior to an inner error type:
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Diagnostic, Error)]
 pub enum InnerError {
     #[error("Database connection failed")]
     #[diagnostic(code(db::connection_failed), help("Check your database credentials"))]
@@ -229,14 +237,14 @@ pub enum InnerError {
     },
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Diagnostic, Error)]
 pub enum ServiceError {
     #[error("Service configuration invalid")]
     #[diagnostic(code(service::config_invalid))]
     ConfigInvalid,
 
     // Transparent variant forwards all behavior to InnerError
-    #[error(transparent)]
+    #[diagnostic(transparent)]
     Inner(InnerError),
 }
 ```
@@ -248,6 +256,8 @@ pub enum ServiceError {
 - `http_status()` - Returns inner error's HTTP status
 - `Diagnostic` - Forwards code, help, and other diagnostic attributes
 
+**Important:** Transparent variants must have exactly one unnamed field containing the inner error type. Do not add `#[error("...")]` to transparent variants - the inner type's Display is used automatically.
+
 **Error catalog expansion:**
 When using `error_catalog()`, transparent variants are expanded to show the inner type's variants directly. This means the catalog shows all possible error codes without intermediate wrapper types.
 
@@ -257,8 +267,9 @@ For single-variant errors, you can use a struct instead of an enum:
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Diagnostic, Error)]
 #[error("Configuration error: invalid port {port}")]
 #[diagnostic(code(config::invalid_port), help("Port must be between 1 and 65535"))]
 #[http_status(400)]
@@ -282,14 +293,17 @@ pub struct ConfigError {
 Struct errors support all the same features as enum variants, including field interpolation, redaction, and transparent wrapping:
 
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Diagnostic, Error)]
 pub enum WrapperError {
     #[error("Direct error")]
     #[diagnostic(code(wrapper::direct))]
     Direct,
 
     // Transparent variant can wrap a struct error
-    #[error(transparent)]
+    #[diagnostic(transparent)]
     Config(ConfigError),
 }
 ```

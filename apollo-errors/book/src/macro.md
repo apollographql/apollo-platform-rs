@@ -50,7 +50,6 @@ Uses `syn` to parse the Rust AST and extract:
 **Source fields:**
 - Fields marked with `#[source]`
 - Excluded from extension output but available in error chain
-- Also supports `#[related]`, `#[source_code]`, `#[label]` for miette integration
 
 ## Stage 2: Intermediate Representation
 
@@ -86,10 +85,8 @@ impl std::fmt::Display for MyError { /* ... */ }
 // Standard error trait with source chaining
 impl std::error::Error for MyError { /* ... */ }
 
-// Miette diagnostic trait
-impl miette::Diagnostic for MyError { /* ... */ }
-
 // Apollo error trait with format rendering
+// (calls miette::Diagnostic methods at runtime for code/help)
 impl apollo_errors::Error for MyError {
     fn to_json(&self) -> Result<serde_json::Value, serde_json::Error> { /* ... */ }
     fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error> { /* ... */ }
@@ -99,6 +96,8 @@ impl apollo_errors::Error for MyError {
     fn http_status(&self) -> u16 { /* ... */ }
 }
 ```
+
+**Note:** The `miette::Diagnostic` trait must be derived separately using `#[derive(miette::Diagnostic)]`. Our macro does not generate the Diagnostic implementation.
 
 **Registry registration via linkme:**
 ```rust
@@ -151,7 +150,7 @@ This design allows any error to be formatted without explicit trait bounds, whet
 Errors are automatically registered at compile time using linkme's distributed slice pattern. Each error type adds itself to a global `ERROR_REGISTRY` without requiring manual registration calls. The registry stores function pointers for each format renderer, enabling dynamic dispatch based on TypeId matching.
 
 **miette for diagnostics:**
-The macro generates `impl miette::Diagnostic` for all error types. The `#[diagnostic(code(...))]`, `#[diagnostic(help(...))]`, `#[label]`, and `#[source_code]` attributes are processed to provide rich diagnostic information compatible with miette's error reporting.
+Users must derive `miette::Diagnostic` alongside `apollo_errors::Error`. The `#[diagnostic(code(...))]` and `#[diagnostic(help(...))]` attributes are parsed by both derives - miette uses them for its Diagnostic implementation, and our Error trait calls `Diagnostic::code()` and `Diagnostic::help()` at runtime to include them in formatted output.
 
 ## Related Documentation
 

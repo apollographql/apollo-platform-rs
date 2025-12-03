@@ -19,8 +19,9 @@ Mark fields for automatic redaction:
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Diagnostic, Error)]
 pub enum AuthError {
     #[error("Authentication failed")]
     #[diagnostic(code(apollo_router::auth::invalid_credentials))]
@@ -53,7 +54,10 @@ In all formats (GraphQL JSON, JSON, plain text, HTML), the `password` field appe
 Redact part of a field value:
 
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Diagnostic, Error)]
 pub enum DatabaseError {
     #[error("Failed to connect to database")]
     #[diagnostic(code(apollo_router::database::connection_failed))]

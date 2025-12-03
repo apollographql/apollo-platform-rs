@@ -32,11 +32,9 @@ use apollo_errors::Error;
 use miette::Diagnostic;
 
 #[derive(Debug, Diagnostic, Error)]
-#[error_props(code_prefix = "MY_APP")]
 pub enum AuthError {
     #[error("Invalid credentials for user {username} with password {password}")]
-    #[diagnostic(code(auth::invalid_credentials))]
-    #[diagnostic(help("Check your username and password"))]
+    #[diagnostic(code(auth::invalid_credentials), help("Check your username and password"))]
     InvalidCredentials {
         #[extension]
         username: String,
@@ -80,7 +78,7 @@ fn main() {
     // {
     //   "message": "Invalid credentials for user alice with password ********",
     //   "extensions": {
-    //     "code": "MY_APP_AUTH_INVALID_CREDENTIALS",
+    //     "code": "AUTH_INVALID_CREDENTIALS",
     //     "username": "alice",
     //     "password": "********"
     //   }
@@ -148,6 +146,9 @@ Protect sensitive data with field-level redaction:
 Usage:
 
 ```rust
+use apollo_errors::Error;
+use miette::Diagnostic;
+
 #[derive(Debug, Diagnostic, Error)]
 pub enum DataError {
     #[error("Authentication failed for {email}")]
@@ -253,28 +254,28 @@ error4.to_json();
 Full integration with [miette](https://github.com/zkat/miette) for rich diagnostics:
 
 ```rust
-use miette::{Diagnostic, SourceSpan};
+use apollo_errors::Error;
+use miette::Diagnostic;
 
 #[derive(Debug, Diagnostic, Error)]
 pub enum ParseError {
-    #[error("Syntax error at position")]
+    #[error("Syntax error at line {line}")]
     #[diagnostic(
         code(parser::syntax_error),
         help("Check for unmatched braces"),
         url("https://docs.example.com/errors/syntax")
     )]
     SyntaxError {
-        #[source_code]
-        src: String,
-
-        #[label("here")]
-        pos: SourceSpan,
-
         #[extension]
         line: usize,
+
+        #[extension]
+        column: usize,
     },
 }
 ```
+
+**Note:** Both `apollo_errors::Error` and `miette::Diagnostic` must be derived. The `Diagnostic` derive handles miette-specific features like `#[source_code]`, `#[label]`, and `#[related]`, while `Error` generates multi-format rendering with redaction.
 
 ## Performance
 
@@ -310,7 +311,7 @@ See the [examples](examples/) directory for complete examples:
 | Error registry | ✅ | ❌ | ❌ | ❌ |
 | Diagnostic codes | ✅ | ❌ | ❌ | ❌ |
 
-**Note**: apollo-errors integrates with `miette` for diagnostic features and uses thiserror-style `#[error]` syntax, but generates its own Display implementation with automatic redaction support.
+**Note**: apollo-errors requires `miette::Diagnostic` to be derived alongside `apollo_errors::Error`. The `Error` derive generates Display, std::error::Error, and multi-format rendering with automatic redaction. The `Diagnostic` derive (from miette) provides error codes and help text.
 
 ## License
 

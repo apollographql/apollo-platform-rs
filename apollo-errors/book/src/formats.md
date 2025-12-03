@@ -145,7 +145,10 @@ Simple HTML fragment (not a complete document):
 Use `#[http_status(code)]` attribute to set HTTP status codes:
 
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Diagnostic, Error)]
 pub enum ApiError {
     #[error("Not found")]
     #[diagnostic(code(api::not_found))]

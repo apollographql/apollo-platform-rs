@@ -12,8 +12,9 @@ Define errors once, render anywhere - with automatic redaction.
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Diagnostic, Error)]
 pub enum AuthError {
     #[error("Authentication failed for user {username}")]
     #[diagnostic(code(auth::failed))]
