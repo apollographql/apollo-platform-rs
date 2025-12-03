@@ -4,6 +4,9 @@ description: 'Install cargo-binstall, mise, and build apollo-build-tools with ca
 runs:
   using: 'composite'
   steps:
+    - name: Install cargo-binstall
+      uses: cargo-bins/cargo-binstall@main
+
     - name: Install mise
       uses: jdx/mise-action@v2
       with:
