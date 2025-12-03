@@ -5,50 +5,8 @@ just = "latest"
 "cargo:cargo-expand" = "1.0.96"
 "cargo:cargo-insta" = "1.44.1"
 "cargo:cargo-llvm-cov" = "0.6.21"
-"cargo:tokei" = "latest"
 "cargo:cargo-semver-checks" = "0.45.0"
 "cargo:cargo-watch" = "latest"
 "cargo:mdbook" = "latest"
 "cargo:mdbook-mermaid" = "latest"
 "npm:@mermaid-js/mermaid-cli" = "latest"
-
-[env]
-_.file = { path = ".env" }
-CARGO_TERM_COLOR = "always"
-RUST_BACKTRACE = "1"
-
-[tasks.build]
-description = "Build all crates"
-run = "cargo build --all-targets"
-
-[tasks.test]
-description = "Run all tests"
-run = "cargo test --all-targets"
-
-[tasks.lint]
-description = "Run clippy"
-run = "cargo clippy --all-targets --all-features -- -D warnings"
-
-[tasks.fmt]
-description = "Format code"
-run = "cargo fmt --all"
-
-[tasks.fmt-check]
-description = "Check formatting"
-run = "cargo fmt --all -- --check"
-
-[tasks.ci]
-description = "Run all CI checks"
-depends = ["fmt-check", "lint", "test"]
-
-[tasks.semver-check]
-description = "Run semver checks on all crates"
-run = "cargo semver-checks"
-
-[tasks.release-plan]
-description = "Generate release plan for a crate"
-run = "cargo run -p release-planner -- plan"
-
-[tasks.doc]
-description = "Build documentation"
-run = "cargo doc --no-deps --all-features"
