@@ -7,7 +7,7 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::{git, interactive};
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::path::Path;
 
 /// Abort an in-progress release by deleting all associated branches

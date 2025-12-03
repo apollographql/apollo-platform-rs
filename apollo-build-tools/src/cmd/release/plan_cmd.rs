@@ -4,7 +4,7 @@ use crate::core::interactive;
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use std::path::Path;
 
 #[derive(Args)]

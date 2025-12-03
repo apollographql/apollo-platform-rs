@@ -4,12 +4,12 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::git;
-use crate::release_plan::{create_release_plan_for_publish, CrateRelease};
+use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use std::path::Path;
 use std::process::Command;

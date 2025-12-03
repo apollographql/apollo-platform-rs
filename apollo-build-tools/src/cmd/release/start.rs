@@ -8,7 +8,7 @@ use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use regex::Regex;
 use semver::Version;
 use std::path::Path;

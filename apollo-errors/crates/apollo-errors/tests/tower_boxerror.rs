@@ -6,7 +6,7 @@ mod common;
 
 use apollo_errors::tower_http::ErrorLayer;
 use common::ErrorWithFields;
-use http::{header, Request, Response, StatusCode};
+use http::{Request, Response, StatusCode, header};
 use http_body_util::BodyExt;
 use std::{
     convert::Infallible,

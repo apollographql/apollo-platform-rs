@@ -2,7 +2,7 @@
 
 use crate::core::{ai, conventional, git, semver};
 use clap::Args;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;

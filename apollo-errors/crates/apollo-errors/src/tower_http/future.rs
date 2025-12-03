@@ -3,7 +3,7 @@
 use super::NegotiationConfig;
 use apollo_errors_core::HeapErrorExt;
 use bytes::{Buf, Bytes};
-use http::{header, Response};
+use http::{Response, header};
 use http_body::Body;
 use http_body_util::{BodyExt as _, Full};
 use pin_project_lite::pin_project;

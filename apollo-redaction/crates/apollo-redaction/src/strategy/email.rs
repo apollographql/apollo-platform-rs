@@ -44,8 +44,8 @@ fn redact_email(email: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 
 #[cfg(test)]
 mod tests {
-    use crate::strategy::EmailRedactor;
     use crate::Redacted;
+    use crate::strategy::EmailRedactor;
 
     fn email(input: &str) -> String {
         Redacted::<_, EmailRedactor>::new(input).to_string()

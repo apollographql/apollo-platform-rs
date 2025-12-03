@@ -6,7 +6,7 @@
 
 use crate::core::changeset;
 use chrono::{DateTime, Utc};
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

@@ -100,9 +100,11 @@ impl CrateBuilder {
 pub fn single_crate_with_changes() -> Workspace {
     Workspace::from_crates(
         "https://github.com/test/repo",
-        vec![CrateBuilder::new("my-crate")
-            .commit(feat("add new feature"))
-            .build()],
+        vec![
+            CrateBuilder::new("my-crate")
+                .commit(feat("add new feature"))
+                .build(),
+        ],
     )
 }
 
@@ -118,10 +120,12 @@ pub fn single_crate_no_changes() -> Workspace {
 pub fn single_crate_first_release() -> Workspace {
     Workspace::from_crates(
         "https://github.com/test/repo",
-        vec![CrateBuilder::new("my-crate")
-            .no_last_tag()
-            .commit(feat("initial feature"))
-            .build()],
+        vec![
+            CrateBuilder::new("my-crate")
+                .no_last_tag()
+                .commit(feat("initial feature"))
+                .build(),
+        ],
     )
 }
 
@@ -231,9 +235,11 @@ pub fn diamond_dependency() -> Workspace {
 pub fn breaking_change() -> Workspace {
     Workspace::from_crates(
         "https://github.com/test/repo",
-        vec![CrateBuilder::new("my-crate")
-            .commit(breaking("remove deprecated API"))
-            .build()],
+        vec![
+            CrateBuilder::new("my-crate")
+                .commit(breaking("remove deprecated API"))
+                .build(),
+        ],
     )
 }
 

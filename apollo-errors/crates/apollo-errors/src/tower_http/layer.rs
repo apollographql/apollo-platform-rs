@@ -1,6 +1,6 @@
 //! Tower layer for error response rendering with content negotiation.
 
-use super::{service::ErrorService, NegotiationConfig};
+use super::{NegotiationConfig, service::ErrorService};
 use tower::Layer;
 
 /// Tower layer that wraps services to automatically render errors as HTTP responses.

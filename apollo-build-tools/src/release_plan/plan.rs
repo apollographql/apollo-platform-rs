@@ -7,7 +7,7 @@ use super::types::{CrateRelease, ReleasePlan, ReleaseReason, RepinAction};
 use crate::commits::BumpLevel;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::collections::HashSet;
 
 /// Create a release plan for the given crate

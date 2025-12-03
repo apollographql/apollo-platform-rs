@@ -2,7 +2,7 @@
 //!
 //! Shared functionality for interacting with GitHub PRs.
 
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use serde::Deserialize;
 use std::path::Path;
 use std::process::Command;

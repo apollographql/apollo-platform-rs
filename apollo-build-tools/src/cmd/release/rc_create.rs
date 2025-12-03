@@ -12,7 +12,7 @@ use crate::version::{make_rc_version, update_cargo_toml_version, update_dependen
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use semver::Version;
 use std::collections::HashMap;
 use std::path::Path;

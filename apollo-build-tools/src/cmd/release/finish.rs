@@ -6,7 +6,7 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::{git, github};
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::io::IsTerminal;
