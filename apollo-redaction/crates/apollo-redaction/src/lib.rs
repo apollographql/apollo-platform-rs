@@ -70,13 +70,25 @@
 //! | Strategy | Sample input | Sample output |
 //! |----------|--------------|---------------|
 //! | [`SimpleRedactor`] | any | `[REDACTED]` |
+//! | [`FullRedactor`] | `secret` | `******` |
+//! | [`PasswordRedactor`] | any | `********` |
 //! | [`IpRedactor`] | `192.168.1.100` | `192.168.*.*` |
 //! | [`UrlHostRedactor`] | `https://username:passwd@mytelemetryhost.com/v1/traces` | `****/v1/traces` |
 //! | [`EmailRedactor`] | `janedoe@gmail.com` | `j***e@gmail.com` |
+//! | [`First4Redactor`] | `sk_live_abc123` | `sk_l****` |
+//! | [`Last4Redactor`] | `4242424242424242` | `************4242` |
+//! | [`CardRedactor`] | `4242-4242-4242-4242` | `****-****-****-4242` |
+//! | [`FixedRedactor<N>`] | `password123` (N=4) | `pass*******` |
 //!
 //! [`IpRedactor`]: crate::strategy::IpRedactor
 //! [`UrlHostRedactor`]: crate::strategy::UrlHostRedactor
 //! [`EmailRedactor`]: crate::strategy::EmailRedactor
+//! [`FullRedactor`]: crate::strategy::FullRedactor
+//! [`PasswordRedactor`]: crate::strategy::PasswordRedactor
+//! [`First4Redactor`]: crate::strategy::First4Redactor
+//! [`Last4Redactor`]: crate::strategy::Last4Redactor
+//! [`CardRedactor`]: crate::strategy::CardRedactor
+//! [`FixedRedactor<N>`]: crate::strategy::FixedRedactor
 //!
 //! # Feature flags
 //! - `schemars` enables a transparent [`schemars::JsonSchema`] implementation for `Redacted<T>` when `T`

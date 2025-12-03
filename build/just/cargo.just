@@ -11,14 +11,17 @@ build-release:
 # Run all tests
 test:
     cargo test --all-targets
+    cargo test --doc
 
 # Run tests with output
 test-verbose:
     cargo test --all-targets -- --nocapture
+    cargo test --doc -- --nocapture
 
 # Run tests with all features
 test-all:
     cargo test --all-targets --all-features
+    cargo test --doc --all-features
 
 # Check code without building
 check:
@@ -26,7 +29,7 @@ check:
 
 # Run clippy linter
 lint:
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --all-targets --all-features --workspace -- -D warnings
 
 # Format code
 fmt:
