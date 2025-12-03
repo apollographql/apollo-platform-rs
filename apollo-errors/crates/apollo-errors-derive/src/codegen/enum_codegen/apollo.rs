@@ -198,7 +198,6 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
                 format!("{}", stringify!(#variant_name))
             }
         } else {
-            // Generate compile-time string concatenation instead of runtime Vec allocation
             quote! {
                 format!("{} {{ {} }}", stringify!(#variant_name), [#(#field_debug_items),*].join(", "))
             }

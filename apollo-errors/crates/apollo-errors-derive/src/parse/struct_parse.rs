@@ -23,6 +23,14 @@ pub(crate) fn parse_struct(
     // Parse #[diagnostic(...)] attributes
     let diagnostic_attrs = parse_diagnostic_attrs(attrs)?;
 
+    // Transparent is not valid on structs
+    if diagnostic_attrs.transparent {
+        return Err(syn::Error::new_spanned(
+            &name,
+            "#[diagnostic(transparent)] is not valid on structs, only on enum variants",
+        ));
+    }
+
     let diagnostic_code = diagnostic_attrs.code.ok_or_else(|| {
         syn::Error::new_spanned(&name, "struct must have #[diagnostic(code(...))] attribute")
     })?;

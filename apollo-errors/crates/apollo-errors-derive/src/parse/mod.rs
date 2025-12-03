@@ -206,4 +206,61 @@ mod tests {
         };
         assert_eq!(transparent.name, "Inner");
     }
+
+    #[test]
+    fn test_transparent_variant_with_error_attr_fails() {
+        let input = quote! {
+            enum MyError {
+                #[error("This should not be here")]
+                #[diagnostic(transparent)]
+                Inner(std::io::Error),
+            }
+        };
+
+        let parsed: DeriveInput = syn::parse2(input).unwrap();
+        let result = parse_error_derive(parsed);
+        assert!(result.is_err());
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("should not have #[error"),
+            "Expected error about redundant #[error], got: {err}"
+        );
+    }
+
+    #[test]
+    fn test_transparent_variant_with_named_fields_fails() {
+        let input = quote! {
+            enum MyError {
+                #[diagnostic(transparent)]
+                Inner { source: std::io::Error },
+            }
+        };
+
+        let parsed: DeriveInput = syn::parse2(input).unwrap();
+        let result = parse_error_derive(parsed);
+        assert!(result.is_err());
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("exactly one unnamed field"),
+            "Expected error about field structure, got: {err}"
+        );
+    }
+
+    #[test]
+    fn test_transparent_on_struct_fails() {
+        let input = quote! {
+            #[error("message")]
+            #[diagnostic(transparent)]
+            struct MyError;
+        };
+
+        let parsed: DeriveInput = syn::parse2(input).unwrap();
+        let result = parse_error_derive(parsed);
+        assert!(result.is_err());
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("not valid on structs"),
+            "Expected error about transparent on struct, got: {err}"
+        );
+    }
 }

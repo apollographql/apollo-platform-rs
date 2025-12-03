@@ -87,15 +87,26 @@ fn parse_regular_variant(
 
 /// Parse a transparent variant
 fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition> {
+    // Transparent variants should not have #[error("...")] - it's redundant
+    if parse_error_message(&variant.attrs)?.is_some() {
+        return Err(syn::Error::new_spanned(
+            &variant,
+            "transparent variant should not have #[error(\"...\")] attribute; \
+             the inner type's Display impl is used automatically",
+        ));
+    }
+
     // Transparent variants must have exactly one unnamed field
     let inner_type = match variant.fields {
         Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
             fields.unnamed.into_iter().next().unwrap().ty
         }
-        _ => return Err(syn::Error::new_spanned(
-            &variant,
-            "transparent variant must have exactly one unnamed field, e.g., `Variant(InnerError)`",
-        )),
+        _ => {
+            return Err(syn::Error::new_spanned(
+                &variant,
+                "transparent variant must have exactly one unnamed field, e.g., `Variant(InnerError)`",
+            ))
+        }
     };
 
     Ok(VariantDefinition::Transparent(
