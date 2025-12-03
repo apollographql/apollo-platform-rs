@@ -6,8 +6,8 @@ use std::fmt;
 /// Useful for tokens, card numbers, or other identifiers where seeing
 /// the last few characters helps with identification.
 ///
-/// If the value has 4 or fewer characters, outputs at least 4 asterisks
-/// to avoid leaking information about short values.
+/// Always shows at least 4 asterisks to avoid leaking information about
+/// short values or value length.
 ///
 /// ```rust
 /// use apollo_redaction::Redacted;
@@ -32,11 +32,12 @@ impl<T: AsRef<str>> RedactionStrategy<T> for Last4Redactor {
         if len <= 4 {
             write!(f, "****")
         } else {
-            let redacted_count = len - 4;
+            // Always show at least 4 asterisks
+            let redacted_count = (len - 4).max(4);
             for _ in 0..redacted_count {
                 write!(f, "*")?;
             }
-            for c in s.chars().skip(redacted_count) {
+            for c in s.chars().skip(len - 4) {
                 write!(f, "{c}")?;
             }
             Ok(())
@@ -69,11 +70,11 @@ mod tests {
 
     #[test]
     fn test_exactly_5_chars() {
-        assert_eq!(last4("12345"), "*2345");
+        assert_eq!(last4("12345"), "****2345");
     }
 
     #[test]
     fn test_unicode() {
-        assert_eq!(last4("안녕하세요한글"), "***세요한글");
+        assert_eq!(last4("안녕하세요한글"), "****세요한글");
     }
 }
