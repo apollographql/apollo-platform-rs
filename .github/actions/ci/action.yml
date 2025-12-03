@@ -17,22 +17,18 @@ runs:
 
     - name: Check formatting
       shell: bash
-      run: cargo fmt --all -- --check
+      run: just fmt-check
 
     - name: Run clippy
       shell: bash
-      run: cargo clippy --all-targets --all-features --workspace -- -D warnings
+      run: just lint
 
     - name: Run tests
       shell: bash
-      run: cargo test --all-features --workspace
-
-    - name: Run doctests
-      shell: bash
-      run: cargo test --doc --all-features --workspace
+      run: just test-all
 
     - name: Build docs
       shell: bash
-      run: cargo doc --no-deps --all-features
+      run: just doc
       env:
         RUSTDOCFLAGS: -D warnings

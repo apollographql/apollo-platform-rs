@@ -29,7 +29,7 @@ check:
 
 # Run clippy linter
 lint:
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --all-targets --all-features --workspace -- -D warnings
 
 # Format code
 fmt:
