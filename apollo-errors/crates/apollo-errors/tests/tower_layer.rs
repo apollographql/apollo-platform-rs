@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithRedaction, ErrorWithStatus, PrefixedError};
+use common::{ErrorWithFields, ErrorWithRedaction, ErrorWithStatus};
 use http::{header, Request, Response, StatusCode};
 use http_body::{Body, Frame};
 use tower::{BoxError, Layer, Service, ServiceExt};
@@ -72,26 +72,6 @@ struct RedactionErrorService {
 impl Service<Request<()>> for RedactionErrorService {
     type Response = Response<TestBody>;
     type Error = ErrorWithRedaction;
-    type Future = Ready<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, _req: Request<()>) -> Self::Future {
-        std::future::ready(Err(self.error.clone()))
-    }
-}
-
-// Service that returns prefixed errors
-#[derive(Clone)]
-struct PrefixedErrorService {
-    error: PrefixedError,
-}
-
-impl Service<Request<()>> for PrefixedErrorService {
-    type Response = Response<TestBody>;
-    type Error = PrefixedError;
     type Future = Ready<Result<Self::Response, Self::Error>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
@@ -311,32 +291,6 @@ async fn test_error_with_card_redaction() {
       "cardNumber": "************1111",
       "error": "PAYMENT_FAILED",
       "message": "Payment failed"
-    }
-    "###);
-}
-
-#[tokio::test]
-async fn test_prefixed_error() {
-    let layer = ErrorLayer::new();
-    let service = PrefixedErrorService {
-        error: PrefixedError::ValidationFailed,
-    };
-    let mut service = layer.layer(service);
-
-    let req = Request::builder()
-        .header(header::ACCEPT, "application/json")
-        .body(())
-        .unwrap();
-
-    let response = service.ready().await.unwrap().call(req).await.unwrap();
-
-    let body = collect_body(response.into_body()).await;
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-
-    insta::assert_json_snapshot!(json, @r###"
-    {
-      "error": "APOLLO_GRAPH_VALIDATION_FAILED",
-      "message": "Graph validation failed"
     }
     "###);
 }

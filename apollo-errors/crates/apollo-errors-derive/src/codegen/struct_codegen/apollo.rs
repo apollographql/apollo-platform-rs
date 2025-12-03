@@ -12,8 +12,6 @@ use super::helpers::generate_field_value_with_redaction;
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
-    let message = &ir.error_message;
-    let code = &ir.diagnostic_code.full_code;
     let http_status = ir.http_status.unwrap_or(500);
 
     // Generate extension field values
@@ -24,11 +22,11 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
         .map(generate_field_value_with_redaction)
         .collect();
 
-    let to_json_body = generate_to_json_body(message, code, &extension_fields);
-    let to_graphql_body = generate_to_graphql_body(ir, message, code);
+    let to_json_body = generate_to_json_body(&extension_fields);
+    let to_graphql_body = generate_to_graphql_body(ir);
     let to_debug_body = generate_to_debug_body(ir);
-    let to_text_body = generate_to_text_body(code, message);
-    let to_html_body = generate_to_html_body(ir, code, message);
+    let to_text_body = generate_to_text_body();
+    let to_html_body = generate_to_html_body(ir);
 
     quote! {
         #[automatically_derived]
@@ -60,36 +58,44 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     }
 }
 
-fn generate_to_json_body(
-    message: &str,
-    code: &str,
-    extension_fields: &[TokenStream],
-) -> TokenStream {
+fn generate_to_json_body(extension_fields: &[TokenStream]) -> TokenStream {
     if extension_fields.is_empty() {
         quote! {
-            ::std::result::Result::Ok(serde_json::json!({
-                "error": #code,
-                "message": #message
-            }))
+            {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(serde_json::json!({
+                    "error": __code,
+                    "message": __message
+                }))
+            }
         }
     } else {
         quote! {
-            let mut obj = serde_json::json!({
-                "error": #code,
-                "message": #message
-            });
-            if let serde_json::Value::Object(ref mut map) = obj {
-                #(
-                    let (key, value) = #extension_fields;
-                    map.insert(key.to_string(), value);
-                )*
+            {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let mut __obj = serde_json::json!({
+                    "error": __code,
+                    "message": __message
+                });
+                if let serde_json::Value::Object(ref mut __map) = __obj {
+                    #(
+                        let (__key, __value) = #extension_fields;
+                        __map.insert(__key.to_string(), __value);
+                    )*
+                }
+                ::std::result::Result::Ok(__obj)
             }
-            ::std::result::Result::Ok(obj)
         }
     }
 }
 
-fn generate_to_graphql_body(ir: &StructDefinition, message: &str, code: &str) -> TokenStream {
+fn generate_to_graphql_body(ir: &StructDefinition) -> TokenStream {
     let extension_fields: Vec<_> = ir
         .fields
         .iter()
@@ -99,28 +105,40 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str, code: &str) ->
 
     if extension_fields.is_empty() {
         quote! {
-            ::std::result::Result::Ok(serde_json::json!({
-                "message": #message,
-                "extensions": {
-                    "code": #code
-                }
-            }))
+            {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(serde_json::json!({
+                    "message": __message,
+                    "extensions": {
+                        "code": __code
+                    }
+                }))
+            }
         }
     } else {
         quote! {
-            let mut extensions = serde_json::json!({
-                "code": #code
-            });
-            if let serde_json::Value::Object(ref mut map) = extensions {
-                #(
-                    let (key, value) = #extension_fields;
-                    map.insert(key.to_string(), value);
-                )*
+            {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let mut __extensions = serde_json::json!({
+                    "code": __code
+                });
+                if let serde_json::Value::Object(ref mut __map) = __extensions {
+                    #(
+                        let (__key, __value) = #extension_fields;
+                        __map.insert(__key.to_string(), __value);
+                    )*
+                }
+                ::std::result::Result::Ok(serde_json::json!({
+                    "message": __message,
+                    "extensions": __extensions
+                }))
             }
-            ::std::result::Result::Ok(serde_json::json!({
-                "message": #message,
-                "extensions": extensions
-            }))
         }
     }
 }
@@ -164,19 +182,19 @@ fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
     }
 }
 
-fn generate_to_text_body(code: &str, message: &str) -> TokenStream {
+fn generate_to_text_body() -> TokenStream {
     quote! {
-        format!("[{}] {}", #code, #message)
+        {
+            let __code = ::miette::Diagnostic::code(self)
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+            let __message = ::std::string::ToString::to_string(self);
+            format!("[{}] {}", __code, __message)
+        }
     }
 }
 
-fn generate_to_html_body(ir: &StructDefinition, code: &str, message: &str) -> TokenStream {
-    let help_section = if let Some(help) = &ir.help_text {
-        quote! { format!("<p class=\"error-help\">{}</p>", #help) }
-    } else {
-        quote! { ::std::string::String::new() }
-    };
-
+fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
     let html_field_items: Vec<_> = ir
         .fields
         .iter()
@@ -214,22 +232,30 @@ fn generate_to_html_body(ir: &StructDefinition, code: &str, message: &str) -> To
     } else {
         quote! {
             {
-                let mut fields = Vec::new();
-                #(fields.push(#html_field_items);)*
-                format!("\n<div class=\"error-extensions\">\n{}\n</div>", fields.join("\n"))
+                let mut __fields = Vec::new();
+                #(__fields.push(#html_field_items);)*
+                format!("\n<div class=\"error-extensions\">\n{}\n</div>", __fields.join("\n"))
             }
         }
     };
 
     quote! {
-        let help_html = #help_section;
-        let extensions_html = #extensions_html;
-        format!(
-            "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-            #code,
-            #message,
-            help_html,
-            extensions_html
-        )
+        {
+            let __code = ::miette::Diagnostic::code(self)
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+            let __message = ::std::string::ToString::to_string(self);
+            let __help_html = ::miette::Diagnostic::help(self)
+                .map(|h| format!("<p class=\"error-help\">{}</p>", h))
+                .unwrap_or_default();
+            let __extensions_html = #extensions_html;
+            format!(
+                "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                __code,
+                __message,
+                __help_html,
+                __extensions_html
+            )
+        }
     }
 }

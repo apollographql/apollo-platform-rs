@@ -1,9 +1,10 @@
 //! Common test error types shared across test files
 
 use apollo_errors::Error;
+use miette::Diagnostic;
 
 /// Simple error with just a message
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum SimpleError {
     #[error("Something went wrong")]
@@ -16,7 +17,7 @@ pub enum SimpleError {
 }
 
 /// Error with extension fields
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithFields {
     #[error("Invalid port")]
@@ -38,7 +39,7 @@ pub enum ErrorWithFields {
 }
 
 /// Error with redaction strategies
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithRedaction {
     #[error("Auth failed")]
@@ -129,7 +130,7 @@ pub enum ErrorWithRedaction {
 }
 
 /// Error with custom HTTP status codes
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithStatus {
     #[error("Resource not found")]
@@ -153,7 +154,7 @@ pub enum ErrorWithStatus {
 }
 
 /// Error with help text
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithHelp {
     #[error("Configuration error")]
@@ -161,63 +162,8 @@ pub enum ErrorWithHelp {
     ConfigError,
 }
 
-/// Error with code prefix
-#[derive(Error, Clone)]
-#[error_props(code_prefix = "APOLLO")]
-#[allow(dead_code)]
-pub enum PrefixedError {
-    #[error("Graph validation failed")]
-    #[diagnostic(code(graph::validation_failed))]
-    ValidationFailed,
-
-    #[error("Schema error")]
-    #[diagnostic(code(schema::error))]
-    SchemaError,
-}
-
-/// Simple validation error for use in related errors
-#[derive(Error)]
-#[allow(dead_code)]
-pub enum ValidationError {
-    #[error("Field '{field}' is required")]
-    #[diagnostic(code(validation::required))]
-    RequiredField {
-        #[extension]
-        field: String,
-    },
-
-    #[error("Field '{field}' has invalid format")]
-    #[diagnostic(code(validation::invalid_format))]
-    InvalidFormat {
-        #[extension]
-        field: String,
-    },
-}
-
-/// Error with related diagnostics
-#[derive(Error)]
-#[allow(dead_code)]
-pub enum ErrorWithRelated {
-    #[error("Multiple validation errors occurred")]
-    #[diagnostic(code(validation::multiple))]
-    MultipleValidationErrors {
-        #[related]
-        errors: Vec<ValidationError>,
-    },
-
-    #[error("Request failed with errors")]
-    #[diagnostic(code(request::failed))]
-    RequestFailed {
-        #[extension]
-        request_id: String,
-
-        #[related]
-        validation_errors: Vec<ValidationError>,
-    },
-}
-
 /// Inner error type for transparent variant testing
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum InnerError {
     #[error("Database connection failed")]
@@ -235,7 +181,7 @@ pub enum InnerError {
 }
 
 /// Error with transparent variant that wraps InnerError
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum TransparentWrapperError {
     #[error("Application error")]
@@ -243,17 +189,18 @@ pub enum TransparentWrapperError {
     ApplicationError,
 
     #[error(transparent)]
+    #[diagnostic(transparent)]
     Inner(InnerError),
 }
 
 /// Simple struct error for testing
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[error("Simple struct error occurred")]
 #[diagnostic(code(struct_test::simple))]
 pub struct SimpleStructError;
 
 /// Struct error with fields
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[error("Configuration error: invalid port {port}")]
 #[diagnostic(code(struct_test::config_error), help("Check your configuration file"))]
 #[http_status(400)]
@@ -266,7 +213,7 @@ pub struct ConfigStructError {
 }
 
 /// Struct error with redaction
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[error("Authentication failed for user {username}")]
 #[diagnostic(code(struct_test::auth_failed))]
 pub struct AuthStructError {
@@ -279,7 +226,7 @@ pub struct AuthStructError {
 }
 
 /// Enum with transparent variant wrapping a struct error
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum TransparentToStructError {
     #[error("Direct enum error")]
@@ -287,8 +234,10 @@ pub enum TransparentToStructError {
     Direct,
 
     #[error(transparent)]
+    #[diagnostic(transparent)]
     Config(ConfigStructError),
 
     #[error(transparent)]
+    #[diagnostic(transparent)]
     Simple(SimpleStructError),
 }

@@ -112,32 +112,43 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
 }
 
 /// Generate match arms for to_json method (returns serde_json::Value)
+/// Uses unique variable names (__code, __message) to avoid shadowing field bindings.
 fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
-        let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
         let field_values = generate_extension_field_values(variant);
 
         if field_values.is_empty() {
             quote! {
-                ::std::result::Result::Ok(serde_json::json!({
-                    "error": #code,
-                    "message": #message
-                }))
+                {
+                    let __code = ::miette::Diagnostic::code(self)
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                    let __message = ::std::string::ToString::to_string(self);
+                    ::std::result::Result::Ok(serde_json::json!({
+                        "error": __code,
+                        "message": __message
+                    }))
+                }
             }
         } else {
             quote! {
-                let mut obj = serde_json::json!({
-                    "error": #code,
-                    "message": #message
-                });
-                if let serde_json::Value::Object(ref mut map) = obj {
-                    #(
-                        let (key, value) = #field_values;
-                        map.insert(key.to_string(), value);
-                    )*
+                {
+                    let __code = ::miette::Diagnostic::code(self)
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                    let __message = ::std::string::ToString::to_string(self);
+                    let mut __obj = serde_json::json!({
+                        "error": __code,
+                        "message": __message
+                    });
+                    if let serde_json::Value::Object(ref mut __map) = __obj {
+                        #(
+                            let (__key, __value) = #field_values;
+                            __map.insert(__key.to_string(), __value);
+                        )*
+                    }
+                    ::std::result::Result::Ok(__obj)
                 }
-                ::std::result::Result::Ok(obj)
             }
         }
     });
@@ -202,36 +213,47 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 }
 
 /// Generate match arms for to_graphql method (returns serde_json::Value)
+/// Uses unique variable names to avoid shadowing field bindings.
 fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
-        let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
         let extension_fields = generate_extension_field_values(variant);
 
         if extension_fields.is_empty() {
             quote! {
-                ::std::result::Result::Ok(serde_json::json!({
-                    "message": #message,
-                    "extensions": {
-                        "code": #code
-                    }
-                }))
+                {
+                    let __code = ::miette::Diagnostic::code(self)
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                    let __message = ::std::string::ToString::to_string(self);
+                    ::std::result::Result::Ok(serde_json::json!({
+                        "message": __message,
+                        "extensions": {
+                            "code": __code
+                        }
+                    }))
+                }
             }
         } else {
             quote! {
-                let mut extensions = serde_json::json!({
-                    "code": #code
-                });
-                if let serde_json::Value::Object(ref mut map) = extensions {
-                    #(
-                        let (key, value) = #extension_fields;
-                        map.insert(key.to_string(), value);
-                    )*
+                {
+                    let __code = ::miette::Diagnostic::code(self)
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                    let __message = ::std::string::ToString::to_string(self);
+                    let mut __extensions = serde_json::json!({
+                        "code": __code
+                    });
+                    if let serde_json::Value::Object(ref mut __map) = __extensions {
+                        #(
+                            let (__key, __value) = #extension_fields;
+                            __map.insert(__key.to_string(), __value);
+                        )*
+                    }
+                    ::std::result::Result::Ok(serde_json::json!({
+                        "message": __message,
+                        "extensions": __extensions
+                    }))
                 }
-                ::std::result::Result::Ok(serde_json::json!({
-                    "message": #message,
-                    "extensions": extensions
-                }))
             }
         }
     });
@@ -244,13 +266,17 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
 }
 
 /// Generate match arms for to_text method
+/// Uses unique variable names to avoid shadowing field bindings.
 fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
-    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
-        let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
-
+    let regular_arms = generate_regular_match_arms(variants, |_variant, _pattern| {
         quote! {
-            format!("[{}] {}", #code, #message)
+            {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                format!("[{}] {}", __code, __message)
+            }
         }
     });
 
@@ -262,35 +288,30 @@ fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 }
 
 /// Generate match arms for to_html method
+/// Uses unique variable names to avoid shadowing field bindings.
 fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
-        let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
-
-        // Generate help section at runtime
-        let help_section = if let Some(help) = &variant.help_text {
-            quote! {
-                format!("<p class=\"error-help\">{}</p>", #help)
-            }
-        } else {
-            quote! {
-                ::std::string::String::new()
-            }
-        };
-
         // Generate extension fields with redaction for HTML
         let extension_fields = generate_extension_field_html(variant);
 
         quote! {
-            let help_html = #help_section;
-            let extensions_html = #extension_fields;
-            format!(
-                "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                #code,
-                #message,
-                help_html,
-                extensions_html
-            )
+            {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let __help_html = ::miette::Diagnostic::help(self)
+                    .map(|h| format!("<p class=\"error-help\">{}</p>", h))
+                    .unwrap_or_default();
+                let __extensions_html = #extension_fields;
+                format!(
+                    "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                    __code,
+                    __message,
+                    __help_html,
+                    __extensions_html
+                )
+            }
         }
     });
 
@@ -340,9 +361,9 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
     } else {
         quote! {
             {
-                let mut fields = Vec::new();
-                #(fields.push(#field_items);)*
-                format!("\n<div class=\"error-extensions\">\n{}\n</div>", fields.join("\n"))
+                let mut __fields = Vec::new();
+                #(__fields.push(#field_items);)*
+                format!("\n<div class=\"error-extensions\">\n{}\n</div>", __fields.join("\n"))
             }
         }
     }

@@ -84,10 +84,6 @@ pub struct ErrorMetadata {
     /// The Rust type name
     pub type_name: &'static str,
 
-    /// Optional code prefix
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub code_prefix: Option<&'static str>,
-
     /// All variants of this error type
     pub variants: &'static [VariantMetadata],
 }

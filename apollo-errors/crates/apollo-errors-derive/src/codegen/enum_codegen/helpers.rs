@@ -6,16 +6,18 @@ use quote::quote;
 use crate::ir::{RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition};
 
 /// Build a pattern for destructuring a regular variant
+/// Uses `ref` bindings to avoid moving values, which allows the pattern to coexist
+/// with other derives (like miette::Diagnostic) that also match on the same fields.
 pub fn build_variant_pattern(variant: &RegularVariantDefinition) -> TokenStream {
     if variant.fields.is_empty() {
         // Unit variant
         quote! {}
     } else {
-        // Named fields variant
+        // Named fields variant with ref bindings
         let field_names: Vec<_> = variant.fields.iter().map(|f| &f.rust_name).collect();
 
         quote! {
-            { #(#field_names),* }
+            { #(ref #field_names),* }
         }
     }
 }

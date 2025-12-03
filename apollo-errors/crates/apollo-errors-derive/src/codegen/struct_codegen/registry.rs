@@ -11,7 +11,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let name = &ir.name;
     let name_str = name.to_string();
     let message = &ir.error_message;
-    let code = &ir.diagnostic_code.full_code;
+    let code = &ir.diagnostic_code;
     let http_status = ir.http_status.unwrap_or(500);
 
     // Create unique static names
@@ -38,12 +38,6 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
 
     let severity = if let Some(s) = &ir.severity {
         quote! { Some(#s) }
-    } else {
-        quote! { None }
-    };
-
-    let code_prefix = if let Some(p) = &ir.code_prefix {
-        quote! { Some(#p) }
     } else {
         quote! { None }
     };
@@ -108,7 +102,6 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         static #metadata_static_name: ::apollo_errors_core::ErrorMetadata =
             ::apollo_errors_core::ErrorMetadata {
                 type_name: #name_str,
-                code_prefix: #code_prefix,
                 variants: #variants_static_name,
             };
 

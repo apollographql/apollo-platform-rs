@@ -1,13 +1,14 @@
 //! Tests for #[from] attribute support
 
 use apollo_errors::Error;
+use miette::Diagnostic;
 
 // ============================================================================
 // Source error types (must implement Diagnostic for #[source] to work)
 // ============================================================================
 
 /// A simple source error type
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[error("IO error: {message}")]
 #[diagnostic(code(source::io))]
 pub struct IoError {
@@ -16,7 +17,7 @@ pub struct IoError {
 }
 
 /// Another source error type for testing multiple From impls
-#[derive(Error, Clone)]
+#[derive(Error, Diagnostic, Clone)]
 #[error("Parse error: {details}")]
 #[diagnostic(code(source::parse))]
 pub struct ParseError {
@@ -28,7 +29,7 @@ pub struct ParseError {
 // Enum error with #[from] variants
 // ============================================================================
 
-#[derive(Error)]
+#[derive(Error, Diagnostic)]
 #[allow(dead_code)]
 pub enum ErrorWithFrom {
     #[error("IO operation failed")]
@@ -156,7 +157,7 @@ fn test_from_variant_json() {
     .into();
 
     let json = error.to_json().unwrap();
-    assert_eq!(json["error"], "IO_FAILED");
+    assert_eq!(json["error"], "io::failed");
     assert_eq!(json["message"], "IO operation failed");
 }
 
@@ -165,7 +166,7 @@ fn test_from_variant_json() {
 // ============================================================================
 
 /// Struct error that wraps an IoError via #[from]
-#[derive(Error)]
+#[derive(Error, Diagnostic)]
 #[error("Wrapped IO error")]
 #[diagnostic(code(wrapper::io))]
 pub struct WrappedIoError {
@@ -237,6 +238,6 @@ fn test_struct_from_json() {
     .into();
 
     let json = error.to_json().unwrap();
-    assert_eq!(json["error"], "WRAPPER_IO");
+    assert_eq!(json["error"], "wrapper::io");
     assert_eq!(json["message"], "Wrapped IO error");
 }

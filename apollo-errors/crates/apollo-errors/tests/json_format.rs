@@ -10,24 +10,24 @@ use insta::assert_json_snapshot;
 fn test_simple_error_json() {
     let error = SimpleError::Simple;
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
-      "error": "TEST_SIMPLE",
+      "error": "test::simple",
       "message": "Something went wrong"
     }
-    "#);
+    "###);
 }
 
 #[test]
 fn test_another_error_json() {
     let error = SimpleError::Another;
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
-      "error": "TEST_ANOTHER",
+      "error": "test::another",
       "message": "Another error occurred"
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -37,14 +37,14 @@ fn test_error_with_fields_json() {
         config_file: "/etc/config.toml".to_string(),
     };
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
       "configFile": "/etc/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -53,11 +53,11 @@ fn test_error_with_single_field_json() {
         expected_path: "/app/config.yaml".to_string(),
     };
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
-      "error": "CONFIG_MISSING",
+      "error": "config::missing",
       "expectedPath": "/app/config.yaml",
       "message": "Missing configuration"
     }
-    "#);
+    "###);
 }

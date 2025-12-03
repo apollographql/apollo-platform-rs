@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use common::{ErrorWithFields, ErrorWithHelp, ErrorWithRedaction, PrefixedError, SimpleError};
+use common::{ErrorWithFields, ErrorWithHelp, ErrorWithRedaction, SimpleError};
 use insta::assert_snapshot;
 
 #[test]
@@ -12,7 +12,7 @@ fn test_simple_error_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r#"
     <div class="error">
-    <h3 class="error-code">TEST_SIMPLE</h3>
+    <h3 class="error-code">test::simple</h3>
     <p class="error-message">Something went wrong</p>
 
     </div>
@@ -25,7 +25,7 @@ fn test_error_with_help_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r#"
     <div class="error">
-    <h3 class="error-code">CONFIG_ERROR</h3>
+    <h3 class="error-code">config::error</h3>
     <p class="error-message">Configuration error</p>
     <p class="error-help">Check your configuration file</p>
     </div>
@@ -40,7 +40,7 @@ fn test_error_with_single_extension_field_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_MISSING</h3>
+    <h3 class="error-code">config::missing</h3>
     <p class="error-message">Missing configuration</p>
 
     <div class="error-extensions">
@@ -59,7 +59,7 @@ fn test_error_with_multiple_extension_fields_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">
@@ -79,7 +79,7 @@ fn test_error_with_extensions_and_redaction_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">AUTH_FAILED</h3>
+    <h3 class="error-code">auth::failed</h3>
     <p class="error-message">Auth failed</p>
 
     <div class="error-extensions">
@@ -98,7 +98,7 @@ fn test_error_with_card_redaction_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">PAYMENT_FAILED</h3>
+    <h3 class="error-code">payment::failed</h3>
     <p class="error-message">Payment failed</p>
 
     <div class="error-extensions">
@@ -117,7 +117,7 @@ fn test_error_with_partial_redaction_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">NETWORK_CONNECTION_FAILED</h3>
+    <h3 class="error-code">network::connection_failed</h3>
     <p class="error-message">Connection failed</p>
 
     <div class="error-extensions">
@@ -136,25 +136,12 @@ fn test_error_with_email_redaction_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">EMAIL_DELIVERY_FAILED</h3>
+    <h3 class="error-code">email::delivery_failed</h3>
     <p class="error-message">Email delivery failed</p>
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">email:</span> <span class="field-value">u***r@example.com</span></div>
     </div>
-    </div>
-    "###);
-}
-
-#[test]
-fn test_prefixed_error_with_extensions_html() {
-    let error = PrefixedError::ValidationFailed;
-    let html = error.to_html();
-    assert_snapshot!(html, @r###"
-    <div class="error">
-    <h3 class="error-code">APOLLO_GRAPH_VALIDATION_FAILED</h3>
-    <p class="error-message">Graph validation failed</p>
-
     </div>
     "###);
 }
@@ -168,7 +155,7 @@ fn test_error_with_numeric_extension_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">

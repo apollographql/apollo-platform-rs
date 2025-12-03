@@ -14,14 +14,14 @@ fn test_camel_case_conversion() {
     };
     let json = error.to_json().unwrap();
     // config_file should become configFile
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
       "configFile": "/app/config.json",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 3000
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -31,16 +31,16 @@ fn test_multiple_fields_graphql() {
         config_file: "/etc/ssl/config.yaml".to_string(),
     };
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "CONFIG_INVALID_PORT",
+        "code": "config::invalid_port",
         "configFile": "/etc/ssl/config.yaml",
         "port": 443
       },
       "message": "Invalid port"
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -49,15 +49,15 @@ fn test_single_field() {
         expected_path: "/var/lib/app/settings.toml".to_string(),
     };
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "CONFIG_MISSING",
+        "code": "config::missing",
         "expectedPath": "/var/lib/app/settings.toml"
       },
       "message": "Missing configuration"
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -68,12 +68,12 @@ fn test_numeric_field() {
     };
     let json = error.to_json().unwrap();
     // Verify numeric fields are serialized as numbers, not strings
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
       "configFile": "",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 65535
     }
-    "#);
+    "###);
 }

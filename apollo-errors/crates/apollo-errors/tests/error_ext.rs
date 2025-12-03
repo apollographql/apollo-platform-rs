@@ -11,46 +11,46 @@ use insta::{assert_debug_snapshot, assert_json_snapshot};
 fn test_error_ext_json() {
     let error = SimpleError::Simple;
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
-      "error": "TEST_SIMPLE",
+      "error": "test::simple",
       "message": "Something went wrong"
     }
-    "#);
+    "###);
 }
 
 #[test]
 fn test_error_ext_graphql() {
     let error = SimpleError::Simple;
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "TEST_SIMPLE"
+        "code": "test::simple"
       },
       "message": "Something went wrong"
     }
-    "#);
+    "###);
 }
 
 #[test]
 fn test_error_ext_text() {
     let error = SimpleError::Simple;
     let text = error.to_text();
-    assert_snapshot!(text, @"[TEST_SIMPLE] Something went wrong");
+    assert_snapshot!(text, @"[test::simple] Something went wrong");
 }
 
 #[test]
 fn test_error_ext_html() {
     let error = SimpleError::Simple;
     let html = error.to_html();
-    assert_snapshot!(html, @r#"
+    assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">TEST_SIMPLE</h3>
+    <h3 class="error-code">test::simple</h3>
     <p class="error-message">Something went wrong</p>
 
     </div>
-    "#);
+    "###);
 }
 
 #[test]
@@ -100,14 +100,14 @@ fn test_fallback_text_for_unregistered_error() {
 fn test_boxerror() {
     let error = Box::new(SimpleError::Simple);
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "TEST_SIMPLE"
+        "code": "test::simple"
       },
       "message": "Something went wrong"
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -115,14 +115,14 @@ fn test_arc_error() {
     use std::sync::Arc;
     let error = Arc::new(SimpleError::Simple);
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "TEST_SIMPLE"
+        "code": "test::simple"
       },
       "message": "Something went wrong"
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -130,12 +130,12 @@ fn test_box_arc_error() {
     use std::sync::Arc;
     let error = Box::new(Arc::new(SimpleError::Simple));
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "TEST_SIMPLE"
+        "code": "test::simple"
       },
       "message": "Something went wrong"
     }
-    "#);
+    "###);
 }

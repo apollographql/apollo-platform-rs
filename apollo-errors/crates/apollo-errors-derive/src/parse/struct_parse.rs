@@ -7,7 +7,6 @@ use crate::ir::StructDefinition;
 use super::diagnostic::parse_diagnostic_attrs;
 use super::field::parse_field;
 use super::http_status::parse_http_status;
-use super::prefix::parse_code_prefix;
 
 /// Parse a struct into a StructDefinition
 pub(crate) fn parse_struct(
@@ -16,16 +15,13 @@ pub(crate) fn parse_struct(
     attrs: &[Attribute],
     data_struct: DataStruct,
 ) -> Result<StructDefinition> {
-    // Parse struct-level attributes
-    let code_prefix = parse_code_prefix(attrs)?;
-
     // Parse #[error("...")] attribute
     let error_message = parse_error_message(attrs)?.ok_or_else(|| {
         syn::Error::new_spanned(&name, "struct must have #[error(\"message\")] attribute")
     })?;
 
     // Parse #[diagnostic(...)] attributes
-    let diagnostic_attrs = parse_diagnostic_attrs(attrs, code_prefix.as_deref())?;
+    let diagnostic_attrs = parse_diagnostic_attrs(attrs)?;
 
     let diagnostic_code = diagnostic_attrs.code.ok_or_else(|| {
         syn::Error::new_spanned(&name, "struct must have #[diagnostic(code(...))] attribute")
@@ -66,7 +62,6 @@ pub(crate) fn parse_struct(
     Ok(StructDefinition {
         name,
         generics,
-        code_prefix,
         error_message,
         diagnostic_code,
         help_text,

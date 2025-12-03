@@ -43,12 +43,12 @@ fn test_struct_with_redaction_display() {
 fn test_simple_struct_json() {
     let error = SimpleStructError;
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
-      "error": "STRUCT_TEST_SIMPLE",
+      "error": "struct_test::simple",
       "message": "Simple struct error occurred"
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -58,14 +58,14 @@ fn test_struct_with_fields_json() {
         config_path: "/etc/config.toml".to_string(),
     };
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
       "configPath": "/etc/config.toml",
-      "error": "STRUCT_TEST_CONFIG_ERROR",
-      "message": "Configuration error: invalid port {port}",
+      "error": "struct_test::config_error",
+      "message": "Configuration error: invalid port 8080",
       "port": 8080
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -76,14 +76,14 @@ fn test_struct_with_redaction_json() {
     };
     let json = error.to_json().unwrap();
     // Password should be redacted with asterisks
-    assert_json_snapshot!(json, @r#"
+    assert_json_snapshot!(json, @r###"
     {
-      "error": "STRUCT_TEST_AUTH_FAILED",
-      "message": "Authentication failed for user {username}",
+      "error": "struct_test::auth_failed",
+      "message": "Authentication failed for user alice",
       "password": "********",
       "username": "alice"
     }
-    "#);
+    "###);
 }
 
 // ============================================================================
@@ -94,14 +94,14 @@ fn test_struct_with_redaction_json() {
 fn test_simple_struct_graphql() {
     let error = SimpleStructError;
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "STRUCT_TEST_SIMPLE"
+        "code": "struct_test::simple"
       },
       "message": "Simple struct error occurred"
     }
-    "#);
+    "###);
 }
 
 #[test]
@@ -111,16 +111,16 @@ fn test_struct_with_fields_graphql() {
         config_path: "/etc/config.toml".to_string(),
     };
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r#"
+    assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "STRUCT_TEST_CONFIG_ERROR",
+        "code": "struct_test::config_error",
         "configPath": "/etc/config.toml",
         "port": 8080
       },
-      "message": "Configuration error: invalid port {port}"
+      "message": "Configuration error: invalid port 8080"
     }
-    "#);
+    "###);
 }
 
 // ============================================================================
@@ -151,7 +151,7 @@ fn test_simple_struct_text() {
     let error = SimpleStructError;
     assert_eq!(
         error.to_text(),
-        "[STRUCT_TEST_SIMPLE] Simple struct error occurred"
+        "[struct_test::simple] Simple struct error occurred"
     );
 }
 
@@ -163,7 +163,7 @@ fn test_struct_with_fields_text() {
     };
     assert_eq!(
         error.to_text(),
-        "[STRUCT_TEST_CONFIG_ERROR] Configuration error: invalid port {port}"
+        "[struct_test::config_error] Configuration error: invalid port 8080"
     );
 }
 
@@ -177,7 +177,7 @@ fn test_struct_diagnostic_code() {
 
     let error = SimpleStructError;
     let code = error.code().map(|c| c.to_string());
-    assert_eq!(code, Some("STRUCT_TEST_SIMPLE".to_string()));
+    assert_eq!(code, Some("struct_test::simple".to_string()));
 }
 
 #[test]

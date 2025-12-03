@@ -14,7 +14,7 @@ enum ErrorWithRedaction {
 impl ::std::fmt::Debug for ErrorWithRedaction {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {
-            Self::Failed { username, password } => {
+            Self::Failed { ref username, ref password } => {
                 let mut debug_struct = f.debug_struct("Failed");
                 debug_struct.field("username", username);
                 debug_struct.field("password", password);
@@ -27,7 +27,7 @@ impl ::std::fmt::Debug for ErrorWithRedaction {
 impl ::std::fmt::Display for ErrorWithRedaction {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {
-            Self::Failed { username, password } => {
+            Self::Failed { ref username, ref password } => {
                 f.write_fmt(format_args!("Auth failed"))
             }
         }
@@ -37,68 +37,7 @@ impl ::std::fmt::Display for ErrorWithRedaction {
 impl ::std::error::Error for ErrorWithRedaction {
     fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
         match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
-        }
-    }
-}
-#[automatically_derived]
-impl ::miette::Diagnostic for ErrorWithRedaction {
-    fn code<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::Failed { username, password } => {
-                ::std::option::Option::Some(::std::boxed::Box::new("AUTH_FAILED"))
-            }
-        }
-    }
-    fn help<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
-        }
-    }
-    fn url<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
-        }
-    }
-    fn severity(&self) -> ::std::option::Option<::miette::Severity> {
-        match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
-        }
-    }
-    fn related<'a>(
-        &'a self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<
-            dyn ::std::iter::Iterator<Item = &'a dyn ::miette::Diagnostic> + 'a,
-        >,
-    > {
-        match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
-        }
-    }
-    fn diagnostic_source(&self) -> ::std::option::Option<&dyn ::miette::Diagnostic> {
-        match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
-        }
-    }
-    fn source_code(&self) -> ::std::option::Option<&dyn ::miette::SourceCode> {
-        match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
-        }
-    }
-    fn labels(
-        &self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<dyn ::std::iter::Iterator<Item = ::miette::LabeledSpan> + '_>,
-    > {
-        match self {
-            Self::Failed { username, password } => ::std::option::Option::None,
+            Self::Failed { ref username, ref password } => ::std::option::Option::None,
         }
     }
 }
@@ -106,15 +45,19 @@ impl ::miette::Diagnostic for ErrorWithRedaction {
 impl ::apollo_errors_core::Error for ErrorWithRedaction {
     fn to_json(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
-            Self::Failed { username, password } => {
-                let mut obj = (/*ERROR*/);
-                if let serde_json::Value::Object(ref mut map) = obj {
-                    let (key, value) = (
+            Self::Failed { ref username, ref password } => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let mut __obj = (/*ERROR*/);
+                if let serde_json::Value::Object(ref mut __map) = __obj {
+                    let (__key, __value) = (
                         "username",
                         serde_json::to_value(username).unwrap_or(serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __map.insert(__key.to_string(), __value);
+                    let (__key, __value) = (
                         "password",
                         serde_json::Value::String(
                             ::apollo_errors_core::private::redact_value(
@@ -123,15 +66,15 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                             ),
                         ),
                     );
-                    map.insert(key.to_string(), value);
+                    __map.insert(__key.to_string(), __value);
                 }
-                ::std::result::Result::Ok(obj)
+                ::std::result::Result::Ok(__obj)
             }
         }
     }
     fn to_debug(&self) -> ::std::string::String {
         match self {
-            Self::Failed { username, password } => {
+            Self::Failed { ref username, ref password } => {
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!(
@@ -153,11 +96,21 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
     }
     fn to_html(&self) -> ::std::string::String {
         match self {
-            Self::Failed { username, password } => {
-                let help_html = ::std::string::String::new();
-                let extensions_html = {
-                    let mut fields = Vec::new();
-                    fields
+            Self::Failed { ref username, ref password } => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let __help_html = ::miette::Diagnostic::help(self)
+                    .map(|h| ::alloc::__export::must_use({
+                        ::alloc::fmt::format(
+                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                        )
+                    }))
+                    .unwrap_or_default();
+                let __extensions_html = {
+                    let mut __fields = Vec::new();
+                    __fields
                         .push(
                             ::alloc::__export::must_use({
                                 ::alloc::fmt::format(
@@ -169,7 +122,7 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                                 )
                             }),
                         );
-                    fields
+                    __fields
                         .push(
                             ::alloc::__export::must_use({
                                 ::alloc::fmt::format(
@@ -185,7 +138,7 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                     ::alloc::__export::must_use({
                         ::alloc::fmt::format(
                             format_args!(
-                                "\n<div class=\"error-extensions\">\n{0}\n</div>", fields
+                                "\n<div class=\"error-extensions\">\n{0}\n</div>", __fields
                                 .join("\n"),
                             ),
                         )
@@ -195,7 +148,7 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            "AUTH_FAILED", "Auth failed", help_html, extensions_html,
+                            __code, __message, __help_html, __extensions_html,
                         ),
                     )
                 })
@@ -204,15 +157,19 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
     }
     fn to_graphql(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
-            Self::Failed { username, password } => {
-                let mut extensions = (/*ERROR*/);
-                if let serde_json::Value::Object(ref mut map) = extensions {
-                    let (key, value) = (
+            Self::Failed { ref username, ref password } => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let mut __extensions = (/*ERROR*/);
+                if let serde_json::Value::Object(ref mut __map) = __extensions {
+                    let (__key, __value) = (
                         "username",
                         serde_json::to_value(username).unwrap_or(serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __map.insert(__key.to_string(), __value);
+                    let (__key, __value) = (
                         "password",
                         serde_json::Value::String(
                             ::apollo_errors_core::private::redact_value(
@@ -221,7 +178,7 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                             ),
                         ),
                     );
-                    map.insert(key.to_string(), value);
+                    __map.insert(__key.to_string(), __value);
                 }
                 ::std::result::Result::Ok((/*ERROR*/))
             }
@@ -229,18 +186,20 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
     }
     fn to_text(&self) -> ::std::string::String {
         match self {
-            Self::Failed { username, password } => {
+            Self::Failed { ref username, ref password } => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
                 ::alloc::__export::must_use({
-                    ::alloc::fmt::format(
-                        format_args!("[{0}] {1}", "AUTH_FAILED", "Auth failed"),
-                    )
+                    ::alloc::fmt::format(format_args!("[{0}] {1}", __code, __message))
                 })
             }
         }
     }
     fn http_status(&self) -> u16 {
         match self {
-            Self::Failed { username, password } => 500u16,
+            Self::Failed { ref username, ref password } => 500u16,
         }
     }
 }
@@ -274,7 +233,6 @@ static _APOLLO_ERROR_ERRORWITHREDACTION_VARIANTS: &[::apollo_errors_core::Varian
 ];
 static _APOLLO_ERROR_ERRORWITHREDACTION_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithRedaction",
-    code_prefix: None,
     variants: _APOLLO_ERROR_ERRORWITHREDACTION_VARIANTS,
 };
 fn _apollo_error_errorwithredaction_render_json(

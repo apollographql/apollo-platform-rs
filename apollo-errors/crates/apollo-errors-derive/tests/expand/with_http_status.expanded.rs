@@ -43,93 +43,30 @@ impl ::std::error::Error for ErrorWithHttpStatus {
     }
 }
 #[automatically_derived]
-impl ::miette::Diagnostic for ErrorWithHttpStatus {
-    fn code<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::NotFound => {
-                ::std::option::Option::Some(::std::boxed::Box::new("RESOURCE_NOT_FOUND"))
-            }
-            Self::Unauthorized => {
-                ::std::option::Option::Some(::std::boxed::Box::new("AUTH_UNAUTHORIZED"))
-            }
-            Self::InternalError => {
-                ::std::option::Option::Some(::std::boxed::Box::new("SERVER_INTERNAL"))
-            }
-        }
-    }
-    fn help<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::NotFound => ::std::option::Option::None,
-            Self::Unauthorized => ::std::option::Option::None,
-            Self::InternalError => ::std::option::Option::None,
-        }
-    }
-    fn url<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::NotFound => ::std::option::Option::None,
-            Self::Unauthorized => ::std::option::Option::None,
-            Self::InternalError => ::std::option::Option::None,
-        }
-    }
-    fn severity(&self) -> ::std::option::Option<::miette::Severity> {
-        match self {
-            Self::NotFound => ::std::option::Option::None,
-            Self::Unauthorized => ::std::option::Option::None,
-            Self::InternalError => ::std::option::Option::None,
-        }
-    }
-    fn related<'a>(
-        &'a self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<
-            dyn ::std::iter::Iterator<Item = &'a dyn ::miette::Diagnostic> + 'a,
-        >,
-    > {
-        match self {
-            Self::NotFound => ::std::option::Option::None,
-            Self::Unauthorized => ::std::option::Option::None,
-            Self::InternalError => ::std::option::Option::None,
-        }
-    }
-    fn diagnostic_source(&self) -> ::std::option::Option<&dyn ::miette::Diagnostic> {
-        match self {
-            Self::NotFound => ::std::option::Option::None,
-            Self::Unauthorized => ::std::option::Option::None,
-            Self::InternalError => ::std::option::Option::None,
-        }
-    }
-    fn source_code(&self) -> ::std::option::Option<&dyn ::miette::SourceCode> {
-        match self {
-            Self::NotFound => ::std::option::Option::None,
-            Self::Unauthorized => ::std::option::Option::None,
-            Self::InternalError => ::std::option::Option::None,
-        }
-    }
-    fn labels(
-        &self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<dyn ::std::iter::Iterator<Item = ::miette::LabeledSpan> + '_>,
-    > {
-        match self {
-            Self::NotFound => ::std::option::Option::None,
-            Self::Unauthorized => ::std::option::Option::None,
-            Self::InternalError => ::std::option::Option::None,
-        }
-    }
-}
-#[automatically_derived]
 impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
     fn to_json(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
-            Self::NotFound => ::std::result::Result::Ok((/*ERROR*/)),
-            Self::Unauthorized => ::std::result::Result::Ok((/*ERROR*/)),
-            Self::InternalError => ::std::result::Result::Ok((/*ERROR*/)),
+            Self::NotFound => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
+            Self::Unauthorized => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
+            Self::InternalError => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
         }
     }
     fn to_debug(&self) -> ::std::string::String {
@@ -154,40 +91,67 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::NotFound => {
-                let help_html = ::std::string::String::new();
-                let extensions_html = ::std::string::String::new();
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let __help_html = ::miette::Diagnostic::help(self)
+                    .map(|h| ::alloc::__export::must_use({
+                        ::alloc::fmt::format(
+                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                        )
+                    }))
+                    .unwrap_or_default();
+                let __extensions_html = ::std::string::String::new();
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            "RESOURCE_NOT_FOUND", "Resource not found", help_html,
-                            extensions_html,
+                            __code, __message, __help_html, __extensions_html,
                         ),
                     )
                 })
             }
             Self::Unauthorized => {
-                let help_html = ::std::string::String::new();
-                let extensions_html = ::std::string::String::new();
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let __help_html = ::miette::Diagnostic::help(self)
+                    .map(|h| ::alloc::__export::must_use({
+                        ::alloc::fmt::format(
+                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                        )
+                    }))
+                    .unwrap_or_default();
+                let __extensions_html = ::std::string::String::new();
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            "AUTH_UNAUTHORIZED", "Unauthorized access", help_html,
-                            extensions_html,
+                            __code, __message, __help_html, __extensions_html,
                         ),
                     )
                 })
             }
             Self::InternalError => {
-                let help_html = ::std::string::String::new();
-                let extensions_html = ::std::string::String::new();
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                let __help_html = ::miette::Diagnostic::help(self)
+                    .map(|h| ::alloc::__export::must_use({
+                        ::alloc::fmt::format(
+                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                        )
+                    }))
+                    .unwrap_or_default();
+                let __extensions_html = ::std::string::String::new();
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            "SERVER_INTERNAL", "Internal server error", help_html,
-                            extensions_html,
+                            __code, __message, __help_html, __extensions_html,
                         ),
                     )
                 })
@@ -196,38 +160,56 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
     }
     fn to_graphql(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
-            Self::NotFound => ::std::result::Result::Ok((/*ERROR*/)),
-            Self::Unauthorized => ::std::result::Result::Ok((/*ERROR*/)),
-            Self::InternalError => ::std::result::Result::Ok((/*ERROR*/)),
+            Self::NotFound => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
+            Self::Unauthorized => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
+            Self::InternalError => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
         }
     }
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::NotFound => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
                 ::alloc::__export::must_use({
-                    ::alloc::fmt::format(
-                        format_args!(
-                            "[{0}] {1}", "RESOURCE_NOT_FOUND", "Resource not found",
-                        ),
-                    )
+                    ::alloc::fmt::format(format_args!("[{0}] {1}", __code, __message))
                 })
             }
             Self::Unauthorized => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
                 ::alloc::__export::must_use({
-                    ::alloc::fmt::format(
-                        format_args!(
-                            "[{0}] {1}", "AUTH_UNAUTHORIZED", "Unauthorized access",
-                        ),
-                    )
+                    ::alloc::fmt::format(format_args!("[{0}] {1}", __code, __message))
                 })
             }
             Self::InternalError => {
+                let __code = ::miette::Diagnostic::code(self)
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "UNKNOWN_ERROR".to_string());
+                let __message = ::std::string::ToString::to_string(self);
                 ::alloc::__export::must_use({
-                    ::alloc::fmt::format(
-                        format_args!(
-                            "[{0}] {1}", "SERVER_INTERNAL", "Internal server error",
-                        ),
-                    )
+                    ::alloc::fmt::format(format_args!("[{0}] {1}", __code, __message))
                 })
             }
         }
@@ -277,7 +259,6 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
 ];
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithHttpStatus",
-    code_prefix: None,
     variants: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS,
 };
 fn _apollo_error_errorwithhttpstatus_render_json(

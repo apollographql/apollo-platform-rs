@@ -2,7 +2,6 @@
 
 use syn::{Ident, Type};
 
-use super::code::DiagnosticCode;
 use super::field::FieldDefinition;
 
 /// A single variant of an error enum - either regular or transparent
@@ -35,7 +34,7 @@ pub(crate) struct RegularVariantDefinition {
     pub(crate) error_message: String,
 
     /// Diagnostic code from `#[diagnostic(code(...))]`
-    pub(crate) diagnostic_code: DiagnosticCode,
+    pub(crate) diagnostic_code: String,
 
     /// Optional help text from `#[diagnostic(help(...))]`
     pub(crate) help_text: Option<String>,
@@ -63,10 +62,10 @@ impl RegularVariantDefinition {
             ));
         }
 
-        if self.diagnostic_code.path.is_empty() {
+        if self.diagnostic_code.is_empty() {
             return Err(syn::Error::new_spanned(
                 &self.name,
-                "variant must have #[code(path::to::code)] attribute",
+                "variant must have #[diagnostic(code(...))] attribute",
             ));
         }
 

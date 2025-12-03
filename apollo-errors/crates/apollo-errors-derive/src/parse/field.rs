@@ -9,20 +9,11 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
     // Check if field has #[extension] attribute
     let is_extension = has_attribute(&field.attrs, "extension");
 
-    // Check if field has #[related] attribute
-    let is_related = has_attribute(&field.attrs, "related");
-
     // Check if field has #[from] attribute (implies #[source])
     let is_from = has_attribute(&field.attrs, "from");
 
     // Check if field has #[source] attribute (or #[from] which implies #[source])
     let is_source = has_attribute(&field.attrs, "source") || is_from;
-
-    // Check if field has #[source_code] attribute
-    let is_source_code = has_attribute(&field.attrs, "source_code");
-
-    // Parse #[label] attribute
-    let label = parse_label(&field.attrs)?;
 
     // Parse redaction strategy
     let redaction = parse_redaction(&field.attrs)?;
@@ -41,28 +32,9 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         ty: field.ty,
         is_extension,
         redaction,
-        is_related,
         is_source,
         is_from,
-        is_source_code,
-        label,
     })
-}
-
-/// Parse #[label(...)] attribute
-fn parse_label(attrs: &[Attribute]) -> Result<Option<String>> {
-    for attr in attrs {
-        if attr.path().is_ident("label") {
-            // Check if it has arguments
-            if let syn::Meta::List(meta_list) = &attr.meta {
-                let lit: syn::LitStr = syn::parse2(meta_list.tokens.clone())?;
-                return Ok(Some(lit.value()));
-            }
-            // No arguments means use the field name as label
-            return Ok(Some(String::new()));
-        }
-    }
-    Ok(None)
 }
 
 /// Check if an attribute list contains a specific attribute
