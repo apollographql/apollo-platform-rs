@@ -10,7 +10,7 @@
 //! use apollo_errors::Error;
 //! use miette::Diagnostic;
 //!
-//! #[derive(Error, Diagnostic)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum AuthError {
 //!     #[error("Invalid credentials for user {username} with password {password}")]
 //!     #[diagnostic(code(auth::invalid_credentials), help("Check your username and password"))]
@@ -122,7 +122,7 @@
 //! use apollo_errors::Error;
 //! use miette::Diagnostic;
 //!
-//! #[derive(Error, Diagnostic)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum PaymentError {
 //!     #[error("Payment failed for card {card_number}")]
 //!     #[diagnostic(code(payment::card_declined))]
@@ -152,14 +152,14 @@
 //! use apollo_errors::Error;
 //! use miette::Diagnostic;
 //!
-//! #[derive(Error, Diagnostic)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum InnerError {
 //!     #[error("inner error")]
 //!     #[diagnostic(code(app::inner_error))]
 //!     Inner,
 //! }
 //!
-//! #[derive(Error, Diagnostic)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum DatabaseError {
 //!     #[error("Failed to connect to database")]
 //!     #[diagnostic(code(db::connection_failed))]
@@ -181,7 +181,7 @@
 //! use apollo_errors::{Error, ErrorExt, HeapErrorExt};
 //! use miette::Diagnostic;
 //!
-//! #[derive(Error, Diagnostic)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum TestError {
 //!     #[error("test error")]
 //!     #[diagnostic(code(test::error))]

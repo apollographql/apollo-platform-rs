@@ -8,14 +8,6 @@ enum ErrorWithHelp {
     InvalidConfig,
 }
 #[automatically_derived]
-impl ::std::fmt::Debug for ErrorWithHelp {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match self {
-            Self::InvalidConfig => f.debug_tuple("InvalidConfig").finish(),
-        }
-    }
-}
-#[automatically_derived]
 impl ::std::fmt::Display for ErrorWithHelp {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {

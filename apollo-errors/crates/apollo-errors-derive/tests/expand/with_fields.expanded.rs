@@ -5,19 +5,6 @@ enum ErrorWithFields {
     InvalidPort { #[extension] port: u16, #[extension] config_file: String },
 }
 #[automatically_derived]
-impl ::std::fmt::Debug for ErrorWithFields {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match self {
-            Self::InvalidPort { ref port, ref config_file } => {
-                let mut debug_struct = f.debug_struct("InvalidPort");
-                debug_struct.field("port", port);
-                debug_struct.field("config_file", config_file);
-                debug_struct.finish()
-            }
-        }
-    }
-}
-#[automatically_derived]
 impl ::std::fmt::Display for ErrorWithFields {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {

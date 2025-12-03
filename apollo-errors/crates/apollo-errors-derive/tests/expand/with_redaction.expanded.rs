@@ -11,19 +11,6 @@ enum ErrorWithRedaction {
     },
 }
 #[automatically_derived]
-impl ::std::fmt::Debug for ErrorWithRedaction {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match self {
-            Self::Failed { ref username, ref password } => {
-                let mut debug_struct = f.debug_struct("Failed");
-                debug_struct.field("username", username);
-                debug_struct.field("password", password);
-                debug_struct.finish()
-            }
-        }
-    }
-}
-#[automatically_derived]
 impl ::std::fmt::Display for ErrorWithRedaction {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {
