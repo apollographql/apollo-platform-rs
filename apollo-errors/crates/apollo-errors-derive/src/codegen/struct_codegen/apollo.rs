@@ -143,7 +143,7 @@ fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
                 _ => {
                     let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
                     quote! {
-                        ::apollo_errors_core::redact_value(
+                        ::apollo_errors_core::private::redact_value(
                             &self.#rust_name.to_string(),
                             #strategy_tokens
                         )
@@ -192,7 +192,7 @@ fn generate_to_html_body(ir: &StructDefinition, code: &str, message: &str) -> To
                 _ => {
                     let strategy_tokens = redaction_strategy_to_tokens(&field.redaction);
                     quote! {
-                        ::apollo_errors_core::redact_value(
+                        ::apollo_errors_core::private::redact_value(
                             &self.#rust_name.to_string(),
                             #strategy_tokens
                         )

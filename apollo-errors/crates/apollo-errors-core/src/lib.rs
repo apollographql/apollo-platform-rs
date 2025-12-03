@@ -70,8 +70,7 @@ mod metadata;
 mod redaction;
 
 // Registry module must be public for the derive macro to access ERROR_REGISTRY
-#[doc(hidden)]
-pub mod registry;
+mod registry;
 
 // === Public API ===
 
@@ -98,6 +97,8 @@ pub use catalog::{error_catalog, CatalogErrorEntry, CatalogVariantEntry};
 
 // === Hidden (internal use only) ===
 #[doc(hidden)]
-pub use redaction::redact_value;
-#[doc(hidden)]
-pub use registry::ERROR_REGISTRY;
+pub mod private {
+    pub use crate::redaction::redact_value;
+    pub use crate::registry::ERROR_REGISTRY;
+    pub use linkme;
+}

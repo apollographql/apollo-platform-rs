@@ -225,7 +225,7 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             #http_status_body
         }
 
-        #[linkme::distributed_slice(::apollo_errors_core::ERROR_REGISTRY)]
+        #[::apollo_errors_core::private::linkme::distributed_slice(::apollo_errors_core::private::ERROR_REGISTRY)]
         #[doc(hidden)]
         static #static_name: ::apollo_errors_core::ErrorRegistryEntry =
             ::apollo_errors_core::ErrorRegistryEntry {

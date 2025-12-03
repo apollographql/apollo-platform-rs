@@ -50,7 +50,7 @@ pub fn generate_display_impl(ir: &EnumDefinition) -> TokenStream {
                                     );
 
                                     quote! {
-                                        let #redacted_name = ::apollo_errors_core::redact_value(
+                                        let #redacted_name = ::apollo_errors_core::private::redact_value(
                                             &#field_ident.to_string(),
                                             #strategy_tokens
                                         );

@@ -117,7 +117,7 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                     let (key, value) = (
                         "password",
                         serde_json::Value::String(
-                            ::apollo_errors_core::redact_value(
+                            ::apollo_errors_core::private::redact_value(
                                 &password.to_string(),
                                 ::apollo_errors_core::RedactionStrategy::Fixed(4usize),
                             ),
@@ -141,7 +141,8 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                             ::alloc::fmt::format(format_args!("{0:?}", username)) }),),)
                             }), ::alloc::__export::must_use({
                             ::alloc::fmt::format(format_args!("{0}: {1}", "password",
-                            ::apollo_errors_core::redact_value(& password.to_string(),
+                            ::apollo_errors_core::private::redact_value(& password
+                            .to_string(),
                             ::apollo_errors_core::RedactionStrategy::Fixed(4usize),),),)
                             }),].join(", "),
                         ),
@@ -174,8 +175,8 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                                 ::alloc::fmt::format(
                                     format_args!(
                                         "<div class=\"error-field\"><span class=\"field-name\">{0}:</span> <span class=\"field-value\">{1}</span></div>",
-                                        "password", ::apollo_errors_core::redact_value(& password
-                                        .to_string(),
+                                        "password", ::apollo_errors_core::private::redact_value(&
+                                        password.to_string(),
                                         ::apollo_errors_core::RedactionStrategy::Fixed(4usize),),
                                     ),
                                 )
@@ -214,7 +215,7 @@ impl ::apollo_errors_core::Error for ErrorWithRedaction {
                     let (key, value) = (
                         "password",
                         serde_json::Value::String(
-                            ::apollo_errors_core::redact_value(
+                            ::apollo_errors_core::private::redact_value(
                                 &password.to_string(),
                                 ::apollo_errors_core::RedactionStrategy::Fixed(4usize),
                             ),
@@ -390,7 +391,9 @@ fn _apollo_error_errorwithredaction_http_status(
     }
     None
 }
-#[linkme::distributed_slice(::apollo_errors_core::ERROR_REGISTRY)]
+#[::apollo_errors_core::private::linkme::distributed_slice(
+    ::apollo_errors_core::private::ERROR_REGISTRY
+)]
 #[doc(hidden)]
 static _APOLLO_ERROR_ERRORWITHREDACTION_REGISTRY_ENTRY: ::apollo_errors_core::ErrorRegistryEntry = ::apollo_errors_core::ErrorRegistryEntry {
     type_id: std::any::TypeId::of::<ErrorWithRedaction>(),
