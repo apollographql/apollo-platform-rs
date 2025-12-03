@@ -79,6 +79,13 @@
 //!
 //! # Important: Required Derives
 //!
+//! You must derive `Debug` alongside `apollo_errors::Error`:
+//!
+//! ```rust,ignore
+//! #[derive(Debug, Error)]  // Debug is required
+//! pub enum MyError { ... }
+//! ```
+//!
 //! The `apollo_errors::Error` derive macro automatically generates:
 //! - `impl std::fmt::Display` - Error message with field interpolation
 //! - `impl std::error::Error` - Standard error trait with source chaining
