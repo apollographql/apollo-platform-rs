@@ -35,7 +35,7 @@ pub enum QueryValidationError {
 }
 ```
 
-The `apollo_errors::Error` derive macro generates implementations for `std::fmt::Display`, `std::error::Error`, and `apollo_errors::Error`. Users must also derive `miette::Diagnostic` to provide error codes and help text.
+The `apollo_errors::Error` derive macro generates implementations for `std::fmt::Display`, `std::error::Error`, and `apollo_errors::Error`. Users must derive `Debug` and `miette::Diagnostic` to provide error codes and help text.
 
 **Required derives:**
 - `Debug` - Standard debug output
@@ -80,8 +80,6 @@ Use SCREAMING_SNAKE_CASE for error codes:
 #[diagnostic(code(APOLLO_PRODUCT_EXECUTION_TIMEOUT))]
 #[diagnostic(code(APOLLO_PRODUCT_FETCH_FAILED))]
 ```
-
-Codes are used directly in output.
 
 ## Help Text
 

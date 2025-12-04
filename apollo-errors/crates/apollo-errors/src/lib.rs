@@ -62,7 +62,7 @@
 //!
 //! ## Variant-level Attributes
 //!
-//! - `#[diagnostic(code(ERROR_CODE))]` - Error code (processed by miette)
+//! - `#[diagnostic(code(ERROR_CODE))]` - Error code (required)
 //! - `#[diagnostic(help("..."))]` - Help text (processed by miette)
 //! - `#[diagnostic(url("..."))]` - Documentation URL (processed by miette)
 //! - `#[http_status(400)]` - HTTP status code (default: 500)
@@ -88,8 +88,8 @@
 //! - `impl apollo_errors::Error` - Multi-format rendering (JSON, GraphQL, HTML, text)
 //! - Registry entries for dynamic dispatch
 //!
-//! The `miette::Diagnostic` derive (separate) provides error codes and help text.
-//! The `#[diagnostic(...)]` attributes are processed by miette's derive macro.
+//! The `apollo_errors::Error` derive uses miette's `#[diagnostic(...)]`
+//! attributes for error codes and help text.
 //!
 //! The `#[error("message")]` attribute supports field interpolation using `{field_name}` syntax.
 //!

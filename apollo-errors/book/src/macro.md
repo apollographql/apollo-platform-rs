@@ -82,7 +82,6 @@ impl std::fmt::Display for MyError { /* ... */ }
 impl std::error::Error for MyError { /* ... */ }
 
 // Apollo error trait with format rendering
-// Uses miette::Diagnostic::code() at runtime to get error codes
 impl apollo_errors::Error for MyError {
     fn to_json(&self) -> Result<serde_json::Value, serde_json::Error> { /* ... */ }
     fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error> { /* ... */ }

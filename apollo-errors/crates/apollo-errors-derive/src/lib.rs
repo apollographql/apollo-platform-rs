@@ -51,8 +51,8 @@ mod parse;
 
 /// Derive macro for apollo-errors Error trait
 ///
-/// **Important:** You must also derive `miette::Diagnostic` separately to provide
-/// error codes and help text. This macro reads the diagnostic code from miette at runtime.
+/// The `Error` trait requires [`std::fmt::Debug`] and [`miette::Diagnostic`] to be
+/// implemented for the type.
 ///
 /// Generates implementations for:
 /// - `std::fmt::Display` - With field interpolation
