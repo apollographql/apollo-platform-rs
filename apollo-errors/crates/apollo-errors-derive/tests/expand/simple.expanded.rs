@@ -28,71 +28,13 @@ impl ::std::error::Error for SimpleError {
     }
 }
 #[automatically_derived]
-impl ::miette::Diagnostic for SimpleError {
-    fn code<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::Simple => {
-                ::std::option::Option::Some(::std::boxed::Box::new("TEST_SIMPLE"))
-            }
-        }
-    }
-    fn help<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::Simple => ::std::option::Option::None,
-        }
-    }
-    fn url<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::Simple => ::std::option::Option::None,
-        }
-    }
-    fn severity(&self) -> ::std::option::Option<::miette::Severity> {
-        match self {
-            Self::Simple => ::std::option::Option::None,
-        }
-    }
-    fn related<'a>(
-        &'a self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<
-            dyn ::std::iter::Iterator<Item = &'a dyn ::miette::Diagnostic> + 'a,
-        >,
-    > {
-        match self {
-            Self::Simple => ::std::option::Option::None,
-        }
-    }
-    fn diagnostic_source(&self) -> ::std::option::Option<&dyn ::miette::Diagnostic> {
-        match self {
-            Self::Simple => ::std::option::Option::None,
-        }
-    }
-    fn source_code(&self) -> ::std::option::Option<&dyn ::miette::SourceCode> {
-        match self {
-            Self::Simple => ::std::option::Option::None,
-        }
-    }
-    fn labels(
-        &self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<dyn ::std::iter::Iterator<Item = ::miette::LabeledSpan> + '_>,
-    > {
-        match self {
-            Self::Simple => ::std::option::Option::None,
-        }
-    }
-}
-#[automatically_derived]
 impl ::apollo_errors_core::Error for SimpleError {
     fn to_json(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
-            Self::Simple => ::std::result::Result::Ok((/*ERROR*/)),
+            Self::Simple => {
+                let code = ::apollo_errors_core::diagnostic_code(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
         }
     }
     fn to_debug(&self) -> ::std::string::String {
@@ -107,14 +49,20 @@ impl ::apollo_errors_core::Error for SimpleError {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::Simple => {
-                let help_html = ::std::string::String::new();
+                let code = ::apollo_errors_core::diagnostic_code(self);
+                let help_html = ::apollo_errors_core::diagnostic_help(self)
+                    .map(|h| ::alloc::__export::must_use({
+                        ::alloc::fmt::format(
+                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                        )
+                    }))
+                    .unwrap_or_default();
                 let extensions_html = ::std::string::String::new();
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            "TEST_SIMPLE", "Something went wrong", help_html,
-                            extensions_html,
+                            code, "Something went wrong", help_html, extensions_html,
                         ),
                     )
                 })
@@ -123,15 +71,19 @@ impl ::apollo_errors_core::Error for SimpleError {
     }
     fn to_graphql(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
-            Self::Simple => ::std::result::Result::Ok((/*ERROR*/)),
+            Self::Simple => {
+                let code = ::apollo_errors_core::diagnostic_code(self);
+                ::std::result::Result::Ok((/*ERROR*/))
+            }
         }
     }
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::Simple => {
+                let code = ::apollo_errors_core::diagnostic_code(self);
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
-                        format_args!("[{0}] {1}", "TEST_SIMPLE", "Something went wrong"),
+                        format_args!("[{0}] {1}", code, "Something went wrong"),
                     )
                 })
             }
