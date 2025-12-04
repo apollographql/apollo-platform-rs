@@ -97,7 +97,7 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
 fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
+        let code = &variant.diagnostic_code;
         let field_values = generate_extension_field_values(variant);
 
         if field_values.is_empty() {
@@ -172,7 +172,7 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
+        let code = &variant.diagnostic_code;
         let extension_fields = generate_extension_field_values(variant);
 
         if extension_fields.is_empty() {
@@ -214,7 +214,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
 fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
+        let code = &variant.diagnostic_code;
 
         quote! {
             format!("[{}] {}", #code, #message)
@@ -232,7 +232,7 @@ fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code.full_code;
+        let code = &variant.diagnostic_code;
 
         // Generate help section at runtime
         let help_section = if let Some(help) = &variant.help_text {

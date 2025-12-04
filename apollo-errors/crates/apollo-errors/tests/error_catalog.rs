@@ -168,38 +168,6 @@ fn test_error_with_help_catalog() {
 }
 
 #[test]
-fn test_prefixed_error_catalog() {
-    let entries = error_metadata();
-    let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
-    let catalog = serde_json::to_value(&metadata).unwrap();
-    let errors = catalog.as_array().unwrap();
-    let prefixed_error = find_error_by_name(errors, "PrefixedError").unwrap();
-
-    assert_json_snapshot!(prefixed_error, @r#"
-    {
-      "codePrefix": "APOLLO",
-      "typeName": "PrefixedError",
-      "variants": [
-        {
-          "code": "APOLLO_GRAPH_VALIDATION_FAILED",
-          "fields": [],
-          "httpStatus": 500,
-          "message": "Graph validation failed",
-          "name": "ValidationFailed"
-        },
-        {
-          "code": "APOLLO_SCHEMA_ERROR",
-          "fields": [],
-          "httpStatus": 500,
-          "message": "Schema error",
-          "name": "SchemaError"
-        }
-      ]
-    }
-    "#);
-}
-
-#[test]
 fn test_transparent_wrapper_error_catalog() {
     // Use error_catalog() which expands transparent variants
     let catalog = error_catalog();

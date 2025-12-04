@@ -17,7 +17,7 @@ pub fn generate_diagnostic_impl(ir: &EnumDefinition) -> TokenStream {
 
     // Generate code() method for regular variants
     let code_regular_arms = generate_regular_match_arms(&ir.variants, |variant, _pattern| {
-        let code = &variant.diagnostic_code.full_code;
+        let code = &variant.diagnostic_code;
         quote! {
             ::std::option::Option::Some(::std::boxed::Box::new(#code))
         }

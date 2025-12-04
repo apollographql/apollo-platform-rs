@@ -70,20 +70,6 @@ pub enum ErrorWithHelp {
     ConfigError,
 }
 
-/// Error with code prefix
-#[derive(Debug, Error, Clone)]
-#[error_props(code_prefix = "APOLLO")]
-#[allow(dead_code)]
-pub enum PrefixedError {
-    #[error("Graph validation failed")]
-    #[diagnostic(code(graph::validation_failed))]
-    ValidationFailed,
-
-    #[error("Schema error")]
-    #[diagnostic(code(schema::error))]
-    SchemaError,
-}
-
 /// Simple validation error for use in related errors
 #[derive(Debug, Error)]
 #[allow(dead_code)]

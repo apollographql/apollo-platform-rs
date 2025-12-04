@@ -12,7 +12,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
     let message = &ir.error_message;
-    let code = &ir.diagnostic_code.full_code;
+    let code = &ir.diagnostic_code;
     let http_status = ir.http_status.unwrap_or(500);
 
     // Generate extension field values

@@ -3,7 +3,9 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::codegen::helpers::{generate_downcast_attempts, generate_field_metadata};
+use crate::codegen::helpers::{
+    generate_downcast_attempts, generate_field_metadata, quote_option_str,
+};
 use crate::ir::StructDefinition;
 
 /// Generate the registry entry for a struct error
@@ -11,7 +13,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let name = &ir.name;
     let name_str = name.to_string();
     let message = &ir.error_message;
-    let code = &ir.diagnostic_code.full_code;
+    let code = &ir.diagnostic_code;
     let http_status = ir.http_status.unwrap_or(500);
 
     // Create unique static names
@@ -24,29 +26,9 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     // Generate field metadata
     let field_metadata: Vec<_> = ir.fields.iter().map(generate_field_metadata).collect();
 
-    let help = if let Some(h) = &ir.help_text {
-        quote! { Some(#h) }
-    } else {
-        quote! { None }
-    };
-
-    let url = if let Some(u) = &ir.url {
-        quote! { Some(#u) }
-    } else {
-        quote! { None }
-    };
-
-    let severity = if let Some(s) = &ir.severity {
-        quote! { Some(#s) }
-    } else {
-        quote! { None }
-    };
-
-    let code_prefix = if let Some(p) = &ir.code_prefix {
-        quote! { Some(#p) }
-    } else {
-        quote! { None }
-    };
+    let help = quote_option_str(&ir.help_text);
+    let url = quote_option_str(&ir.url);
+    let severity = quote_option_str(&ir.severity);
 
     // Generate render function names
     let render_json_fn = syn::Ident::new(
@@ -108,7 +90,6 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         static #metadata_static_name: ::apollo_errors_core::ErrorMetadata =
             ::apollo_errors_core::ErrorMetadata {
                 type_name: #name_str,
-                code_prefix: #code_prefix,
                 variants: #variants_static_name,
             };
 

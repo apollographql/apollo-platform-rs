@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::HeapErrorExt;
-use common::{ErrorWithFields, ErrorWithStatus, PrefixedError};
+use common::{ErrorWithFields, ErrorWithStatus};
 use std::sync::Arc;
 use tower::BoxError;
 
@@ -160,19 +160,6 @@ fn test_box_with_nested_arc() {
       "error": "CONFIG_INVALID_PORT",
       "message": "Invalid port",
       "port": 7000
-    }
-    "###);
-}
-
-#[test]
-fn test_prefixed_error_to_json() {
-    let error: BoxError = Box::new(PrefixedError::ValidationFailed);
-
-    let json = error.to_json().unwrap();
-    insta::assert_json_snapshot!(json, @r###"
-    {
-      "error": "APOLLO_GRAPH_VALIDATION_FAILED",
-      "message": "Graph validation failed"
     }
     "###);
 }

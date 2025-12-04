@@ -9,10 +9,9 @@
 //! use apollo_errors::Error;
 //!
 //! #[derive(Debug, Error)]
-//! #[error_props(code_prefix = "MY_APP")]
 //! pub enum AuthError {
 //!     #[error("Invalid credentials for user {username}")]
-//!     #[diagnostic(code(auth::invalid_credentials))]
+//!     #[diagnostic(code(MY_APP_AUTH_INVALID_CREDENTIALS))]
 //!     InvalidCredentials {
 //!         #[extension]
 //!         username: String,
@@ -59,10 +58,6 @@
 #![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/dynamic_dispatch.mmd"))]
 //!
 //! # Attributes
-//!
-//! ## Error-level Attributes
-//!
-//! - `#[error_props(code_prefix = "PREFIX")]` - Prefix for all error codes
 //!
 //! ## Variant-level Attributes
 //!

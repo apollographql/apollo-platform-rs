@@ -5,6 +5,16 @@ use quote::quote;
 
 use crate::ir::FieldDefinition;
 
+/// Generate a token stream for an Option<String> field
+///
+/// Returns `Some("value")` or `None` as appropriate.
+pub(crate) fn quote_option_str(opt: &Option<String>) -> TokenStream {
+    match opt {
+        Some(v) => quote! { Some(#v) },
+        None => quote! { None },
+    }
+}
+
 /// Generate downcast attempts for registry render functions
 ///
 /// This generates the downcast chain that tries to match the error type

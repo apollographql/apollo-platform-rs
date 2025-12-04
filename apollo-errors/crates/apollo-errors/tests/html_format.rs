@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use common::{ErrorWithFields, ErrorWithHelp, PrefixedError, SimpleError};
+use common::{ErrorWithFields, ErrorWithHelp, SimpleError};
 use insta::assert_snapshot;
 
 #[test]
@@ -66,19 +66,6 @@ fn test_error_with_multiple_extension_fields_html() {
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">8080</span></div>
     <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/etc/server.conf</span></div>
     </div>
-    </div>
-    "###);
-}
-
-#[test]
-fn test_prefixed_error_with_extensions_html() {
-    let error = PrefixedError::ValidationFailed;
-    let html = error.to_html();
-    assert_snapshot!(html, @r###"
-    <div class="error">
-    <h3 class="error-code">APOLLO_GRAPH_VALIDATION_FAILED</h3>
-    <p class="error-message">Graph validation failed</p>
-
     </div>
     "###);
 }

@@ -162,7 +162,6 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors_core::Variant
 ];
 static _APOLLO_ERROR_ERRORWITHSEVERITY_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithSeverity",
-    code_prefix: None,
     variants: _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS,
 };
 fn _apollo_error_errorwithseverity_render_json(

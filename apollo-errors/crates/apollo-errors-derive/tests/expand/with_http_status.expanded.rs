@@ -281,7 +281,6 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
 ];
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithHttpStatus",
-    code_prefix: None,
     variants: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS,
 };
 fn _apollo_error_errorwithhttpstatus_render_json(

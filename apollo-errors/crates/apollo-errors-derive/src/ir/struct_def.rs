@@ -2,7 +2,6 @@
 
 use syn::{Generics, Ident};
 
-use super::code::DiagnosticCode;
 use super::field::FieldDefinition;
 
 /// A validated struct error definition ready for code generation
@@ -17,14 +16,11 @@ pub(crate) struct StructDefinition {
     /// Generic parameters of the struct
     pub(crate) generics: Generics,
 
-    /// Optional code prefix for the error code (from `#[error_props(code_prefix = "...")]`)
-    pub(crate) code_prefix: Option<String>,
-
     /// Error message from `#[error("...")]`
     pub(crate) error_message: String,
 
-    /// Diagnostic code from `#[diagnostic(code(...))]`
-    pub(crate) diagnostic_code: DiagnosticCode,
+    /// Diagnostic code from `#[diagnostic(code(...))]` (e.g., "CONFIG_INVALID_PORT")
+    pub(crate) diagnostic_code: String,
 
     /// Optional help text from `#[diagnostic(help(...))]`
     pub(crate) help_text: Option<String>,
@@ -52,10 +48,10 @@ impl StructDefinition {
             ));
         }
 
-        if self.diagnostic_code.path.is_empty() {
+        if self.diagnostic_code.is_empty() {
             return Err(syn::Error::new_spanned(
                 &self.name,
-                "struct must have #[diagnostic(code(path::to::code))] attribute",
+                "struct must have #[diagnostic(code(...))] attribute",
             ));
         }
 

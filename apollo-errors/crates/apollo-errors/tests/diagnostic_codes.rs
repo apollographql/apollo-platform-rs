@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use common::{ErrorWithFields, PrefixedError, SimpleError};
+use common::{ErrorWithFields, SimpleError};
 use insta::assert_json_snapshot;
 
 #[test]
@@ -33,32 +33,6 @@ fn test_nested_code_conversion() {
       "error": "CONFIG_INVALID_PORT",
       "message": "Invalid port",
       "port": 8080
-    }
-    "#);
-}
-
-#[test]
-fn test_code_prefix() {
-    // APOLLO prefix + graph::validation_failed -> APOLLO_GRAPH_VALIDATION_FAILED
-    let error = PrefixedError::ValidationFailed;
-    let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
-    {
-      "error": "APOLLO_GRAPH_VALIDATION_FAILED",
-      "message": "Graph validation failed"
-    }
-    "#);
-}
-
-#[test]
-fn test_code_prefix_schema() {
-    // APOLLO prefix + schema::error -> APOLLO_SCHEMA_ERROR
-    let error = PrefixedError::SchemaError;
-    let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r#"
-    {
-      "error": "APOLLO_SCHEMA_ERROR",
-      "message": "Schema error"
     }
     "#);
 }

@@ -176,7 +176,6 @@ static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors_core::VariantMeta
 ];
 static _APOLLO_ERROR_ERRORWITHHELP_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithHelp",
-    code_prefix: None,
     variants: _APOLLO_ERROR_ERRORWITHHELP_VARIANTS,
 };
 fn _apollo_error_errorwithhelp_render_json(

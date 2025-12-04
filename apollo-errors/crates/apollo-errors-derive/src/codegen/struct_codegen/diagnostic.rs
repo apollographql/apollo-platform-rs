@@ -9,7 +9,7 @@ use crate::ir::StructDefinition;
 pub fn generate_diagnostic_impl(ir: &StructDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
-    let code = &ir.diagnostic_code.full_code;
+    let code = &ir.diagnostic_code;
 
     let help_body = if let Some(help) = &ir.help_text {
         quote! { ::std::option::Option::Some(Box::new(#help.to_string())) }
