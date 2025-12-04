@@ -353,6 +353,7 @@ dependencies = [
  "apollo-errors",
  "apollo-errors-core",
  "bon",
+ "futures",
  "http",
  "http-body",
  "humantime-serde",

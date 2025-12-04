@@ -19,4 +19,5 @@ serde_regex = "1.1.0"
 bon = "3.8.1"
 
 [dev-dependencies]
+futures = { workspace = true, features = ["executor"] }
 tokio = { workspace = true }

@@ -18,10 +18,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-/// CORS layer for Tower services
-pub mod layer {
-    // TODO: Implement CORS layer
-}
+mod config;
+mod layer;
+
+pub use config::CorsConfig;
+pub use layer::CorsLayer;
+pub use layer::CorsService;
 
 /// Origin validation
 pub mod origin {
@@ -33,12 +35,7 @@ pub mod preflight {
     // TODO: Implement OPTIONS request handling
 }
 
-/// Configuration
-mod config;
-
 /// Error types
 pub mod error {
     // TODO: Implement CORS error types
 }
-
-pub use config::CorsConfig;
