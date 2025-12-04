@@ -61,7 +61,7 @@ mod tests {
         let input = quote! {
             enum MyError {
                 #[error("Something went wrong")]
-                #[diagnostic(code(test::errors::simple))]
+                #[diagnostic(code(errors::simple))]
                 Simple,
             }
         };
@@ -79,7 +79,7 @@ mod tests {
             panic!("Expected Regular variant");
         };
         assert_eq!(variant.error_message, "Something went wrong");
-        assert_eq!(variant.diagnostic_code, "test::errors::simple");
+        assert_eq!(variant.diagnostic_code, "errors::simple");
     }
 
     #[test]
@@ -87,7 +87,7 @@ mod tests {
         let input = quote! {
             enum MyError {
                 #[error("Invalid port")]
-                #[diagnostic(code(test::config::invalid_port))]
+                #[diagnostic(code(config::invalid_port))]
                 InvalidPort {
                     #[extension]
                     port: u16,
@@ -125,7 +125,7 @@ mod tests {
     fn test_parse_struct() {
         let input = quote! {
             #[error("Something went wrong")]
-            #[diagnostic(code(test::errors::struct_error))]
+            #[diagnostic(code(errors::struct_error))]
             struct MyError {
                 #[extension]
                 field: String,
@@ -141,7 +141,7 @@ mod tests {
         };
         assert_eq!(struct_def.name, "MyError");
         assert_eq!(struct_def.error_message, "Something went wrong");
-        assert_eq!(struct_def.diagnostic_code, "test::errors::struct_error");
+        assert_eq!(struct_def.diagnostic_code, "errors::struct_error");
         assert_eq!(struct_def.fields.len(), 1);
         assert_eq!(struct_def.fields[0].rust_name, "field");
     }
@@ -151,7 +151,7 @@ mod tests {
         let input = quote! {
             enum MyError {
                 #[error("Invalid configuration")]
-                #[diagnostic(code(test::config::invalid), help("Check your config"), url("https://example.com"))]
+                #[diagnostic(code(config::invalid), help("Check your config"), url("https://example.com"))]
                 InvalidConfig,
             }
         };
@@ -166,7 +166,7 @@ mod tests {
         let VariantDefinition::Regular(variant) = &error_def.variants[0] else {
             panic!("Expected Regular variant");
         };
-        assert_eq!(variant.diagnostic_code, "test::config::invalid");
+        assert_eq!(variant.diagnostic_code, "config::invalid");
         assert_eq!(variant.help_text, Some("Check your config".to_string()));
         assert_eq!(variant.url, Some("https://example.com".to_string()));
     }
@@ -176,7 +176,7 @@ mod tests {
         let input = quote! {
             enum MyError {
                 #[error("Something went wrong")]
-                #[diagnostic(code(test::errors::regular))]
+                #[diagnostic(code(errors::regular))]
                 Regular,
 
                 #[diagnostic(transparent)]

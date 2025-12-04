@@ -12,7 +12,7 @@ fn test_simple_error_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "TEST_SIMPLE",
+      "error": "errors::simple",
       "message": "Something went wrong"
     }
     "#);
@@ -24,7 +24,7 @@ fn test_another_error_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "TEST_ANOTHER",
+      "error": "errors::another",
       "message": "Another error occurred"
     }
     "#);
@@ -40,7 +40,7 @@ fn test_error_with_fields_json() {
     assert_json_snapshot!(json, @r#"
     {
       "configFile": "/etc/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
     }
@@ -55,7 +55,7 @@ fn test_error_with_single_field_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "CONFIG_MISSING",
+      "error": "config::missing",
       "expectedPath": "/app/config.yaml",
       "message": "Missing configuration"
     }

@@ -28,14 +28,14 @@ fn test_simple_error_catalog() {
       "typeName": "SimpleError",
       "variants": [
         {
-          "code": "TEST_SIMPLE",
+          "code": "errors::simple",
           "fields": [],
           "httpStatus": 500,
           "message": "Something went wrong",
           "name": "Simple"
         },
         {
-          "code": "TEST_ANOTHER",
+          "code": "errors::another",
           "fields": [],
           "httpStatus": 500,
           "message": "Another error occurred",
@@ -59,7 +59,7 @@ fn test_error_with_fields_catalog() {
       "typeName": "ErrorWithFields",
       "variants": [
         {
-          "code": "CONFIG_INVALID_PORT",
+          "code": "config::invalid_port",
           "fields": [
             {
               "isExtension": true,
@@ -79,7 +79,7 @@ fn test_error_with_fields_catalog() {
           "name": "InvalidPort"
         },
         {
-          "code": "CONFIG_MISSING",
+          "code": "config::missing",
           "fields": [
             {
               "isExtension": true,
@@ -110,28 +110,28 @@ fn test_error_with_status_catalog() {
       "typeName": "ErrorWithStatus",
       "variants": [
         {
-          "code": "RESOURCE_NOT_FOUND",
+          "code": "resource::not_found",
           "fields": [],
           "httpStatus": 404,
           "message": "Resource not found",
           "name": "NotFound"
         },
         {
-          "code": "REQUEST_BAD",
+          "code": "request::bad",
           "fields": [],
           "httpStatus": 400,
           "message": "Bad request",
           "name": "BadRequest"
         },
         {
-          "code": "SERVICE_UNAVAILABLE",
+          "code": "service::unavailable",
           "fields": [],
           "httpStatus": 503,
           "message": "Service unavailable",
           "name": "ServiceUnavailable"
         },
         {
-          "code": "INTERNAL_ERROR",
+          "code": "internal::error",
           "fields": [],
           "httpStatus": 500,
           "message": "Internal error",
@@ -155,7 +155,7 @@ fn test_error_with_help_catalog() {
       "typeName": "ErrorWithHelp",
       "variants": [
         {
-          "code": "CONFIG_ERROR",
+          "code": "config::error",
           "fields": [],
           "help": "Check your configuration file",
           "httpStatus": 500,
@@ -183,14 +183,14 @@ fn test_transparent_wrapper_error_catalog() {
       "typeName": "TransparentWrapperError",
       "variants": [
         {
-          "code": "APP_ERROR",
+          "code": "app::error",
           "fields": [],
           "httpStatus": 500,
           "message": "Application error",
           "name": "ApplicationError"
         },
         {
-          "code": "DB_CONNECTION_FAILED",
+          "code": "db::connection_failed",
           "fields": [],
           "help": "Check your database credentials",
           "httpStatus": 503,
@@ -198,7 +198,7 @@ fn test_transparent_wrapper_error_catalog() {
           "name": "DatabaseError"
         },
         {
-          "code": "NETWORK_TIMEOUT",
+          "code": "network::timeout",
           "fields": [
             {
               "isExtension": true,
@@ -230,14 +230,14 @@ fn test_transparent_to_struct_error_catalog() {
       "typeName": "TransparentToStructError",
       "variants": [
         {
-          "code": "WRAPPER_DIRECT",
+          "code": "wrapper::direct",
           "fields": [],
           "httpStatus": 500,
           "message": "Direct enum error",
           "name": "Direct"
         },
         {
-          "code": "STRUCT_TEST_CONFIG_ERROR",
+          "code": "structs::config_error",
           "fields": [
             {
               "isExtension": true,
@@ -258,7 +258,7 @@ fn test_transparent_to_struct_error_catalog() {
           "name": "ConfigStructError"
         },
         {
-          "code": "STRUCT_TEST_SIMPLE",
+          "code": "structs::simple",
           "fields": [],
           "httpStatus": 500,
           "message": "Simple struct error occurred",

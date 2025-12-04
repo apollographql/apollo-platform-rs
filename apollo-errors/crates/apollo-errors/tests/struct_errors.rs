@@ -35,7 +35,7 @@ fn test_simple_struct_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "STRUCT_TEST_SIMPLE",
+      "error": "structs::simple",
       "message": "Simple struct error occurred"
     }
     "#);
@@ -51,7 +51,7 @@ fn test_struct_with_fields_json() {
     assert_json_snapshot!(json, @r###"
     {
       "configPath": "/etc/config.toml",
-      "error": "STRUCT_TEST_CONFIG_ERROR",
+      "error": "structs::config_error",
       "message": "Configuration error: invalid port {port}",
       "port": 8080
     }
@@ -69,7 +69,7 @@ fn test_simple_struct_graphql() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "STRUCT_TEST_SIMPLE"
+        "code": "structs::simple"
       },
       "message": "Simple struct error occurred"
     }
@@ -86,7 +86,7 @@ fn test_struct_with_fields_graphql() {
     assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
-        "code": "STRUCT_TEST_CONFIG_ERROR",
+        "code": "structs::config_error",
         "configPath": "/etc/config.toml",
         "port": 8080
       },
@@ -123,7 +123,7 @@ fn test_simple_struct_text() {
     let error = SimpleStructError;
     assert_eq!(
         error.to_text(),
-        "[STRUCT_TEST_SIMPLE] Simple struct error occurred"
+        "[structs::simple] Simple struct error occurred"
     );
 }
 
@@ -135,7 +135,7 @@ fn test_struct_with_fields_text() {
     };
     assert_eq!(
         error.to_text(),
-        "[STRUCT_TEST_CONFIG_ERROR] Configuration error: invalid port {port}"
+        "[structs::config_error] Configuration error: invalid port {port}"
     );
 }
 
@@ -149,7 +149,7 @@ fn test_struct_diagnostic_code() {
 
     let error = SimpleStructError;
     let code = error.code().map(|c| c.to_string());
-    assert_eq!(code, Some("STRUCT_TEST_SIMPLE".to_string()));
+    assert_eq!(code, Some("structs::simple".to_string()));
 }
 
 #[test]

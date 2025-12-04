@@ -104,7 +104,7 @@ async fn test_real_error_with_fields_json() {
     insta::assert_json_snapshot!(json, @r###"
     {
       "configFile": "/etc/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
     }
@@ -138,7 +138,7 @@ async fn test_real_error_with_fields_graphql() {
       "errors": [
         {
           "extensions": {
-            "code": "CONFIG_MISSING",
+            "code": "config::missing",
             "expectedPath": "/app/config.yaml"
           },
           "message": "Missing configuration"
@@ -243,7 +243,7 @@ async fn test_html_rendering() {
 
     insta::assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">
@@ -280,7 +280,7 @@ async fn test_text_rendering() {
     let body = collect_body(response.into_body()).await;
     let text = String::from_utf8(body).unwrap();
 
-    insta::assert_snapshot!(text, @"[CONFIG_INVALID_PORT] Invalid port");
+    insta::assert_snapshot!(text, @"[config::invalid_port] Invalid port");
 }
 
 #[tokio::test]
@@ -317,7 +317,7 @@ async fn test_graphql_legacy_content_type() {
       "errors": [
         {
           "extensions": {
-            "code": "CONFIG_INVALID_PORT",
+            "code": "config::invalid_port",
             "configFile": "/etc/config.toml",
             "port": 8080
           },

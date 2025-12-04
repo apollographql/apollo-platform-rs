@@ -1,4 +1,4 @@
-//! Tests for diagnostic code generation
+//! Tests for diagnostic code format
 
 mod common;
 
@@ -7,21 +7,21 @@ use common::{ErrorWithFields, SimpleError};
 use insta::assert_json_snapshot;
 
 #[test]
-fn test_simple_code_conversion() {
-    // test::simple -> TEST_SIMPLE
+fn test_simple_code_format() {
+    // Error codes use namespace::area::code format
     let error = SimpleError::Simple;
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "TEST_SIMPLE",
+      "error": "errors::simple",
       "message": "Something went wrong"
     }
     "#);
 }
 
 #[test]
-fn test_nested_code_conversion() {
-    // config::invalid_port -> CONFIG_INVALID_PORT
+fn test_nested_code_format() {
+    // Error codes use namespace::area::code format
     let error = ErrorWithFields::InvalidPort {
         port: 8080,
         config_file: String::new(),
@@ -30,7 +30,7 @@ fn test_nested_code_conversion() {
     assert_json_snapshot!(json, @r#"
     {
       "configFile": "",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
     }
@@ -44,7 +44,7 @@ fn test_code_in_graphql_extensions() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "TEST_SIMPLE"
+        "code": "errors::simple"
       },
       "message": "Something went wrong"
     }

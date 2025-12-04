@@ -17,7 +17,7 @@ fn test_camel_case_conversion() {
     assert_json_snapshot!(json, @r#"
     {
       "configFile": "/app/config.json",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 3000
     }
@@ -34,7 +34,7 @@ fn test_multiple_fields_graphql() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "CONFIG_INVALID_PORT",
+        "code": "config::invalid_port",
         "configFile": "/etc/ssl/config.yaml",
         "port": 443
       },
@@ -52,7 +52,7 @@ fn test_single_field() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "CONFIG_MISSING",
+        "code": "config::missing",
         "expectedPath": "/var/lib/app/settings.toml"
       },
       "message": "Missing configuration"
@@ -71,7 +71,7 @@ fn test_numeric_field() {
     assert_json_snapshot!(json, @r#"
     {
       "configFile": "",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 65535
     }

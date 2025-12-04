@@ -18,7 +18,7 @@ fn test_box_error_to_json() {
     insta::assert_json_snapshot!(json, @r###"
     {
       "configFile": "/etc/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
     }
@@ -35,7 +35,7 @@ fn test_box_error_to_html() {
     let html = error.to_html();
     insta::assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">
@@ -56,7 +56,7 @@ fn test_box_error_to_graphql() {
     insta::assert_json_snapshot!(json, @r###"
     {
       "extensions": {
-        "code": "CONFIG_MISSING",
+        "code": "config::missing",
         "expectedPath": "/etc/app.yaml"
       },
       "message": "Missing configuration"
@@ -72,7 +72,7 @@ fn test_box_error_to_text() {
     });
 
     let text = error.to_text();
-    insta::assert_snapshot!(text, @"[CONFIG_INVALID_PORT] Invalid port");
+    insta::assert_snapshot!(text, @"[config::invalid_port] Invalid port");
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn test_arc_error_to_json() {
     insta::assert_json_snapshot!(json, @r###"
     {
       "configFile": "/etc/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
     }
@@ -103,7 +103,7 @@ fn test_arc_error_to_html() {
     let html = error.to_html();
     insta::assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_MISSING</h3>
+    <h3 class="error-code">config::missing</h3>
     <p class="error-message">Missing configuration</p>
 
     <div class="error-extensions">
@@ -124,7 +124,7 @@ fn test_arc_error_to_graphql() {
     insta::assert_json_snapshot!(json, @r###"
     {
       "extensions": {
-        "code": "CONFIG_INVALID_PORT",
+        "code": "config::invalid_port",
         "configFile": "/etc/server.conf",
         "port": 5000
       },
@@ -141,7 +141,7 @@ fn test_arc_error_to_text() {
         });
 
     let text = error.to_text();
-    insta::assert_snapshot!(text, @"[CONFIG_MISSING] Missing configuration");
+    insta::assert_snapshot!(text, @"[config::missing] Missing configuration");
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn test_box_with_nested_arc() {
     insta::assert_json_snapshot!(json, @r###"
     {
       "configFile": "/nested/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 7000
     }
@@ -171,7 +171,7 @@ fn test_error_with_status_to_json() {
     let json = error.to_json().unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
-      "error": "RESOURCE_NOT_FOUND",
+      "error": "resource::not_found",
       "message": "Resource not found"
     }
     "###);

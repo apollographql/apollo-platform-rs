@@ -10,7 +10,7 @@ use miette::Diagnostic;
 /// A simple source error type
 #[derive(Debug, Error, Diagnostic, Clone)]
 #[error("IO error: {message}")]
-#[diagnostic(code(SOURCE_IO))]
+#[diagnostic(code(source::io))]
 pub struct IoError {
     #[extension]
     pub message: String,
@@ -19,7 +19,7 @@ pub struct IoError {
 /// Another source error type for testing multiple From impls
 #[derive(Debug, Error, Diagnostic, Clone)]
 #[error("Parse error: {details}")]
-#[diagnostic(code(SOURCE_PARSE))]
+#[diagnostic(code(source::parse))]
 pub struct ParseError {
     #[extension]
     pub details: String,
@@ -33,21 +33,21 @@ pub struct ParseError {
 #[allow(dead_code)]
 pub enum ErrorWithFrom {
     #[error("IO operation failed")]
-    #[diagnostic(code(IO_FAILED))]
+    #[diagnostic(code(from::io_failed))]
     Io {
         #[from]
         source: IoError,
     },
 
     #[error("Parse operation failed")]
-    #[diagnostic(code(PARSE_FAILED))]
+    #[diagnostic(code(from::parse_failed))]
     Parse {
         #[from]
         source: ParseError,
     },
 
     #[error("Generic error: {message}")]
-    #[diagnostic(code(GENERIC_ERROR))]
+    #[diagnostic(code(from::generic_error))]
     Generic {
         #[extension]
         message: String,
@@ -157,7 +157,7 @@ fn test_from_variant_json() {
     .into();
 
     let json = error.to_json().unwrap();
-    assert_eq!(json["error"], "IO_FAILED");
+    assert_eq!(json["error"], "from::io_failed");
     assert_eq!(json["message"], "IO operation failed");
 }
 
@@ -168,7 +168,7 @@ fn test_from_variant_json() {
 /// Struct error that wraps an IoError via #[from]
 #[derive(Debug, Error, Diagnostic)]
 #[error("Wrapped IO error")]
-#[diagnostic(code(WRAPPER_IO))]
+#[diagnostic(code(wrapper::io))]
 pub struct WrappedIoError {
     #[from]
     source: IoError,
@@ -238,6 +238,6 @@ fn test_struct_from_json() {
     .into();
 
     let json = error.to_json().unwrap();
-    assert_eq!(json["error"], "WRAPPER_IO");
+    assert_eq!(json["error"], "wrapper::io");
     assert_eq!(json["message"], "Wrapped IO error");
 }
