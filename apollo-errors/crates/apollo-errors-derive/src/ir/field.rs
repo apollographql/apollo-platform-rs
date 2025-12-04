@@ -5,7 +5,6 @@ use syn::{Ident, Type};
 
 /// A field within an error variant
 #[derive(Debug, Clone)]
-#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct FieldDefinition {
     /// The Rust identifier for this field
     pub(crate) rust_name: Ident,
@@ -19,20 +18,11 @@ pub(crate) struct FieldDefinition {
     /// Whether this field has `#[extension]`
     pub(crate) is_extension: bool,
 
-    /// Whether this field has `#[related]` (for miette related diagnostics)
-    pub(crate) is_related: bool,
-
-    /// Whether this field has `#[source]` (implements both std::error::Error::source() and miette::Diagnostic::diagnostic_source())
+    /// Whether this field has `#[source]` (implements std::error::Error::source())
     pub(crate) is_source: bool,
 
     /// Whether this field has `#[from]` (generates From<T> impl, implies #[source])
     pub(crate) is_from: bool,
-
-    /// Whether this field has `#[source_code]` (for miette source code)
-    pub(crate) is_source_code: bool,
-
-    /// Label text for `#[label]` attribute (for miette labeled spans)
-    pub(crate) label: Option<String>,
 }
 
 impl FieldDefinition {
