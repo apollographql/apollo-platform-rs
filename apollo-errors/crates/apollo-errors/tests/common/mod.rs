@@ -70,19 +70,6 @@ pub enum ErrorWithHelp {
     ConfigError,
 }
 
-/// Error with full codes (no prefix)
-#[derive(Debug, Error, Clone)]
-#[allow(dead_code)]
-pub enum ApolloError {
-    #[error("Graph validation failed")]
-    #[diagnostic(code(APOLLO_GRAPH_VALIDATION_FAILED))]
-    ValidationFailed,
-
-    #[error("Schema error")]
-    #[diagnostic(code(APOLLO_SCHEMA_ERROR))]
-    SchemaError,
-}
-
 /// Simple validation error for use in related errors
 #[derive(Debug, Error)]
 #[allow(dead_code)]
