@@ -1,7 +1,7 @@
 //! Core types and traits for the `apollo-errors` crate.
 //!
-//! This crate should not be used directly. Use [`apollo_errors`](https://docs.rs/apollo-errors)
-//! instead, which re-exports everything you need.
+//! This crate should not be used directly. Use `apollo_errors` instead,
+//! which re-exports everything you need.
 
 mod catalog;
 mod error;
