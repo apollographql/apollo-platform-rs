@@ -67,7 +67,7 @@ mod registry;
 // === Public API ===
 
 // Core trait that all apollo errors implement
-pub use error::Error;
+pub use error::{Error, diagnostic_code, diagnostic_help};
 
 // Extension traits for dynamic error formatting
 pub use ext::{ErrorExt, HeapErrorExt};

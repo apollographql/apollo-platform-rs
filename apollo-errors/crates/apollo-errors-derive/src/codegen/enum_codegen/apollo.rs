@@ -97,29 +97,34 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
 fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code;
         let field_values = generate_extension_field_values(variant);
 
         if field_values.is_empty() {
             quote! {
-                ::std::result::Result::Ok(serde_json::json!({
-                    "error": #code,
-                    "message": #message
-                }))
+                {
+                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    ::std::result::Result::Ok(serde_json::json!({
+                        "error": code,
+                        "message": #message
+                    }))
+                }
             }
         } else {
             quote! {
-                let mut obj = serde_json::json!({
-                    "error": #code,
-                    "message": #message
-                });
-                if let serde_json::Value::Object(ref mut map) = obj {
-                    #(
-                        let (key, value) = #field_values;
-                        map.insert(key.to_string(), value);
-                    )*
+                {
+                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    let mut obj = serde_json::json!({
+                        "error": code,
+                        "message": #message
+                    });
+                    if let serde_json::Value::Object(ref mut map) = obj {
+                        #(
+                            let (key, value) = #field_values;
+                            map.insert(key.to_string(), value);
+                        )*
+                    }
+                    ::std::result::Result::Ok(obj)
                 }
-                ::std::result::Result::Ok(obj)
             }
         }
     });
@@ -172,33 +177,38 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code;
         let extension_fields = generate_extension_field_values(variant);
 
         if extension_fields.is_empty() {
             quote! {
-                ::std::result::Result::Ok(serde_json::json!({
-                    "message": #message,
-                    "extensions": {
-                        "code": #code
-                    }
-                }))
+                {
+                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    ::std::result::Result::Ok(serde_json::json!({
+                        "message": #message,
+                        "extensions": {
+                            "code": code
+                        }
+                    }))
+                }
             }
         } else {
             quote! {
-                let mut extensions = serde_json::json!({
-                    "code": #code
-                });
-                if let serde_json::Value::Object(ref mut map) = extensions {
-                    #(
-                        let (key, value) = #extension_fields;
-                        map.insert(key.to_string(), value);
-                    )*
+                {
+                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    let mut extensions = serde_json::json!({
+                        "code": code
+                    });
+                    if let serde_json::Value::Object(ref mut map) = extensions {
+                        #(
+                            let (key, value) = #extension_fields;
+                            map.insert(key.to_string(), value);
+                        )*
+                    }
+                    ::std::result::Result::Ok(serde_json::json!({
+                        "message": #message,
+                        "extensions": extensions
+                    }))
                 }
-                ::std::result::Result::Ok(serde_json::json!({
-                    "message": #message,
-                    "extensions": extensions
-                }))
             }
         }
     });
@@ -214,10 +224,12 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
 fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code;
 
         quote! {
-            format!("[{}] {}", #code, #message)
+            {
+                let code = ::apollo_errors_core::diagnostic_code(self);
+                format!("[{}] {}", code, #message)
+            }
         }
     });
 
@@ -232,32 +244,25 @@ fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let message = &variant.error_message;
-        let code = &variant.diagnostic_code;
-
-        // Generate help section at runtime
-        let help_section = if let Some(help) = &variant.help_text {
-            quote! {
-                format!("<p class=\"error-help\">{}</p>", #help)
-            }
-        } else {
-            quote! {
-                ::std::string::String::new()
-            }
-        };
 
         // Generate extension fields for HTML
         let extension_fields = generate_extension_field_html(variant);
 
         quote! {
-            let help_html = #help_section;
-            let extensions_html = #extension_fields;
-            format!(
-                "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                #code,
-                #message,
-                help_html,
-                extensions_html
-            )
+            {
+                let code = ::apollo_errors_core::diagnostic_code(self);
+                let help_html = ::apollo_errors_core::diagnostic_help(self)
+                    .map(|h| format!("<p class=\"error-help\">{}</p>", h))
+                    .unwrap_or_default();
+                let extensions_html = #extension_fields;
+                format!(
+                    "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                    code,
+                    #message,
+                    help_html,
+                    extensions_html
+                )
+            }
         }
     });
 

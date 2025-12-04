@@ -12,7 +12,6 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
     let message = &ir.error_message;
-    let code = &ir.diagnostic_code;
     let http_status = ir.http_status.unwrap_or(500);
 
     // Generate extension field values
@@ -23,11 +22,11 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
         .map(generate_field_value)
         .collect();
 
-    let to_json_body = generate_to_json_body(message, code, &extension_fields);
-    let to_graphql_body = generate_to_graphql_body(ir, message, code);
+    let to_json_body = generate_to_json_body(message, &extension_fields);
+    let to_graphql_body = generate_to_graphql_body(ir, message);
     let to_debug_body = generate_to_debug_body(ir);
-    let to_text_body = generate_to_text_body(code, message);
-    let to_html_body = generate_to_html_body(ir, code, message);
+    let to_text_body = generate_to_text_body(message);
+    let to_html_body = generate_to_html_body(ir, message);
 
     quote! {
         #[automatically_derived]
@@ -59,22 +58,20 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     }
 }
 
-fn generate_to_json_body(
-    message: &str,
-    code: &str,
-    extension_fields: &[TokenStream],
-) -> TokenStream {
+fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> TokenStream {
     if extension_fields.is_empty() {
         quote! {
+            let code = ::apollo_errors_core::diagnostic_code(self);
             ::std::result::Result::Ok(serde_json::json!({
-                "error": #code,
+                "error": code,
                 "message": #message
             }))
         }
     } else {
         quote! {
+            let code = ::apollo_errors_core::diagnostic_code(self);
             let mut obj = serde_json::json!({
-                "error": #code,
+                "error": code,
                 "message": #message
             });
             if let serde_json::Value::Object(ref mut map) = obj {
@@ -88,7 +85,7 @@ fn generate_to_json_body(
     }
 }
 
-fn generate_to_graphql_body(ir: &StructDefinition, message: &str, code: &str) -> TokenStream {
+fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream {
     let extension_fields: Vec<_> = ir
         .fields
         .iter()
@@ -98,17 +95,19 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str, code: &str) ->
 
     if extension_fields.is_empty() {
         quote! {
+            let code = ::apollo_errors_core::diagnostic_code(self);
             ::std::result::Result::Ok(serde_json::json!({
                 "message": #message,
                 "extensions": {
-                    "code": #code
+                    "code": code
                 }
             }))
         }
     } else {
         quote! {
+            let code = ::apollo_errors_core::diagnostic_code(self);
             let mut extensions = serde_json::json!({
-                "code": #code
+                "code": code
             });
             if let serde_json::Value::Object(ref mut map) = extensions {
                 #(
@@ -148,19 +147,14 @@ fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
     }
 }
 
-fn generate_to_text_body(code: &str, message: &str) -> TokenStream {
+fn generate_to_text_body(message: &str) -> TokenStream {
     quote! {
-        format!("[{}] {}", #code, #message)
+        let code = ::apollo_errors_core::diagnostic_code(self);
+        format!("[{}] {}", code, #message)
     }
 }
 
-fn generate_to_html_body(ir: &StructDefinition, code: &str, message: &str) -> TokenStream {
-    let help_section = if let Some(help) = &ir.help_text {
-        quote! { format!("<p class=\"error-help\">{}</p>", #help) }
-    } else {
-        quote! { ::std::string::String::new() }
-    };
-
+fn generate_to_html_body(ir: &StructDefinition, message: &str) -> TokenStream {
     let html_field_items: Vec<_> = ir
         .fields
         .iter()
@@ -191,11 +185,14 @@ fn generate_to_html_body(ir: &StructDefinition, code: &str, message: &str) -> To
     };
 
     quote! {
-        let help_html = #help_section;
+        let code = ::apollo_errors_core::diagnostic_code(self);
+        let help_html = ::apollo_errors_core::diagnostic_help(self)
+            .map(|h| format!("<p class=\"error-help\">{}</p>", h))
+            .unwrap_or_default();
         let extensions_html = #extensions_html;
         format!(
             "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-            #code,
+            code,
             #message,
             help_html,
             extensions_html
