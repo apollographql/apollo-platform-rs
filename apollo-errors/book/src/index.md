@@ -53,7 +53,6 @@ Runtime introspection of all errors in an application enables automatic document
 ## Learn More
 
 - **[Macro Usage](./error-types.md)** - Complete reference for using the derive macro
-- **[Macro Implementation](./macro.md)** - How the macro works internally
 - **[Output Formats](./formats.md)** - Output format specifications
 - **[Tower Layer](./tower.md)** - HTTP middleware for content negotiation
 - **[Registration & Introspection](./registration.md)** - Error introspection and catalog generation
