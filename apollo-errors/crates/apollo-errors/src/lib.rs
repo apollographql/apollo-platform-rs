@@ -7,8 +7,9 @@
 //!
 //! ```rust
 //! use apollo_errors::Error;
+//! use miette::Diagnostic;
 //!
-//! #[derive(Debug, Error)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum AuthError {
 //!     #[error("Invalid credentials for user {username}")]
 //!     #[diagnostic(code(MY_APP_AUTH_INVALID_CREDENTIALS))]
@@ -61,9 +62,9 @@
 //!
 //! ## Variant-level Attributes
 //!
-//! - `#[diagnostic(code(component::error_name))]` - Error code (required)
-//! - `#[diagnostic(help("..."))]` - Help text
-//! - `#[diagnostic(url("..."))]` - Documentation URL
+//! - `#[diagnostic(code(ERROR_CODE))]` - Error code (processed by miette)
+//! - `#[diagnostic(help("..."))]` - Help text (processed by miette)
+//! - `#[diagnostic(url("..."))]` - Documentation URL (processed by miette)
 //! - `#[http_status(400)]` - HTTP status code (default: 500)
 //!
 //! ## Field-level Attributes
@@ -74,19 +75,21 @@
 //!
 //! # Important: Required Derives
 //!
-//! You must derive `Debug` alongside `apollo_errors::Error`:
+//! You must derive both `Debug` and `miette::Diagnostic` alongside `apollo_errors::Error`:
 //!
 //! ```rust,ignore
-//! #[derive(Debug, Error)]  // Debug is required
+//! #[derive(Debug, Error, Diagnostic)]  // All three are required
 //! pub enum MyError { ... }
 //! ```
 //!
-//! The `apollo_errors::Error` derive macro automatically generates:
+//! The `apollo_errors::Error` derive macro generates:
 //! - `impl std::fmt::Display` - Error message with field interpolation
 //! - `impl std::error::Error` - Standard error trait with source chaining
-//! - `impl miette::Diagnostic` - Diagnostic codes, help text, labels, and source code spans
 //! - `impl apollo_errors::Error` - Multi-format rendering (JSON, GraphQL, HTML, text)
 //! - Registry entries for dynamic dispatch
+//!
+//! The `miette::Diagnostic` derive (separate) provides error codes and help text.
+//! The `#[diagnostic(...)]` attributes are processed by miette's derive macro.
 //!
 //! The `#[error("message")]` attribute supports field interpolation using `{field_name}` syntax.
 //!
@@ -96,20 +99,21 @@
 //!
 //! ```rust
 //! use apollo_errors::Error;
+//! use miette::Diagnostic;
 //!
-//! #[derive(Debug, Error)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum InnerError {
 //!     #[error("inner error")]
-//!     #[diagnostic(code(app::inner_error))]
+//!     #[diagnostic(code(APP_INNER_ERROR))]
 //!     Inner,
 //! }
 //!
-//! #[derive(Debug, Error)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum DatabaseError {
 //!     #[error("Failed to connect to database")]
-//!     #[diagnostic(code(db::connection_failed))]
+//!     #[diagnostic(code(DB_CONNECTION_FAILED))]
 //!     ConnectionFailed {
-//!         #[source]  // Implements both std::error::Error::source() and miette::Diagnostic::diagnostic_source()
+//!         #[source]
 //!         cause: InnerError,
 //!     },
 //! }
@@ -124,11 +128,12 @@
 //!
 //! ```rust
 //! use apollo_errors::{Error, ErrorExt, HeapErrorExt};
+//! use miette::Diagnostic;
 //!
-//! #[derive(Debug, Error)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum TestError {
 //!     #[error("test error")]
-//!     #[diagnostic(code(test::error))]
+//!     #[diagnostic(code(TEST_ERROR))]
 //!     Test,
 //! }
 //!

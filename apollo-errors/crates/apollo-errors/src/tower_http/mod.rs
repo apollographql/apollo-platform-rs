@@ -94,12 +94,12 @@
 //! Complete example showing error handling with custom error types:
 //!
 //! ```rust
-//! use apollo_errors::{Error, tower_http::ErrorLayer};
+//! use apollo_errors::{Error, miette::Diagnostic, tower_http::ErrorLayer};
 //! use tower::ServiceBuilder;
 //! use http::{Request, Response, StatusCode};
 //! # use tower::service_fn;
 //!
-//! #[derive(Debug, Error)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum ApiError {
 //!     #[error("Resource not found: {resource}")]
 //!     #[diagnostic(code(API_NOT_FOUND))]

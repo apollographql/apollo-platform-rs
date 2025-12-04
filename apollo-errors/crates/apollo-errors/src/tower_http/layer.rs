@@ -48,15 +48,15 @@ use tower::Layer;
 /// ## With Custom Error Types
 ///
 /// ```rust
-/// use apollo_errors::{Error, tower_http::ErrorLayer};
+/// use apollo_errors::{Error, miette::Diagnostic, tower_http::ErrorLayer};
 /// use tower::ServiceBuilder;
 /// # use tower::service_fn;
 /// # use http::{Request, Response};
 ///
-/// #[derive(Debug, Error)]
+/// #[derive(Debug, Error, Diagnostic)]
 /// pub enum MyError {
 ///     #[error("Something went wrong")]
-///     #[diagnostic(code(my_error))]
+///     #[diagnostic(code(MY_ERROR))]
 ///     BadThing,
 /// }
 ///

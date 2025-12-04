@@ -49,7 +49,6 @@ Uses `syn` to parse the Rust AST and extract:
 **Source fields:**
 - Fields marked with `#[source]`
 - Excluded from extension output but available in error chain
-- Also supports `#[related]`, `#[source_code]`, `#[label]` for miette integration
 
 ## Stage 2: Intermediate Representation
 
@@ -64,10 +63,9 @@ Parsed data is transformed into a validated intermediate representation:
 **FieldDefinition:**
 - Resolved field names (snake_case -> camelCase conversion)
 - Type information for serialization
-- Field roles (extension, source, label, etc.)
+- Field roles (extension, source)
 
 **Validation:**
-- Error codes follow `{product}::{component}::{error}` format
 - Field names are valid identifiers
 - All variants have diagnostic codes
 
@@ -83,10 +81,8 @@ impl std::fmt::Display for MyError { /* ... */ }
 // Standard error trait with source chaining
 impl std::error::Error for MyError { /* ... */ }
 
-// Miette diagnostic trait
-impl miette::Diagnostic for MyError { /* ... */ }
-
 // Apollo error trait with format rendering
+// Uses miette::Diagnostic::code() at runtime to get error codes
 impl apollo_errors::Error for MyError {
     fn to_json(&self) -> Result<serde_json::Value, serde_json::Error> { /* ... */ }
     fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error> { /* ... */ }
@@ -96,6 +92,8 @@ impl apollo_errors::Error for MyError {
     fn http_status(&self) -> u16 { /* ... */ }
 }
 ```
+
+**Note:** Users must derive `miette::Diagnostic` separately to provide the diagnostic code and help text. The `apollo_errors::Error` implementation calls `miette::Diagnostic::code(self)` at runtime to get the error code.
 
 **Registry registration via linkme:**
 ```rust
@@ -147,7 +145,7 @@ This design allows any error to be formatted without explicit trait bounds, whet
 Errors are automatically registered at compile time using linkme's distributed slice pattern. Each error type adds itself to a global `ERROR_REGISTRY` without requiring manual registration calls. The registry stores function pointers for each format renderer, enabling dynamic dispatch based on TypeId matching.
 
 **miette for diagnostics:**
-The macro generates `impl miette::Diagnostic` for all error types. The `#[diagnostic(code(...))]`, `#[diagnostic(help(...))]`, `#[label]`, and `#[source_code]` attributes are processed to provide rich diagnostic information compatible with miette's error reporting.
+Users derive `miette::Diagnostic` separately from `apollo_errors::Error`. The `#[diagnostic(code(...))]` and `#[diagnostic(help(...))]` attributes are processed by miette's derive macro. The `apollo_errors::Error` implementation calls `miette::Diagnostic::code(self)` and `miette::Diagnostic::help(self)` at runtime to get the error code and help text for rendering.
 
 ## Related Documentation
 
