@@ -34,11 +34,11 @@ pub mod preflight {
 }
 
 /// Configuration
-pub mod config {
-    // TODO: Implement CORS configuration
-}
+mod config;
 
 /// Error types
 pub mod error {
     // TODO: Implement CORS error types
 }
+
+pub use config::CorsConfig;

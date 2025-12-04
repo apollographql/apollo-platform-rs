@@ -6,10 +6,17 @@ license.workspace = true
 description = "Cross-Origin Resource Sharing (CORS) for Apollo platform"
 
 [dependencies]
+apollo-configuration = { path = "../../../apollo-configuration/crates/apollo-configuration" }
+apollo-errors = { path = "../../../apollo-errors/crates/apollo-errors" }
+apollo-errors-core = { path = "../../../apollo-errors/crates/apollo-errors-core" }
 http = { workspace = true }
 http-body = { workspace = true }
 tower = { workspace = true }
 serde = { workspace = true }
+regex = "1.12.2"
+humantime-serde = "1.1.1"
+serde_regex = "1.1.0"
+bon = "3.8.1"
 
 [dev-dependencies]
 tokio = { workspace = true }
