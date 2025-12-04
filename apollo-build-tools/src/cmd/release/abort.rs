@@ -103,10 +103,8 @@ impl AbortCmd {
                 print!("  {} ({})... ", branch.cyan(), description);
 
                 // Delete local branch if it exists
-                if local_exists {
-                    if let Err(e) = git::delete_branch(workspace_root, branch) {
-                        println!("{}", format!("local delete failed: {}", e).red());
-                    }
+                if local_exists && let Err(e) = git::delete_branch(workspace_root, branch) {
+                    println!("{}", format!("local delete failed: {}", e).red());
                 }
 
                 // Delete remote branch if it exists

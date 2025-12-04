@@ -69,10 +69,10 @@ impl ReleaseBranchInfo {
         .map_err(|e| miette::miette!("Invalid regex: {}", e))?;
 
         for tag in tags {
-            if let Some(caps) = rc_re.captures(&tag) {
-                if let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) {
-                    max_rc = max_rc.max(num);
-                }
+            if let Some(caps) = rc_re.captures(&tag)
+                && let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
+            {
+                max_rc = max_rc.max(num);
             }
         }
 

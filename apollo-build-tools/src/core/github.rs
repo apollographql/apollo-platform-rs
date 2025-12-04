@@ -33,12 +33,12 @@ pub(crate) fn get_actions_url(workspace_root: &Path) -> String {
         .current_dir(workspace_root)
         .output();
 
-    if let Ok(output) = output {
-        if output.status.success() {
-            let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !url.is_empty() {
-                return format!("{}/actions", url);
-            }
+    if let Ok(output) = output
+        && output.status.success()
+    {
+        let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !url.is_empty() {
+            return format!("{}/actions", url);
         }
     }
 

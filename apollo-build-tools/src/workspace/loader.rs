@@ -93,12 +93,11 @@ impl WorkspaceLoader {
     /// Get the repository URL from workspace metadata
     fn get_repository_url(&self, metadata: &Metadata) -> Result<String> {
         // Try to get from workspace metadata first
-        if let Some(workspace_meta) = metadata.workspace_metadata.get("release") {
-            if let Some(repo) = workspace_meta.get("repository") {
-                if let Some(repo_str) = repo.as_str() {
-                    return Ok(repo_str.to_string());
-                }
-            }
+        if let Some(workspace_meta) = metadata.workspace_metadata.get("release")
+            && let Some(repo) = workspace_meta.get("repository")
+            && let Some(repo_str) = repo.as_str()
+        {
+            return Ok(repo_str.to_string());
         }
 
         // Fall back to reading from root Cargo.toml
@@ -107,16 +106,13 @@ impl WorkspaceLoader {
         let doc: toml::Value = toml::from_str(&content).into_diagnostic()?;
 
         // Try workspace.metadata.release.repository
-        if let Some(workspace) = doc.get("workspace") {
-            if let Some(meta) = workspace.get("metadata") {
-                if let Some(release) = meta.get("release") {
-                    if let Some(repo) = release.get("repository") {
-                        if let Some(repo_str) = repo.as_str() {
-                            return Ok(repo_str.to_string());
-                        }
-                    }
-                }
-            }
+        if let Some(workspace) = doc.get("workspace")
+            && let Some(meta) = workspace.get("metadata")
+            && let Some(release) = meta.get("release")
+            && let Some(repo) = release.get("repository")
+            && let Some(repo_str) = repo.as_str()
+        {
+            return Ok(repo_str.to_string());
         }
 
         // Default for this workspace
@@ -172,21 +168,20 @@ impl WorkspaceLoader {
 
         // Check source for git+tag pattern
         // Source format: "git+https://github.com/org/repo?tag=crate@1.0.0#commit"
-        if let Some(ref source) = dep.source {
-            if source.starts_with("git+") {
-                if let Some(tag_start) = source.find("?tag=") {
-                    let after_tag = &source[tag_start + 5..];
-                    // Tag ends at # (commit hash) or end of string
-                    let tag = if let Some(hash_pos) = after_tag.find('#') {
-                        &after_tag[..hash_pos]
-                    } else {
-                        after_tag
-                    };
-                    return DependencyState::Pinned {
-                        tag: tag.to_string(),
-                    };
-                }
-            }
+        if let Some(ref source) = dep.source
+            && source.starts_with("git+")
+            && let Some(tag_start) = source.find("?tag=")
+        {
+            let after_tag = &source[tag_start + 5..];
+            // Tag ends at # (commit hash) or end of string
+            let tag = if let Some(hash_pos) = after_tag.find('#') {
+                &after_tag[..hash_pos]
+            } else {
+                after_tag
+            };
+            return DependencyState::Pinned {
+                tag: tag.to_string(),
+            };
         }
 
         // Default to unpinned
@@ -240,16 +235,16 @@ impl Workspace {
 mod tests {
     /// Test helper to parse git source and extract tag
     fn parse_git_tag(source: &str) -> Option<String> {
-        if source.starts_with("git+") {
-            if let Some(tag_start) = source.find("?tag=") {
-                let after_tag = &source[tag_start + 5..];
-                let tag = if let Some(hash_pos) = after_tag.find('#') {
-                    &after_tag[..hash_pos]
-                } else {
-                    after_tag
-                };
-                return Some(tag.to_string());
-            }
+        if source.starts_with("git+")
+            && let Some(tag_start) = source.find("?tag=")
+        {
+            let after_tag = &source[tag_start + 5..];
+            let tag = if let Some(hash_pos) = after_tag.find('#') {
+                &after_tag[..hash_pos]
+            } else {
+                after_tag
+            };
+            return Some(tag.to_string());
         }
         None
     }

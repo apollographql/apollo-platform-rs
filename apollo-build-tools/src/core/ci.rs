@@ -28,14 +28,13 @@ pub fn warning(message: &str) {
 
 /// Write to the GitHub Actions job summary
 pub fn write_summary(markdown: &str) {
-    if let Ok(summary_path) = env::var("GITHUB_STEP_SUMMARY") {
-        if let Ok(mut file) = OpenOptions::new()
+    if let Ok(summary_path) = env::var("GITHUB_STEP_SUMMARY")
+        && let Ok(mut file) = OpenOptions::new()
             .append(true)
             .create(true)
             .open(summary_path)
-        {
-            let _ = writeln!(file, "{}", markdown);
-        }
+    {
+        let _ = writeln!(file, "{}", markdown);
     }
 }
 

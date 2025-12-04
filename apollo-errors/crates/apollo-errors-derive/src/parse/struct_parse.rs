@@ -49,7 +49,7 @@ pub(crate) fn parse_struct(
             return Err(syn::Error::new_spanned(
                 name,
                 "tuple structs are not supported, use named fields instead",
-            ))
+            ));
         }
         Fields::Unit => Vec::new(),
     };

@@ -246,11 +246,10 @@ impl ChangelogCollector {
         if let Some(line) = message
             .lines()
             .find(|l| l.contains("cherry picked from commit"))
+            && let Some(captures) = self.cherry_pick_regex.captures(line)
         {
-            if let Some(captures) = self.cherry_pick_regex.captures(line) {
-                let original_hash = captures.get(1).map(|m| m.as_str().to_string());
-                return Ok((true, original_hash));
-            }
+            let original_hash = captures.get(1).map(|m| m.as_str().to_string());
+            return Ok((true, original_hash));
         }
 
         Ok((false, None))
@@ -403,10 +402,10 @@ impl ChangelogCollector {
         }
 
         // Try to look up GitHub username by email via API
-        if !email.is_empty() {
-            if let Ok(username) = self.lookup_github_username(&email) {
-                return Ok(vec![format!("@{}", username)]);
-            }
+        if !email.is_empty()
+            && let Ok(username) = self.lookup_github_username(&email)
+        {
+            return Ok(vec![format!("@{}", username)]);
         }
 
         // Fall back to git author name (without @ prefix since it's not a GitHub username)
@@ -626,13 +625,13 @@ impl ChangelogRollup {
                 ));
             }
 
-            if pr.is_cherry_pick {
-                if let Some(original) = pr.cherry_picked_from {
-                    output.push_str(&format!(
-                        "\n*Cherry-picked from [#{}]({}/pull/{})*\n",
-                        original, github_url, original
-                    ));
-                }
+            if pr.is_cherry_pick
+                && let Some(original) = pr.cherry_picked_from
+            {
+                output.push_str(&format!(
+                    "\n*Cherry-picked from [#{}]({}/pull/{})*\n",
+                    original, github_url, original
+                ));
             }
         } else {
             // No PR info - just heading
@@ -857,15 +856,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         });
 
         for section_title in section_order {
-            if let Some(entries) = parsed.sections.get(section_title) {
-                if !entries.is_empty() {
-                    result.push_str(&format!("### {}\n\n", section_title));
-                    for entry in entries {
-                        result.push_str(entry);
-                        result.push('\n');
-                    }
+            if let Some(entries) = parsed.sections.get(section_title)
+                && !entries.is_empty()
+            {
+                result.push_str(&format!("### {}\n\n", section_title));
+                for entry in entries {
+                    result.push_str(entry);
                     result.push('\n');
                 }
+                result.push('\n');
             }
         }
 
