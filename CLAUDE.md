@@ -32,7 +32,9 @@ Always follow these practices. When in doubt, ask rather than assume.
   and design before implementing. Present the plan for approval before writing code.
 - For straightforward multi-step tasks, use **TodoWrite** to track progress and ensure no steps are missed.
 - When planning, focus on WHAT needs to be done, not time estimates. Break work into logical commits.
-- Always split up changes into small, self-contained commits. Each commit must build and test successfully.
+- Always split up changes into small, self-contained commits. These don't always need to have full test and doc updates, 
+  instead focus on communicating intent.
 - If a plan exceeds ~5 commits, suggest splitting into multiple PRs.
 - Update todo status in real-time: mark tasks in_progress when starting, completed immediately when done.
 - If blocked or uncertain during implementation, ask questions rather than deviating from the plan.
+- Documentation updates should always be separate commits.
