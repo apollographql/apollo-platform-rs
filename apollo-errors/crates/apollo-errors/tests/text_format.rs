@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use common::{ErrorWithFields, PrefixedError, SimpleError};
+use common::{ApolloError, ErrorWithFields, SimpleError};
 use insta::assert_snapshot;
 
 #[test]
@@ -31,15 +31,15 @@ fn test_error_with_fields_text() {
 }
 
 #[test]
-fn test_prefixed_error_text() {
-    let error = PrefixedError::ValidationFailed;
+fn test_apollo_error_text() {
+    let error = ApolloError::ValidationFailed;
     let text = error.to_text();
     assert_snapshot!(text, @"[APOLLO_GRAPH_VALIDATION_FAILED] Graph validation failed");
 }
 
 #[test]
-fn test_prefixed_schema_error_text() {
-    let error = PrefixedError::SchemaError;
+fn test_apollo_schema_error_text() {
+    let error = ApolloError::SchemaError;
     let text = error.to_text();
     assert_snapshot!(text, @"[APOLLO_SCHEMA_ERROR] Schema error");
 }

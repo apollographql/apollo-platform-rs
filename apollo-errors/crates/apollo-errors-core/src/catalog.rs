@@ -14,10 +14,6 @@ pub struct CatalogErrorEntry {
     /// The Rust type name
     pub type_name: &'static str,
 
-    /// Optional code prefix
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub code_prefix: Option<&'static str>,
-
     /// All variants (with transparent variants expanded)
     pub variants: Vec<CatalogVariantEntry>,
 }
@@ -126,7 +122,6 @@ pub fn error_catalog() -> Vec<CatalogErrorEntry> {
             let metadata = entry.metadata;
             CatalogErrorEntry {
                 type_name: metadata.type_name,
-                code_prefix: metadata.code_prefix,
                 variants: expand_variants(metadata.variants),
             }
         })

@@ -100,10 +100,9 @@
 //! # use tower::service_fn;
 //!
 //! #[derive(Debug, Error)]
-//! #[error_props(code_prefix = "API")]
 //! pub enum ApiError {
 //!     #[error("Resource not found: {resource}")]
-//!     #[diagnostic(code(not_found))]
+//!     #[diagnostic(code(API_NOT_FOUND))]
 //!     #[http_status(404)]
 //!     NotFound {
 //!         #[extension]
@@ -111,7 +110,7 @@
 //!     },
 //!
 //!     #[error("Invalid request: {reason}")]
-//!     #[diagnostic(code(bad_request))]
+//!     #[diagnostic(code(API_BAD_REQUEST))]
 //!     #[http_status(400)]
 //!     BadRequest {
 //!         #[extension]

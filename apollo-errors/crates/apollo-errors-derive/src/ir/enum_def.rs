@@ -13,9 +13,6 @@ pub(crate) struct EnumDefinition {
     /// Generic parameters of the enum
     pub(crate) generics: Generics,
 
-    /// Optional code prefix for all error codes (from `#[error_props(code_prefix = "...")]`)
-    pub(crate) code_prefix: Option<String>,
-
     /// The error variants
     pub(crate) variants: Vec<VariantDefinition>,
 }

@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithStatus, PrefixedError};
+use common::{ApolloError, ErrorWithFields, ErrorWithStatus};
 use http::{Request, Response, StatusCode, header};
 use http_body::{Body, Frame};
 use tower::{BoxError, Layer, Service, ServiceExt};
@@ -65,13 +65,13 @@ impl Service<Request<()>> for RealErrorService {
 
 // Service that returns prefixed errors
 #[derive(Clone)]
-struct PrefixedErrorService {
-    error: PrefixedError,
+struct ApolloErrorService {
+    error: ApolloError,
 }
 
-impl Service<Request<()>> for PrefixedErrorService {
+impl Service<Request<()>> for ApolloErrorService {
     type Response = Response<TestBody>;
-    type Error = PrefixedError;
+    type Error = ApolloError;
     type Future = Ready<Result<Self::Response, Self::Error>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
@@ -238,8 +238,8 @@ async fn test_error_with_503_status() {
 #[tokio::test]
 async fn test_prefixed_error() {
     let layer = ErrorLayer::new();
-    let service = PrefixedErrorService {
-        error: PrefixedError::ValidationFailed,
+    let service = ApolloErrorService {
+        error: ApolloError::ValidationFailed,
     };
     let mut service = layer.layer(service);
 

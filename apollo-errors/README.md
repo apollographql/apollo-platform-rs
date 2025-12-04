@@ -30,10 +30,9 @@ Define structured errors with automatic rendering:
 use apollo_errors::Error;
 
 #[derive(Debug, Error)]
-#[error_props(code_prefix = "MY_APP")]
 pub enum AuthError {
     #[error("Invalid credentials for user {username}")]
-    #[diagnostic(code(auth::invalid_credentials))]
+    #[diagnostic(code(MY_APP_AUTH_INVALID_CREDENTIALS))]
     #[diagnostic(help("Check your username and password"))]
     InvalidCredentials {
         #[extension]
@@ -41,7 +40,7 @@ pub enum AuthError {
     },
 
     #[error("Session expired at {expired_at}")]
-    #[diagnostic(code(auth::session_expired))]
+    #[diagnostic(code(MY_APP_AUTH_SESSION_EXPIRED))]
     #[http_status(401)]
     SessionExpired {
         #[extension]

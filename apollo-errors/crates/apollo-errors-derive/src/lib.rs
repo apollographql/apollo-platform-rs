@@ -30,10 +30,9 @@
 //! use miette::Diagnostic;
 //!
 //! #[derive(Error, Diagnostic)]
-//! #[error_props(code_prefix = "MY_APP")]
 //! enum MyError {
 //!     #[error("Invalid configuration")]
-//!     #[code(config::invalid)]
+//!     #[diagnostic(code(MY_APP_CONFIG_INVALID))]
 //!     InvalidConfig {
 //!         #[extension]
 //!         api_key: String,
@@ -58,9 +57,6 @@ mod parse;
 ///
 /// # Attributes
 ///
-/// ## Enum-level attributes:
-/// - `#[error_props(code_prefix = "PREFIX")]` - Prefix for all error codes
-///
 /// ## Variant-level attributes:
 /// - `#[error("message")]` - Error message for Display. Supports `{field_name}` interpolation.
 /// - `#[diagnostic(code(path::to::code))]` - Diagnostic code (e.g., `config::invalid_port`)
@@ -79,7 +75,6 @@ mod parse;
 #[proc_macro_derive(
     Error,
     attributes(
-        error_props,
         error,
         diagnostic,
         extension,

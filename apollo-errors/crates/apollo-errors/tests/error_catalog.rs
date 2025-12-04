@@ -168,17 +168,16 @@ fn test_error_with_help_catalog() {
 }
 
 #[test]
-fn test_prefixed_error_catalog() {
+fn test_apollo_error_catalog() {
     let entries = error_metadata();
     let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
     let catalog = serde_json::to_value(&metadata).unwrap();
     let errors = catalog.as_array().unwrap();
-    let prefixed_error = find_error_by_name(errors, "PrefixedError").unwrap();
+    let apollo_error = find_error_by_name(errors, "ApolloError").unwrap();
 
-    assert_json_snapshot!(prefixed_error, @r#"
+    assert_json_snapshot!(apollo_error, @r#"
     {
-      "codePrefix": "APOLLO",
-      "typeName": "PrefixedError",
+      "typeName": "ApolloError",
       "variants": [
         {
           "code": "APOLLO_GRAPH_VALIDATION_FAILED",

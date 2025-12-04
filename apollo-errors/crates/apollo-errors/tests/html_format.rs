@@ -3,7 +3,7 @@
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use common::{ErrorWithFields, ErrorWithHelp, PrefixedError, SimpleError};
+use common::{ApolloError, ErrorWithFields, ErrorWithHelp, SimpleError};
 use insta::assert_snapshot;
 
 #[test]
@@ -71,8 +71,8 @@ fn test_error_with_multiple_extension_fields_html() {
 }
 
 #[test]
-fn test_prefixed_error_with_extensions_html() {
-    let error = PrefixedError::ValidationFailed;
+fn test_apollo_error_html() {
+    let error = ApolloError::ValidationFailed;
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">

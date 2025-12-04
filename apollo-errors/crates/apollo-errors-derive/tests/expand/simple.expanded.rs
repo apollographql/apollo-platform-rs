@@ -158,7 +158,6 @@ static _APOLLO_ERROR_SIMPLEERROR_VARIANTS: &[::apollo_errors_core::VariantMetada
 ];
 static _APOLLO_ERROR_SIMPLEERROR_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "SimpleError",
-    code_prefix: None,
     variants: _APOLLO_ERROR_SIMPLEERROR_VARIANTS,
 };
 fn _apollo_error_simpleerror_render_json(

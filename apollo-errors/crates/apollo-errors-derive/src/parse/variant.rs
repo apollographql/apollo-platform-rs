@@ -9,23 +9,17 @@ use super::field::parse_field;
 use super::http_status::parse_http_status;
 
 /// Parse a single variant
-pub(crate) fn parse_variant(
-    variant: syn::Variant,
-    code_prefix: Option<&str>,
-) -> Result<VariantDefinition> {
+pub(crate) fn parse_variant(variant: syn::Variant) -> Result<VariantDefinition> {
     // Check for #[error(transparent)]
     if is_transparent(&variant.attrs)? {
         return parse_transparent_variant(variant);
     }
 
-    parse_regular_variant(variant, code_prefix)
+    parse_regular_variant(variant)
 }
 
 /// Parse a regular (non-transparent) variant
-fn parse_regular_variant(
-    variant: syn::Variant,
-    code_prefix: Option<&str>,
-) -> Result<VariantDefinition> {
+fn parse_regular_variant(variant: syn::Variant) -> Result<VariantDefinition> {
     // Parse #[error("...")] attribute
     let error_message = parse_error_message(&variant.attrs)?.ok_or_else(|| {
         syn::Error::new_spanned(
@@ -35,7 +29,7 @@ fn parse_regular_variant(
     })?;
 
     // Parse #[diagnostic(...)] attributes
-    let diagnostic_attrs = parse_diagnostic_attrs(&variant.attrs, code_prefix)?;
+    let diagnostic_attrs = parse_diagnostic_attrs(&variant.attrs)?;
 
     let diagnostic_code = diagnostic_attrs.code.ok_or_else(|| {
         syn::Error::new_spanned(

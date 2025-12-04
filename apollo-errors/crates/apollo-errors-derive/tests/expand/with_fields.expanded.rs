@@ -259,7 +259,6 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors_core::VariantMe
 ];
 static _APOLLO_ERROR_ERRORWITHFIELDS_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
     type_name: "ErrorWithFields",
-    code_prefix: None,
     variants: _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS,
 };
 fn _apollo_error_errorwithfields_render_json(
