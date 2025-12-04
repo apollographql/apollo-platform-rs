@@ -17,7 +17,7 @@ use miette::Diagnostic;
 #[derive(Debug, Error, Diagnostic)]
 pub enum AuthError {
     #[error("Authentication failed for user {username}")]
-    #[diagnostic(code(AUTH_FAILED))]
+    #[diagnostic(code(auth::failed))]
     #[http_status(401)]
     Failed {
         #[extension]
@@ -31,8 +31,8 @@ let error = AuthError::Failed {
 };
 
 // Renders in any format
-let json = error.to_json()?;        // {"error": "AUTH_FAILED", "username": "alice"}
-let graphql = error.to_graphql()?;  // {"message": "...", "extensions": {"code": "AUTH_FAILED", ...}}
+let json = error.to_json()?;        // {"error": "auth::failed", "username": "alice"}
+let graphql = error.to_graphql()?;  // {"message": "...", "extensions": {"code": "auth::failed", ...}}
 let html = error.to_html();         // <div class="error">...</div>
 let status = error.http_status();   // 401
 ```

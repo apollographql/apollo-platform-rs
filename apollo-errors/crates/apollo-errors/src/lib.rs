@@ -37,7 +37,7 @@
 //! #[derive(Debug, Error, Diagnostic)]
 //! pub enum MyError {
 //!     #[error("Something went wrong")]
-//!     #[diagnostic(code(my_app::something_wrong))]
+//!     #[diagnostic(code(service::something_wrong))]
 //!     SomethingWrong,
 //! }
 //! ```
@@ -55,10 +55,12 @@
 //!
 //! ## Error Code
 //!
-//! Use `#[diagnostic(code(...))]` to define a unique error code:
+//! Use `#[diagnostic(code(...))]` to define a unique error code. Codes must have
+//! at least two `::` separated segments, all lowercase:
 //!
 //! ```rust,ignore
 //! #[diagnostic(code(db::connection_failed))]
+//! #[diagnostic(code(auth::invalid_token))]
 //! ```
 //!
 //! ## Extension Fields

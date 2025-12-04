@@ -38,7 +38,7 @@ let graphql_response = error.to_graphql();
 {
   "message": "Query validation failed: Unknown field 'user' on type 'Query'",
   "extensions": {
-    "code": "APOLLO_ROUTER_QUERY_VALIDATION_UNKNOWN_FIELD",
+    "code": "query::validation::unknown_field",
     "field": "user",
     "typeName": "Query",
     "line": 3,
@@ -67,7 +67,7 @@ let json_response = error.to_json();
 
 ```json
 {
-  "error": "APOLLO_ROUTER_QUERY_VALIDATION_UNKNOWN_FIELD",
+  "error": "query::validation::unknown_field",
   "message": "Query validation failed: Unknown field 'user' on type 'Query'",
   "field": "user",
   "typeName": "Query",
@@ -97,12 +97,12 @@ let text_response = error.to_text();
 ### Generated Format
 
 ```
-[APOLLO_ROUTER_QUERY_VALIDATION_UNKNOWN_FIELD] Query validation failed: Unknown field 'user' on type 'Query'
+[query::validation::unknown_field] Query validation failed: Unknown field 'user' on type 'Query'
 ```
 
 ### Structure
 
-Simple format: `[ERROR_CODE] message`
+Simple format: `[error::code] message`
 
 - Error code in brackets
 - Error message from `#[error("...")]`
@@ -118,7 +118,7 @@ let html_response = error.to_html();
 
 ```html
 <div class="error">
-<h3 class="error-code">APOLLO_ROUTER_QUERY_VALIDATION_UNKNOWN_FIELD</h3>
+<h3 class="error-code">query::validation::unknown_field</h3>
 <p class="error-message">Query validation failed: Unknown field 'user' on type 'Query'</p>
 <p class="error-help">Check the schema for available fields</p>
 <dl class="error-extensions">
