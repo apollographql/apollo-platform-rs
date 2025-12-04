@@ -134,5 +134,4 @@ This makes error handling predictable in Tower middleware stacks.
 ## Related Documentation
 
 - **[Output Formats](./formats.md)** - Error output format specifications
-- **[Macro Implementation](./macro.md)** - How HeapErrorExt works
 - **[Introduction](./index.md)** - Main library documentation

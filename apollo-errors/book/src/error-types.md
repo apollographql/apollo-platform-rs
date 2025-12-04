@@ -287,6 +287,5 @@ pub enum WrapperError {
 
 ## Related Documentation
 
-- **[Macro Implementation](./macro.md)** - How the macro works internally
 - **[Output Formats](./formats.md)** - Output format specifications
 - **[Introduction](./index.md)** - Main library documentation
