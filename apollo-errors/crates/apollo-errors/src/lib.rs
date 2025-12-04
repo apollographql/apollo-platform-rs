@@ -8,7 +8,7 @@
 //! ```rust
 //! use apollo_errors::Error;
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! #[error_props(code_prefix = "MY_APP")]
 //! pub enum AuthError {
 //!     #[error("Invalid credentials for user {username}")]
@@ -79,6 +79,13 @@
 //!
 //! # Important: Required Derives
 //!
+//! You must derive `Debug` alongside `apollo_errors::Error`:
+//!
+//! ```rust,ignore
+//! #[derive(Debug, Error)]  // Debug is required
+//! pub enum MyError { ... }
+//! ```
+//!
 //! The `apollo_errors::Error` derive macro automatically generates:
 //! - `impl std::fmt::Display` - Error message with field interpolation
 //! - `impl std::error::Error` - Standard error trait with source chaining
@@ -95,14 +102,14 @@
 //! ```rust
 //! use apollo_errors::Error;
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! pub enum InnerError {
 //!     #[error("inner error")]
 //!     #[diagnostic(code(app::inner_error))]
 //!     Inner,
 //! }
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! pub enum DatabaseError {
 //!     #[error("Failed to connect to database")]
 //!     #[diagnostic(code(db::connection_failed))]
@@ -123,7 +130,7 @@
 //! ```rust
 //! use apollo_errors::{Error, ErrorExt, HeapErrorExt};
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! pub enum TestError {
 //!     #[error("test error")]
 //!     #[diagnostic(code(test::error))]

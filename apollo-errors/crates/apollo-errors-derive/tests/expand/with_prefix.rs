@@ -1,6 +1,6 @@
 use apollo_errors::Error;
 
-#[derive(Error)]
+#[derive(Debug, Error)]
 #[error_props(code_prefix = "MY_APP")]
 enum ErrorWithPrefix {
     #[error("Something went wrong")]

@@ -5,11 +5,10 @@ enum SimpleError {
     Simple,
 }
 #[automatically_derived]
-impl ::std::fmt::Debug for SimpleError {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match self {
-            Self::Simple => f.debug_tuple("Simple").finish(),
-        }
+impl ::core::fmt::Debug for SimpleError {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(f, "Simple")
     }
 }
 #[automatically_derived]

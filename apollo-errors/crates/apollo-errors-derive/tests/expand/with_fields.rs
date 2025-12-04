@@ -1,6 +1,6 @@
 use apollo_errors::Error;
 
-#[derive(Error)]
+#[derive(Debug, Error)]
 enum ErrorWithFields {
     #[error("Invalid port")]
     #[diagnostic(code(config::invalid_port))]

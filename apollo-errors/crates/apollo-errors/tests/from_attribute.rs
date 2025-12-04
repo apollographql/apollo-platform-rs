@@ -7,7 +7,7 @@ use apollo_errors::Error;
 // ============================================================================
 
 /// A simple source error type
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[error("IO error: {message}")]
 #[diagnostic(code(source::io))]
 pub struct IoError {
@@ -16,7 +16,7 @@ pub struct IoError {
 }
 
 /// Another source error type for testing multiple From impls
-#[derive(Error, Clone)]
+#[derive(Debug, Error, Clone)]
 #[error("Parse error: {details}")]
 #[diagnostic(code(source::parse))]
 pub struct ParseError {
@@ -28,7 +28,7 @@ pub struct ParseError {
 // Enum error with #[from] variants
 // ============================================================================
 
-#[derive(Error)]
+#[derive(Debug, Error)]
 #[allow(dead_code)]
 pub enum ErrorWithFrom {
     #[error("IO operation failed")]
@@ -165,7 +165,7 @@ fn test_from_variant_json() {
 // ============================================================================
 
 /// Struct error that wraps an IoError via #[from]
-#[derive(Error)]
+#[derive(Debug, Error)]
 #[error("Wrapped IO error")]
 #[diagnostic(code(wrapper::io))]
 pub struct WrappedIoError {
