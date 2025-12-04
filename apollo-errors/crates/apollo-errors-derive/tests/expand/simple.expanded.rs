@@ -100,7 +100,7 @@ static _APOLLO_ERROR_SIMPLEERROR_VARIANTS: &[::apollo_errors_core::VariantMetada
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "Simple",
         message: "Something went wrong",
-        code: "TEST_SIMPLE",
+        code: "test :: simple",
         http_status: 500u16,
         help: None,
         url: None,

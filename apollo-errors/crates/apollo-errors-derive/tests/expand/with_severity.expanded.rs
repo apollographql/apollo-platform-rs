@@ -100,7 +100,7 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors_core::Variant
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "DeprecatedApi",
         message: "Deprecated API usage",
-        code: "API_DEPRECATED",
+        code: "api :: deprecated",
         http_status: 500u16,
         help: None,
         url: None,

@@ -190,7 +190,7 @@ let error: ConfigError = io_error.into();
 
 ## Transparent Variants
 
-Use `#[error(transparent)]` to forward all error behavior to an inner error type:
+Use `#[diagnostic(transparent)]` to forward all error behavior to an inner error type:
 
 ```rust
 use apollo_errors::Error;
@@ -219,7 +219,6 @@ pub enum ServiceError {
     ConfigInvalid,
 
     // Transparent variant forwards all behavior to InnerError
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Inner(InnerError),
 }
@@ -276,7 +275,6 @@ pub enum WrapperError {
     Direct,
 
     // Transparent variant can wrap a struct error
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Config(ConfigError),
 }

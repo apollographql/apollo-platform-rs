@@ -106,7 +106,7 @@ static _APOLLO_ERROR_ERRORWITHURL_VARIANTS: &[::apollo_errors_core::VariantMetad
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "ConnectionFailed",
         message: "Database connection failed",
-        code: "DB_CONNECTION_FAILED",
+        code: "db :: connection_failed",
         http_status: 500u16,
         help: None,
         url: Some("https://docs.example.com/errors/db-connection"),

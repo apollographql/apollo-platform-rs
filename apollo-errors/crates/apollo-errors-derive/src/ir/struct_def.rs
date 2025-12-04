@@ -19,7 +19,7 @@ pub(crate) struct StructDefinition {
     /// Error message from `#[error("...")]`
     pub(crate) error_message: String,
 
-    /// Diagnostic code from `#[diagnostic(code(...))]` (e.g., "CONFIG_INVALID_PORT")
+    /// Diagnostic code from `#[diagnostic(code(...))]`
     pub(crate) diagnostic_code: String,
 
     /// Optional help text from `#[diagnostic(help(...))]`

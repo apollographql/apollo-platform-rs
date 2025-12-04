@@ -62,12 +62,17 @@ pub enum ErrorWithStatus {
     InternalError, // Default 500
 }
 
-/// Error with help text
+/// Error with help text, url, and severity
 #[derive(Debug, Error, Diagnostic, Clone)]
 #[allow(dead_code)]
 pub enum ErrorWithHelp {
     #[error("Configuration error")]
-    #[diagnostic(code(CONFIG_ERROR), help("Check your configuration file"))]
+    #[diagnostic(
+        code(CONFIG_ERROR),
+        help("Check your configuration file"),
+        url("https://docs.example.com/errors/config"),
+        severity(warning)
+    )]
     ConfigError,
 }
 
@@ -97,7 +102,6 @@ pub enum TransparentWrapperError {
     #[diagnostic(code(APP_ERROR))]
     ApplicationError,
 
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Inner(InnerError),
 }
@@ -129,11 +133,9 @@ pub enum TransparentToStructError {
     #[diagnostic(code(WRAPPER_DIRECT))]
     Direct,
 
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Config(ConfigStructError),
 
-    #[error(transparent)]
     #[diagnostic(transparent)]
     Simple(SimpleStructError),
 }
