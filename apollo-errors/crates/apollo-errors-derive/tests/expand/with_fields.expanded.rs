@@ -193,7 +193,7 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors_core::VariantMe
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "InvalidPort",
         message: "Invalid port",
-        code: "config :: invalid_port",
+        code: "config::invalid_port",
         http_status: 500u16,
         help: None,
         url: None,

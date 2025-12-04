@@ -103,7 +103,7 @@ static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors_core::VariantMeta
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "InvalidConfig",
         message: "Invalid configuration",
-        code: "config :: invalid",
+        code: "config::invalid",
         http_status: 500u16,
         help: Some("Check your configuration file for syntax errors"),
         url: None,

@@ -203,7 +203,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "NotFound",
         message: "Resource not found",
-        code: "resource :: not_found",
+        code: "resource::not_found",
         http_status: 404u16,
         help: None,
         url: None,
@@ -213,7 +213,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "Unauthorized",
         message: "Unauthorized access",
-        code: "auth :: unauthorized",
+        code: "auth::unauthorized",
         http_status: 401u16,
         help: None,
         url: None,
@@ -223,7 +223,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "InternalError",
         message: "Internal server error",
-        code: "server :: internal",
+        code: "server::internal",
         http_status: 500u16,
         help: None,
         url: None,

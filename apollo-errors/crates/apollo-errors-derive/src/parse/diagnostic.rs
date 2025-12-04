@@ -27,8 +27,13 @@ pub(crate) fn parse_diagnostic_attrs(attrs: &[Attribute]) -> Result<DiagnosticAt
                     syn::parenthesized!(content in meta.input);
                     let path: syn::Path = content.parse()?;
 
-                    // Store code exactly as miette will return it at runtime
-                    let code = quote::quote!(#path).to_string();
+                    // Join path segments with "::" to match miette's format
+                    let code: String = path
+                        .segments
+                        .iter()
+                        .map(|s| s.ident.to_string())
+                        .collect::<Vec<_>>()
+                        .join("::");
 
                     diagnostic_attrs.code = Some(code);
                     Ok(())
