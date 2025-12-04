@@ -81,6 +81,34 @@ Error codes must have at least two `::` separated segments, all lowercase:
 #[diagnostic(code(network::fetch_failed))]
 ```
 
+### Naming Conventions
+
+Use descriptive, domain-specific prefixes. Do not include application or product names in error codes.
+
+**Recommended patterns:**
+
+- `<component>::<error>` - Simple errors within a component
+- `<component>::<verb>::<error>` - More specific errors with an action
+
+**Good examples:**
+```rust
+#[diagnostic(code(auth::invalid_token))]
+#[diagnostic(code(auth::session_expired))]
+#[diagnostic(code(config::parse_failed))]
+#[diagnostic(code(query::validation::unknown_field))]
+#[diagnostic(code(network::connection_refused))]
+```
+
+**Avoid:**
+```rust
+// Don't include app/product names
+#[diagnostic(code(my_app::auth::failed))]      // ✗
+#[diagnostic(code(apollo_router::timeout))]    // ✗
+
+// Use lowercase with underscores, not screaming snake case
+#[diagnostic(code(AUTH_FAILED))]               // ✗
+```
+
 ## Help Text
 
 ```rust
