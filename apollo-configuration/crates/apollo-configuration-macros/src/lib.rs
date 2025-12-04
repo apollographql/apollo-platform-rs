@@ -49,7 +49,7 @@ fn derive_configuration_struct(input: syn::ItemStruct) -> syn::Result<proc_macro
             return Err(syn::Error::new_spanned(
                 fields,
                 "tuple structs are not yet supported",
-            ))
+            ));
         }
     };
 

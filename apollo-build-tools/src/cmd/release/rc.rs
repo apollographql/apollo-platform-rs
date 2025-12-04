@@ -7,7 +7,7 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::{git, github};
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::path::Path;

@@ -95,29 +95,29 @@ fn convert_deps_table(
     strategy: &ReleaseStrategy,
 ) {
     for (dep_name, new_version) in version_map {
-        if let Some(dep) = deps.get_mut(dep_name) {
-            if let Some(table) = dep.as_table_like_mut() {
-                // Only convert if this is a path dependency (workspace internal)
-                if table.contains_key("path") {
-                    // Remove path - it's no longer valid for publishing
-                    table.remove("path");
+        if let Some(dep) = deps.get_mut(dep_name)
+            && let Some(table) = dep.as_table_like_mut()
+        {
+            // Only convert if this is a path dependency (workspace internal)
+            if table.contains_key("path") {
+                // Remove path - it's no longer valid for publishing
+                table.remove("path");
 
-                    // Add version (without trailing whitespace)
-                    let mut version_value = toml_edit::Value::from(new_version.to_string());
-                    version_value.decor_mut().set_suffix("");
-                    table.insert("version", toml_edit::Item::Value(version_value));
+                // Add version (without trailing whitespace)
+                let mut version_value = toml_edit::Value::from(new_version.to_string());
+                version_value.decor_mut().set_suffix("");
+                table.insert("version", toml_edit::Item::Value(version_value));
 
-                    // For git strategy, add git URL and tag
-                    if let ReleaseStrategy::Git { repo_url } = strategy {
-                        let mut git_value = toml_edit::Value::from(repo_url.clone());
-                        git_value.decor_mut().set_suffix("");
-                        table.insert("git", toml_edit::Item::Value(git_value));
+                // For git strategy, add git URL and tag
+                if let ReleaseStrategy::Git { repo_url } = strategy {
+                    let mut git_value = toml_edit::Value::from(repo_url.clone());
+                    git_value.decor_mut().set_suffix("");
+                    table.insert("git", toml_edit::Item::Value(git_value));
 
-                        let tag = tag_name(dep_name, new_version);
-                        let mut tag_value = toml_edit::Value::from(tag);
-                        tag_value.decor_mut().set_suffix("");
-                        table.insert("tag", toml_edit::Item::Value(tag_value));
-                    }
+                    let tag = tag_name(dep_name, new_version);
+                    let mut tag_value = toml_edit::Value::from(tag);
+                    tag_value.decor_mut().set_suffix("");
+                    table.insert("tag", toml_edit::Item::Value(tag_value));
                 }
             }
         }

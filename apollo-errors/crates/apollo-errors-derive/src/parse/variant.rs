@@ -62,7 +62,7 @@ fn parse_regular_variant(
             return Err(syn::Error::new_spanned(
                 variant,
                 "tuple variants are not supported, use named fields instead",
-            ))
+            ));
         }
         Fields::Unit => Vec::new(),
     };
@@ -95,10 +95,12 @@ fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition>
         Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
             fields.unnamed.into_iter().next().unwrap().ty
         }
-        _ => return Err(syn::Error::new_spanned(
-            &variant,
-            "transparent variant must have exactly one unnamed field, e.g., `Variant(InnerError)`",
-        )),
+        _ => {
+            return Err(syn::Error::new_spanned(
+                &variant,
+                "transparent variant must have exactly one unnamed field, e.g., `Variant(InnerError)`",
+            ));
+        }
     };
 
     Ok(VariantDefinition::Transparent(
@@ -114,10 +116,10 @@ fn is_transparent(attrs: &[Attribute]) -> Result<bool> {
     for attr in attrs {
         if attr.path().is_ident("error") {
             // Try to parse as an ident (for "transparent")
-            if let Ok(ident) = attr.parse_args::<syn::Ident>() {
-                if ident == "transparent" {
-                    return Ok(true);
-                }
+            if let Ok(ident) = attr.parse_args::<syn::Ident>()
+                && ident == "transparent"
+            {
+                return Ok(true);
             }
         }
     }

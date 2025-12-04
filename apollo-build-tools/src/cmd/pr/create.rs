@@ -2,7 +2,7 @@
 
 use crate::core::{ai, conventional, git, semver};
 use clap::Args;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -263,8 +263,8 @@ fn prompt_for_title(
     println!();
     println!("Format: <type>(<scope>): <description>");
     println!("Types: feat, fix, perf, docs, refactor, test, chore");
-    if let Some(ref scope) = crate_scope {
-        println!("Suggested scope: {}", scope);
+    if let Some(scope) = crate_scope {
+        println!("Suggested scope: {scope}");
     }
     if semver_result.is_released && semver_result.has_breaking_changes {
         println!();
@@ -409,8 +409,8 @@ Do NOT use `!` in the title. This change is not breaking.
     }
 
     // Add scope if known
-    if let Some(ref scope) = crate_scope {
-        prompt.push_str(&format!("## Scope\n\nUse `{}` as the scope.\n\n", scope));
+    if let Some(scope) = crate_scope {
+        prompt.push_str(&format!("## Scope\n\nUse `{scope}` as the scope.\n\n"));
     }
 
     // Add guidelines

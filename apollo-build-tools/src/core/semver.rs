@@ -86,12 +86,12 @@ pub fn detect_changed_crates(workspace_root: &Path, base_ref: &str) -> Result<Ve
     // Build a map of crate paths to crate names
     let mut crate_paths: Vec<(String, String)> = Vec::new();
     for member_id in &metadata.workspace_members {
-        if let Some(package) = metadata.packages.iter().find(|p| &p.id == member_id) {
-            if let Some(manifest_dir) = package.manifest_path.parent() {
-                // Get path relative to workspace root
-                if let Ok(rel_path) = manifest_dir.strip_prefix(&metadata.workspace_root) {
-                    crate_paths.push((rel_path.to_string(), package.name.clone()));
-                }
+        if let Some(package) = metadata.packages.iter().find(|p| &p.id == member_id)
+            && let Some(manifest_dir) = package.manifest_path.parent()
+        {
+            // Get path relative to workspace root
+            if let Ok(rel_path) = manifest_dir.strip_prefix(&metadata.workspace_root) {
+                crate_paths.push((rel_path.to_string(), package.name.clone()));
             }
         }
     }

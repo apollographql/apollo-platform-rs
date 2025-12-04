@@ -7,7 +7,7 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::{git, interactive};
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::path::Path;
 
 /// Abort an in-progress release by deleting all associated branches
@@ -103,10 +103,8 @@ impl AbortCmd {
                 print!("  {} ({})... ", branch.cyan(), description);
 
                 // Delete local branch if it exists
-                if local_exists {
-                    if let Err(e) = git::delete_branch(workspace_root, branch) {
-                        println!("{}", format!("local delete failed: {}", e).red());
-                    }
+                if local_exists && let Err(e) = git::delete_branch(workspace_root, branch) {
+                    println!("{}", format!("local delete failed: {}", e).red());
                 }
 
                 // Delete remote branch if it exists

@@ -3,8 +3,8 @@
 //! This module provides type-safe parsing and validation of changeset files
 //! with YAML frontmatter using the markdown crate for proper markdown AST parsing.
 
-use markdown::{mdast::Node, Constructs, ParseOptions};
-use miette::{bail, Result};
+use markdown::{Constructs, ParseOptions, mdast::Node};
+use miette::{Result, bail};
 use serde::Deserialize;
 
 /// Valid conventional commit types for changesets

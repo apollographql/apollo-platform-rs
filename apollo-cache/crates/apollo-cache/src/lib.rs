@@ -10,7 +10,7 @@
 #![warn(missing_docs)]
 
 use async_trait::async_trait;
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 
 /// Result type for cache operations
 pub type CacheResult<T> = Result<T, CacheError>;

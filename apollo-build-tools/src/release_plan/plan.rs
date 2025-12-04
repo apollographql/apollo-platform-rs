@@ -7,7 +7,7 @@ use super::types::{CrateRelease, ReleasePlan, ReleaseReason, RepinAction};
 use crate::commits::BumpLevel;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::collections::HashSet;
 
 /// Create a release plan for the given crate
@@ -224,14 +224,14 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
 
         // Check for unpinned deps to released crates
         for (dep_name, state) in &crate_info.internal_deps {
-            if state.is_unpinned() {
-                if let Some(release) = releases.iter().find(|r| &r.name == dep_name) {
-                    actions.push(RepinAction {
-                        crate_name: crate_name.clone(),
-                        dependency: dep_name.clone(),
-                        new_tag: release.tag(),
-                    });
-                }
+            if state.is_unpinned()
+                && let Some(release) = releases.iter().find(|r| &r.name == dep_name)
+            {
+                actions.push(RepinAction {
+                    crate_name: crate_name.clone(),
+                    dependency: dep_name.clone(),
+                    new_tag: release.tag(),
+                });
             }
         }
     }

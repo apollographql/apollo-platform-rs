@@ -3,7 +3,7 @@
 use crate::core::{ai, git, interactive, semver};
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use std::path::Path;
 
 /// The base prompt for changeset generation, embedded at compile time

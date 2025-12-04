@@ -1,7 +1,7 @@
 //! Error service middleware
 
-use super::{future::ErrorServiceFuture, NegotiationConfig};
-use http::{header, Request, Response};
+use super::{NegotiationConfig, future::ErrorServiceFuture};
+use http::{Request, Response, header};
 use http_body::Body;
 use std::{
     marker::PhantomData,

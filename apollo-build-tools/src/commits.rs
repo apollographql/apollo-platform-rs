@@ -1,4 +1,4 @@
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -32,10 +32,10 @@ impl ConventionalCommit {
     /// Check if this commit affects a specific crate based on scope or file changes
     pub fn affects_crate(&self, crate_name: &str, crate_path: Option<&str>) -> bool {
         // First check scope
-        if let Some(scope) = &self.scope {
-            if scope == crate_name || scope.contains(crate_name) {
-                return true;
-            }
+        if let Some(scope) = &self.scope
+            && (scope == crate_name || scope.contains(crate_name))
+        {
+            return true;
         }
 
         // Then check file changes

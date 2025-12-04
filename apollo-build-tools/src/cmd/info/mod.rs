@@ -5,8 +5,8 @@ mod crates;
 mod deps;
 mod select;
 
-pub(crate) use changelog::extract_version_section;
 use changelog::ChangelogCmd;
+pub(crate) use changelog::extract_version_section;
 use crates::CratesCmd;
 use deps::DepsCmd;
 use select::{SelectCmd, SelectPathCmd};

@@ -12,7 +12,7 @@ use std::task::{Context, Poll};
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
 use common::{ErrorWithFields, ErrorWithStatus, PrefixedError};
-use http::{header, Request, Response, StatusCode};
+use http::{Request, Response, StatusCode, header};
 use http_body::{Body, Frame};
 use tower::{BoxError, Layer, Service, ServiceExt};
 use tower_test::mock;

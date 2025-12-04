@@ -4,7 +4,7 @@ use crate::changelog_rollup::ChangelogRollup;
 use crate::core::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::path::Path;
 
 #[derive(Args)]

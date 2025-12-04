@@ -10,7 +10,7 @@ use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::path::Path;
 
 /// Create and push RC tags (CI only)

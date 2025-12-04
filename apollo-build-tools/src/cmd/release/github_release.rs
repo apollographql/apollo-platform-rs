@@ -9,7 +9,7 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use std::path::Path;
 use std::process::Command;
 

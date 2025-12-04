@@ -79,10 +79,10 @@ pub use metadata::{
 };
 
 // Registry for error introspection (catalog, documentation generation)
-pub use registry::{error_metadata, ErrorRegistryEntry};
+pub use registry::{ErrorRegistryEntry, error_metadata};
 
 // Catalog with expanded transparent variants
-pub use catalog::{error_catalog, CatalogErrorEntry, CatalogVariantEntry};
+pub use catalog::{CatalogErrorEntry, CatalogVariantEntry, error_catalog};
 
 // === Hidden (internal use only) ===
 #[doc(hidden)]

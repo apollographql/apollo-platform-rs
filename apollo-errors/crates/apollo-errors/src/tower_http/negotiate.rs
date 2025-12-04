@@ -133,14 +133,14 @@ impl MediaType {
         let mut quality = 1.0;
         for param in params.split(';') {
             let param = param.trim();
-            if let Some(q) = param.strip_prefix("q=") {
-                if let Ok(parsed) = q.parse::<f32>() {
-                    // Reject NaN and infinite values, clamp to valid range [0.0, 1.0]
-                    if parsed.is_finite() {
-                        quality = parsed.clamp(0.0, 1.0);
-                    }
-                    // If NaN or infinite, keep default quality of 1.0
+            if let Some(q) = param.strip_prefix("q=")
+                && let Ok(parsed) = q.parse::<f32>()
+            {
+                // Reject NaN and infinite values, clamp to valid range [0.0, 1.0]
+                if parsed.is_finite() {
+                    quality = parsed.clamp(0.0, 1.0);
                 }
+                // If NaN or infinite, keep default quality of 1.0
             }
         }
 

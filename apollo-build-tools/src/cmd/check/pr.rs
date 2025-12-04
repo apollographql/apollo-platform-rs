@@ -10,7 +10,7 @@ use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use cargo_metadata::MetadataCommand;
 use clap::Args;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use std::path::Path;
 
 /// Required sections in PR body

@@ -5,7 +5,7 @@
 use crate::core::git;
 use crate::workspace::Workspace;
 use dialoguer::FuzzySelect;
-use miette::{bail, Result};
+use miette::{Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::path::Path;

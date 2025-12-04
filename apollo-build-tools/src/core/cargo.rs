@@ -1,6 +1,6 @@
 //! Cargo operations
 
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 use std::path::Path;
 use std::process::Command;
 
