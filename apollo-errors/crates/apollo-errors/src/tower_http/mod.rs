@@ -99,7 +99,7 @@
 //! use http::{Request, Response, StatusCode};
 //! # use tower::service_fn;
 //!
-//! #[derive(Error)]
+//! #[derive(Debug, Error)]
 //! #[error_props(code_prefix = "API")]
 //! pub enum ApiError {
 //!     #[error("Resource not found: {resource}")]

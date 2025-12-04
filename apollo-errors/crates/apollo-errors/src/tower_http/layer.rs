@@ -53,7 +53,7 @@ use tower::Layer;
 /// # use tower::service_fn;
 /// # use http::{Request, Response};
 ///
-/// #[derive(Error)]
+/// #[derive(Debug, Error)]
 /// pub enum MyError {
 ///     #[error("Something went wrong")]
 ///     #[diagnostic(code(my_error))]

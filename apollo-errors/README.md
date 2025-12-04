@@ -28,9 +28,8 @@ Define structured errors with automatic rendering:
 
 ```rust
 use apollo_errors::Error;
-use miette::Diagnostic;
 
-#[derive(Debug, Diagnostic, Error)]
+#[derive(Debug, Error)]
 #[error_props(code_prefix = "MY_APP")]
 pub enum AuthError {
     #[error("Invalid credentials for user {username}")]
@@ -198,9 +197,10 @@ error4.to_json();
 Full integration with [miette](https://github.com/zkat/miette) for rich diagnostics:
 
 ```rust
-use miette::{Diagnostic, SourceSpan};
+use apollo_errors::Error;
+use miette::SourceSpan;
 
-#[derive(Debug, Diagnostic, Error)]
+#[derive(Debug, Error)]
 pub enum ParseError {
     #[error("Syntax error at position")]
     #[diagnostic(
