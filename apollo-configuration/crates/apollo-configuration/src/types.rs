@@ -110,4 +110,23 @@ mod tests {
         parse_yaml::<MyConfig>("timeout: { secs: 5, nanos: 500 } ", &Default::default())
             .expect_err("std::time::Duration serialization should not parse");
     }
+
+    #[test]
+    fn duration_opt() {
+        #[configuration(crate = crate)]
+        struct MyConfig {
+            #[config(with = crate::types::Duration)]
+            timeout: Option<std::time::Duration>,
+        }
+
+        let config: MyConfig =
+            parse_yaml("timeout: 500ms", &Default::default()).expect("should parse");
+        assert_eq!(config.timeout, Some(std::time::Duration::from_millis(500)));
+
+        let config: MyConfig = parse_yaml("timeout:", &Default::default()).expect("should parse");
+        assert_eq!(config.timeout, None);
+
+        parse_yaml::<MyConfig>("timeout: 20", &Default::default())
+            .expect_err("number without unit should not parse");
+    }
 }
