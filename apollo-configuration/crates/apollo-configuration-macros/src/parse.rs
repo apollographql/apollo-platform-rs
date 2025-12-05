@@ -93,7 +93,14 @@ fn parse_config_attribute(attr: &Attribute) -> syn::Result<FieldArgs> {
                 let attr: proc_macro2::TokenStream = content.parse()?;
                 args.schemars_attrs.push(quote! { #ident ( #attr ) });
             }
-            _ => return Err(meta.error("unrecognized config attribute")),
+            "with" if args.with.is_some() => {
+                return Err(meta.error("duplicate #[config] attribute `with`"));
+            }
+            "with" => {
+                meta.input.parse::<Token![=]>()?;
+                args.with = Some(meta.input.parse::<syn::Path>()?);
+            }
+            _ => return Err(meta.error("unrecognized #[config] attribute")),
         }
         Ok(())
     })?;
@@ -127,14 +134,22 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
         }
     };
 
+    let FieldArgs {
+        required,
+        default_value,
+        with,
+        schemars_attrs,
+    } = args;
+
     Ok(FieldDefinition {
         name: ident,
         ty,
         vis,
         attrs,
-        required: args.required,
-        default_value: args.default_value,
-        schemars_attrs: args.schemars_attrs,
+        required,
+        default_value,
+        with,
+        schemars_attrs,
     })
 }
 

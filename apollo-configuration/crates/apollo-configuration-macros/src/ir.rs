@@ -38,6 +38,12 @@ pub(crate) struct FieldDefinition {
     /// Use the `default_value()` method to get the _actual_ default.
     pub(crate) default_value: Option<DefaultValue>,
 
+    /// Path to a type to use for JSON schema generation and parsing instead of the actual type.
+    ///
+    /// This `with` type must provide static `serialize` and `deserialize` functions that support
+    /// the _actual_ type.
+    pub(crate) with: Option<syn::Path>,
+
     /// Field attributes to pass through to `schemars`.
     pub(crate) schemars_attrs: Vec<proc_macro2::TokenStream>,
 }

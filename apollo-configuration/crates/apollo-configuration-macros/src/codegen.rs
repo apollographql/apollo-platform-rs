@@ -52,20 +52,37 @@ fn generate_default_impl<'a>(
 fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&parsed_field, default_fn);
 
+    let FieldDefinition {
+        name,
+        ty,
+        vis,
+        attrs,
+        required: _,
+        default_value: _,
+        with,
+        schemars_attrs,
+    } = parsed_field;
+
     let mut field = syn::Field {
-        attrs: parsed_field.attrs,
-        ident: Some(parsed_field.name),
-        ty: parsed_field.ty,
-        vis: parsed_field.vis,
+        attrs,
+        ident: Some(name),
+        ty,
+        vis,
         mutability: syn::FieldMutability::None,
         colon_token: None,
     };
 
     field.attrs.extend(default_attribute);
-    if !parsed_field.schemars_attrs.is_empty() {
-        let schemars_attrs = &parsed_field.schemars_attrs;
+    if !schemars_attrs.is_empty() {
         field.attrs.push(parse_quote! {
             #[schemars( #( #schemars_attrs ),* )]
+        });
+    }
+    if let Some(path) = with {
+        let path_str = path.into_token_stream().to_string();
+        field.attrs.push(parse_quote! {
+            // schemars will also use this.
+            #[serde(with = #path_str)]
         });
     }
 
