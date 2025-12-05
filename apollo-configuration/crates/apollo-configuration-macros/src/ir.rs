@@ -61,6 +61,9 @@ pub(crate) struct ConfigStructDefinition {
 
     pub(crate) generics: syn::Generics,
 
+    /// Path to the apollo-configuration crate.
+    pub(crate) configuration_crate: syn::Path,
+
     /// Non-apollo-configuration field attributes to pass through to the output.
     pub(crate) attrs: Vec<syn::Attribute>,
 

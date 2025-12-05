@@ -1,3 +1,4 @@
+use quote::ToTokens as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
@@ -83,9 +84,14 @@ pub(crate) fn generate_configuration_struct(
         name,
         vis,
         generics,
+        configuration_crate,
         attrs,
         fields,
     } = ir;
+
+    let crate_str = configuration_crate.to_token_stream().to_string();
+    let serde_crate = format!("{crate_str}::private::serde");
+    let schemars_crate = format!("{crate_str}::private::schemars");
 
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
@@ -143,11 +149,11 @@ pub(crate) fn generate_configuration_struct(
         #[derive(
             ::std::fmt::Debug,
             ::std::clone::Clone,
-            ::apollo_configuration::private::schemars::JsonSchema,
-            ::apollo_configuration::private::serde::Deserialize,
+            #configuration_crate::private::schemars::JsonSchema,
+            #configuration_crate::private::serde::Deserialize,
         )]
-        #[serde(crate = "::apollo_configuration::private::serde")]
-        #[schemars(crate = "::apollo_configuration::private::schemars")]
+        #[serde(crate = #serde_crate)]
+        #[schemars(crate = #schemars_crate)]
         #[serde(deny_unknown_fields)]
         #vis #struct_token #name #generics
         #output_fields
@@ -155,6 +161,6 @@ pub(crate) fn generate_configuration_struct(
         #( #auxiliary_definitions )*
         #default_impl
 
-        impl #impl_generics ::apollo_configuration::Configuration for #name #ty_generics #where_clause {}
+        impl #impl_generics #configuration_crate::Configuration for #name #ty_generics #where_clause {}
     }
 }
