@@ -83,14 +83,12 @@
 //!
 //! Primitive Rust types and several ecosystem types are supported as configuration values.
 //!
-//! apollo-configuration provides some additional wrapper vocabulary types that have a more
-//! user-friendly serialization than their "standard" counterparts.
+//! apollo-configuration provides helpers for vocabulary types that have a more user-friendly
+//! serialization than their "standard" counterparts. These can be used with the `#[config(with)]`
+//! attribute.
 //!
-//! > NOTE: This is actually not yet implemented. It might also be better to provide this as
-//! > `serde_with` style modules instead?
-//!
-//! - \[`types::Duration`] is a [`std::time::Duration`] that parses a human-friendly duration format
-//!   with units (`1s`, `2m`, `500ms`).
+//! - [`types::Duration`] parses [`std::time::Duration`] values from a human-friendly duration
+//!   format with units (`1s`, `2m`, `500ms`).
 //! - \[`types::Regex`] is a \[`regex::Regex`] that can be parsed from a YAML string.
 //!
 //! ## Other types
@@ -151,6 +149,7 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+pub mod types;
 
 pub use apollo_configuration_macros::configuration;
 

@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 apollo-configuration-macros = { path = "../apollo-configuration-macros" }
+humantime-serde = "1.1.1"
 jsonschema = { version = "0.37", default-features = false }
 miette = "7.6.0"
 saphyr = "0.0.6"
