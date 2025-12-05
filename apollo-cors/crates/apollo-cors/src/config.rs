@@ -217,6 +217,26 @@ pub enum CorsConfigError {
     #[diagnostic(code(apollo::cors::config::illegal_allow_credentials))]
     AllowCredentialsWithExposeAnyHeaders,
     #[error(
+        r#"Invalid CORS configuration: `Allow-Origins` value "{value}" could not be parsed as a header value."#
+    )]
+    #[diagnostic(code(apollo::cors::config::allow_origins))]
+    InvalidAllowOrigin { value: String },
+    #[error(
+        r#"Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
+    )]
+    #[diagnostic(code(apollo::cors::config::allow_headers))]
+    InvalidAllowHeaderName { value: String },
+    #[error(
+        r#"Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
+    )]
+    #[diagnostic(code(apollo::cors::config::allow_methods))]
+    InvalidAllowMethodName { value: String },
+    #[error(
+        r#"Invalid CORS configuration: `Expose-Headers` value "{value}" could not be parsed as a header name."#
+    )]
+    #[diagnostic(code(apollo::cors::config::expose_headers))]
+    InvalidExposeHeaderName { value: String },
+    #[error(
         "Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
     )]
     #[diagnostic(code(apollo::cors::config::pna_name))]
@@ -356,10 +376,78 @@ impl CorsConfig {
                         return Err(CorsConfigError::InvalidPrivateNetworkAccessId);
                     }
                 }
+
+                // Validate origin URLs
+                for origin in policy.origins.iter() {
+                    http::HeaderValue::from_str(origin).map_err(|_| {
+                        CorsConfigError::InvalidAllowOrigin {
+                            value: origin.to_string(),
+                        }
+                    })?;
+                }
+
+                // Validate origin-specific headers
+                if !policy.allow_headers.is_empty() {
+                    assert_parseable_values::<http::HeaderName>(&policy.allow_headers, |value| {
+                        CorsConfigError::InvalidAllowHeaderName { value }
+                    })?;
+                }
+
+                // Validate origin-specific methods
+                if let Some(methods) = &policy.methods
+                    && !methods.is_empty()
+                {
+                    assert_parseable_values::<http::Method>(methods, |value| {
+                        CorsConfigError::InvalidAllowMethodName { value }
+                    })?;
+                }
+
+                // Validate origin-specific expose headers
+                if !policy.expose_headers.is_empty() {
+                    assert_parseable_values::<http::HeaderName>(&policy.expose_headers, |value| {
+                        CorsConfigError::InvalidExposeHeaderName { value }
+                    })?;
+                }
             }
         }
+
+        // Validate global headers
+        if !self.allow_headers.is_empty() {
+            assert_parseable_values::<http::HeaderName>(&self.allow_headers, |value| {
+                CorsConfigError::InvalidAllowHeaderName { value }
+            })?;
+        }
+
+        // Validate global methods
+        assert_parseable_values::<http::Method>(&self.methods, |value| {
+            CorsConfigError::InvalidAllowMethodName { value }
+        })?;
+
+        // Validate global expose headers
+        if let Some(headers) = &self.expose_headers {
+            assert_parseable_values::<http::HeaderName>(headers, |value| {
+                CorsConfigError::InvalidExposeHeaderName { value }
+            })?;
+        }
+
         Ok(())
     }
+}
+
+fn assert_parseable_values<T>(
+    values_to_parse: &[Arc<str>],
+    error_kind: impl FnOnce(String) -> CorsConfigError,
+) -> Result<(), CorsConfigError>
+where
+    T: std::str::FromStr,
+    <T as std::str::FromStr>::Err: std::fmt::Display,
+{
+    for val in values_to_parse {
+        if val.parse::<T>().is_err() {
+            return Err(error_kind(val.to_string()));
+        }
+    }
+    Ok(())
 }
 
 mod arc_regex {
@@ -388,7 +476,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "will be done with json schema later"]
     fn test_bad_allow_headers_cors_configuration() {
         let cors = CorsConfig::builder()
             .allow_headers(vec![Arc::from("bad\nname")])
@@ -397,12 +484,12 @@ mod tests {
 
         assert_eq!(
             layer.expect_err("should return error").to_text(),
-            "allow header name 'bad\nname' is not valid: invalid HTTP header name"
+            // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
+            r#"[APOLLO_CORS_CONFIG_ALLOW_HEADERS] Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
         );
     }
 
     #[test]
-    #[ignore = "will be done with json schema later"]
     fn test_bad_allow_methods_cors_configuration() {
         let cors = CorsConfig::builder()
             .methods(vec!["bad\nmethod".into()])
@@ -411,12 +498,12 @@ mod tests {
 
         assert_eq!(
             layer.expect_err("should return error").to_text(),
-            "method 'bad\nmethod' is not valid: invalid HTTP method"
+            // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
+            r#"[APOLLO_CORS_CONFIG_ALLOW_METHODS] Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
         );
     }
 
     #[test]
-    #[ignore = "will be done with json schema later"]
     fn test_bad_origins_cors_configuration() {
         let cors = CorsConfig::builder()
             .policies(vec![
@@ -429,7 +516,8 @@ mod tests {
 
         assert_eq!(
             layer.expect_err("should return error").to_text(),
-            "origin 'bad\norigin' is not valid: failed to parse header value"
+            // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
+            r#"[APOLLO_CORS_CONFIG_ALLOW_ORIGINS] Invalid CORS configuration: `Allow-Origins` value "{value}" could not be parsed as a header value."#
         );
     }
 
@@ -728,7 +816,6 @@ policies:
     // Test that expose_headers are properly validated
     // This ensures that only valid header names can be exposed to the browser
     #[test]
-    #[ignore = "will be done with json schema later"]
     fn test_expose_headers_validation() {
         // Valid expose headers
         let cors = CorsConfig::builder()
@@ -746,14 +833,13 @@ policies:
             layer_invalid
                 .expect_err("should return error")
                 .to_text()
-                .contains("expose header name")
+                .contains("Expose-Headers")
         );
     }
 
     // Test that origin-specific expose_headers are properly validated
     // This ensures per-origin configurations are validated correctly
     #[test]
-    #[ignore = "will be done with json schema later"]
     fn test_origin_specific_expose_headers_validation() {
         let cors = CorsConfig::builder()
             .policies(vec![
@@ -768,14 +854,13 @@ policies:
             layer
                 .expect_err("should return error")
                 .to_text()
-                .contains("expose header name")
+                .contains("Expose-Headers")
         );
     }
 
     // Test that origin-specific methods are properly validated
     // This ensures per-origin method configurations are validated correctly
     #[test]
-    #[ignore = "will be done with json schema later"]
     fn test_origin_specific_methods_validation() {
         let cors = CorsConfig::builder()
             .policies(vec![
@@ -797,7 +882,6 @@ policies:
     // Test that origin-specific allow_headers are properly validated
     // This ensures per-origin header configurations are validated correctly
     #[test]
-    #[ignore = "will be done with json schema later"]
     fn test_origin_specific_allow_headers_validation() {
         let cors = CorsConfig::builder()
             .policies(vec![
@@ -812,7 +896,7 @@ policies:
             layer
                 .expect_err("should return error")
                 .to_text()
-                .contains("allow header name")
+                .contains("Allow-Headers")
         );
     }
 

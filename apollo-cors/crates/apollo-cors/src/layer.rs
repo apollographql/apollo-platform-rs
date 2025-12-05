@@ -23,6 +23,7 @@ use tower::Layer;
 use tower::Service;
 
 use crate::config::CorsConfig;
+use crate::config::CorsConfigError;
 use crate::config::PolicyConfig;
 
 const ACCESS_CONTROL_ALLOW_PRIVATE_NETWORK: HeaderName =
@@ -40,52 +41,8 @@ pub struct CorsLayer {
 }
 
 impl CorsLayer {
-    pub fn new(config: CorsConfig) -> Result<Self, String> {
-        // TODO(@goto-bus-stop): Validations should be part of JSON schema, not the layer
-        // constructor
-
-        // Validate global headers
-        if !config.allow_headers.is_empty() {
-            parse_values::<http::HeaderName>(&config.allow_headers, "allow header name")?;
-        }
-
-        // Validate global methods
-        parse_values::<http::Method>(&config.methods, "method")?;
-
-        // Validate global expose headers
-        if let Some(headers) = &config.expose_headers {
-            parse_values::<http::HeaderName>(headers, "expose header name")?;
-        }
-
-        // Validate origin configurations
-        if let Some(policies) = &config.policies {
-            for policy in policies.iter() {
-                // Validate origin URLs
-                for origin in policy.origins.iter() {
-                    http::HeaderValue::from_str(origin).map_err(|_| {
-                        format!("origin '{origin}' is not valid: failed to parse header value")
-                    })?;
-                }
-
-                // Validate origin-specific headers
-                if !policy.allow_headers.is_empty() {
-                    parse_values::<http::HeaderName>(&policy.allow_headers, "allow header name")?;
-                }
-
-                // Validate origin-specific methods
-                if let Some(methods) = &policy.methods
-                    && !methods.is_empty()
-                {
-                    parse_values::<http::Method>(methods, "method")?;
-                }
-
-                // Validate origin-specific expose headers
-                if !policy.expose_headers.is_empty() {
-                    parse_values::<http::HeaderName>(&policy.expose_headers, "expose header name")?;
-                }
-            }
-        }
-
+    pub fn new(config: CorsConfig) -> Result<Self, CorsConfigError> {
+        config.validate()?;
         Ok(Self { config })
     }
 }
@@ -393,30 +350,6 @@ impl<S> CorsService<S> {
             // No existing Vary header, set it to the new value
             headers.insert(VARY, http::HeaderValue::from(value));
         }
-    }
-}
-
-fn parse_values<T>(values_to_parse: &[Arc<str>], error_description: &str) -> Result<Vec<T>, String>
-where
-    T: std::str::FromStr,
-    <T as std::str::FromStr>::Err: std::fmt::Display,
-{
-    let mut errors = Vec::new();
-    let mut values = Vec::new();
-    for val in values_to_parse {
-        match val
-            .parse::<T>()
-            .map_err(|err| format!("{error_description} '{val}' is not valid: {err}"))
-        {
-            Ok(val) => values.push(val),
-            Err(err) => errors.push(err),
-        }
-    }
-
-    if errors.is_empty() {
-        Ok(values)
-    } else {
-        Err(errors.join(", "))
     }
 }
 
