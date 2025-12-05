@@ -36,14 +36,15 @@ const PRIVATE_NETWORK_ACCESS_ID: HeaderName = HeaderName::from_static("private-n
 /// Our custom CORS layer that supports per-origin configuration
 #[derive(Clone, Debug)]
 pub struct CorsLayer {
-    // TODO(@goto-bus-stop): Arc this
-    config: CorsConfig,
+    config: Arc<CorsConfig>,
 }
 
 impl CorsLayer {
     pub fn new(config: CorsConfig) -> Result<Self, CorsConfigError> {
         config.validate()?;
-        Ok(Self { config })
+        Ok(Self {
+            config: Arc::new(config),
+        })
     }
 }
 
@@ -53,7 +54,7 @@ impl<S> Layer<S> for CorsLayer {
     fn layer(&self, service: S) -> Self::Service {
         CorsService {
             inner: service,
-            config: self.config.clone(),
+            config: Arc::clone(&self.config),
         }
     }
 }
@@ -62,7 +63,7 @@ impl<S> Layer<S> for CorsLayer {
 #[derive(Clone, Debug)]
 pub struct CorsService<S> {
     inner: S,
-    config: CorsConfig,
+    config: Arc<CorsConfig>,
 }
 
 impl<S, ReqBody, ResBody> Service<Request<ReqBody>> for CorsService<S>
@@ -84,7 +85,7 @@ where
     fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
         let request_origin = req.headers().get(ORIGIN).cloned();
         let is_preflight = req.method() == http::Method::OPTIONS;
-        let config = self.config.clone();
+        let config = Arc::clone(&self.config);
         let request_headers = req.headers().get(ACCESS_CONTROL_REQUEST_HEADERS).cloned();
 
         // Intercept OPTIONS requests and return preflight response directly
@@ -524,9 +525,9 @@ mod tests {
         let cors = CorsConfig {
             allow_any_origin: false,
             allow_credentials: false,
-            allow_headers: Arc::new([]),
+            allow_headers: vec![],
             expose_headers: None,
-            methods: Arc::new(["GET".into(), "POST".into(), "PUT".into()]),
+            methods: vec!["GET".into(), "POST".into(), "PUT".into()],
             max_age: None,
             policies: None,
         };

@@ -63,9 +63,8 @@
 //! ```
 
 use apollo_configuration::configuration;
-use apollo_errors::{Error, miette};
+use apollo_errors::Error;
 use regex::Regex;
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Configuration for a specific set of origins
@@ -76,33 +75,31 @@ pub struct PolicyConfig {
     pub allow_credentials: Option<bool>,
 
     /// The headers to allow for these origins
-    #[builder(into, default)]
-    pub allow_headers: Arc<[Arc<str>]>,
+    #[builder(default)]
+    pub allow_headers: Vec<String>,
 
     /// Which response headers should be made available to scripts running in the browser
-    #[builder(into, default)]
-    pub expose_headers: Arc<[Arc<str>]>,
+    #[builder(default)]
+    pub expose_headers: Vec<String>,
 
     /// Regex patterns to match origins against.
-    #[serde(with = "arc_regex")]
+    #[serde(with = "serde_regex")]
     #[schemars(with = "Vec<String>")]
-    #[builder(into, default)]
-    pub match_origins: Arc<[Regex]>,
+    #[builder(default)]
+    pub match_origins: Vec<Regex>,
 
     /// The `Access-Control-Max-Age` header value in time units
     #[serde(deserialize_with = "humantime_serde::deserialize")]
     #[schemars(with = "String")]
-    #[builder(into)]
     pub max_age: Option<Duration>,
 
     /// Allowed request methods for these origins.
-    #[builder(into)]
-    pub methods: Option<Arc<[Arc<str>]>>,
+    pub methods: Option<Vec<String>>,
 
     /// The origins to allow requests from.
     #[config(default = default_origins())]
     #[builder(into, default = default_origins())]
-    pub origins: Arc<[Arc<str>]>,
+    pub origins: Vec<String>,
 
     /// When `Some`, the `Access-Control-Allow-Private-Network` header will be added as well as the
     /// respective headers contained within the policy.
@@ -116,21 +113,21 @@ pub struct PrivateNetworkAccessPolicyConfig {
     /// The ID must be a 48-bit value presented as 6 hexadecimal bytes separated by colons, e.g.
     /// `01:23:45:67:89:0A`.
     #[builder(into)]
-    pub access_id: Option<Arc<str>>,
+    pub access_id: Option<String>,
 
     /// When `Some`, the `Private-Network-Access-Name` header will be added with the given name.
     /// The name can be at most 248 UTF-8 code units and match a RegEx equivalent to the ECMAScript
     /// RegEx `/^[a-z0-9_-.]+$/.`
     #[builder(into)]
-    pub access_name: Option<Arc<str>>,
+    pub access_name: Option<String>,
 }
 
-fn default_origins() -> Arc<[Arc<str>]> {
-    Arc::new(["https://studio.apollographql.com".into()])
+fn default_origins() -> Vec<String> {
+    vec!["https://studio.apollographql.com".into()]
 }
 
-fn default_cors_methods() -> Arc<[Arc<str>]> {
-    Arc::new(["GET".into(), "POST".into(), "OPTIONS".into()])
+fn default_cors_methods() -> Vec<String> {
+    vec!["GET".into(), "POST".into(), "OPTIONS".into()]
 }
 
 /// Cross origin request configuration.
@@ -156,17 +153,17 @@ pub struct CorsConfig {
     /// - defined `csrf` required headers in your yml configuration, as shown in the
     ///   `examples/cors-and-csrf/custom-headers.router.yaml` files.
     #[builder(into, default)]
-    pub allow_headers: Arc<[Arc<str>]>,
+    pub allow_headers: Vec<String>,
 
     /// Which response headers should be made available to scripts running in the browser,
     /// in response to a cross-origin request.
     #[builder(into)]
-    pub expose_headers: Option<Arc<[Arc<str>]>>,
+    pub expose_headers: Option<Vec<String>>,
 
     /// Allowed request methods. See module documentation for default behavior.
     #[config(default = default_cors_methods())]
     #[builder(into, default = default_cors_methods())]
-    pub methods: Arc<[Arc<str>]>,
+    pub methods: Vec<String>,
 
     /// The `Access-Control-Max-Age` header value in time units
     #[serde(deserialize_with = "humantime_serde::deserialize")]
@@ -177,11 +174,11 @@ pub struct CorsConfig {
     /// in order, first by exact match, then by regex. See module documentation for default behavior.
     #[config(default = default_policies())]
     #[builder(into)]
-    pub policies: Option<Arc<[PolicyConfig]>>,
+    pub policies: Option<Vec<PolicyConfig>>,
 }
 
-fn default_policies() -> Option<Arc<[PolicyConfig]>> {
-    Some(vec![PolicyConfig::default()].into())
+fn default_policies() -> Option<Vec<PolicyConfig>> {
+    Some(vec![PolicyConfig::default()])
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -285,13 +282,13 @@ impl CorsConfig {
         // Check for wildcard origins in any Policy
         if let Some(policies) = &self.policies {
             for policy in policies.iter() {
-                if policy.origins.iter().any(|x| x.as_ref() == "*") {
+                if policy.origins.iter().any(|x| x == "*") {
                     return Err(CorsConfigError::AllowAnyOrigin);
                 }
 
                 // Validate that origins don't have trailing slashes (per CORS spec)
                 for origin in policy.origins.iter() {
-                    if origin.ends_with('/') && origin.as_ref() != "/" {
+                    if origin.ends_with('/') && origin != "/" {
                         return Err(CorsConfigError::TrailingSlashInOrigin);
                     }
                 }
@@ -300,11 +297,11 @@ impl CorsConfig {
 
         if self.allow_credentials {
             // Check global fields for wildcards
-            if self.allow_headers.iter().any(|x| x.as_ref() == "*") {
+            if self.allow_headers.iter().any(|x| x == "*") {
                 return Err(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
             }
 
-            if self.methods.iter().any(|x| x.as_ref() == "*") {
+            if self.methods.iter().any(|x| x == "*") {
                 return Err(CorsConfigError::AllowCredentialsWithAllowAnyMethods);
             }
 
@@ -313,7 +310,7 @@ impl CorsConfig {
             }
 
             if let Some(headers) = &self.expose_headers
-                && headers.iter().any(|x| x.as_ref() == "*")
+                && headers.iter().any(|x| x == "*")
             {
                 return Err(CorsConfigError::AllowCredentialsWithExposeAnyHeaders);
             }
@@ -326,19 +323,19 @@ impl CorsConfig {
                 let policy_credentials = policy.allow_credentials.unwrap_or(self.allow_credentials);
 
                 if policy_credentials {
-                    if policy.allow_headers.iter().any(|x| x.as_ref() == "*") {
+                    if policy.allow_headers.iter().any(|x| x == "*") {
                         return Err(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
                     }
 
                     if policy
                         .methods
                         .as_ref()
-                        .is_some_and(|methods| methods.iter().any(|x| x.as_ref() == "*"))
+                        .is_some_and(|methods| methods.iter().any(|x| x == "*"))
                     {
                         return Err(CorsConfigError::AllowCredentialsWithAllowAnyMethods);
                     }
 
-                    if policy.expose_headers.iter().any(|x| x.as_ref() == "*") {
+                    if policy.expose_headers.iter().any(|x| x == "*") {
                         return Err(CorsConfigError::AllowCredentialsWithExposeAnyHeaders);
                     }
                 }
@@ -435,7 +432,7 @@ impl CorsConfig {
 }
 
 fn assert_parseable_values<T>(
-    values_to_parse: &[Arc<str>],
+    values_to_parse: &[String],
     error_kind: impl FnOnce(String) -> CorsConfigError,
 ) -> Result<(), CorsConfigError>
 where
@@ -450,27 +447,6 @@ where
     Ok(())
 }
 
-mod arc_regex {
-    use std::sync::Arc;
-
-    use regex::Regex;
-    use serde::Deserializer;
-    use serde::Serializer;
-
-    pub(super) fn serialize<S: Serializer>(
-        values: &Arc<[Regex]>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serde_regex::serialize(&values.to_vec(), serializer)
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Arc<[Regex]>, D::Error> {
-        serde_regex::deserialize::<Vec<Regex>, D>(deserializer).map(Arc::from)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,7 +454,7 @@ mod tests {
     #[test]
     fn test_bad_allow_headers_cors_configuration() {
         let cors = CorsConfig::builder()
-            .allow_headers(vec![Arc::from("bad\nname")])
+            .allow_headers(vec!["bad\nname".into()])
             .build();
         let layer = cors.validate();
 
@@ -1000,7 +976,7 @@ policies:
         assert!(policies[0].methods.is_none());
 
         // Verify that the global methods are set correctly
-        assert_eq!(cors.methods, Arc::from(["POST".into()]));
+        assert_eq!(cors.methods, ["POST".to_string()]);
     }
 
     // Test that policy with Some([]) methods overrides global defaults
@@ -1021,10 +997,10 @@ policies:
 
         // Verify that the policy has Some([]) methods (overrides global)
         let policies = cors.policies.unwrap();
-        assert_eq!(policies[0].methods, Some(Arc::from([])));
+        assert_eq!(policies[0].methods, Some(vec![]));
 
         // Verify that the global methods are set correctly
-        assert_eq!(cors.methods, Arc::from(["POST".into(), "PUT".into()]));
+        assert_eq!(cors.methods, ["POST".to_string(), "PUT".to_string()]);
     }
 
     // Test that policy with Some([value]) methods uses those specific values
@@ -1047,11 +1023,11 @@ policies:
         let policies = cors.policies.unwrap();
         assert_eq!(
             policies[0].methods,
-            Some(Arc::from(["GET".into(), "DELETE".into()]))
+            Some(vec!["GET".into(), "DELETE".into()])
         );
 
         // Verify that the global methods are set correctly
-        assert_eq!(cors.methods, Arc::from(["POST".into()]));
+        assert_eq!(cors.methods, vec!["POST".to_string()]);
     }
 
     // Tests based on CORS specification table for credentials mode and Access-Control-Allow-Origin combinations
