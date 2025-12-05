@@ -32,9 +32,10 @@ reqwest = { version = "0.12", features = ["json"] }
 
 # Tower
 tower = { version = "0.5", features = ["util"] }
+axum = { version = "0.8" }
 
 # Async
-tokio = { version = "1.0", features = ["rt", "macros", "sync", "time", "net"] }
+tokio = { version = "1.0", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net"] }
 async-trait = "0.1"
 futures = "0.3"
 
@@ -88,6 +89,7 @@ proc-macro2 = "1.0"
 miette = { version = "7.0", features = ["fancy"] }
 thiserror = "2"
 linkme = "0.3"
+anyhow = "1" # Crates should only use this in tests!
 
 # Testing
 insta = { version = "1.0", features = ["json"] }
