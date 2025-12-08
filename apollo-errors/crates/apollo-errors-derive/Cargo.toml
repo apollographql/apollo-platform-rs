@@ -15,5 +15,4 @@ heck = "0.5"
 
 [dev-dependencies]
 macrotest = "1.0"
-prettyplease = "0.2"
 apollo-errors = { path = "../apollo-errors" }
