@@ -60,7 +60,20 @@ fn parse_config_attribute(attr: &Attribute) -> syn::Result<FieldArgs> {
                 };
             }
             // validation attributes
-            "range" | "length" | "pattern" => {
+            "pattern" => {
+                let content;
+                parenthesized!(content in meta.input);
+
+                // Check the regex at compile time!
+                let attr: syn::LitStr = content.parse()?;
+                if let Err(err) = regex_syntax::parse(&attr.value()) {
+                    // The error message from regex_syntax is pretty good
+                    return Err(syn::Error::new_spanned(&attr, err));
+                }
+
+                args.schemars_attrs.push(quote! { #ident ( #attr ) });
+            }
+            "range" | "length" => {
                 let content;
                 parenthesized!(content in meta.input);
                 let attr: proc_macro2::TokenStream = content.parse()?;
