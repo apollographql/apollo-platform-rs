@@ -1,6 +1,7 @@
 /.idea/
 .env
 target
-.claude
 **/book/build
 *.pending-snap
+/.claude/settings.local.json
+**/.claude/plans
