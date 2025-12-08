@@ -32,6 +32,7 @@ reqwest = { version = "0.12", features = ["json"] }
 
 # Tower
 tower = { version = "0.5", features = ["util"] }
+tower-test = "0.4"
 axum = { version = "0.8" }
 
 # Async

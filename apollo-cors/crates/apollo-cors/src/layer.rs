@@ -356,46 +356,37 @@ impl<S> CorsService<S> {
 
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
-    use std::pin::Pin;
-    use std::task::Context;
-    use std::task::Poll;
-
     use http::Request;
     use http::Response;
     use http::StatusCode;
     use http::header::ACCESS_CONTROL_ALLOW_ORIGIN;
     use http::header::ACCESS_CONTROL_EXPOSE_HEADERS;
     use http::header::ORIGIN;
-    use tower::Service;
     use tower::ServiceExt as _;
+    use tower_test::mock;
 
     use super::*;
     use crate::config::CorsConfig;
     use crate::config::PolicyConfig;
     use crate::config::PrivateNetworkAccessPolicyConfig;
 
-    #[derive(Clone)]
-    struct DummyService;
-    impl Service<Request<()>> for DummyService {
-        type Response = Response<&'static str>;
-        type Error = ();
-        type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
-
-        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-            Poll::Ready(Ok(()))
-        }
-
-        fn call(&mut self, _req: Request<()>) -> Self::Future {
-            std::future::ready(Ok(Response::builder()
-                .status(StatusCode::OK)
-                .body("ok")
-                .unwrap()))
-        }
+    fn ok_response() -> Response<&'static str> {
+        Response::builder()
+            .status(StatusCode::OK)
+            .body("ok")
+            .unwrap()
     }
 
-    #[test]
-    fn test_non_preflight_cors_headers() {
+    #[tokio::test]
+    async fn test_non_preflight_cors_headers() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
@@ -405,12 +396,12 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://trusted.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(
             headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
@@ -420,77 +411,125 @@ mod tests {
             headers.get(ACCESS_CONTROL_EXPOSE_HEADERS).unwrap(),
             "x-custom-header"
         );
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_expose_headers_non_preflight_set() {
+    #[tokio::test]
+    async fn test_expose_headers_non_preflight_set() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         let cors = CorsConfig::builder()
             .expose_headers(vec!["x-foo".into(), "x-bar".into()])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(
             headers.get(ACCESS_CONTROL_EXPOSE_HEADERS).unwrap(),
             "x-foo, x-bar"
         );
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_expose_headers_non_preflight_not_set() {
+    #[tokio::test]
+    async fn test_expose_headers_non_preflight_not_set() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert!(headers.get(ACCESS_CONTROL_EXPOSE_HEADERS).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_mirror_request_headers_preflight() {
+    #[tokio::test]
+    async fn test_mirror_request_headers_preflight() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         let cors = CorsConfig::builder().allow_headers(vec![]).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let service = layer.layer(mock_service);
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .header(ACCESS_CONTROL_REQUEST_HEADERS, "x-foo, x-bar")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         let allow_headers = headers.get(ACCESS_CONTROL_ALLOW_HEADERS).unwrap();
         assert_eq!(allow_headers, "x-foo, x-bar");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_no_mirror_request_headers_non_preflight() {
+    #[tokio::test]
+    async fn test_no_mirror_request_headers_non_preflight() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         let cors = CorsConfig::builder().allow_headers(vec![]).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .header(ACCESS_CONTROL_REQUEST_HEADERS, "x-foo, x-bar")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         // Should not set ACCESS_CONTROL_ALLOW_HEADERS for non-preflight
         assert!(headers.get(ACCESS_CONTROL_ALLOW_HEADERS).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_cors_headers_comma_separated_format() {
+    #[tokio::test]
+    async fn test_cors_headers_comma_separated_format() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that Access-Control-Allow-Headers uses comma-separated format
         let cors = CorsConfig::builder()
             .allow_headers(vec![
@@ -500,14 +539,14 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
         let req = Request::builder()
             .method("OPTIONS")
             .uri("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
 
         // Should have a single header with comma-separated values
@@ -517,10 +556,20 @@ mod tests {
         // Should not have multiple separate headers
         let all_headers = headers.get_all(ACCESS_CONTROL_ALLOW_HEADERS);
         assert_eq!(all_headers.iter().count(), 1);
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_cors_methods_comma_separated_format() {
+    #[tokio::test]
+    async fn test_cors_methods_comma_separated_format() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that Access-Control-Allow-Methods uses comma-separated format
         let cors = CorsConfig {
             allow_any_origin: false,
@@ -532,14 +581,14 @@ mod tests {
             policies: None,
         };
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
         let req = Request::builder()
             .method("OPTIONS")
             .uri("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
 
         // Should have a single header with comma-separated values
@@ -549,10 +598,20 @@ mod tests {
         // Should not have multiple separate headers
         let all_methods = headers.get_all(ACCESS_CONTROL_ALLOW_METHODS);
         assert_eq!(all_methods.iter().count(), 1);
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_policy_methods_fallback_to_global() {
+    #[tokio::test]
+    async fn test_policy_methods_fallback_to_global() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that when a policy doesn't specify methods, it falls back to global methods
         let cors = CorsConfig::builder()
             .methods(vec!["POST".into()])
@@ -563,7 +622,7 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test preflight request from the policy origin
         let req = Request::builder()
@@ -572,16 +631,26 @@ mod tests {
             .header(ORIGIN, "https://example.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
 
         // Should use the global methods (POST) instead of default methods
         let allow_methods = headers.get(ACCESS_CONTROL_ALLOW_METHODS).unwrap();
         assert_eq!(allow_methods, "POST");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_policy_empty_methods_runtime() {
+    #[tokio::test]
+    async fn test_policy_empty_methods_runtime() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that a policy with empty methods ([]) overrides global methods
         let cors = CorsConfig::builder()
             .methods(vec!["POST".into(), "PUT".into()])
@@ -593,7 +662,7 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test preflight request from the policy origin
         let req = Request::builder()
@@ -602,16 +671,26 @@ mod tests {
             .header(ORIGIN, "https://example.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
 
         // Should use empty methods (no methods allowed)
         let allow_methods = headers.get(ACCESS_CONTROL_ALLOW_METHODS).unwrap();
         assert_eq!(allow_methods, "");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_policy_specific_methods_runtime() {
+    #[tokio::test]
+    async fn test_policy_specific_methods_runtime() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that a policy with specific methods uses those methods
         let cors = CorsConfig::builder()
             .methods(vec!["POST".into()])
@@ -623,7 +702,7 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test preflight request from the policy origin
         let req = Request::builder()
@@ -632,16 +711,26 @@ mod tests {
             .header(ORIGIN, "https://example.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
 
         // Should use the specific methods (GET, DELETE)
         let allow_methods = headers.get(ACCESS_CONTROL_ALLOW_METHODS).unwrap();
         assert_eq!(allow_methods, "GET, DELETE");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_null_origin_rejected_with_catch_all_regex() {
+    #[tokio::test]
+    async fn test_null_origin_rejected_with_catch_all_regex() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         // Test that null origins are rejected even when there's a catch-all regex pattern
         let cors = CorsConfig::builder()
             .allow_any_origin(false)
@@ -654,17 +743,27 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test that null origin is rejected (no ACCESS_CONTROL_ALLOW_ORIGIN header)
         let req = Request::get("/").header(ORIGIN, "null").body(()).unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_null_origin_rejected_with_specific_regex() {
+    #[tokio::test]
+    async fn test_null_origin_rejected_with_specific_regex() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         // Test that null origins are rejected even with a regex that matches "null"
         let cors = CorsConfig::builder()
             .allow_any_origin(false)
@@ -677,31 +776,53 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test that null origin is rejected despite matching the regex
         let req = Request::get("/").header(ORIGIN, "null").body(()).unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_null_origin_allowed_with_allow_any_origin() {
+    #[tokio::test]
+    async fn test_null_origin_allowed_with_allow_any_origin() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         // Test that null origins are allowed when allow_any_origin is true
         let cors = CorsConfig::builder().allow_any_origin(true).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test that null origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
         let req = Request::get("/").header(ORIGIN, "null").body(()).unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_regular_origins_still_work_with_null_guard() {
+    #[tokio::test]
+    async fn test_regular_origins_still_work_with_null_guard() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..3 {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+        });
+
         // Test that regular origins still work normally after adding null guard
         let cors = CorsConfig::builder()
             .allow_any_origin(false)
@@ -716,14 +837,14 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test exact match still works
         let req = Request::get("/")
             .header(ORIGIN, "https://example.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.clone().oneshot(req)).unwrap();
+        let resp = service.clone().oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(
             headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
@@ -731,29 +852,39 @@ mod tests {
         );
 
         // Test regex match still works
-        let req2 = Request::get("/")
+        let req = Request::get("/")
             .header(ORIGIN, "https://api.test.com")
             .body(())
             .unwrap();
-        let resp2 = futures::executor::block_on(service.clone().oneshot(req2)).unwrap();
-        let headers2 = resp2.headers();
+        let resp = service.clone().oneshot(req).await.unwrap();
+        let headers = resp.headers();
         assert_eq!(
-            headers2.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+            headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
             "https://api.test.com"
         );
 
         // Test that unmatched origin is still rejected
-        let req3 = Request::get("/")
+        let req = Request::get("/")
             .header(ORIGIN, "https://malicious.com")
             .body(())
             .unwrap();
-        let resp3 = futures::executor::block_on(service.clone().oneshot(req3)).unwrap();
-        let headers3 = resp3.headers();
-        assert!(headers3.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        let resp = service.clone().oneshot(req).await.unwrap();
+        let headers = resp.headers();
+        assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_null_origin_preflight_request_rejected() {
+    #[tokio::test]
+    async fn test_null_origin_preflight_request_rejected() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that null origins are rejected in preflight requests too
         let cors = CorsConfig::builder()
             .allow_any_origin(false)
@@ -766,7 +897,7 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test that null origin preflight request is rejected
         let req = Request::builder()
@@ -775,17 +906,27 @@ mod tests {
             .header(ORIGIN, "null")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_null_origin_preflight_allowed_with_allow_any_origin() {
+    #[tokio::test]
+    async fn test_null_origin_preflight_allowed_with_allow_any_origin() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that null origins are allowed in preflight requests when allow_any_origin is true
         let cors = CorsConfig::builder().allow_any_origin(true).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test that null origin preflight request is allowed
         let req = Request::builder()
@@ -794,307 +935,369 @@ mod tests {
             .header(ORIGIN, "null")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_allow_any_origin() {
+    #[tokio::test]
+    async fn test_allow_any_origin() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         let cors = CorsConfig::builder().allow_any_origin(true).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test that any origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
         let req = Request::get("/")
             .header(ORIGIN, "http://example.com/")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_allow_any_origin_nocors() {
+    #[tokio::test]
+    async fn test_allow_any_origin_nocors() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         let cors = CorsConfig::builder().allow_any_origin(true).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // This is not a cross-origin request, so no need to reply
         let req = Request::get("/").body(()).unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_allow_any_origin_preflight() {
+    #[tokio::test]
+    async fn test_allow_any_origin_preflight() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         let cors = CorsConfig::builder().allow_any_origin(true).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // Test that any origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
         let req = Request::options("/")
             .header(ORIGIN, "http://example.com/")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_allow_any_origin_nocors_preflight() {
+    #[tokio::test]
+    async fn test_allow_any_origin_nocors_preflight() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         let cors = CorsConfig::builder().allow_any_origin(true).build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         // No origin means we treat it as not a CORS request, even if method is OPTIONS
         let req = Request::options("/").body(()).unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_set_for_cors_requests() {
+    #[tokio::test]
+    async fn test_vary_header_set_for_cors_requests() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         // Test that Vary header is properly set to "Origin" for CORS requests
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(headers.get(VARY).unwrap(), "origin");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_preserves_existing_values() {
+    #[tokio::test]
+    async fn test_vary_header_preserves_existing_values() {
         // Test that existing Vary header values are preserved when adding Origin
-        struct VaryService;
-        impl Service<Request<()>> for VaryService {
-            type Response = Response<&'static str>;
-            type Error = ();
-            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
-            fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                Poll::Ready(Ok(()))
-            }
-
-            fn call(&mut self, _req: Request<()>) -> Self::Future {
-                Box::pin(async {
-                    Ok(Response::builder()
-                        .status(StatusCode::OK)
-                        .header(VARY, "Accept-Encoding, User-Agent")
-                        .body("ok")
-                        .unwrap())
-                })
-            }
-        }
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            let response = Response::builder()
+                .status(StatusCode::OK)
+                .header(VARY, "Accept-Encoding, User-Agent")
+                .body("ok")
+                .unwrap();
+            send_response.send_response(response);
+        });
 
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(VaryService);
+        let service = layer.layer(mock_service);
 
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(
             headers.get(VARY).unwrap(),
             "Accept-Encoding, User-Agent, origin"
         );
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_no_duplicates() {
+    #[tokio::test]
+    async fn test_vary_header_no_duplicates() {
         // Test that duplicate values are not added to Vary header
-        struct VaryWithOriginService;
-        impl Service<Request<()>> for VaryWithOriginService {
-            type Response = Response<&'static str>;
-            type Error = ();
-            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
-            fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                Poll::Ready(Ok(()))
-            }
-
-            fn call(&mut self, _req: Request<()>) -> Self::Future {
-                Box::pin(async {
-                    Ok(Response::builder()
-                        .status(StatusCode::OK)
-                        .header(VARY, "accept-encoding, origin, user-agent")
-                        .body("ok")
-                        .unwrap())
-                })
-            }
-        }
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            let response = Response::builder()
+                .status(StatusCode::OK)
+                .header(VARY, "accept-encoding, origin, user-agent")
+                .body("ok")
+                .unwrap();
+            send_response.send_response(response);
+        });
 
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(VaryWithOriginService);
+        let service = layer.layer(mock_service);
 
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         // Should not duplicate Origin
         assert_eq!(
             headers.get(VARY).unwrap(),
             "accept-encoding, origin, user-agent"
         );
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_no_duplicates_case_insensitive() {
+    #[tokio::test]
+    async fn test_vary_header_no_duplicates_case_insensitive() {
         // Test that duplicate values are not added to Vary header
-        struct VaryWithOriginService;
-        impl Service<Request<()>> for VaryWithOriginService {
-            type Response = Response<&'static str>;
-            type Error = ();
-            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
-            fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                Poll::Ready(Ok(()))
-            }
-
-            fn call(&mut self, _req: Request<()>) -> Self::Future {
-                Box::pin(async {
-                    Ok(Response::builder()
-                        .status(StatusCode::OK)
-                        .header(VARY, "Accept-Encoding, Origin, User-Agent")
-                        .body("ok")
-                        .unwrap())
-                })
-            }
-        }
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            let response = Response::builder()
+                .status(StatusCode::OK)
+                .header(VARY, "Accept-Encoding, Origin, User-Agent")
+                .body("ok")
+                .unwrap();
+            send_response.send_response(response);
+        });
 
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(VaryWithOriginService);
+        let service = layer.layer(mock_service);
 
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         // Should not duplicate Origin
         assert_eq!(
             headers.get(VARY).unwrap(),
             "Accept-Encoding, Origin, User-Agent"
         );
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_preflight_includes_request_headers() {
+    #[tokio::test]
+    async fn test_vary_header_preflight_includes_request_headers() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that preflight requests include both Origin and Access-Control-Request-Headers in Vary
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .header(ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         let vary_header = headers.get(VARY).unwrap().to_str().unwrap();
         assert!(vary_header.contains("origin"));
         assert!(vary_header.contains("access-control-request-headers"));
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_non_preflight_only_origin() {
+    #[tokio::test]
+    async fn test_vary_header_non_preflight_only_origin() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
         // Test that non-preflight requests only include Origin in Vary (not Access-Control-Request-Headers)
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .header(ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         let vary_header = headers.get(VARY).unwrap().to_str().unwrap();
         assert_eq!(vary_header, "origin");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_preserves_complex_existing_values_non_preflight() {
+    #[tokio::test]
+    async fn test_vary_header_preserves_complex_existing_values_non_preflight() {
         // Test complex scenario with existing Vary header and non-preflight request
         // Note: preflight requests create new responses so don't preserve underlying service headers
-        struct ComplexVaryService;
-        impl Service<Request<()>> for ComplexVaryService {
-            type Response = Response<&'static str>;
-            type Error = ();
-            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
-            fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                Poll::Ready(Ok(()))
-            }
-
-            fn call(&mut self, _req: Request<()>) -> Self::Future {
-                Box::pin(async {
-                    Ok(Response::builder()
-                        .status(StatusCode::OK)
-                        .header(VARY, "Accept-Language, Accept-Encoding")
-                        .body("ok")
-                        .unwrap())
-                })
-            }
-        }
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            let response = Response::builder()
+                .status(StatusCode::OK)
+                .header(VARY, "Accept-Language, Accept-Encoding")
+                .body("ok")
+                .unwrap();
+            send_response.send_response(response);
+        });
 
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(ComplexVaryService);
+        let service = layer.layer(mock_service);
 
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         let vary_header = headers.get(VARY).unwrap().to_str().unwrap();
         assert_eq!(vary_header, "Accept-Language, Accept-Encoding, origin");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn test_vary_header_preflight_only_cors_headers() {
+    #[tokio::test]
+    async fn test_vary_header_preflight_only_cors_headers() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         // Test that preflight requests only contain CORS-related Vary headers
         // (no headers from underlying service since it's never called)
         let cors = CorsConfig::builder().build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         let vary_header = headers.get(VARY).unwrap().to_str().unwrap();
         assert_eq!(vary_header, "origin, access-control-request-headers");
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn pna_without_other_headers() {
+    #[tokio::test]
+    async fn pna_without_other_headers() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
@@ -1105,23 +1308,31 @@ mod tests {
             .build();
         println!("{cors:?}");
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let finder = |header| resp.headers().iter().find(|h| h.0 == header);
         assert!(finder(ACCESS_CONTROL_ALLOW_PRIVATE_NETWORK).is_some());
         assert!(finder(PRIVATE_NETWORK_ACCESS_NAME).is_none());
         assert!(finder(PRIVATE_NETWORK_ACCESS_ID).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn pna_with_access_name() {
+    #[tokio::test]
+    async fn pna_with_access_name() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
@@ -1136,25 +1347,33 @@ mod tests {
             .allow_any_origin(true)
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         let finder = |header| resp.headers().iter().find(|h| h.0 == header);
         assert!(finder(ACCESS_CONTROL_ALLOW_PRIVATE_NETWORK).is_some());
         assert!(
             finder(PRIVATE_NETWORK_ACCESS_NAME).is_some_and(|(_, name)| name == "ferris-server")
         );
         assert!(finder(PRIVATE_NETWORK_ACCESS_ID).is_none());
+
+        handle_task.await.unwrap();
     }
 
-    #[test]
-    fn pna_with_access_name_and_id() {
+    #[tokio::test]
+    async fn pna_with_access_name_and_id() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+
+        let handle_task = tokio::spawn(async move {
+            if handle.next_request().await.is_some() {
+                panic!("OPTIONS request should not reach inner service");
+            }
+        });
+
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
@@ -1169,15 +1388,13 @@ mod tests {
             ])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(DummyService);
+        let service = layer.layer(mock_service);
 
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
             .body(())
             .unwrap();
-        let resp = futures::executor::block_on(service.oneshot(req)).unwrap();
+        let resp = service.oneshot(req).await.unwrap();
         resp.headers()
             .iter()
             .for_each(|header| println!("{header:?}"));
@@ -1187,5 +1404,7 @@ mod tests {
             finder(PRIVATE_NETWORK_ACCESS_NAME).is_some_and(|(_, name)| name == "ferris-server")
         );
         assert!(finder(PRIVATE_NETWORK_ACCESS_ID).is_some_and(|(_, id)| id == "01:23:45:67:89:0A"));
+
+        handle_task.await.unwrap();
     }
 }

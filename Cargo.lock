@@ -355,7 +355,6 @@ dependencies = [
  "apollo-errors-core",
  "axum 0.8.7",
  "bon",
- "futures",
  "http",
  "http-body",
  "humantime-serde",
@@ -365,6 +364,7 @@ dependencies = [
  "serde_regex",
  "tokio",
  "tower 0.5.2",
+ "tower-test",
 ]
 
 [[package]]
