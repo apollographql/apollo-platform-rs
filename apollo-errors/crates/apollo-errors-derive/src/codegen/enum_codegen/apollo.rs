@@ -252,13 +252,13 @@ fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
             {
                 let code = ::apollo_errors_core::diagnostic_code(self);
                 let help_html = ::apollo_errors_core::diagnostic_help(self)
-                    .map(|h| format!("<p class=\"error-help\">{}</p>", h))
+                    .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors_core::private::HtmlEscaped(h)))
                     .unwrap_or_default();
                 let extensions_html = #extension_fields;
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    code,
-                    #message,
+                    ::apollo_errors_core::private::HtmlEscaped(code),
+                    ::apollo_errors_core::private::HtmlEscaped(#message),
                     help_html,
                     extensions_html
                 )
@@ -285,7 +285,7 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
             quote! {
                 format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                     #output_name,
-                    #rust_name
+                    ::apollo_errors_core::private::HtmlEscaped(#rust_name)
                 )
             }
         })

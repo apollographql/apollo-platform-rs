@@ -166,7 +166,7 @@ fn generate_to_html_body(ir: &StructDefinition, message: &str) -> TokenStream {
             quote! {
                 format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                     #output_name,
-                    self.#rust_name
+                    ::apollo_errors_core::private::HtmlEscaped(&self.#rust_name)
                 )
             }
         })
@@ -187,13 +187,13 @@ fn generate_to_html_body(ir: &StructDefinition, message: &str) -> TokenStream {
     quote! {
         let code = ::apollo_errors_core::diagnostic_code(self);
         let help_html = ::apollo_errors_core::diagnostic_help(self)
-            .map(|h| format!("<p class=\"error-help\">{}</p>", h))
+            .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors_core::private::HtmlEscaped(h)))
             .unwrap_or_default();
         let extensions_html = #extensions_html;
         format!(
             "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-            code,
-            #message,
+            ::apollo_errors_core::private::HtmlEscaped(code),
+            ::apollo_errors_core::private::HtmlEscaped(#message),
             help_html,
             extensions_html
         )

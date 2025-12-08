@@ -76,7 +76,10 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 let help_html = ::apollo_errors_core::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
-                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                            format_args!(
+                                "<p class=\"error-help\">{0}</p>",
+                                ::apollo_errors_core::private::HtmlEscaped(h),
+                            ),
                         )
                     }))
                     .unwrap_or_default();
@@ -85,7 +88,9 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            code, "Resource not found", help_html, extensions_html,
+                            ::apollo_errors_core::private::HtmlEscaped(code),
+                            ::apollo_errors_core::private::HtmlEscaped("Resource not found",),
+                            help_html, extensions_html,
                         ),
                     )
                 })
@@ -95,7 +100,10 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 let help_html = ::apollo_errors_core::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
-                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                            format_args!(
+                                "<p class=\"error-help\">{0}</p>",
+                                ::apollo_errors_core::private::HtmlEscaped(h),
+                            ),
                         )
                     }))
                     .unwrap_or_default();
@@ -104,7 +112,9 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            code, "Unauthorized access", help_html, extensions_html,
+                            ::apollo_errors_core::private::HtmlEscaped(code),
+                            ::apollo_errors_core::private::HtmlEscaped("Unauthorized access",),
+                            help_html, extensions_html,
                         ),
                     )
                 })
@@ -114,7 +124,10 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 let help_html = ::apollo_errors_core::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
-                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                            format_args!(
+                                "<p class=\"error-help\">{0}</p>",
+                                ::apollo_errors_core::private::HtmlEscaped(h),
+                            ),
                         )
                     }))
                     .unwrap_or_default();
@@ -123,7 +136,9 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            code, "Internal server error", help_html, extensions_html,
+                            ::apollo_errors_core::private::HtmlEscaped(code),
+                            ::apollo_errors_core::private::HtmlEscaped("Internal server error",),
+                            help_html, extensions_html,
                         ),
                     )
                 })
