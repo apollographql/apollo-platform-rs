@@ -6,6 +6,7 @@
 mod catalog;
 mod error;
 mod ext;
+pub(crate) mod html;
 mod metadata;
 mod registry;
 
@@ -29,6 +30,7 @@ pub use catalog::{CatalogErrorEntry, CatalogVariantEntry, error_catalog};
 
 #[doc(hidden)]
 pub mod private {
+    pub use crate::html::HtmlEscaped;
     pub use crate::registry::ERROR_REGISTRY;
     pub use linkme;
 }
