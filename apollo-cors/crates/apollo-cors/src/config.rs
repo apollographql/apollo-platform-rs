@@ -112,12 +112,16 @@ pub struct PrivateNetworkAccessPolicyConfig {
     /// When specified, the `Private-Network-Access-ID` header will be added with the given ID.
     /// The ID must be a 48-bit value presented as 6 hexadecimal bytes separated by colons, e.g.
     /// `01:23:45:67:89:0A`.
+    #[config(pattern(
+        "^[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}$"
+    ))]
     #[builder(into)]
     pub access_id: Option<String>,
 
     /// When `Some`, the `Private-Network-Access-Name` header will be added with the given name.
     /// The name can be at most 248 UTF-8 code units and match a RegEx equivalent to the ECMAScript
     /// RegEx `/^[a-z0-9_-.]+$/.`
+    #[config(pattern("^[a-z0-9_.-]+$"), length(min = 1, max = 248))]
     #[builder(into)]
     pub access_name: Option<String>,
 }
