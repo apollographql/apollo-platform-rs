@@ -27,15 +27,13 @@ pub(crate) fn parse_diagnostic_attrs(attrs: &[Attribute]) -> Result<DiagnosticAt
                     syn::parenthesized!(content in meta.input);
                     let path: syn::Path = content.parse()?;
 
-                    // Convert path segments to SCREAMING_SNAKE_CASE code
-                    // e.g., auth::invalid_credentials -> AUTH_INVALID_CREDENTIALS
-                    // or just MY_ERROR -> MY_ERROR
+                    // Join path segments with "::" to match miette's format
                     let code: String = path
                         .segments
                         .iter()
-                        .map(|segment| segment.ident.to_string().to_uppercase())
+                        .map(|s| s.ident.to_string())
                         .collect::<Vec<_>>()
-                        .join("_");
+                        .join("::");
 
                     diagnostic_attrs.code = Some(code);
                     Ok(())

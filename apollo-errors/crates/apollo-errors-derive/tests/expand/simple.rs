@@ -1,6 +1,6 @@
 use apollo_errors::Error;
 
-#[derive(Debug, Error)]
+#[derive(Error)]
 enum SimpleError {
     #[error("Something went wrong")]
     #[diagnostic(code(test::simple))]

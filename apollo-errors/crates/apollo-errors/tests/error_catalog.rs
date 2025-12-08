@@ -160,7 +160,9 @@ fn test_error_with_help_catalog() {
           "help": "Check your configuration file",
           "httpStatus": 500,
           "message": "Configuration error",
-          "name": "ConfigError"
+          "name": "ConfigError",
+          "severity": "warning",
+          "url": "https://docs.example.com/errors/config"
         }
       ]
     }

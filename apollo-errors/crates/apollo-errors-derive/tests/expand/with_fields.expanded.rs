@@ -5,24 +5,6 @@ enum ErrorWithFields {
     InvalidPort { #[extension] port: u16, #[extension] config_file: String },
 }
 #[automatically_derived]
-impl ::core::fmt::Debug for ErrorWithFields {
-    #[inline]
-    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-        match self {
-            ErrorWithFields::InvalidPort { port: __self_0, config_file: __self_1 } => {
-                ::core::fmt::Formatter::debug_struct_field2_finish(
-                    f,
-                    "InvalidPort",
-                    "port",
-                    __self_0,
-                    "config_file",
-                    &__self_1,
-                )
-            }
-        }
-    }
-}
-#[automatically_derived]
 impl ::std::fmt::Display for ErrorWithFields {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {
@@ -41,73 +23,11 @@ impl ::std::error::Error for ErrorWithFields {
     }
 }
 #[automatically_derived]
-impl ::miette::Diagnostic for ErrorWithFields {
-    fn code<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::InvalidPort { port, config_file } => {
-                ::std::option::Option::Some(
-                    ::std::boxed::Box::new("CONFIG_INVALID_PORT"),
-                )
-            }
-        }
-    }
-    fn help<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::InvalidPort { port, config_file } => ::std::option::Option::None,
-        }
-    }
-    fn url<'a>(
-        &'a self,
-    ) -> ::std::option::Option<::std::boxed::Box<dyn ::std::fmt::Display + 'a>> {
-        match self {
-            Self::InvalidPort { port, config_file } => ::std::option::Option::None,
-        }
-    }
-    fn severity(&self) -> ::std::option::Option<::miette::Severity> {
-        match self {
-            Self::InvalidPort { port, config_file } => ::std::option::Option::None,
-        }
-    }
-    fn related<'a>(
-        &'a self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<
-            dyn ::std::iter::Iterator<Item = &'a dyn ::miette::Diagnostic> + 'a,
-        >,
-    > {
-        match self {
-            Self::InvalidPort { port, config_file } => ::std::option::Option::None,
-        }
-    }
-    fn diagnostic_source(&self) -> ::std::option::Option<&dyn ::miette::Diagnostic> {
-        match self {
-            Self::InvalidPort { port, config_file } => ::std::option::Option::None,
-        }
-    }
-    fn source_code(&self) -> ::std::option::Option<&dyn ::miette::SourceCode> {
-        match self {
-            Self::InvalidPort { port, config_file } => ::std::option::Option::None,
-        }
-    }
-    fn labels(
-        &self,
-    ) -> ::std::option::Option<
-        ::std::boxed::Box<dyn ::std::iter::Iterator<Item = ::miette::LabeledSpan> + '_>,
-    > {
-        match self {
-            Self::InvalidPort { port, config_file } => ::std::option::Option::None,
-        }
-    }
-}
-#[automatically_derived]
 impl ::apollo_errors_core::Error for ErrorWithFields {
     fn to_json(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
             Self::InvalidPort { port, config_file } => {
+                let code = ::apollo_errors_core::diagnostic_code(self);
                 let mut obj = (/*ERROR*/);
                 if let serde_json::Value::Object(ref mut map) = obj {
                     let (key, value) = (
@@ -147,7 +67,14 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::InvalidPort { port, config_file } => {
-                let help_html = ::std::string::String::new();
+                let code = ::apollo_errors_core::diagnostic_code(self);
+                let help_html = ::apollo_errors_core::diagnostic_help(self)
+                    .map(|h| ::alloc::__export::must_use({
+                        ::alloc::fmt::format(
+                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                        )
+                    }))
+                    .unwrap_or_default();
                 let extensions_html = {
                     let mut fields = Vec::new();
                     fields
@@ -185,8 +112,7 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            "CONFIG_INVALID_PORT", "Invalid port", help_html,
-                            extensions_html,
+                            code, "Invalid port", help_html, extensions_html,
                         ),
                     )
                 })
@@ -196,6 +122,7 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
     fn to_graphql(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
         match self {
             Self::InvalidPort { port, config_file } => {
+                let code = ::apollo_errors_core::diagnostic_code(self);
                 let mut extensions = (/*ERROR*/);
                 if let serde_json::Value::Object(ref mut map) = extensions {
                     let (key, value) = (
@@ -217,10 +144,9 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::InvalidPort { port, config_file } => {
+                let code = ::apollo_errors_core::diagnostic_code(self);
                 ::alloc::__export::must_use({
-                    ::alloc::fmt::format(
-                        format_args!("[{0}] {1}", "CONFIG_INVALID_PORT", "Invalid port"),
-                    )
+                    ::alloc::fmt::format(format_args!("[{0}] {1}", code, "Invalid port"))
                 })
             }
         }
@@ -249,7 +175,7 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors_core::VariantMe
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "InvalidPort",
         message: "Invalid port",
-        code: "CONFIG_INVALID_PORT",
+        code: "config::invalid_port",
         http_status: 500u16,
         help: None,
         url: None,

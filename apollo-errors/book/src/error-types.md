@@ -6,12 +6,13 @@ Complete reference for using the `#[derive(apollo_errors::Error)]` macro.
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Diagnostic)]
 pub enum QueryValidationError {
     #[error("Unknown field '{field}' on type '{type_name}'")]
     #[diagnostic(
-        code(apollo_product::query::unknown_field),
+        code(APOLLO_PRODUCT_QUERY_UNKNOWN_FIELD),
         help("Check the schema for available fields")
     )]
     UnknownField {
@@ -34,11 +35,12 @@ pub enum QueryValidationError {
 }
 ```
 
-The `apollo_errors::Error` derive macro generates implementations for `std::fmt::Display`, `std::error::Error`, `miette::Diagnostic`, and `apollo_errors::Error`.
+The `apollo_errors::Error` derive macro generates implementations for `std::fmt::Display`, `std::error::Error`, and `apollo_errors::Error`. Users must derive `Debug` and `miette::Diagnostic` to provide error codes and help text.
 
 **Required derives:**
 - `Debug` - Standard debug output
-- `apollo_errors::Error` - Generates all trait implementations and registration
+- `miette::Diagnostic` - Provides diagnostic codes and help text
+- `apollo_errors::Error` - Generates Display, Error, format rendering, and registration
 
 ## Extension Fields
 
@@ -71,24 +73,19 @@ cause: std::io::Error,  // Available in error chain, not in extensions
 
 ## Error Codes
 
-Use hierarchical error codes: `{product}::{component}::{specific_error}`
+Use SCREAMING_SNAKE_CASE for error codes:
 
 ```rust
-#[diagnostic(code(apollo_product::config::invalid_port))]
-#[diagnostic(code(apollo_product::execution::timeout))]
-#[diagnostic(code(apollo_product::fetch::failed))]
-```
-
-Codes are automatically converted for output:
-```
-apollo_product::config::invalid_port -> APOLLO_PRODUCT_CONFIG_INVALID_PORT
+#[diagnostic(code(APOLLO_PRODUCT_CONFIG_INVALID_PORT))]
+#[diagnostic(code(APOLLO_PRODUCT_EXECUTION_TIMEOUT))]
+#[diagnostic(code(APOLLO_PRODUCT_FETCH_FAILED))]
 ```
 
 ## Help Text
 
 ```rust
 #[diagnostic(
-    code(apollo_product::parse::failed),
+    code(APOLLO_PRODUCT_PARSE_FAILED),
     help("Check for syntax errors around line {line}")
 )]
 ```
@@ -100,10 +97,13 @@ Help text appears in error introspection and generated documentation.
 Override default status code mapping at the variant level:
 
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Error, Diagnostic)]
 pub enum ApiError {
     #[error("Rate limit exceeded")]
-    #[diagnostic(code(apollo_product::rate_limit::exceeded))]
+    #[diagnostic(code(APOLLO_PRODUCT_RATE_LIMIT_EXCEEDED))]
     #[http_status(429)]  // Too Many Requests
     RateLimitExceeded {
         /// Retry after seconds
@@ -112,7 +112,7 @@ pub enum ApiError {
     },
 
     #[error("Resource not found")]
-    #[diagnostic(code(apollo_product::api::not_found))]
+    #[diagnostic(code(APOLLO_PRODUCT_API_NOT_FOUND))]
     #[http_status(404)]  // Not Found
     NotFound {
         /// Resource identifier
@@ -137,18 +137,19 @@ Use `#[from]` to automatically generate `From<T>` implementations for error conv
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Diagnostic)]
 pub enum ServiceError {
     #[error("IO operation failed")]
-    #[diagnostic(code(service::io_failed))]
+    #[diagnostic(code(SERVICE_IO_FAILED))]
     Io {
         #[from]
         source: std::io::Error,
     },
 
     #[error("Parse error")]
-    #[diagnostic(code(service::parse_failed))]
+    #[diagnostic(code(SERVICE_PARSE_FAILED))]
     Parse {
         #[from]
         source: serde_json::Error,
@@ -170,9 +171,12 @@ fn read_config() -> Result<Config, ServiceError> {
 
 **Struct example:**
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Error, Diagnostic)]
 #[error("Configuration failed")]
-#[diagnostic(code(config::failed))]
+#[diagnostic(code(CONFIG_FAILED))]
 pub struct ConfigError {
     #[from]
     source: std::io::Error,
@@ -184,20 +188,21 @@ let error: ConfigError = io_error.into();
 
 ## Transparent Variants
 
-Use `#[error(transparent)]` to forward all error behavior to an inner error type:
+Use `#[diagnostic(transparent)]` to forward all error behavior to an inner error type:
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Diagnostic)]
 pub enum InnerError {
     #[error("Database connection failed")]
-    #[diagnostic(code(db::connection_failed), help("Check your database credentials"))]
+    #[diagnostic(code(DB_CONNECTION_FAILED), help("Check your database credentials"))]
     #[http_status(503)]
     DatabaseError,
 
     #[error("Network timeout after {timeout_ms}ms")]
-    #[diagnostic(code(network::timeout))]
+    #[diagnostic(code(NETWORK_TIMEOUT))]
     #[http_status(504)]
     NetworkTimeout {
         #[extension]
@@ -205,14 +210,14 @@ pub enum InnerError {
     },
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Diagnostic)]
 pub enum ServiceError {
     #[error("Service configuration invalid")]
-    #[diagnostic(code(service::config_invalid))]
+    #[diagnostic(code(SERVICE_CONFIG_INVALID))]
     ConfigInvalid,
 
     // Transparent variant forwards all behavior to InnerError
-    #[error(transparent)]
+    #[diagnostic(transparent)]
     Inner(InnerError),
 }
 ```
@@ -233,10 +238,11 @@ For single-variant errors, you can use a struct instead of an enum:
 
 ```rust
 use apollo_errors::Error;
+use miette::Diagnostic;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Diagnostic)]
 #[error("Configuration error: invalid port {port}")]
-#[diagnostic(code(config::invalid_port), help("Port must be between 1 and 65535"))]
+#[diagnostic(code(CONFIG_INVALID_PORT), help("Port must be between 1 and 65535"))]
 #[http_status(400)]
 pub struct ConfigError {
     #[extension]
@@ -257,14 +263,17 @@ pub struct ConfigError {
 Struct errors support all the same features as enum variants, including field interpolation and transparent wrapping:
 
 ```rust
-#[derive(Debug, Error)]
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Error, Diagnostic)]
 pub enum WrapperError {
     #[error("Direct error")]
-    #[diagnostic(code(wrapper::direct))]
+    #[diagnostic(code(WRAPPER_DIRECT))]
     Direct,
 
     // Transparent variant can wrap a struct error
-    #[error(transparent)]
+    #[diagnostic(transparent)]
     Config(ConfigError),
 }
 ```
@@ -278,6 +287,5 @@ pub enum WrapperError {
 
 ## Related Documentation
 
-- **[Macro Implementation](./macro.md)** - How the macro works internally
 - **[Output Formats](./formats.md)** - Output format specifications
 - **[Introduction](./index.md)** - Main library documentation

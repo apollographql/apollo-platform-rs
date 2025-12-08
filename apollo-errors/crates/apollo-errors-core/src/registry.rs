@@ -1,74 +1,7 @@
-//! Error registry for dynamic dispatch
+//! Error registry for introspection and catalog generation.
 //!
-//! This module provides a compile-time error registry that enables dynamic dispatch
-//! to concrete error types without requiring trait objects or virtual dispatch.
-//!
-//! # How It Works
-//!
-//! The registry uses [linkme](https://github.com/dtolnay/linkme) to collect error
-//! type information at compile time. Each error type that derives `apollo_errors::Error`
-//! registers itself with render functions for all supported formats.
-//!
-#![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/registry_dispatch.mmd"))]
-//!
-//! # Wrapper Type Support
-//!
-//! The registry automatically handles errors wrapped in common smart pointer types:
-//!
-//! - Direct: `MyError`
-//! - Boxed: `Box<MyError>`
-//! - Reference counted: `Arc<MyError>`
-//! - Nested: `Box<Arc<MyError>>`
-//!
-//! This is achieved by trying multiple downcast strategies in each render function:
-//!
-//! ```rust,ignore
-//! // Generated render function tries all wrapper types
-//! fn render_json(any: &dyn Any) -> Option<Value> {
-//!     // Try direct downcast
-//!     if let Some(err) = any.downcast_ref::<MyError>() {
-//!         return Some(err.to_json());
-//!     }
-//!
-//!     // Try Box<T>
-//!     if let Some(boxed) = any.downcast_ref::<Box<MyError>>() {
-//!         return Some(boxed.as_ref().to_json());
-//!     }
-//!
-//!     // Try Arc<T>
-//!     if let Some(arc) = any.downcast_ref::<Arc<MyError>>() {
-//!         return Some(arc.as_ref().to_json());
-//!     }
-//!
-//!     // Try Box<Arc<T>>
-//!     if let Some(box_arc) = any.downcast_ref::<Box<Arc<MyError>>>() {
-//!         return Some(box_arc.as_ref().as_ref().to_json());
-//!     }
-//!
-//!     None
-//! }
-//! ```
-//!
-//! # Example
-//!
-//! ```rust,ignore
-//! use apollo_errors_core::{get_all_errors, ErrorExt};
-//!
-//! // All of these work automatically
-//! let e1 = MyError::Variant;
-//! let e2 = Box::new(MyError::Variant);
-//! let e3 = Arc::new(MyError::Variant);
-//!
-//! let json1 = e1.to_json();
-//! let json2 = e2.to_json();
-//! let json3 = e3.to_json();
-//!
-//! // Query all registered errors
-//! for entry in get_all_errors() {
-//!     println!("Type: {}", entry.type_name);
-//!     println!("Metadata: {:?}", entry.metadata);
-//! }
-//! ```
+//! Use [`error_metadata()`] to list all registered error types in your application.
+//! This is useful for generating documentation or API specifications.
 
 use crate::metadata::ErrorMetadata;
 use std::any::TypeId;

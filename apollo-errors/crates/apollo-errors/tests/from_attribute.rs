@@ -1,24 +1,25 @@
 //! Tests for #[from] attribute support
 
 use apollo_errors::Error;
+use miette::Diagnostic;
 
 // ============================================================================
 // Source error types (must implement Diagnostic for #[source] to work)
 // ============================================================================
 
 /// A simple source error type
-#[derive(Debug, Error, Clone)]
+#[derive(Debug, Error, Diagnostic, Clone)]
 #[error("IO error: {message}")]
-#[diagnostic(code(source::io))]
+#[diagnostic(code(SOURCE_IO))]
 pub struct IoError {
     #[extension]
     pub message: String,
 }
 
 /// Another source error type for testing multiple From impls
-#[derive(Debug, Error, Clone)]
+#[derive(Debug, Error, Diagnostic, Clone)]
 #[error("Parse error: {details}")]
-#[diagnostic(code(source::parse))]
+#[diagnostic(code(SOURCE_PARSE))]
 pub struct ParseError {
     #[extension]
     pub details: String,
@@ -28,25 +29,25 @@ pub struct ParseError {
 // Enum error with #[from] variants
 // ============================================================================
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Diagnostic)]
 #[allow(dead_code)]
 pub enum ErrorWithFrom {
     #[error("IO operation failed")]
-    #[diagnostic(code(io::failed))]
+    #[diagnostic(code(IO_FAILED))]
     Io {
         #[from]
         source: IoError,
     },
 
     #[error("Parse operation failed")]
-    #[diagnostic(code(parse::failed))]
+    #[diagnostic(code(PARSE_FAILED))]
     Parse {
         #[from]
         source: ParseError,
     },
 
     #[error("Generic error: {message}")]
-    #[diagnostic(code(generic::error))]
+    #[diagnostic(code(GENERIC_ERROR))]
     Generic {
         #[extension]
         message: String,
@@ -165,9 +166,9 @@ fn test_from_variant_json() {
 // ============================================================================
 
 /// Struct error that wraps an IoError via #[from]
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Diagnostic)]
 #[error("Wrapped IO error")]
-#[diagnostic(code(wrapper::io))]
+#[diagnostic(code(WRAPPER_IO))]
 pub struct WrappedIoError {
     #[from]
     source: IoError,

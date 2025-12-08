@@ -398,7 +398,6 @@ dependencies = [
  "apollo-errors",
  "heck",
  "macrotest",
- "prettyplease",
  "proc-macro2",
  "quote",
  "syn",

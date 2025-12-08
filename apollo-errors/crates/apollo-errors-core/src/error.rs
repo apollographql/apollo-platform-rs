@@ -1,5 +1,22 @@
 //! Core Error trait definition
 
+/// Extract the diagnostic code from a `miette::Diagnostic` as a string.
+///
+/// Returns `"UNKNOWN_ERROR"` if no code is present.
+#[inline]
+pub fn diagnostic_code<D: miette::Diagnostic + ?Sized>(diagnostic: &D) -> String {
+    diagnostic
+        .code()
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "UNKNOWN_ERROR".to_string())
+}
+
+/// Extract the help text from a `miette::Diagnostic` as an optional string.
+#[inline]
+pub fn diagnostic_help<D: miette::Diagnostic + ?Sized>(diagnostic: &D) -> Option<String> {
+    diagnostic.help().map(|h| h.to_string())
+}
+
 /// The core trait for apollo errors.
 ///
 /// This trait extends `std::error::Error` and `miette::Diagnostic`

@@ -10,7 +10,7 @@ use super::http_status::parse_http_status;
 
 /// Parse a single variant
 pub(crate) fn parse_variant(variant: syn::Variant) -> Result<VariantDefinition> {
-    // Check for #[error(transparent)]
+    // Check for #[diagnostic(transparent)]
     if is_transparent(&variant.attrs)? {
         return parse_transparent_variant(variant);
     }
@@ -105,10 +105,10 @@ fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition>
     ))
 }
 
-/// Check if the variant has #[error(transparent)]
+/// Check if the variant has #[diagnostic(transparent)]
 fn is_transparent(attrs: &[Attribute]) -> Result<bool> {
     for attr in attrs {
-        if attr.path().is_ident("error") {
+        if attr.path().is_ident("diagnostic") {
             // Try to parse as an ident (for "transparent")
             if let Ok(ident) = attr.parse_args::<syn::Ident>()
                 && ident == "transparent"

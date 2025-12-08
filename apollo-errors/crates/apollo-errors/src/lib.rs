@@ -1,159 +1,124 @@
-//! Structured error handling with automatic format conversion.
+//! Structured error handling with multi-format output.
 //!
-//! This crate provides a comprehensive error handling solution that combines structured
-//! error types with automatic multi-format rendering and dynamic dispatch capabilities.
+//! Define errors once and render them to JSON, GraphQL, HTML, or plain text.
 //!
 //! # Quick Start
 //!
 //! ```rust
 //! use apollo_errors::Error;
+//! use miette::Diagnostic;
 //!
-//! #[derive(Debug, Error)]
+//! #[derive(Debug, Error, Diagnostic)]
 //! pub enum AuthError {
 //!     #[error("Invalid credentials for user {username}")]
-//!     #[diagnostic(code(MY_APP_AUTH_INVALID_CREDENTIALS))]
+//!     #[diagnostic(code(auth::invalid_credentials))]
 //!     InvalidCredentials {
 //!         #[extension]
 //!         username: String,
 //!     },
 //! }
 //!
-//! // Use with automatic format conversion
 //! let error = AuthError::InvalidCredentials {
 //!     username: "alice".to_string(),
 //! };
 //!
-//! // Display output
-//! let display = format!("{}", error);
-//! assert!(display.contains("alice"));
-//!
-//! // Multi-format rendering
-//! let graphql = error.to_graphql().unwrap();
+//! // Render to different formats
 //! let json = error.to_json().unwrap();
+//! let graphql = error.to_graphql().unwrap();
 //! let html = error.to_html();
 //! let text = error.to_text();
 //! ```
 //!
-//! # Architecture Overview
+//! # Defining Errors
 //!
-//! The crate is built around three main concepts:
+//! Errors require three derives: `Debug`, `Error`, and `Diagnostic`.
 //!
-//! ## 1. Error Registry
-//!
-//! Uses [linkme](https://github.com/dtolnay/linkme) to build a compile-time registry
-//! of error types. This enables dynamic dispatch without trait objects.
-//!
-#![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/error_registry.mmd"))]
-//!
-//! ## 2. Multi-Format Rendering
-//!
-//! Each error can be rendered to multiple formats with automatic field extraction:
-//!
-#![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/multi_format_rendering.mmd"))]
-//!
-//! ## 3. Dynamic Dispatch
-//!
-//! The [`ErrorExt`] trait enables formatting any error type, even through trait objects:
-//!
-#![cfg_attr(all(doc, feature = "simple-mermaid"), doc = simple_mermaid::mermaid!("mermaid/dynamic_dispatch.mmd"))]
+//! ```rust,ignore
+//! #[derive(Debug, Error, Diagnostic)]
+//! pub enum MyError {
+//!     #[error("Something went wrong")]
+//!     #[diagnostic(code(my_app::something_wrong))]
+//!     SomethingWrong,
+//! }
+//! ```
 //!
 //! # Attributes
 //!
-//! ## Variant-level Attributes
+//! ## Error Message
 //!
-//! - `#[diagnostic(code(component::error_name))]` - Error code (required)
-//! - `#[diagnostic(help("..."))]` - Help text
-//! - `#[diagnostic(url("..."))]` - Documentation URL
-//! - `#[http_status(400)]` - HTTP status code (default: 500)
-//!
-//! ## Field-level Attributes
-//!
-//! - `#[extension]` - Include field in error output
-//! - `#[source]` - Mark as error source for chaining
-//! - `#[from]` - Generate `From<T>` impl for this field (implies `#[source]`)
-//!
-//! # Important: Required Derives
-//!
-//! You must derive `Debug` alongside `apollo_errors::Error`:
+//! Use `#[error("...")]` to define the error message. Field interpolation is supported:
 //!
 //! ```rust,ignore
-//! #[derive(Debug, Error)]  // Debug is required
-//! pub enum MyError { ... }
+//! #[error("Failed to connect to {host}:{port}")]
+//! ConnectionFailed { host: String, port: u16 },
 //! ```
 //!
-//! The `apollo_errors::Error` derive macro automatically generates:
-//! - `impl std::fmt::Display` - Error message with field interpolation
-//! - `impl std::error::Error` - Standard error trait with source chaining
-//! - `impl miette::Diagnostic` - Diagnostic codes, help text, labels, and source code spans
-//! - `impl apollo_errors::Error` - Multi-format rendering (JSON, GraphQL, HTML, text)
-//! - Registry entries for dynamic dispatch
+//! ## Error Code
 //!
-//! The `#[error("message")]` attribute supports field interpolation using `{field_name}` syntax.
+//! Use `#[diagnostic(code(...))]` to define a unique error code:
 //!
-//! # Examples
-//!
-//! ## Error with Source Chaining
-//!
-//! ```rust
-//! use apollo_errors::Error;
-//!
-//! #[derive(Debug, Error)]
-//! pub enum InnerError {
-//!     #[error("inner error")]
-//!     #[diagnostic(code(app::inner_error))]
-//!     Inner,
-//! }
-//!
-//! #[derive(Debug, Error)]
-//! pub enum DatabaseError {
-//!     #[error("Failed to connect to database")]
-//!     #[diagnostic(code(db::connection_failed))]
-//!     ConnectionFailed {
-//!         #[source]  // Implements both std::error::Error::source() and miette::Diagnostic::diagnostic_source()
-//!         cause: InnerError,
-//!     },
-//! }
-//!
-//! let inner = InnerError::Inner;
-//! let error = DatabaseError::ConnectionFailed { cause: inner };
-//! // Error implements std::error::Error
-//! let _display = format!("{}", error);
+//! ```rust,ignore
+//! #[diagnostic(code(db::connection_failed))]
 //! ```
 //!
-//! ## Dynamic Error Handling
+//! ## Extension Fields
+//!
+//! Mark fields with `#[extension]` to include them in JSON and GraphQL output:
+//!
+//! ```rust,ignore
+//! InvalidPort {
+//!     #[extension]
+//!     port: u16,
+//!     #[extension]
+//!     config_file: String,
+//! },
+//! ```
+//!
+//! ## HTTP Status
+//!
+//! Specify an HTTP status code (defaults to 500):
+//!
+//! ```rust,ignore
+//! #[http_status(404)]
+//! NotFound,
+//! ```
+//!
+//! ## Help Text and URLs
+//!
+//! Provide additional context for users:
+//!
+//! ```rust,ignore
+//! #[diagnostic(
+//!     code(config::invalid),
+//!     help("Check your configuration file"),
+//!     url("https://docs.example.com/errors/config-invalid")
+//! )]
+//! ```
+//!
+//! ## Error Chaining
+//!
+//! Use `#[source]` to chain errors, or `#[from]` to also generate a `From` impl:
+//!
+//! ```rust,ignore
+//! #[error("Database operation failed")]
+//! #[diagnostic(code(db::operation_failed))]
+//! DatabaseError {
+//!     #[from]
+//!     source: std::io::Error,
+//! },
+//! ```
+//!
+//! # Dynamic Dispatch
+//!
+//! Format any `std::error::Error` using the extension traits:
 //!
 //! ```rust
-//! use apollo_errors::{Error, ErrorExt, HeapErrorExt};
+//! use apollo_errors::{ErrorExt, HeapErrorExt};
 //!
-//! #[derive(Debug, Error)]
-//! pub enum TestError {
-//!     #[error("test error")]
-//!     #[diagnostic(code(test::error))]
-//!     Test,
-//! }
-//!
-//! fn handle_any_error(error: Box<dyn std::error::Error + Send + Sync>) {
-//!     // Works with any error, even if not apollo_errors::Error
+//! fn handle_error(error: Box<dyn std::error::Error + Send + Sync>) {
 //!     let json = error.to_json().unwrap();
-//!     let graphql = error.to_graphql().unwrap();
-//!
-//!     // Known errors use registered renderers
-//!     // Unknown errors get sensible defaults
+//!     println!("{}", json);
 //! }
-//!
-//! let error: Box<dyn std::error::Error + Send + Sync> = Box::new(TestError::Test);
-//! handle_any_error(error);
-//! ```
-//!
-//! ## HTTP Service Integration
-//!
-//! ```rust,ignore
-//! use apollo_errors::tower_http::ErrorLayer;
-//! use tower::ServiceBuilder;
-//!
-//! let service = ServiceBuilder::new()
-//!     .layer(ErrorLayer::new())  // Handles Accept header negotiation
-//!     .service_fn(my_handler);
 //! ```
 
 // Re-export core types and traits
