@@ -396,6 +396,16 @@ impl PrCmd {
 
         println!("Validating changesets...");
 
+        // Skip changeset validation for dependency update PRs (Renovate/Dependabot)
+        if Self::is_dependency_update_pr(&pr_info.title) {
+            println!("  Skipping changeset validation for dependency update PR");
+            ci::write_success_summary(
+                "Changeset Validation Skipped",
+                "Dependency update PRs (chore(deps) or fix(deps)) are exempt from changeset requirements.",
+            );
+            return Ok(());
+        }
+
         // Check for bypass checkbox
         if Self::has_bypass_checkbox(&pr_info.body) {
             println!("  Changeset validation bypassed (checkbox checked)");
@@ -722,6 +732,11 @@ impl PrCmd {
         body.contains(BYPASS_CHECKBOX_CHECKED) || body.contains(BYPASS_CHECKBOX_UNCHECKED)
     }
 
+    /// Check if this is a dependency update PR (Renovate/Dependabot)
+    fn is_dependency_update_pr(title: &str) -> bool {
+        title.contains("chore(deps)") || title.contains("fix(deps)")
+    }
+
     fn find_new_changeset_files(
         &self,
         workspace_root: &Path,
@@ -813,5 +828,19 @@ mod tests {
         let body = "## Description\nSome description\n\n## More";
         assert!(!PrCmd::has_bypass_checkbox(body));
         assert!(!PrCmd::has_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_is_dependency_update_pr() {
+        assert!(PrCmd::is_dependency_update_pr(
+            "chore(deps): update rust crate serde to v1.0.200"
+        ));
+        assert!(PrCmd::is_dependency_update_pr(
+            "fix(deps): update rust crate tokio to v1.38.0"
+        ));
+        assert!(!PrCmd::is_dependency_update_pr("feat: add new feature"));
+        assert!(!PrCmd::is_dependency_update_pr(
+            "chore: update documentation"
+        ));
     }
 }
