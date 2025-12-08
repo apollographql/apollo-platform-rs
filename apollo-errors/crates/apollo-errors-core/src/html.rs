@@ -9,6 +9,7 @@ pub struct HtmlEscaped<T>(pub T);
 
 impl<T: Display> Display for HtmlEscaped<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // to_string() heap allocation here that could be avoided if we find this is on the hot path.
         let s = self.0.to_string();
         for c in s.chars() {
             match c {
