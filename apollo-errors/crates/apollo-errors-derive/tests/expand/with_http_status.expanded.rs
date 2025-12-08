@@ -13,20 +13,6 @@ enum ErrorWithHttpStatus {
     InternalError,
 }
 #[automatically_derived]
-impl ::core::fmt::Debug for ErrorWithHttpStatus {
-    #[inline]
-    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-        ::core::fmt::Formatter::write_str(
-            f,
-            match self {
-                ErrorWithHttpStatus::NotFound => "NotFound",
-                ErrorWithHttpStatus::Unauthorized => "Unauthorized",
-                ErrorWithHttpStatus::InternalError => "InternalError",
-            },
-        )
-    }
-}
-#[automatically_derived]
 impl ::std::fmt::Display for ErrorWithHttpStatus {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {

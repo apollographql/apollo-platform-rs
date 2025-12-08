@@ -1,6 +1,6 @@
 use apollo_errors::Error;
 
-#[derive(Debug, Error)]
+#[derive(Error)]
 enum ErrorWithHttpStatus {
     #[error("Resource not found")]
     #[diagnostic(code(resource::not_found))]

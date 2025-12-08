@@ -8,13 +8,6 @@ enum ErrorWithUrl {
     ConnectionFailed,
 }
 #[automatically_derived]
-impl ::core::fmt::Debug for ErrorWithUrl {
-    #[inline]
-    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-        ::core::fmt::Formatter::write_str(f, "ConnectionFailed")
-    }
-}
-#[automatically_derived]
 impl ::std::fmt::Display for ErrorWithUrl {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {

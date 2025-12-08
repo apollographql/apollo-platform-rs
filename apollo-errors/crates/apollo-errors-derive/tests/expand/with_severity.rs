@@ -1,6 +1,6 @@
 use apollo_errors::Error;
 
-#[derive(Debug, Error)]
+#[derive(Error)]
 enum ErrorWithSeverity {
     #[error("Deprecated API usage")]
     #[diagnostic(code(api::deprecated), severity(Warning))]
