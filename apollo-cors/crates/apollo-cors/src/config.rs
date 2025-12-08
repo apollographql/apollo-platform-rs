@@ -71,16 +71,10 @@ use std::time::Duration;
 #[configuration]
 #[derive(bon::Builder)]
 pub struct PolicyConfig {
-    /// Set to true to add the `Access-Control-Allow-Credentials` header for these origins
-    pub allow_credentials: Option<bool>,
-
-    /// The headers to allow for these origins
-    #[builder(default)]
-    pub allow_headers: Vec<String>,
-
-    /// Which response headers should be made available to scripts running in the browser
-    #[builder(default)]
-    pub expose_headers: Vec<String>,
+    /// The origins to allow requests from.
+    #[config(default = default_origins())]
+    #[builder(into, default = default_origins())]
+    pub allow_origins: Vec<String>,
 
     /// Regex patterns to match origins against.
     #[serde(with = "serde_regex")]
@@ -88,18 +82,43 @@ pub struct PolicyConfig {
     #[builder(default)]
     pub match_origins: Vec<Regex>,
 
-    /// The `Access-Control-Max-Age` header value in time units
+    /// Allowed request methods for these origins. By default, GET, POST, and OPTIONS are allowed.
+    #[config(default = default_cors_methods())]
+    #[builder(default = default_cors_methods())]
+    pub allow_methods: Vec<String>,
+
+    /// The headers to allow.
+    ///
+    /// If this value is not set, the server will mirror the client's `Access-Control-Request-Headers`.
+    // XXX(@goto-bus-stop): The above default seems too permissive -- let's make sure we think through
+    // the implications of that
+    // XXX(@goto-bus-stop): Router has this additional documentation.
+    // Should we work that into these docs?
+    //
+    // Note that if you set headers here,
+    // you also want to have a look at your `CSRF` plugins configuration,
+    // and make sure you either:
+    // - accept `x-apollo-operation-name` AND / OR `apollo-require-preflight`
+    // - defined `csrf` required headers in your yml configuration, as shown in the
+    //   `examples/cors-and-csrf/custom-headers.router.yaml` files.
+    #[builder(default)]
+    pub allow_headers: Vec<String>,
+
+    /// Which response headers should be made available to scripts running in the browser
+    /// in response to a cross-origin request.
+    #[builder(default)]
+    pub expose_headers: Vec<String>,
+
+    /// Specify the duration that the browser can cache the response for a preflight request as
+    /// identified by the resource, the HTTP method, and the origin. If not set, every single
+    /// cross-origin request will require a preflight request.
     #[serde(deserialize_with = "humantime_serde::deserialize")]
     #[schemars(with = "String")]
     pub max_age: Option<Duration>,
 
-    /// Allowed request methods for these origins.
-    pub methods: Option<Vec<String>>,
-
-    /// The origins to allow requests from.
-    #[config(default = default_origins())]
-    #[builder(into, default = default_origins())]
-    pub origins: Vec<String>,
+    /// Set to true to add the `Access-Control-Allow-Credentials` header for these origins
+    #[builder(default)]
+    pub allow_credentials: bool,
 
     /// When `Some`, the `Access-Control-Allow-Private-Network` header will be added as well as the
     /// respective headers contained within the policy.
@@ -139,50 +158,29 @@ fn default_cors_methods() -> Vec<String> {
 #[derive(bon::Builder)]
 pub struct CorsConfig {
     /// Set to true to allow any origin. Defaults to false. This is the only way to allow Origin: null.
+    // TODO(@goto-bus-stop) think about what to do for `null` -- i would probably suggest that we
+    // should not treat it specially at all
     #[builder(default)]
     pub allow_any_origin: bool,
 
-    /// Set to true to add the `Access-Control-Allow-Credentials` header.
-    #[builder(default)]
-    pub allow_credentials: bool,
-
-    /// The headers to allow.
+    /// CORS configurations for different origins. Policies are matched against request origins
+    /// in order, first looking for an exact match, then for regex matches.
     ///
-    /// If this value is not set, the router will mirror client's `Access-Control-Request-Headers`.
+    /// If left empty, one policy is configured: one required for Apollo Studio.
+    /// If you specify any custom policies and are a user of Apollo Studio, you must explicitly add a policy for it:
     ///
-    /// Note that if you set headers here,
-    /// you also want to have a look at your `CSRF` plugins configuration,
-    /// and make sure you either:
-    /// - accept `x-apollo-operation-name` AND / OR `apollo-require-preflight`
-    /// - defined `csrf` required headers in your yml configuration, as shown in the
-    ///   `examples/cors-and-csrf/custom-headers.router.yaml` files.
-    #[builder(into, default)]
-    pub allow_headers: Vec<String>,
-
-    /// Which response headers should be made available to scripts running in the browser,
-    /// in response to a cross-origin request.
-    #[builder(into)]
-    pub expose_headers: Option<Vec<String>>,
-
-    /// Allowed request methods. See module documentation for default behavior.
-    #[config(default = default_cors_methods())]
-    #[builder(into, default = default_cors_methods())]
-    pub methods: Vec<String>,
-
-    /// The `Access-Control-Max-Age` header value in time units
-    #[serde(deserialize_with = "humantime_serde::deserialize")]
-    #[schemars(with = "String")]
-    pub max_age: Option<Duration>,
-
-    /// The origin(s) to allow requests from. The router matches request origins against policies
-    /// in order, first by exact match, then by regex. See module documentation for default behavior.
+    /// ```yaml
+    /// policies:
+    ///   - origins: [https://studio.apollographql.com]
+    ///   - ... # your own policies
+    /// ```
     #[config(default = default_policies())]
-    #[builder(into)]
-    pub policies: Option<Vec<PolicyConfig>>,
+    #[builder(into, default = default_policies())]
+    pub policies: Vec<PolicyConfig>,
 }
 
-fn default_policies() -> Option<Vec<PolicyConfig>> {
-    Some(vec![PolicyConfig::default()])
+fn default_policies() -> Vec<PolicyConfig> {
+    vec![PolicyConfig::default()]
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -283,150 +281,80 @@ impl CorsConfig {
     // Similarly, `Access-Control-Expose-Headers`, `Access-Control-Allow-Methods`, and `Access-Control-Allow-Headers`
     // response headers can only use `*` as value when request's credentials mode is not "include".
     pub(crate) fn validate(&self) -> Result<(), CorsConfigError> {
-        // Check for wildcard origins in any Policy
-        if let Some(policies) = &self.policies {
-            for policy in policies.iter() {
-                if policy.origins.iter().any(|x| x == "*") {
-                    return Err(CorsConfigError::AllowAnyOrigin);
-                }
+        for policy in &self.policies {
+            if policy.allow_origins.iter().any(|x| x == "*") {
+                return Err(CorsConfigError::AllowAnyOrigin);
+            }
 
-                // Validate that origins don't have trailing slashes (per CORS spec)
-                for origin in policy.origins.iter() {
-                    if origin.ends_with('/') && origin != "/" {
-                        return Err(CorsConfigError::TrailingSlashInOrigin);
-                    }
+            // Validate that origins don't have trailing slashes (per CORS spec)
+            for origin in policy.allow_origins.iter() {
+                if origin.ends_with('/') && origin != "/" {
+                    // XXX(@goto-bus-stop): A "/" origin doesn't make sense, right?
+                    return Err(CorsConfigError::TrailingSlashInOrigin);
                 }
             }
-        }
 
-        if self.allow_credentials {
-            // Check global fields for wildcards
-            if self.allow_headers.iter().any(|x| x == "*") {
-                return Err(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
+            if policy.allow_credentials {
+                if policy.allow_headers.iter().any(|x| x == "*") {
+                    return Err(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
+                }
+
+                if policy.allow_methods.iter().any(|x| x == "*") {
+                    return Err(CorsConfigError::AllowCredentialsWithAllowAnyMethods);
+                }
+
+                if policy.expose_headers.iter().any(|x| x == "*") {
+                    return Err(CorsConfigError::AllowCredentialsWithExposeAnyHeaders);
+                }
             }
 
-            if self.methods.iter().any(|x| x == "*") {
-                return Err(CorsConfigError::AllowCredentialsWithAllowAnyMethods);
-            }
-
-            if self.allow_any_origin {
-                return Err(CorsConfigError::AllowCredentialsWithAnyOrigin);
-            }
-
-            if let Some(headers) = &self.expose_headers
-                && headers.iter().any(|x| x == "*")
-            {
-                return Err(CorsConfigError::AllowCredentialsWithExposeAnyHeaders);
-            }
-        }
-
-        // Check per-policy fields for wildcards when policy-level credentials are enabled
-        if let Some(policies) = &self.policies {
-            for policy in policies.iter() {
-                // Check if policy-level credentials override is enabled
-                let policy_credentials = policy.allow_credentials.unwrap_or(self.allow_credentials);
-
-                if policy_credentials {
-                    if policy.allow_headers.iter().any(|x| x == "*") {
-                        return Err(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
+            if let Some(pna) = &policy.private_network_access {
+                if let Some(name) = &pna.access_name {
+                    if name.is_empty() {
+                        return Err(CorsConfigError::EmptyPrivateNetworkAccessName);
                     }
 
-                    if policy
-                        .methods
-                        .as_ref()
-                        .is_some_and(|methods| methods.iter().any(|x| x == "*"))
+                    // NOTE: Simply checking the number of bytes in the string will suffice
+                    // (rather than chars) since all chars in the name are only a byte wide.
+                    if name.len() > 248 {
+                        return Err(CorsConfigError::LengthyPrivateNetworkAccessName);
+                    }
+
+                    // The access name needs to make the EMCAscript ReGex: `/^[a-z0-9_-.]+$/.`
+                    if name
+                        .chars()
+                        .any(|c| !matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.'))
                     {
-                        return Err(CorsConfigError::AllowCredentialsWithAllowAnyMethods);
-                    }
-
-                    if policy.expose_headers.iter().any(|x| x == "*") {
-                        return Err(CorsConfigError::AllowCredentialsWithExposeAnyHeaders);
+                        return Err(CorsConfigError::InvalidPrivateNetworkAccessName);
                     }
                 }
 
-                if let Some(pna) = &policy.private_network_access {
-                    if let Some(name) = &pna.access_name {
-                        if name.is_empty() {
-                            return Err(CorsConfigError::EmptyPrivateNetworkAccessName);
-                        }
-
-                        // NOTE: Simply checking the number of bytes in the string will suffice
-                        // (rather than chars) since all chars in the name are only a byte wide.
-                        if name.len() > 248 {
-                            return Err(CorsConfigError::LengthyPrivateNetworkAccessName);
-                        }
-
-                        // The access name needs to make the EMCAscript ReGex: `/^[a-z0-9_-.]+$/.`
-                        if name
-                            .chars()
-                            .any(|c| !matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.'))
-                        {
-                            return Err(CorsConfigError::InvalidPrivateNetworkAccessName);
-                        }
-                    }
-
-                    // The access ID needs to follow pattern: XX:XX:XX:XX:XX:XX` (where "X" is a
-                    // hexdigit). This is 17 characters long, seperated by colons, with each
-                    // substring being only 2 characters long
-                    if let Some(id) = &pna.access_id
-                        && (id.len() != 17
-                            || id
-                                .split(':')
-                                .any(|s| s.len() != 2 || s.chars().any(|c| !c.is_ascii_hexdigit())))
-                    {
-                        return Err(CorsConfigError::InvalidPrivateNetworkAccessId);
-                    }
-                }
-
-                // Validate origin URLs
-                for origin in policy.origins.iter() {
-                    http::HeaderValue::from_str(origin).map_err(|_| {
-                        CorsConfigError::InvalidAllowOrigin {
-                            value: origin.to_string(),
-                        }
-                    })?;
-                }
-
-                // Validate origin-specific headers
-                if !policy.allow_headers.is_empty() {
-                    assert_parseable_values::<http::HeaderName>(&policy.allow_headers, |value| {
-                        CorsConfigError::InvalidAllowHeaderName { value }
-                    })?;
-                }
-
-                // Validate origin-specific methods
-                if let Some(methods) = &policy.methods
-                    && !methods.is_empty()
+                // The access ID needs to follow pattern: XX:XX:XX:XX:XX:XX` (where "X" is a
+                // hexdigit). This is 17 characters long, seperated by colons, with each
+                // substring being only 2 characters long
+                if let Some(id) = &pna.access_id
+                    && (id.len() != 17
+                        || id
+                            .split(':')
+                            .any(|s| s.len() != 2 || s.chars().any(|c| !c.is_ascii_hexdigit())))
                 {
-                    assert_parseable_values::<http::Method>(methods, |value| {
-                        CorsConfigError::InvalidAllowMethodName { value }
-                    })?;
-                }
-
-                // Validate origin-specific expose headers
-                if !policy.expose_headers.is_empty() {
-                    assert_parseable_values::<http::HeaderName>(&policy.expose_headers, |value| {
-                        CorsConfigError::InvalidExposeHeaderName { value }
-                    })?;
+                    return Err(CorsConfigError::InvalidPrivateNetworkAccessId);
                 }
             }
-        }
 
-        // Validate global headers
-        if !self.allow_headers.is_empty() {
-            assert_parseable_values::<http::HeaderName>(&self.allow_headers, |value| {
+            assert_parseable_values::<http::HeaderValue>(&policy.allow_origins, |value| {
+                CorsConfigError::InvalidAllowOrigin { value }
+            })?;
+
+            assert_parseable_values::<http::HeaderName>(&policy.allow_headers, |value| {
                 CorsConfigError::InvalidAllowHeaderName { value }
             })?;
-        }
 
-        // Validate global methods
-        assert_parseable_values::<http::Method>(&self.methods, |value| {
-            CorsConfigError::InvalidAllowMethodName { value }
-        })?;
+            assert_parseable_values::<http::Method>(&policy.allow_methods, |value| {
+                CorsConfigError::InvalidAllowMethodName { value }
+            })?;
 
-        // Validate global expose headers
-        if let Some(headers) = &self.expose_headers {
-            assert_parseable_values::<http::HeaderName>(headers, |value| {
+            assert_parseable_values::<http::HeaderName>(&policy.expose_headers, |value| {
                 CorsConfigError::InvalidExposeHeaderName { value }
             })?;
         }
@@ -453,17 +381,21 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::default;
+
     use super::*;
 
     #[test]
     fn test_bad_allow_headers_cors_configuration() {
         let cors = CorsConfig::builder()
-            .allow_headers(vec!["bad\nname".into()])
+            .policies([PolicyConfig::builder()
+                .allow_headers(vec!["bad\nname".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
             r#"[APOLLO_CORS_CONFIG_ALLOW_HEADERS] Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
         );
@@ -472,12 +404,14 @@ mod tests {
     #[test]
     fn test_bad_allow_methods_cors_configuration() {
         let cors = CorsConfig::builder()
-            .methods(vec!["bad\nmethod".into()])
+            .policies([PolicyConfig::builder()
+                .allow_methods(vec!["bad\nmethod".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
             r#"[APOLLO_CORS_CONFIG_ALLOW_METHODS] Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
         );
@@ -488,14 +422,14 @@ mod tests {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["bad\norigin".into()])
+                    .allow_origins(vec!["bad\norigin".into()])
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
             r#"[APOLLO_CORS_CONFIG_ALLOW_ORIGINS] Invalid CORS configuration: `Allow-Origins` value "{value}" could not be parsed as a header value."#
         );
@@ -527,21 +461,24 @@ policies:
     #[test]
     fn test_good_cors_configuration() {
         let cors = CorsConfig::builder()
-            .allow_headers(vec!["good-name".into()])
+            .policies([PolicyConfig::builder()
+                .allow_headers(vec!["good-name".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
     // Test that multiple Policy entries have correct precedence (exact match > regex)
     // This ensures the matching logic is deterministic and follows the documented behavior
+    // XXX(@goto-bus-stop): ...no it doesn't?
     #[test]
     fn test_multiple_origin_config_precedence() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 // This should match by regex but be lower priority
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![
                         regex::Regex::new(r"https://.*\.example\.com").unwrap(),
                     ])
@@ -549,31 +486,32 @@ policies:
                     .build(),
                 // This should match by exact match and be higher priority
                 PolicyConfig::builder()
-                    .origins(vec!["https://api.example.com".into()])
+                    .allow_origins(vec!["https://api.example.com".into()])
                     .allow_headers(vec!["exact-header".into()])
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
     // Test regex matching edge cases to ensure regexes are not too permissive or restrictive
     // This prevents security issues where unintended origins might be allowed
+    // XXX(@goto-bus-stop): ...not sure what this is even meant to do?
     #[test]
     fn test_regex_matching_edge_cases() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![
                         regex::Regex::new(r"https://[a-z]+\.example\.com").unwrap(),
                     ])
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
     // Test that wildcard origins in Policy are rejected
@@ -582,12 +520,14 @@ policies:
     fn test_wildcard_origin_in_origin_config_rejected() {
         let cors = CorsConfig::builder()
             .policies(vec![
-                PolicyConfig::builder().origins(vec!["*".into()]).build(),
+                PolicyConfig::builder()
+                    .allow_origins(vec!["*".into()])
+                    .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("use `allow_any_origin: true`")
@@ -600,11 +540,11 @@ policies:
     fn test_allow_any_origin_with_credentials_rejected() {
         let cors = CorsConfig::builder()
             .allow_any_origin(true)
-            .allow_credentials(true)
+            .policies([PolicyConfig::builder().allow_credentials(true).build()])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
@@ -616,12 +556,14 @@ policies:
     #[test]
     fn test_wildcard_headers_with_credentials_rejected() {
         let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .allow_headers(vec!["*".into()])
+            .policies([PolicyConfig::builder()
+                .allow_credentials(true)
+                .allow_headers(vec!["*".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
@@ -633,12 +575,14 @@ policies:
     #[test]
     fn test_wildcard_methods_with_credentials_rejected() {
         let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .methods(vec!["*".into()])
+            .policies([PolicyConfig::builder()
+                .allow_credentials(true)
+                .allow_methods(vec!["*".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
@@ -650,96 +594,18 @@ policies:
     #[test]
     fn test_wildcard_expose_headers_with_credentials_rejected() {
         let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .expose_headers(vec!["*".into()])
+            .policies([PolicyConfig::builder()
+                .allow_credentials(true)
+                .expose_headers(vec!["*".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
         );
-    }
-
-    // Test that per-policy wildcard headers with credentials are rejected
-    // This prevents security issues where credentials could be sent with any header in a policy
-    #[test]
-    fn test_per_policy_wildcard_headers_with_credentials_rejected() {
-        let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .policies(vec![
-                PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .allow_headers(vec!["*".into()])
-                    .build(),
-            ])
-            .build();
-        let layer = cors.validate();
-        let error_msg = layer.expect_err("should return error").to_text();
-        assert!(error_msg.contains("Cannot combine `Access-Control-Allow-Credentials: true`"));
-        assert!(error_msg.contains("in policy"));
-    }
-
-    // Test that per-policy wildcard methods with credentials are rejected
-    // This prevents security issues where credentials could be sent with any method in a policy
-    #[test]
-    fn test_per_policy_wildcard_methods_with_credentials_rejected() {
-        let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .policies(vec![
-                PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .methods(vec!["*".into()])
-                    .build(),
-            ])
-            .build();
-        let layer = cors.validate();
-        let error_msg = layer.expect_err("should return error").to_text();
-        assert!(error_msg.contains("Cannot combine `Access-Control-Allow-Credentials: true`"));
-        assert!(error_msg.contains("in policy"));
-    }
-
-    // Test that per-policy wildcard expose headers with credentials are rejected
-    // This prevents security issues where any header could be exposed with credentials in a policy
-    #[test]
-    fn test_per_policy_wildcard_expose_headers_with_credentials_rejected() {
-        let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .policies(vec![
-                PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .expose_headers(vec!["*".into()])
-                    .build(),
-            ])
-            .build();
-        let layer = cors.validate();
-        let error_msg = layer.expect_err("should return error").to_text();
-        assert!(error_msg.contains("Cannot combine `Access-Control-Allow-Credentials: true`"));
-        assert!(error_msg.contains("in policy"));
-    }
-
-    // Test that per-policy wildcard validation works with multiple policies
-    // This ensures that validation checks all policies, not just the first one
-    #[test]
-    fn test_per_policy_wildcard_validation_with_multiple_policies() {
-        let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .policies(vec![
-                PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .allow_headers(vec!["content-type".into()])
-                    .build(),
-                PolicyConfig::builder()
-                    .origins(vec!["https://another.com".into()])
-                    .allow_headers(vec!["*".into()])
-                    .build(),
-            ])
-            .build();
-        let layer = cors.validate();
-        let error_msg = layer.expect_err("should return error").to_text();
-        assert!(error_msg.contains("Cannot combine `Access-Control-Allow-Credentials: true`"));
-        assert!(error_msg.contains("in policy"));
     }
 
     // Test that per-policy wildcard validation is skipped when credentials are disabled
@@ -747,18 +613,16 @@ policies:
     #[test]
     fn test_per_policy_wildcard_allowed_when_credentials_disabled() {
         let cors = CorsConfig::builder()
-            .allow_credentials(false)
-            .policies(vec![
-                PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .allow_headers(vec!["*".into()])
-                    .methods(vec!["*".into()])
-                    .expose_headers(vec!["*".into()])
-                    .build(),
-            ])
+            .policies([PolicyConfig::builder()
+                .allow_credentials(false)
+                .allow_origins(vec!["https://example.com".into()])
+                .allow_headers(vec!["*".into()])
+                .allow_methods(vec!["*".into()])
+                .expose_headers(vec!["*".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
     // Test that Origin: null is only allowed with allow_any_origin: true
@@ -766,31 +630,40 @@ policies:
     #[test]
     fn test_origin_null_only_allowed_with_allow_any_origin() {
         let cors = CorsConfig::builder().allow_any_origin(true).build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
 
         let cors_without_allow_any = CorsConfig::builder().allow_any_origin(false).build();
-        let layer = cors_without_allow_any.validate();
-        assert!(layer.is_ok()); // This should be valid config, but null origin requests should be rejected
+        let result = cors_without_allow_any.validate();
+        assert!(result.is_ok()); // This should be valid config, but null origin requests should be rejected
     }
 
     // Test that max_age is properly validated and handled
     // This ensures preflight caching works correctly and prevents invalid configurations
     #[test]
-    fn test_max_age_validation() {
-        // Valid max_age
-        let cors = CorsConfig::builder()
-            .max_age(Duration::from_secs(3600))
-            .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+    fn test_max_age_duration_syntax() {
+        let cors = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+            policies:
+             - max_age: 1h
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
+        let result = cors.validate();
+        assert!(result.is_ok());
 
         // Zero max_age should be valid
-        let cors_zero = CorsConfig::builder()
-            .max_age(Duration::from_secs(0))
-            .build();
-        let layer_zero = cors_zero.validate();
-        assert!(layer_zero.is_ok());
+        let cors_zero = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+            policies:
+             - max_age: 0s
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
+        let result = cors_zero.validate();
+        assert!(result.is_ok());
     }
 
     // Test that expose_headers are properly validated
@@ -799,14 +672,18 @@ policies:
     fn test_expose_headers_validation() {
         // Valid expose headers
         let cors = CorsConfig::builder()
-            .expose_headers(vec!["content-type".into(), "x-custom-header".into()])
+            .policies([PolicyConfig::builder()
+                .expose_headers(vec!["content-type".into(), "x-custom-header".into()])
+                .build()])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
 
         // Invalid expose header
         let cors_invalid = CorsConfig::builder()
-            .expose_headers(vec!["invalid\nheader".into()])
+            .policies([PolicyConfig::builder()
+                .expose_headers(vec!["invalid\nheader".into()])
+                .build()])
             .build();
         let layer_invalid = cors_invalid.validate();
         assert!(
@@ -818,20 +695,19 @@ policies:
     }
 
     // Test that origin-specific expose_headers are properly validated
-    // This ensures per-origin configurations are validated correctly
     #[test]
     fn test_origin_specific_expose_headers_validation() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
+                    .allow_origins(vec!["https://example.com".into()])
                     .expose_headers(vec!["invalid\nheader".into()])
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("Expose-Headers")
@@ -845,14 +721,14 @@ policies:
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .methods(vec!["INVALID\nMETHOD".into()])
+                    .allow_origins(vec!["https://example.com".into()])
+                    .allow_methods(vec!["INVALID\nMETHOD".into()])
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("method")
@@ -866,14 +742,14 @@ policies:
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
+                    .allow_origins(vec!["https://example.com".into()])
                     .allow_headers(vec!["invalid\nheader".into()])
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
         assert!(
-            layer
+            result
                 .expect_err("should return error")
                 .to_text()
                 .contains("Allow-Headers")
@@ -885,36 +761,19 @@ policies:
     #[test]
     fn test_empty_origins_list_valid() {
         let cors = CorsConfig::builder().policies(vec![]).build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
-    }
-
-    // Test that empty methods list falls back to defaults
-    // This ensures backward compatibility when methods are not specified
-    #[test]
-    fn test_empty_methods_falls_back_to_defaults() {
-        let cors = CorsConfig::builder().methods(vec![]).build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
-    }
-
-    // Test that empty allow_headers list is valid
-    // This ensures the mirroring behavior works when no headers are configured
-    #[test]
-    fn test_empty_allow_headers_valid() {
-        let cors = CorsConfig::builder().allow_headers(vec![]).build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
     // Test that complex regex patterns are handled correctly
     // This ensures advanced regex matching works for complex origin patterns
+    // XXX(@goto-bus-stop): this would be useful when parsing from yaml, not with the builder
     #[test]
     fn test_complex_regex_patterns() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![
                         regex::Regex::new(r"https://(?:www\.)?example\.com").unwrap(),
                         regex::Regex::new(r"https://api-[0-9]+\.example\.com").unwrap(),
@@ -922,18 +781,19 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
     // Test that multiple regex patterns in a single Policy work
     // This ensures that multiple regex patterns can be used for the same origin configuration
+    // XXX(@goto-bus-stop): this would be useful when parsing from yaml, not with the builder
     #[test]
     fn test_multiple_regex_patterns_in_single_origin_config() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![
                         regex::Regex::new(r"https://api\.example\.com").unwrap(),
                         regex::Regex::new(r"https://staging\.example\.com").unwrap(),
@@ -941,97 +801,62 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
     // Test that case-sensitive origin matching works correctly
     // This ensures that origin matching follows the CORS spec which requires case-sensitive matching
+    // XXX(@goto-bus-stop): ...this does not test that (should have one in layer.rs though)
     #[test]
     fn test_case_sensitive_origin_matching() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://Example.com".into()])
+                    .allow_origins(vec!["https://Example.com".into()])
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
-        assert!(layer.is_ok());
+        let result = cors.validate();
+        assert!(result.is_ok());
     }
 
-    // Test that policies without specified methods fall back to global methods
-    // This ensures that the global methods are used when policies don't specify methods
-    #[test]
-    fn test_policy_falls_back_to_global_methods() {
-        let cors = CorsConfig::builder()
-            .methods(vec!["POST".into()])
-            .policies(vec![
-                PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .build(),
-            ])
-            .build();
-        let layer = cors.clone().validate();
-        assert!(layer.is_ok());
-
-        // Verify that the policy has None methods (will fall back to global)
-        let policies = cors.policies.unwrap();
-        assert!(policies[0].methods.is_none());
-
-        // Verify that the global methods are set correctly
-        assert_eq!(cors.methods, ["POST".to_string()]);
-    }
-
-    // Test that policy with Some([]) methods overrides global defaults
+    // Test that policy with Some([]) methods overrides the built-in default
     // This ensures that explicitly setting empty methods disables all methods for that policy
     #[test]
     fn test_policy_empty_methods_override_global() {
         let cors = CorsConfig::builder()
-            .methods(vec!["POST".into(), "PUT".into()])
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .methods(vec![])
+                    .allow_origins(vec!["https://example.com".into()])
+                    .allow_methods(vec![])
                     .build(),
             ])
             .build();
-        let layer = cors.clone().validate();
-        assert!(layer.is_ok());
-
-        // Verify that the policy has Some([]) methods (overrides global)
-        let policies = cors.policies.unwrap();
-        assert_eq!(policies[0].methods, Some(vec![]));
-
-        // Verify that the global methods are set correctly
-        assert_eq!(cors.methods, ["POST".to_string(), "PUT".to_string()]);
+        assert!(cors.validate().is_ok());
+        assert!(cors.policies[0].allow_methods.is_empty());
     }
 
-    // Test that policy with Some([value]) methods uses those specific values
+    // Test that policy with methods uses those specific values
     // This ensures that explicitly setting methods uses those exact methods
     #[test]
     fn test_policy_specific_methods_used() {
         let cors = CorsConfig::builder()
-            .methods(vec!["POST".into()])
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .methods(vec!["GET".into(), "DELETE".into()])
+                    .allow_origins(vec!["https://example.com".into()])
+                    .allow_methods(vec!["GET".into(), "DELETE".into()])
                     .build(),
             ])
             .build();
-        let layer = cors.clone().validate();
-        assert!(layer.is_ok());
+        let result = cors.clone().validate();
+        assert!(result.is_ok());
 
         // Verify that the policy has specific methods
-        let policies = cors.policies.unwrap();
         assert_eq!(
-            policies[0].methods,
-            Some(vec!["GET".into(), "DELETE".into()])
+            cors.policies[0].allow_methods,
+            vec!["GET".to_string(), "DELETE".to_string()]
         );
-
-        // Verify that the global methods are set correctly
-        assert_eq!(cors.methods, vec!["POST".to_string()]);
     }
 
     // Tests based on CORS specification table for credentials mode and Access-Control-Allow-Origin combinations
@@ -1042,7 +867,9 @@ policies:
     fn test_cors_spec_omit_credentials_wildcard_origin_no_credentials_header() {
         let cors = CorsConfig::builder()
             .allow_any_origin(true)
-            .allow_credentials(false)
+            .policies(vec![
+                PolicyConfig::builder().allow_credentials(false).build(),
+            ])
             .build();
         let result = cors.validate();
         assert!(result.is_ok());
@@ -1054,7 +881,9 @@ policies:
     fn test_cors_spec_omit_credentials_wildcard_origin_with_credentials_header() {
         let cors = CorsConfig::builder()
             .allow_any_origin(true)
-            .allow_credentials(true)
+            .policies(vec![
+                PolicyConfig::builder().allow_credentials(true).build(),
+            ])
             .build();
         let result = cors.validate();
         // This should fail in our implementation because we enforce the stricter rule
@@ -1064,14 +893,14 @@ policies:
         );
     }
 
-    // Test: credentials "omit" + Access-Control-Allow-Origin "https://rabbit.invalid/" + Access-Control-Allow-Credentials omitted = ❌
+    // Test: Access-Control-Allow-Origin "https://rabbit.invalid/" = ❌
     // A serialized origin has no trailing slash
     #[test]
     fn test_cors_spec_origin_with_trailing_slash_rejected() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://rabbit.invalid/".into()])
+                    .allow_origins(vec!["https://rabbit.invalid/".into()])
                     .build(),
             ])
             .build();
@@ -1088,7 +917,7 @@ policies:
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://rabbit.invalid".into()])
+                    .allow_origins(vec!["https://rabbit.invalid".into()])
                     .build(),
             ])
             .build();
@@ -1100,11 +929,10 @@ policies:
     #[test]
     fn test_cors_spec_include_credentials_specific_origin_accepted() {
         let cors = CorsConfig::builder()
-            .allow_any_origin(false)
-            .allow_credentials(true)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://rabbit.invalid".into()])
+                    .allow_origins(vec!["https://rabbit.invalid".into()])
+                    .allow_credentials(true)
                     .build(),
             ])
             .build();
@@ -1115,15 +943,16 @@ policies:
     // Test: credentials "include" + Access-Control-Allow-Origin "https://rabbit.invalid" + Access-Control-Allow-Credentials "True" = ❌
     // "true" is (byte) case-sensitive - but this is handled by serde deserialization
     // This test verifies our validation doesn't accidentally allow mixed case
+    // XXX(@goto-bus-stop): no it doesn't
     #[test]
     fn test_cors_spec_credentials_case_sensitivity_handled_by_serde() {
         // Since we use bool in our config, case sensitivity is handled by serde
         // This test ensures our validation doesn't break this behavior
         let cors = CorsConfig::builder()
-            .allow_credentials(true)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://rabbit.invalid".into()])
+                    .allow_credentials(true)
+                    .allow_origins(vec!["https://rabbit.invalid".into()])
                     .build(),
             ])
             .build();
@@ -1131,16 +960,13 @@ policies:
         assert!(result.is_ok());
     }
 
-    // Test policy-level credentials override behavior
     #[test]
-    fn test_cors_spec_policy_level_credentials_override() {
+    fn test_cors_spec_allow_credentials_disallows_wildcard_headers() {
         // Global credentials disabled, but policy-level credentials enabled should still validate
         let cors = CorsConfig::builder()
-            .allow_any_origin(false)
-            .allow_credentials(false)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
+                    .allow_origins(vec!["https://example.com".into()])
                     .allow_credentials(true)
                     .allow_headers(vec!["*".into()]) // This should be rejected with policy-level credentials
                     .build(),
@@ -1156,12 +982,11 @@ policies:
 
     // Test policy-level credentials disabled should allow wildcards even with global credentials enabled
     #[test]
-    fn test_cors_spec_policy_level_credentials_disabled_allows_wildcards() {
+    fn test_cors_spec_policy_level_credentials_disabled_allows_wildcard_headers() {
         let cors = CorsConfig::builder()
-            .allow_credentials(true)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
+                    .allow_origins(vec!["https://example.com".into()])
                     .allow_credentials(false)
                     .allow_headers(vec!["*".into()]) // This should be allowed with policy-level credentials disabled
                     .build(),
@@ -1172,11 +997,14 @@ policies:
     }
 
     // Test root path "/" as origin (special case)
+    // XXX(@goto-bus-stop): i don't think this is a thing at all? probably a slop test case?
     #[test]
     fn test_cors_spec_root_path_origin_allowed() {
         let cors = CorsConfig::builder()
             .policies(vec![
-                PolicyConfig::builder().origins(vec!["/".into()]).build(),
+                PolicyConfig::builder()
+                    .allow_origins(vec!["/".into()])
+                    .build(),
             ])
             .build();
         let result = cors.validate();
@@ -1189,7 +1017,7 @@ policies:
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec![
+                    .allow_origins(vec![
                         "https://example.com".into(),      // Valid
                         "https://api.example.com/".into(), // Invalid
                         "https://app.example.com".into(),  // Valid
@@ -1209,7 +1037,9 @@ policies:
     fn test_cors_spec_empty_origin_handling() {
         let cors = CorsConfig::builder()
             .policies(vec![
-                PolicyConfig::builder().origins(vec!["".into()]).build(),
+                PolicyConfig::builder()
+                    .allow_origins(vec!["".into()])
+                    .build(),
             ])
             .build();
         let result = cors.validate();
@@ -1221,15 +1051,12 @@ policies:
     #[test]
     fn test_cors_spec_comprehensive_wildcard_validation() {
         let cors = CorsConfig::builder()
-            .allow_credentials(true)
-            .allow_headers(vec!["*".into()])
-            .methods(vec!["*".into()])
-            .expose_headers(vec!["*".into()])
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
+                    .allow_origins(vec!["https://example.com".into()])
+                    .allow_credentials(true)
                     .allow_headers(vec!["*".into()])
-                    .methods(vec!["*".into()])
+                    .allow_methods(vec!["*".into()])
                     .expose_headers(vec!["*".into()])
                     .build(),
             ])
@@ -1255,10 +1082,10 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             "[APOLLO_CORS_CONFIG_PNA_NAME] Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
         );
     }
@@ -1276,10 +1103,10 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             "[APOLLO_CORS_CONFIG_PNA_NAME] Invalid CORS configuration: `Private-Network-Access-Name` header value can only contain the characters a-z0-9_-."
         );
     }
@@ -1297,10 +1124,10 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             "[APOLLO_CORS_CONFIG_PNA_NAME] Invalid CORS configuration: `Private-Network-Access-Name` header value must be no longer than 248 characters."
         );
     }
@@ -1318,10 +1145,10 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             "[APOLLO_CORS_CONFIG_PNA_ID] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
         );
     }
@@ -1339,10 +1166,10 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             "[APOLLO_CORS_CONFIG_PNA_ID] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
         );
     }
@@ -1360,10 +1187,10 @@ policies:
                     .build(),
             ])
             .build();
-        let layer = cors.validate();
+        let result = cors.validate();
 
         assert_eq!(
-            layer.expect_err("should return error").to_text(),
+            result.expect_err("should return error").to_text(),
             "[APOLLO_CORS_CONFIG_PNA_ID] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
         );
     }

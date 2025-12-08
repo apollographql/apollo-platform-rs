@@ -95,16 +95,17 @@ where
                 .body(ResBody::default())
                 .unwrap();
             // Find matching origin configuration
-            let policy = Self::find_matching_policy(&config, &request_origin);
-            // Add CORS headers for preflight
-            Self::add_cors_headers(
-                &mut response,
-                &config,
-                &policy,
-                &request_origin,
-                true,
-                request_headers,
-            );
+            if let Some(policy) = Self::find_matching_policy(&config, &request_origin) {
+                // Add CORS headers for preflight
+                Self::add_cors_headers(
+                    &mut response,
+                    &config,
+                    &policy,
+                    &request_origin,
+                    true,
+                    request_headers,
+                );
+            }
             return Box::pin(async move { Ok(response) });
         }
 
@@ -112,16 +113,17 @@ where
         Box::pin(async move {
             let mut response = fut.await?;
             // Find matching origin configuration
-            let policy = Self::find_matching_policy(&config, &request_origin);
-            // Add CORS headers for non-preflight
-            Self::add_cors_headers(
-                &mut response,
-                &config,
-                &policy,
-                &request_origin,
-                false,
-                request_headers,
-            );
+            if let Some(policy) = Self::find_matching_policy(&config, &request_origin) {
+                // Add CORS headers for non-preflight
+                Self::add_cors_headers(
+                    &mut response,
+                    &config,
+                    &policy,
+                    &request_origin,
+                    false,
+                    request_headers,
+                );
+            }
             Ok(response)
         })
     }
@@ -140,20 +142,16 @@ impl<S> CorsService<S> {
             return None;
         }
 
-        if let Some(policies) = &config.policies {
-            for policy in policies.iter() {
-                for url in policy.origins.iter() {
-                    if &**url == origin_str {
-                        return Some(policy);
-                    }
+        for policy in &config.policies {
+            for url in policy.allow_origins.iter() {
+                if &**url == origin_str {
+                    return Some(policy);
                 }
+            }
 
-                if !policy.match_origins.is_empty() {
-                    for regex in policy.match_origins.iter() {
-                        if regex.is_match(origin_str) {
-                            return Some(policy);
-                        }
-                    }
+            for regex in policy.match_origins.iter() {
+                if regex.is_match(origin_str) {
+                    return Some(policy);
                 }
             }
         }
@@ -165,48 +163,11 @@ impl<S> CorsService<S> {
     fn add_cors_headers<ResBody>(
         response: &mut Response<ResBody>,
         config: &CorsConfig,
-        policy: &Option<&PolicyConfig>,
+        policy: &PolicyConfig,
         request_origin: &Option<http::HeaderValue>,
         is_preflight: bool,
         request_headers: Option<http::HeaderValue>,
     ) {
-        let allow_credentials = policy
-            .and_then(|p| p.allow_credentials)
-            .unwrap_or(config.allow_credentials);
-
-        let allow_headers = policy
-            .and_then(|p| {
-                if p.allow_headers.is_empty() {
-                    None
-                } else {
-                    Some(&p.allow_headers)
-                }
-            })
-            .unwrap_or(&config.allow_headers);
-
-        // Distinguish between None, Some([]), and Some([item, ...]) for expose_headers
-        let expose_headers = if let Some(policy) = policy {
-            if policy.expose_headers.is_empty() {
-                config.expose_headers.as_ref()
-            } else {
-                Some(&policy.expose_headers)
-            }
-        } else {
-            config.expose_headers.as_ref()
-        };
-
-        // Distinguish between None, Some([]), and Some([item, ...]) for methods
-        let methods = if let Some(policy) = policy {
-            match &policy.methods {
-                None => &config.methods,
-                Some(methods) => methods,
-            }
-        } else {
-            &config.methods
-        };
-
-        let max_age = policy.and_then(|p| p.max_age).or(config.max_age);
-
         // Set Access-Control-Allow-Origin
         if let Some(origin) = request_origin {
             if config.allow_any_origin {
@@ -214,17 +175,15 @@ impl<S> CorsService<S> {
                     ACCESS_CONTROL_ALLOW_ORIGIN,
                     http::HeaderValue::from_static("*"),
                 );
-            } else if policy.is_some() {
-                // Only set the header if we found a matching origin configuration
+            } else {
                 response
                     .headers_mut()
                     .insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
             }
-            // If no matching origin config found, don't set the header (origin will be rejected)
         }
 
         // Set Access-Control-Allow-Credentials
-        if allow_credentials {
+        if policy.allow_credentials {
             response.headers_mut().insert(
                 ACCESS_CONTROL_ALLOW_CREDENTIALS,
                 http::HeaderValue::from_static("true"),
@@ -233,9 +192,9 @@ impl<S> CorsService<S> {
 
         // Set Access-Control-Allow-Headers (only for preflight requests)
         if is_preflight {
-            if !allow_headers.is_empty() {
+            if !policy.allow_headers.is_empty() {
                 // Join the headers with commas for a single header value
-                let header_value = allow_headers.join(", ");
+                let header_value = policy.allow_headers.join(", ");
                 response.headers_mut().insert(
                     ACCESS_CONTROL_ALLOW_HEADERS,
                     http::HeaderValue::from_str(&header_value)
@@ -256,9 +215,9 @@ impl<S> CorsService<S> {
         }
 
         // Set Access-Control-Expose-Headers (only for non-preflight requests)
-        if !is_preflight && let Some(headers) = expose_headers {
+        if !is_preflight && !policy.expose_headers.is_empty() {
             // Join the headers with commas for a single header value
-            let header_value = headers.join(", ");
+            let header_value = policy.expose_headers.join(", ");
             response.headers_mut().insert(
                 ACCESS_CONTROL_EXPOSE_HEADERS,
                 http::HeaderValue::from_str(&header_value)
@@ -272,7 +231,7 @@ impl<S> CorsService<S> {
         // header, so we don't need to look at it. The browser will enforce the right thing here.
         if is_preflight {
             // Join the methods with commas for a single header value
-            let method_value = methods.join(", ");
+            let method_value = policy.allow_methods.join(", ");
             response.headers_mut().insert(
                 ACCESS_CONTROL_ALLOW_METHODS,
                 http::HeaderValue::from_str(&method_value)
@@ -281,7 +240,7 @@ impl<S> CorsService<S> {
         }
 
         // Set Access-Control-Max-Age (only for preflight requests)
-        if is_preflight && let Some(max_age) = max_age {
+        if is_preflight && let Some(max_age) = policy.max_age {
             let max_age_secs = max_age.as_secs();
             response.headers_mut().insert(
                 ACCESS_CONTROL_MAX_AGE,
@@ -290,9 +249,7 @@ impl<S> CorsService<S> {
             );
         }
 
-        if is_preflight
-            && let Some(Some(pna)) = policy.map(|policy| policy.private_network_access.as_ref())
-        {
+        if is_preflight && let Some(pna) = policy.private_network_access.as_ref() {
             response.headers_mut().insert(
                 ACCESS_CONTROL_ALLOW_PRIVATE_NETWORK,
                 ACCESS_CONTROL_PRIVATE_NETWORK_VALUE,
@@ -342,7 +299,7 @@ impl<S> CorsService<S> {
                     headers.insert(VARY, new_header_value);
                 }
             } else {
-                let lossy_str = String::from_utf8_lossy(existing_vary.as_bytes());
+                // let lossy_str = String::from_utf8_lossy(existing_vary.as_bytes());
                 // tracing::error!(
                 //     "could not append Vary header, because the existing value is not UTF-8: {lossy_str}"
                 // );
@@ -390,7 +347,7 @@ mod tests {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://trusted.com".into()])
+                    .allow_origins(vec!["https://trusted.com".into()])
                     .expose_headers(vec!["x-custom-header".into()])
                     .build(),
             ])
@@ -426,7 +383,10 @@ mod tests {
         });
 
         let cors = CorsConfig::builder()
-            .expose_headers(vec!["x-foo".into(), "x-bar".into()])
+            .policies([PolicyConfig::builder()
+                .allow_origins(["https://studio.apollographql.com".into()])
+                .expose_headers(vec!["x-foo".into(), "x-bar".into()])
+                .build()])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
@@ -478,7 +438,12 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder().allow_headers(vec![]).build();
+        let cors = CorsConfig::builder()
+            .policies([PolicyConfig::builder()
+                .allow_origins(["https://studio.apollographql.com".into()])
+                .allow_headers(vec![])
+                .build()])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
         let req = Request::options("/")
@@ -504,7 +469,12 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder().allow_headers(vec![]).build();
+        let cors = CorsConfig::builder()
+            .policies([PolicyConfig::builder()
+                .allow_origins(["https://studio.apollographql.com".into()])
+                .allow_headers(vec![])
+                .build()])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -532,11 +502,14 @@ mod tests {
 
         // Test that Access-Control-Allow-Headers uses comma-separated format
         let cors = CorsConfig::builder()
-            .allow_headers(vec![
-                "content-type".into(),
-                "authorization".into(),
-                "x-custom".into(),
-            ])
+            .policies([PolicyConfig::builder()
+                .allow_origins(["https://studio.apollographql.com".into()])
+                .allow_headers(vec![
+                    "content-type".into(),
+                    "authorization".into(),
+                    "x-custom".into(),
+                ])
+                .build()])
             .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
@@ -571,15 +544,11 @@ mod tests {
         });
 
         // Test that Access-Control-Allow-Methods uses comma-separated format
-        let cors = CorsConfig {
-            allow_any_origin: false,
-            allow_credentials: false,
-            allow_headers: vec![],
-            expose_headers: None,
-            methods: vec!["GET".into(), "POST".into(), "PUT".into()],
-            max_age: None,
-            policies: None,
-        };
+        let cors = CorsConfig::builder()
+            .policies([PolicyConfig::builder()
+                .allow_methods(vec!["GET".into(), "POST".into(), "PUT".into()])
+                .build()])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
         let req = Request::builder()
@@ -603,45 +572,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_policy_methods_fallback_to_global() {
-        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
-
-        let handle_task = tokio::spawn(async move {
-            if handle.next_request().await.is_some() {
-                panic!("OPTIONS request should not reach inner service");
-            }
-        });
-
-        // Test that when a policy doesn't specify methods, it falls back to global methods
-        let cors = CorsConfig::builder()
-            .methods(vec!["POST".into()])
-            .policies(vec![
-                PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .build(),
-            ])
-            .build();
-        let layer = CorsLayer::new(cors).unwrap();
-        let service = layer.layer(mock_service);
-
-        // Test preflight request from the policy origin
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
-            .header(ORIGIN, "https://example.com")
-            .body(())
-            .unwrap();
-        let resp = service.oneshot(req).await.unwrap();
-        let headers = resp.headers();
-
-        // Should use the global methods (POST) instead of default methods
-        let allow_methods = headers.get(ACCESS_CONTROL_ALLOW_METHODS).unwrap();
-        assert_eq!(allow_methods, "POST");
-
-        handle_task.await.unwrap();
-    }
-
-    #[tokio::test]
     async fn test_policy_empty_methods_runtime() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
@@ -651,13 +581,11 @@ mod tests {
             }
         });
 
-        // Test that a policy with empty methods ([]) overrides global methods
         let cors = CorsConfig::builder()
-            .methods(vec!["POST".into(), "PUT".into()])
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .methods(vec![])
+                    .allow_origins(vec!["https://example.com".into()])
+                    .allow_methods(vec![])
                     .build(),
             ])
             .build();
@@ -693,11 +621,10 @@ mod tests {
 
         // Test that a policy with specific methods uses those methods
         let cors = CorsConfig::builder()
-            .methods(vec!["POST".into()])
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
-                    .methods(vec!["GET".into(), "DELETE".into()])
+                    .allow_origins(vec!["https://example.com".into()])
+                    .allow_methods(vec!["GET".into(), "DELETE".into()])
                     .build(),
             ])
             .build();
@@ -736,7 +663,7 @@ mod tests {
             .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![regex::Regex::new(".*").unwrap()])
                     .allow_credentials(false)
                     .build(),
@@ -769,7 +696,7 @@ mod tests {
             .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![regex::Regex::new("n.ll").unwrap()])
                     .allow_credentials(false)
                     .build(),
@@ -828,10 +755,10 @@ mod tests {
             .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec!["https://example.com".into()])
+                    .allow_origins(vec!["https://example.com".into()])
                     .build(),
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![regex::Regex::new("https://.*\\.test\\.com").unwrap()])
                     .build(),
             ])
@@ -890,7 +817,7 @@ mod tests {
             .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
-                    .origins(vec![])
+                    .allow_origins(vec![])
                     .match_origins(vec![regex::Regex::new(".*").unwrap()])
                     .allow_credentials(false)
                     .build(),
@@ -1302,7 +1229,7 @@ mod tests {
             .policies(vec![
                 PolicyConfig::builder()
                     .private_network_access(PrivateNetworkAccessPolicyConfig::builder().build())
-                    .origins(vec!["https://studio.apollographql.com".into()])
+                    .allow_origins(vec!["https://studio.apollographql.com".into()])
                     .build(),
             ])
             .build();
@@ -1341,7 +1268,7 @@ mod tests {
                             .access_name("ferris-server")
                             .build(),
                     )
-                    .origins(vec!["https://studio.apollographql.com".into()])
+                    .allow_origins(vec!["https://studio.apollographql.com".into()])
                     .build(),
             ])
             .allow_any_origin(true)
@@ -1383,7 +1310,7 @@ mod tests {
                             .access_id("01:23:45:67:89:0A")
                             .build(),
                     )
-                    .origins(vec!["https://studio.apollographql.com".into()])
+                    .allow_origins(vec!["https://studio.apollographql.com".into()])
                     .build(),
             ])
             .build();
