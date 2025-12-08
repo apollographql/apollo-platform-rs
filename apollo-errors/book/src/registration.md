@@ -4,7 +4,7 @@ Errors are automatically registered at compile time, enabling runtime introspect
 
 ## Automatic Registration
 
-When you derive `Error`, the error type is automatically registered:
+When you derive `Error`, the error type is automatically registered in the error catalog:
 
 ```rust
 use apollo_errors::Error;
