@@ -14,7 +14,7 @@ clap = { version = "4.5", features = ["derive"] }
 cargo_metadata = "0.19"
 
 # Git operations
-gix = { version = "0.68", default-features = false, features = ["max-performance-safe", "revision"] }
+gix = { version = "0.71", default-features = false, features = ["max-performance-safe", "revision"] }
 
 # Serialization
 serde = { workspace = true }
