@@ -21,8 +21,6 @@ pub enum QueryError {
 }
 ```
 
-No additional setup is required—registration happens at compile time with no runtime overhead.
-
 ## Querying the Error Catalog
 
 Use `error_catalog()` to get all registered errors with their metadata:
