@@ -71,7 +71,7 @@ tracing-opentelemetry = "0.28"
 tracing-subscriber = "0.3"
 
 # WASM
-wasmtime = "28"
+wasmtime = "36"
 
 # JSON Schema
 schemars = "1"
