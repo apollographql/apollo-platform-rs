@@ -88,7 +88,7 @@ Use descriptive, domain-specific prefixes. Do not include application or product
 **Recommended patterns:**
 
 - `<component>::<error>` - Simple errors within a component
-- `<component>::<verb>::<error>` - More specific errors with an action
+- `<component>::<category>::<error>` - More specific errors in a related group
 
 **Good examples:**
 ```rust
