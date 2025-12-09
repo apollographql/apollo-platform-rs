@@ -9,10 +9,9 @@ use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{Result, bail};
 use regex::Regex;
 use std::path::Path;
-use std::process::Command;
 
 /// Tag and publish a release
 ///
@@ -188,6 +187,8 @@ impl PublishCmd {
     where
         F: Fn(&CrateRelease) -> String,
     {
+        const REPO_URL: &str = "https://github.com/apollographql/apollo-platform-rs";
+
         let mut tags: Vec<String> = releases.iter().map(&tag_fn).collect();
 
         // Also collect pinned dependency tags that don't exist yet
@@ -225,16 +226,8 @@ impl PublishCmd {
             println!();
             println!("{}", "Tags published successfully!".green().bold());
         } else {
-            // Default: create tags locally and configure git redirect for CI
-            println!("{}", "Creating local tags:".bold());
-            for tag in &tags {
-                println!("  {}", tag.cyan());
-                git::create_tag(workspace_root, tag)?;
-            }
-            println!();
-
-            // Configure git to resolve dependencies from local workspace
-            self.setup_local_deps(workspace_root)?;
+            // Create tags locally and configure git redirect for CI
+            git::create_local_tags_for_deps(workspace_root, &tags, REPO_URL)?;
 
             println!(
                 "{}",
@@ -244,49 +237,6 @@ impl PublishCmd {
             );
         }
 
-        Ok(())
-    }
-
-    /// Configure git to resolve dependencies from local workspace
-    ///
-    /// This sets up git URL rewriting so that git+tag dependencies resolve
-    /// from the local workspace instead of fetching from GitHub.
-    fn setup_local_deps(&self, workspace_root: &Path) -> Result<()> {
-        const REPO_URL: &str = "https://github.com/apollographql/apollo-platform-rs";
-
-        let workspace_path = workspace_root
-            .canonicalize()
-            .into_diagnostic()?
-            .to_string_lossy()
-            .to_string();
-
-        let local_url = format!("file://{}", workspace_path);
-
-        println!("{}", "Configuring git for local dependencies:".bold());
-        println!("  {} → {}", REPO_URL.dimmed(), local_url.cyan());
-
-        if self.dry_run {
-            println!("  {} Would configure git redirect", "[dry-run]".yellow());
-            return Ok(());
-        }
-
-        let output = Command::new("git")
-            .args([
-                "config",
-                "--global",
-                &format!("url.{}.insteadOf", local_url),
-                REPO_URL,
-            ])
-            .current_dir(workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("Failed to configure git: {}", stderr);
-        }
-
-        println!();
         Ok(())
     }
 

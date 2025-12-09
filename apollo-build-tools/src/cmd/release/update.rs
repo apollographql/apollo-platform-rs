@@ -6,7 +6,7 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{cargo, config::ReleaseConfig, git, github};
+use crate::core::{config::ReleaseConfig, git, github};
 use crate::release_plan::create_release_plan;
 use crate::version::{convert_path_to_release_deps, update_cargo_toml_version};
 use crate::workspace::Workspace;
@@ -249,10 +249,9 @@ The Release Publish workflow will:
                 rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
             }
 
-            // Update Cargo.lock to reflect version changes
-            cargo::update_lockfile(workspace_root)?;
-
-            // Commit and push
+            // Commit and push. Don't update Cargo.lock here - it will contain git SHAs
+            // that become invalid after the final PR is squash-merged. The lockfile
+            // is regenerated during `release publish` after the merge.
             let final_msg = format!("release: {} v{}", crate_list, info.version);
             git::add_all(workspace_root)?;
             git::commit(workspace_root, &final_msg)?;
@@ -305,13 +304,12 @@ The Release Publish workflow will:
                         rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
                     }
 
-                    // Update Cargo.lock to reflect version changes
-                    cargo::update_lockfile(workspace_root)?;
-
-                    // Commit any changelog/lockfile changes
+                    // Commit and push. Don't update Cargo.lock here - it will contain git SHAs
+                    // that become invalid after the final PR is squash-merged. The lockfile
+                    // is regenerated during `release reconcile` after tags are pushed.
                     if git::has_uncommitted_changes(workspace_root)? {
                         git::add_all(workspace_root)?;
-                        git::commit(workspace_root, "chore: rollup changesets after merge")?;
+                        git::commit(workspace_root, "chore: update dependencies after merge")?;
                     }
 
                     // Push final branch

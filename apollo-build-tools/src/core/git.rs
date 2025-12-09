@@ -417,6 +417,27 @@ pub(crate) fn commit(workspace_root: &Path, message: &str) -> Result<()> {
     Ok(())
 }
 
+/// Create an empty commit (useful to trigger CI)
+pub(crate) fn commit_empty(workspace_root: &Path, message: &str) -> Result<()> {
+    // Ensure git user is configured before committing
+    ensure_git_user_configured(workspace_root)?;
+
+    let output = Command::new("git")
+        .args(["commit", "--allow-empty", "-m", message])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        bail!(
+            "Failed to create empty commit: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    Ok(())
+}
+
 /// Check if a tag exists locally
 pub(crate) fn tag_exists(workspace_root: &Path, tag: &str) -> Result<bool> {
     let output = Command::new("git")
@@ -563,6 +584,73 @@ pub(crate) fn current_branch(workspace_root: &Path) -> Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Configure git to resolve dependencies from local workspace
+///
+/// Sets up git URL rewriting so that git+tag dependencies resolve
+/// from the local workspace instead of fetching from GitHub.
+/// This is necessary during CI builds where tags haven't been pushed yet.
+pub(crate) fn configure_local_deps_redirect(workspace_root: &Path, repo_url: &str) -> Result<()> {
+    let workspace_path = workspace_root
+        .canonicalize()
+        .into_diagnostic()?
+        .to_string_lossy()
+        .to_string();
+
+    let local_url = format!("file://{}", workspace_path);
+
+    let output = Command::new("git")
+        .args([
+            "config",
+            "--global",
+            &format!("url.{}.insteadOf", local_url),
+            repo_url,
+        ])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("Failed to configure git redirect: {}", stderr);
+    }
+
+    Ok(())
+}
+
+/// Create local tags and configure git redirect for dependency resolution.
+///
+/// This is used during release to allow cargo to resolve git+tag dependencies
+/// from the local workspace before tags are pushed to GitHub.
+///
+/// Returns the list of tags that were created.
+pub(crate) fn create_local_tags_for_deps(
+    workspace_root: &Path,
+    tags: &[String],
+    repo_url: &str,
+) -> Result<Vec<String>> {
+    use colored::Colorize;
+
+    let mut created_tags = Vec::new();
+
+    println!(
+        "{}",
+        "Creating local tags for dependency resolution:".bold()
+    );
+    for tag in tags {
+        if tag_exists(workspace_root, tag)? {
+            println!("  {} (exists)", tag.dimmed());
+        } else {
+            println!("  {}", tag.cyan());
+            create_tag(workspace_root, tag)?;
+            created_tags.push(tag.clone());
+        }
+    }
+
+    configure_local_deps_redirect(workspace_root, repo_url)?;
+
+    Ok(created_tags)
 }
 
 /// Push a ref directly to origin as a new branch (without modifying local state)
