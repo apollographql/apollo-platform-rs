@@ -361,7 +361,6 @@ dependencies = [
  "http-body",
  "http-body-util",
  "insta",
- "linkme",
  "miette",
  "pin-project-lite",
  "serde_json",

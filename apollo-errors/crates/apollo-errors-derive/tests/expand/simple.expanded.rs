@@ -215,6 +215,7 @@ fn _apollo_error_simpleerror_http_status(
 #[::apollo_errors_core::private::linkme::distributed_slice(
     ::apollo_errors_core::private::ERROR_REGISTRY
 )]
+#[linkme(crate = ::apollo_errors_core::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_SIMPLEERROR_REGISTRY_ENTRY: ::apollo_errors_core::ErrorRegistryEntry = ::apollo_errors_core::ErrorRegistryEntry {
     type_id: std::any::TypeId::of::<SimpleError>(),

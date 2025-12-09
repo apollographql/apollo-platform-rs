@@ -97,6 +97,10 @@ fn generate_transparent_variant_metadata(
 
 /// Generate the registry entry for this error type
 pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
+    // References to external crates
+    let private = quote!(::apollo_errors_core::private);
+    let linkme_crate = quote!(#private::linkme);
+
     let name = &ir.name;
     let name_str = name.to_string();
 
@@ -206,7 +210,8 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             #http_status_body
         }
 
-        #[::apollo_errors_core::private::linkme::distributed_slice(::apollo_errors_core::private::ERROR_REGISTRY)]
+        #[#linkme_crate::distributed_slice(::apollo_errors_core::private::ERROR_REGISTRY)]
+        #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
         static #static_name: ::apollo_errors_core::ErrorRegistryEntry =
             ::apollo_errors_core::ErrorRegistryEntry {
