@@ -17,8 +17,10 @@ runs:
       with:
         ssh-private-key: ${{ inputs.deploy-key }}
 
-    - name: Configure git for SSH
+    - name: Set git remote to SSH
       shell: bash
-      run: |
-        git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
-        git config --global url."git@github.com:".insteadOf "https://github.com/"
+      run: git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
+
+    - name: Configure git to use SSH instead of HTTPS
+      shell: bash
+      run: git config --global url."git@github.com:".insteadOf "https://github.com/"
