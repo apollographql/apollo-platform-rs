@@ -60,7 +60,20 @@ fn parse_config_attribute(attr: &Attribute) -> syn::Result<FieldArgs> {
                 };
             }
             // validation attributes
-            "range" | "length" | "pattern" => {
+            "pattern" => {
+                let content;
+                parenthesized!(content in meta.input);
+
+                // Check the regex at compile time!
+                let attr: syn::LitStr = content.parse()?;
+                if let Err(err) = regex_syntax::parse(&attr.value()) {
+                    // The error message from regex_syntax is pretty good
+                    return Err(syn::Error::new_spanned(&attr, err));
+                }
+
+                args.schemars_attrs.push(quote! { #ident ( #attr ) });
+            }
+            "range" | "length" => {
                 let content;
                 parenthesized!(content in meta.input);
                 let attr: proc_macro2::TokenStream = content.parse()?;
@@ -129,5 +142,24 @@ mod tests {
             panic!("should error on duplicate required");
         };
         assert_eq!(err.to_string(), "duplicate #[config] attribute `required`");
+    }
+
+    #[test]
+    fn regex_syntax_is_validated() {
+        parse_config_attribute(&parse_quote!(#[config(pattern("^this.regex.is.valid$"))]))
+            .expect("valid regex should be accepted");
+
+        // "s-g" is an invalid character group, because g comes before s alphabetically
+        let Err(err) =
+            parse_config_attribute(&parse_quote!(#[config(pattern("^[this-group-is-invalid]$"))]))
+        else {
+            panic!("should error on invalid regex syntax");
+        };
+        insta::assert_snapshot!(err, @r"
+        regex parse error:
+            ^[this-group-is-invalid]$
+                 ^^^
+        error: invalid character class range, the start must be <= the end
+        ");
     }
 }
