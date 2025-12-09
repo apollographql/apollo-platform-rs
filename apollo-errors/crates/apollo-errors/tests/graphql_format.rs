@@ -13,7 +13,7 @@ fn test_simple_error_graphql() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "TEST_SIMPLE"
+        "code": "errors::simple"
       },
       "message": "Something went wrong"
     }
@@ -27,7 +27,7 @@ fn test_another_error_graphql() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "TEST_ANOTHER"
+        "code": "errors::another"
       },
       "message": "Another error occurred"
     }
@@ -44,7 +44,7 @@ fn test_error_with_fields_graphql() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "CONFIG_INVALID_PORT",
+        "code": "config::invalid_port",
         "configFile": "/etc/config.toml",
         "port": 8080
       },
@@ -62,7 +62,7 @@ fn test_error_with_single_field_graphql() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "CONFIG_MISSING",
+        "code": "config::missing",
         "expectedPath": "/app/config.yaml"
       },
       "message": "Missing configuration"

@@ -47,7 +47,7 @@ fn test_transparent_json_forwards_to_inner() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "DB_CONNECTION_FAILED",
+      "error": "db::connection_failed",
       "message": "Database connection failed"
     }
     "#);
@@ -60,7 +60,7 @@ fn test_transparent_json_with_extension_fields() {
     // Note: JSON uses the raw message template, fields are provided separately
     assert_json_snapshot!(json, @r#"
     {
-      "error": "NETWORK_TIMEOUT",
+      "error": "network::timeout",
       "message": "Network timeout after {timeout_ms}ms",
       "timeoutMs": 5000
     }
@@ -78,7 +78,7 @@ fn test_transparent_graphql_forwards_to_inner() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "DB_CONNECTION_FAILED"
+        "code": "db::connection_failed"
       },
       "message": "Database connection failed"
     }
@@ -93,7 +93,7 @@ fn test_transparent_graphql_with_extension_fields() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "NETWORK_TIMEOUT",
+        "code": "network::timeout",
         "timeoutMs": 3000
       },
       "message": "Network timeout after {timeout_ms}ms"
@@ -126,7 +126,7 @@ fn test_transparent_text_forwards_to_inner() {
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
     assert_eq!(
         error.to_text(),
-        "[DB_CONNECTION_FAILED] Database connection failed"
+        "[db::connection_failed] Database connection failed"
     );
 }
 
@@ -140,7 +140,7 @@ fn test_transparent_diagnostic_code_forwards_to_inner() {
 
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
     let code = error.code().map(|c| c.to_string());
-    assert_eq!(code, Some("DB_CONNECTION_FAILED".to_string()));
+    assert_eq!(code, Some("db::connection_failed".to_string()));
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn test_regular_variant_in_mixed_enum_still_works() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "APP_ERROR",
+      "error": "app::error",
       "message": "Application error"
     }
     "#);
@@ -193,7 +193,7 @@ fn test_transparent_to_struct_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "STRUCT_TEST_SIMPLE",
+      "error": "structs::simple",
       "message": "Simple struct error occurred"
     }
     "#);
@@ -209,7 +209,7 @@ fn test_transparent_to_struct_with_fields_json() {
     assert_json_snapshot!(json, @r#"
     {
       "configPath": "/etc/app.toml",
-      "error": "STRUCT_TEST_CONFIG_ERROR",
+      "error": "structs::config_error",
       "message": "Configuration error: invalid port {port}",
       "port": 8080
     }
@@ -226,7 +226,7 @@ fn test_transparent_to_struct_graphql() {
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
-        "code": "STRUCT_TEST_CONFIG_ERROR",
+        "code": "structs::config_error",
         "configPath": "/config.json",
         "port": 443
       },
@@ -257,7 +257,7 @@ fn test_transparent_to_struct_text() {
     let error = TransparentToStructError::Simple(SimpleStructError);
     assert_eq!(
         error.to_text(),
-        "[STRUCT_TEST_SIMPLE] Simple struct error occurred"
+        "[structs::simple] Simple struct error occurred"
     );
 }
 
@@ -270,7 +270,7 @@ fn test_transparent_to_struct_diagnostic_code() {
         config_path: "config".to_string(),
     });
     let code = error.code().map(|c| c.to_string());
-    assert_eq!(code, Some("STRUCT_TEST_CONFIG_ERROR".to_string()));
+    assert_eq!(code, Some("structs::config_error".to_string()));
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn test_direct_variant_in_transparent_to_struct_enum() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "error": "WRAPPER_DIRECT",
+      "error": "wrapper::direct",
       "message": "Direct enum error"
     }
     "#);

@@ -56,7 +56,7 @@ use tower::Layer;
 /// #[derive(Debug, Error, Diagnostic)]
 /// pub enum MyError {
 ///     #[error("Something went wrong")]
-///     #[diagnostic(code(MY_ERROR))]
+///     #[diagnostic(code(my::error))]
 ///     BadThing,
 /// }
 ///

@@ -10,6 +10,50 @@ pub(crate) struct DiagnosticAttrs {
     pub(crate) severity: Option<String>,
 }
 
+/// Validate and format error code.
+///
+/// Error codes must follow the format `<component>::<verb?>::<error>` where:
+/// - At least 2 segments separated by `::`
+/// - All segments must be lowercase snake_case
+/// - Verb is optional
+///
+/// Examples:
+/// - `config::invalid` ✓
+/// - `cache::auth::invalid_credentials` ✓
+/// - `APOLLO_ERROR` ✗ (must use `::` separators and lowercase)
+/// - `error` ✗ (must have at least 2 segments)
+fn validate_error_code(path: &syn::Path) -> Result<String> {
+    let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+
+    // Must have at least 2 segments: namespace::code
+    if segments.len() < 2 {
+        return Err(syn::Error::new_spanned(
+            path,
+            format!(
+                "error code must have at least 2 segments (namespace::code), got {} segment(s): `{}`",
+                segments.len(),
+                segments.join("::")
+            ),
+        ));
+    }
+
+    // All segments must be lowercase
+    for segment in &segments {
+        if segment != &segment.to_lowercase() {
+            return Err(syn::Error::new_spanned(
+                path,
+                format!(
+                    "error code segments must be lowercase, found `{}` in `{}`",
+                    segment,
+                    segments.join("::")
+                ),
+            ));
+        }
+    }
+
+    Ok(segments.join("::"))
+}
+
 /// Parse all #[diagnostic(...)] attributes in a single pass
 pub(crate) fn parse_diagnostic_attrs(attrs: &[Attribute]) -> Result<DiagnosticAttrs> {
     let mut diagnostic_attrs = DiagnosticAttrs {
@@ -27,13 +71,8 @@ pub(crate) fn parse_diagnostic_attrs(attrs: &[Attribute]) -> Result<DiagnosticAt
                     syn::parenthesized!(content in meta.input);
                     let path: syn::Path = content.parse()?;
 
-                    // Join path segments with "::" to match miette's format
-                    let code: String = path
-                        .segments
-                        .iter()
-                        .map(|s| s.ident.to_string())
-                        .collect::<Vec<_>>()
-                        .join("::");
+                    // Validate and format the error code
+                    let code = validate_error_code(&path)?;
 
                     diagnostic_attrs.code = Some(code);
                     Ok(())

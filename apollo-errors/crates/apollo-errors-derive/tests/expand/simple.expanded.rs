@@ -1,7 +1,7 @@
 use apollo_errors::Error;
 enum SimpleError {
     #[error("Something went wrong")]
-    #[diagnostic(code(test::simple))]
+    #[diagnostic(code(errors::simple))]
     Simple,
 }
 #[automatically_derived]
@@ -98,7 +98,7 @@ static _APOLLO_ERROR_SIMPLEERROR_VARIANTS: &[::apollo_errors_core::VariantMetada
     ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
         name: "Simple",
         message: "Something went wrong",
-        code: "test::simple",
+        code: "errors::simple",
         http_status: 500u16,
         help: None,
         url: None,

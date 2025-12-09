@@ -12,7 +12,7 @@ use miette::Diagnostic;
 pub enum QueryValidationError {
     #[error("Unknown field '{field}' on type '{type_name}'")]
     #[diagnostic(
-        code(APOLLO_PRODUCT_QUERY_UNKNOWN_FIELD),
+        code(query::unknown_field),
         help("Check the schema for available fields")
     )]
     UnknownField {
@@ -73,19 +73,47 @@ cause: std::io::Error,  // Available in error chain, not in extensions
 
 ## Error Codes
 
-Use SCREAMING_SNAKE_CASE for error codes:
+Error codes must have at least two `::` separated segments, all lowercase:
 
 ```rust
-#[diagnostic(code(APOLLO_PRODUCT_CONFIG_INVALID_PORT))]
-#[diagnostic(code(APOLLO_PRODUCT_EXECUTION_TIMEOUT))]
-#[diagnostic(code(APOLLO_PRODUCT_FETCH_FAILED))]
+#[diagnostic(code(config::invalid_port))]
+#[diagnostic(code(execution::timeout))]
+#[diagnostic(code(network::fetch_failed))]
+```
+
+### Naming Conventions
+
+Use descriptive, domain-specific prefixes. Do not include application or product names in error codes.
+
+**Recommended patterns:**
+
+- `<component>::<error>` - Simple errors within a component
+- `<component>::<category>::<error>` - More specific errors in a related group
+
+**Good examples:**
+```rust
+#[diagnostic(code(auth::invalid_token))]
+#[diagnostic(code(auth::session_expired))]
+#[diagnostic(code(config::parse_failed))]
+#[diagnostic(code(query::validation::unknown_field))]
+#[diagnostic(code(network::connection_refused))]
+```
+
+**Avoid:**
+```rust
+// Don't include app/product names
+#[diagnostic(code(my_app::auth::failed))]      // ✗
+#[diagnostic(code(apollo_router::timeout))]    // ✗
+
+// Use lowercase with underscores, not screaming snake case
+#[diagnostic(code(AUTH_FAILED))]               // ✗
 ```
 
 ## Help Text
 
 ```rust
 #[diagnostic(
-    code(APOLLO_PRODUCT_PARSE_FAILED),
+    code(parse::failed),
     help("Check for syntax errors around line {line}")
 )]
 ```
@@ -103,7 +131,7 @@ use miette::Diagnostic;
 #[derive(Debug, Error, Diagnostic)]
 pub enum ApiError {
     #[error("Rate limit exceeded")]
-    #[diagnostic(code(APOLLO_PRODUCT_RATE_LIMIT_EXCEEDED))]
+    #[diagnostic(code(api::rate_limit_exceeded))]
     #[http_status(429)]  // Too Many Requests
     RateLimitExceeded {
         /// Retry after seconds
@@ -112,7 +140,7 @@ pub enum ApiError {
     },
 
     #[error("Resource not found")]
-    #[diagnostic(code(APOLLO_PRODUCT_API_NOT_FOUND))]
+    #[diagnostic(code(api::not_found))]
     #[http_status(404)]  // Not Found
     NotFound {
         /// Resource identifier
@@ -142,14 +170,14 @@ use miette::Diagnostic;
 #[derive(Debug, Error, Diagnostic)]
 pub enum ServiceError {
     #[error("IO operation failed")]
-    #[diagnostic(code(SERVICE_IO_FAILED))]
+    #[diagnostic(code(service::io_failed))]
     Io {
         #[from]
         source: std::io::Error,
     },
 
     #[error("Parse error")]
-    #[diagnostic(code(SERVICE_PARSE_FAILED))]
+    #[diagnostic(code(service::parse_failed))]
     Parse {
         #[from]
         source: serde_json::Error,
@@ -176,7 +204,7 @@ use miette::Diagnostic;
 
 #[derive(Debug, Error, Diagnostic)]
 #[error("Configuration failed")]
-#[diagnostic(code(CONFIG_FAILED))]
+#[diagnostic(code(config::failed))]
 pub struct ConfigError {
     #[from]
     source: std::io::Error,
@@ -197,12 +225,12 @@ use miette::Diagnostic;
 #[derive(Debug, Error, Diagnostic)]
 pub enum InnerError {
     #[error("Database connection failed")]
-    #[diagnostic(code(DB_CONNECTION_FAILED), help("Check your database credentials"))]
+    #[diagnostic(code(db::connection_failed), help("Check your database credentials"))]
     #[http_status(503)]
     DatabaseError,
 
     #[error("Network timeout after {timeout_ms}ms")]
-    #[diagnostic(code(NETWORK_TIMEOUT))]
+    #[diagnostic(code(network::timeout))]
     #[http_status(504)]
     NetworkTimeout {
         #[extension]
@@ -213,7 +241,7 @@ pub enum InnerError {
 #[derive(Debug, Error, Diagnostic)]
 pub enum ServiceError {
     #[error("Service configuration invalid")]
-    #[diagnostic(code(SERVICE_CONFIG_INVALID))]
+    #[diagnostic(code(service::config_invalid))]
     ConfigInvalid,
 
     // Transparent variant forwards all behavior to InnerError
@@ -242,7 +270,7 @@ use miette::Diagnostic;
 
 #[derive(Debug, Error, Diagnostic)]
 #[error("Configuration error: invalid port {port}")]
-#[diagnostic(code(CONFIG_INVALID_PORT), help("Port must be between 1 and 65535"))]
+#[diagnostic(code(config::invalid_port), help("Port must be between 1 and 65535"))]
 #[http_status(400)]
 pub struct ConfigError {
     #[extension]
@@ -269,7 +297,7 @@ use miette::Diagnostic;
 #[derive(Debug, Error, Diagnostic)]
 pub enum WrapperError {
     #[error("Direct error")]
-    #[diagnostic(code(WRAPPER_DIRECT))]
+    #[diagnostic(code(wrapper::direct))]
     Direct,
 
     // Transparent variant can wrap a struct error

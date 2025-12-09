@@ -8,11 +8,11 @@ use miette::Diagnostic;
 #[allow(dead_code)]
 pub enum SimpleError {
     #[error("Something went wrong")]
-    #[diagnostic(code(TEST_SIMPLE))]
+    #[diagnostic(code(errors::simple))]
     Simple,
 
     #[error("Another error occurred")]
-    #[diagnostic(code(TEST_ANOTHER))]
+    #[diagnostic(code(errors::another))]
     Another,
 }
 
@@ -21,7 +21,7 @@ pub enum SimpleError {
 #[allow(dead_code)]
 pub enum ErrorWithFields {
     #[error("Invalid port")]
-    #[diagnostic(code(CONFIG_INVALID_PORT))]
+    #[diagnostic(code(config::invalid_port))]
     InvalidPort {
         #[extension]
         port: u16,
@@ -31,7 +31,7 @@ pub enum ErrorWithFields {
     },
 
     #[error("Missing configuration")]
-    #[diagnostic(code(CONFIG_MISSING))]
+    #[diagnostic(code(config::missing))]
     MissingConfig {
         #[extension]
         expected_path: String,
@@ -43,22 +43,22 @@ pub enum ErrorWithFields {
 #[allow(dead_code)]
 pub enum ErrorWithStatus {
     #[error("Resource not found")]
-    #[diagnostic(code(RESOURCE_NOT_FOUND))]
+    #[diagnostic(code(resource::not_found))]
     #[http_status(404)]
     NotFound,
 
     #[error("Bad request")]
-    #[diagnostic(code(REQUEST_BAD))]
+    #[diagnostic(code(request::bad))]
     #[http_status(400)]
     BadRequest,
 
     #[error("Service unavailable")]
-    #[diagnostic(code(SERVICE_UNAVAILABLE))]
+    #[diagnostic(code(service::unavailable))]
     #[http_status(503)]
     ServiceUnavailable,
 
     #[error("Internal error")]
-    #[diagnostic(code(INTERNAL_ERROR))]
+    #[diagnostic(code(internal::error))]
     InternalError, // Default 500
 }
 
@@ -68,7 +68,7 @@ pub enum ErrorWithStatus {
 pub enum ErrorWithHelp {
     #[error("Configuration error")]
     #[diagnostic(
-        code(CONFIG_ERROR),
+        code(config::error),
         help("Check your configuration file"),
         url("https://docs.example.com/errors/config"),
         severity(warning)
@@ -81,12 +81,12 @@ pub enum ErrorWithHelp {
 #[allow(dead_code)]
 pub enum InnerError {
     #[error("Database connection failed")]
-    #[diagnostic(code(DB_CONNECTION_FAILED), help("Check your database credentials"))]
+    #[diagnostic(code(db::connection_failed), help("Check your database credentials"))]
     #[http_status(503)]
     DatabaseError,
 
     #[error("Network timeout after {timeout_ms}ms")]
-    #[diagnostic(code(NETWORK_TIMEOUT))]
+    #[diagnostic(code(network::timeout))]
     #[http_status(504)]
     NetworkTimeout {
         #[extension]
@@ -99,7 +99,7 @@ pub enum InnerError {
 #[allow(dead_code)]
 pub enum TransparentWrapperError {
     #[error("Application error")]
-    #[diagnostic(code(APP_ERROR))]
+    #[diagnostic(code(app::error))]
     ApplicationError,
 
     #[diagnostic(transparent)]
@@ -109,13 +109,13 @@ pub enum TransparentWrapperError {
 /// Simple struct error for testing
 #[derive(Debug, Error, Diagnostic, Clone)]
 #[error("Simple struct error occurred")]
-#[diagnostic(code(STRUCT_TEST_SIMPLE))]
+#[diagnostic(code(structs::simple))]
 pub struct SimpleStructError;
 
 /// Struct error with fields
 #[derive(Debug, Error, Diagnostic, Clone)]
 #[error("Configuration error: invalid port {port}")]
-#[diagnostic(code(STRUCT_TEST_CONFIG_ERROR), help("Check your configuration file"))]
+#[diagnostic(code(structs::config_error), help("Check your configuration file"))]
 #[http_status(400)]
 pub struct ConfigStructError {
     #[extension]
@@ -130,7 +130,7 @@ pub struct ConfigStructError {
 #[allow(dead_code)]
 pub enum TransparentToStructError {
     #[error("Direct enum error")]
-    #[diagnostic(code(WRAPPER_DIRECT))]
+    #[diagnostic(code(wrapper::direct))]
     Direct,
 
     #[diagnostic(transparent)]

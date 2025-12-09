@@ -102,7 +102,7 @@
 //! #[derive(Debug, Error, Diagnostic)]
 //! pub enum ApiError {
 //!     #[error("Resource not found: {resource}")]
-//!     #[diagnostic(code(API_NOT_FOUND))]
+//!     #[diagnostic(code(api::not_found))]
 //!     #[http_status(404)]
 //!     NotFound {
 //!         #[extension]
@@ -110,7 +110,7 @@
 //!     },
 //!
 //!     #[error("Invalid request: {reason}")]
-//!     #[diagnostic(code(API_BAD_REQUEST))]
+//!     #[diagnostic(code(api::bad_request))]
 //!     #[http_status(400)]
 //!     BadRequest {
 //!         #[extension]
@@ -147,7 +147,7 @@
 //!   "errors": [{
 //!     "message": "Resource not found: user/123",
 //!     "extensions": {
-//!       "code": "API_NOT_FOUND",
+//!       "code": "api::not_found",
 //!       "resource": "user/123"
 //!     }
 //!   }]
@@ -161,7 +161,7 @@
 //!   "errors": [{
 //!     "message": "Resource not found: user/123",
 //!     "extensions": {
-//!       "code": "API_NOT_FOUND",
+//!       "code": "api::not_found",
 //!       "resource": "user/123"
 //!     }
 //!   }]
@@ -173,9 +173,9 @@
 //! ```html
 //! <!DOCTYPE html>
 //! <html>
-//! <head><title>Error: API_NOT_FOUND</title></head>
+//! <head><title>Error: api::not_found</title></head>
 //! <body>
-//!   <h1>API_NOT_FOUND</h1>
+//!   <h1>api::not_found</h1>
 //!   <p>Resource not found: user/123</p>
 //!   <h2>Details</h2>
 //!   <dl>
@@ -189,7 +189,7 @@
 //! ## Text Format
 //!
 //! ```text
-//! Error: API_NOT_FOUND
+//! Error: api::not_found
 //! Resource not found: user/123
 //!
 //! Details:

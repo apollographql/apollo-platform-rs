@@ -12,7 +12,7 @@ fn test_simple_error_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r#"
     <div class="error">
-    <h3 class="error-code">TEST_SIMPLE</h3>
+    <h3 class="error-code">errors::simple</h3>
     <p class="error-message">Something went wrong</p>
 
     </div>
@@ -25,7 +25,7 @@ fn test_error_with_help_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r#"
     <div class="error">
-    <h3 class="error-code">CONFIG_ERROR</h3>
+    <h3 class="error-code">config::error</h3>
     <p class="error-message">Configuration error</p>
     <p class="error-help">Check your configuration file</p>
     </div>
@@ -40,7 +40,7 @@ fn test_error_with_single_extension_field_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_MISSING</h3>
+    <h3 class="error-code">config::missing</h3>
     <p class="error-message">Missing configuration</p>
 
     <div class="error-extensions">
@@ -59,7 +59,7 @@ fn test_error_with_multiple_extension_fields_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">
@@ -79,7 +79,7 @@ fn test_error_with_numeric_extension_html() {
     let html = error.to_html();
     assert_snapshot!(html, @r###"
     <div class="error">
-    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">

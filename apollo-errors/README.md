@@ -32,7 +32,7 @@ use apollo_errors::Error;
 #[derive(Debug, Error)]
 pub enum AuthError {
     #[error("Invalid credentials for user {username}")]
-    #[diagnostic(code(MY_APP_AUTH_INVALID_CREDENTIALS))]
+    #[diagnostic(code(auth::invalid_credentials))]
     #[diagnostic(help("Check your username and password"))]
     InvalidCredentials {
         #[extension]
@@ -40,7 +40,7 @@ pub enum AuthError {
     },
 
     #[error("Session expired at {expired_at}")]
-    #[diagnostic(code(MY_APP_AUTH_SESSION_EXPIRED))]
+    #[diagnostic(code(auth::session_expired))]
     #[http_status(401)]
     SessionExpired {
         #[extension]
@@ -72,7 +72,7 @@ fn main() {
     // {
     //   "message": "Invalid credentials for user alice",
     //   "extensions": {
-    //     "code": "MY_APP_AUTH_INVALID_CREDENTIALS",
+    //     "code": "auth::invalid_credentials",
     //     "username": "alice"
     //   }
     // }

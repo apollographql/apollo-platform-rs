@@ -119,14 +119,14 @@ async fn test_box_error_with_service_builder() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
-    insta::assert_json_snapshot!(json, @r###"
+    insta::assert_json_snapshot!(json, @r#"
     {
       "configFile": "/etc/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
     }
-    "###);
+    "#);
 }
 
 #[tokio::test]
@@ -161,13 +161,13 @@ async fn test_box_error_from_poll_ready() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
-    insta::assert_json_snapshot!(json, @r###"
+    insta::assert_json_snapshot!(json, @r#"
     {
-      "error": "CONFIG_MISSING",
+      "error": "config::missing",
       "expectedPath": "/etc/config.yaml",
       "message": "Missing configuration"
     }
-    "###);
+    "#);
 }
 
 #[tokio::test]
@@ -215,14 +215,14 @@ async fn test_box_error_with_tower_test_mock() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
-    insta::assert_json_snapshot!(json, @r###"
+    insta::assert_json_snapshot!(json, @r#"
     {
       "configFile": "/app/config.toml",
-      "error": "CONFIG_INVALID_PORT",
+      "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 9000
     }
-    "###);
+    "#);
 
     handle_task.await.unwrap();
 }
