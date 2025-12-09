@@ -54,11 +54,11 @@ pub(crate) fn parse_error_derive(input: DeriveInput) -> Result<Definition> {
 mod tests {
     use super::*;
     use crate::ir::VariantDefinition;
-    use quote::quote;
+    use syn::parse_quote;
 
     #[test]
     fn test_parse_simple_enum() {
-        let input = quote! {
+        let parsed = parse_quote! {
             enum MyError {
                 #[error("Something went wrong")]
                 #[diagnostic(code(errors::simple))]
@@ -66,7 +66,6 @@ mod tests {
             }
         };
 
-        let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
         assert!(result.is_ok());
 
@@ -84,7 +83,7 @@ mod tests {
 
     #[test]
     fn test_parse_with_fields() {
-        let input = quote! {
+        let parsed = parse_quote! {
             enum MyError {
                 #[error("Invalid port")]
                 #[diagnostic(code(config::invalid_port))]
@@ -98,7 +97,6 @@ mod tests {
             }
         };
 
-        let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
         assert!(result.is_ok());
 
@@ -123,7 +121,7 @@ mod tests {
 
     #[test]
     fn test_parse_struct() {
-        let input = quote! {
+        let parsed = parse_quote! {
             #[error("Something went wrong")]
             #[diagnostic(code(errors::struct_error))]
             struct MyError {
@@ -132,7 +130,6 @@ mod tests {
             }
         };
 
-        let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
         assert!(result.is_ok(), "Parsing failed: {result:?}");
 
@@ -148,7 +145,7 @@ mod tests {
 
     #[test]
     fn test_parse_consolidated_diagnostic_attrs() {
-        let input = quote! {
+        let parsed = parse_quote! {
             enum MyError {
                 #[error("Invalid configuration")]
                 #[diagnostic(code(config::invalid), help("Check your config"), url("https://example.com"))]
@@ -156,7 +153,6 @@ mod tests {
             }
         };
 
-        let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
         assert!(result.is_ok(), "Parsing failed: {result:?}");
 
@@ -173,7 +169,7 @@ mod tests {
 
     #[test]
     fn test_parse_transparent_variant() {
-        let input = quote! {
+        let parsed = parse_quote! {
             enum MyError {
                 #[error("Something went wrong")]
                 #[diagnostic(code(errors::regular))]
@@ -184,7 +180,6 @@ mod tests {
             }
         };
 
-        let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
         assert!(result.is_ok(), "Parsing failed: {result:?}");
 
@@ -206,7 +201,7 @@ mod tests {
 
     #[test]
     fn test_error_code_validation_too_few_segments() {
-        let input = quote! {
+        let parsed = parse_quote! {
             enum MyError {
                 #[error("Bad code")]
                 #[diagnostic(code(just_one))]
@@ -214,7 +209,6 @@ mod tests {
             }
         };
 
-        let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
@@ -223,7 +217,7 @@ mod tests {
 
     #[test]
     fn test_error_code_validation_uppercase_rejected() {
-        let input = quote! {
+        let parsed = parse_quote! {
             enum MyError {
                 #[error("Bad code")]
                 #[diagnostic(code(TEST::UPPERCASE))]
@@ -231,7 +225,6 @@ mod tests {
             }
         };
 
-        let parsed: DeriveInput = syn::parse2(input).unwrap();
         let result = parse_error_derive(parsed);
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
