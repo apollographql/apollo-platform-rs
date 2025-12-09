@@ -142,8 +142,9 @@ impl GithubReleaseCmd {
 
     /// Find all release tags for a given version (excluding RC tags)
     fn find_release_tags(&self, workspace_root: &Path, version: &str) -> Result<Vec<String>> {
+        // Tags use format: crate-name@version (e.g., apollo-errors@0.2.0)
         let output = Command::new("git")
-            .args(["tag", "--list", &format!("*-v{}", version)])
+            .args(["tag", "--list", &format!("*@{}", version)])
             .current_dir(workspace_root)
             .output()
             .into_diagnostic()?;
