@@ -5,10 +5,10 @@
 //! changelog updates.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{git, github};
+use crate::core::{cargo, git, github};
 use clap::Args;
 use colored::Colorize;
-use miette::Result;
+use miette::{Result, bail};
 use std::path::Path;
 
 /// Create reconciliation PR to merge release branch into main (CI only)
@@ -70,6 +70,28 @@ impl ReconcileCmd {
             );
             return Ok(());
         }
+
+        // Ensure we're on the release branch and it's clean
+        git::checkout_branch(workspace_root, &info.branch_name)?;
+        if git::has_uncommitted_changes(workspace_root)? {
+            bail!("Working directory has uncommitted changes. Commit or stash them first.");
+        }
+
+        // Update Cargo.lock now that tags are pushed and stable.
+        // This ensures the lockfile has valid git SHAs that won't change.
+        println!("{}", "Updating Cargo.lock:".bold());
+        cargo::update_lockfile(workspace_root)?;
+
+        // Commit and push. If lockfile changed, commit it. Otherwise create an
+        // empty commit to ensure CI runs on the PR.
+        if git::has_uncommitted_changes(workspace_root)? {
+            git::add_all(workspace_root)?;
+            git::commit(workspace_root, "chore: update Cargo.lock after release")?;
+        } else {
+            git::commit_empty(workspace_root, "chore: trigger CI for reconciliation")?;
+        }
+        git::push_branch(workspace_root, false)?;
+        println!();
 
         // Create the PR
         let title = format!(

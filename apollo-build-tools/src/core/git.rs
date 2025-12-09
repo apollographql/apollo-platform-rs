@@ -417,17 +417,20 @@ pub(crate) fn commit(workspace_root: &Path, message: &str) -> Result<()> {
     Ok(())
 }
 
-/// Amend the last commit with staged changes (keeps the same message)
-pub(crate) fn amend_commit(workspace_root: &Path) -> Result<()> {
+/// Create an empty commit (useful to trigger CI)
+pub(crate) fn commit_empty(workspace_root: &Path, message: &str) -> Result<()> {
+    // Ensure git user is configured before committing
+    ensure_git_user_configured(workspace_root)?;
+
     let output = Command::new("git")
-        .args(["commit", "--amend", "--no-edit"])
+        .args(["commit", "--allow-empty", "-m", message])
         .current_dir(workspace_root)
         .output()
         .into_diagnostic()?;
 
     if !output.status.success() {
         bail!(
-            "Failed to amend commit: {}",
+            "Failed to create empty commit: {}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
@@ -631,7 +634,10 @@ pub(crate) fn create_local_tags_for_deps(
 
     let mut created_tags = Vec::new();
 
-    println!("{}", "Creating local tags for dependency resolution:".bold());
+    println!(
+        "{}",
+        "Creating local tags for dependency resolution:".bold()
+    );
     for tag in tags {
         if tag_exists(workspace_root, tag)? {
             println!("  {} (exists)", tag.dimmed());
