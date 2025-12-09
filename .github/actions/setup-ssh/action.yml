@@ -22,3 +22,6 @@ runs:
       run: |
         git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
         git config --global url."git@github.com:".insteadOf "https://github.com/"
+        # Force Cargo to use git CLI (respects git config) instead of libgit2
+        mkdir -p ~/.cargo
+        echo -e "[net]\ngit-fetch-with-cli = true" >> ~/.cargo/config.toml
