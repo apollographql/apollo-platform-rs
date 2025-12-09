@@ -89,3 +89,25 @@ fn test_error_with_numeric_extension_html() {
     </div>
     "###);
 }
+
+#[test]
+fn test_html_escapes_dangerous_characters() {
+    // Test that HTML special characters in extension fields are escaped
+    let error = ErrorWithFields::MissingConfig {
+        expected_path: "<script>alert('xss')</script>".to_string(),
+    };
+    let html = error.to_html();
+    // The path should be escaped, not rendered as a script tag
+    assert!(html.contains("&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;"));
+    assert!(!html.contains("<script>"));
+}
+
+#[test]
+fn test_html_escapes_ampersand_and_quotes() {
+    let error = ErrorWithFields::MissingConfig {
+        expected_path: "path with & and \"quotes\"".to_string(),
+    };
+    let html = error.to_html();
+    assert!(html.contains("path with &amp; and &quot;quotes&quot;"));
+    assert!(!html.contains("path with & and"));
+}

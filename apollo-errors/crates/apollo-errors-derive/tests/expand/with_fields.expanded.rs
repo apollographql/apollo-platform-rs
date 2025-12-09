@@ -71,7 +71,10 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                 let help_html = ::apollo_errors_core::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
-                            format_args!("<p class=\"error-help\">{0}</p>", h),
+                            format_args!(
+                                "<p class=\"error-help\">{0}</p>",
+                                ::apollo_errors_core::private::HtmlEscaped(h),
+                            ),
                         )
                     }))
                     .unwrap_or_default();
@@ -83,7 +86,7 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                                 ::alloc::fmt::format(
                                     format_args!(
                                         "<div class=\"error-field\"><span class=\"field-name\">{0}:</span> <span class=\"field-value\">{1}</span></div>",
-                                        "port", port,
+                                        "port", ::apollo_errors_core::private::HtmlEscaped(port),
                                     ),
                                 )
                             }),
@@ -94,7 +97,8 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                                 ::alloc::fmt::format(
                                     format_args!(
                                         "<div class=\"error-field\"><span class=\"field-name\">{0}:</span> <span class=\"field-value\">{1}</span></div>",
-                                        "configFile", config_file,
+                                        "configFile",
+                                        ::apollo_errors_core::private::HtmlEscaped(config_file),
                                     ),
                                 )
                             }),
@@ -112,7 +116,9 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            code, "Invalid port", help_html, extensions_html,
+                            ::apollo_errors_core::private::HtmlEscaped(code),
+                            ::apollo_errors_core::private::HtmlEscaped("Invalid port"),
+                            help_html, extensions_html,
                         ),
                     )
                 })
