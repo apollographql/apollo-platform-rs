@@ -56,6 +56,7 @@ jobs:
         with:
           ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools

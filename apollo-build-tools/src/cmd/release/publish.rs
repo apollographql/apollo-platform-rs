@@ -217,14 +217,24 @@ impl PublishCmd {
         }
 
         if self.push {
-            // Create and push tags
+            // Create and push tags (skip any that already exist)
             println!("{}", "Creating and pushing tags:".bold());
+            let mut any_created = false;
             for tag in &tags {
-                println!("  {}", tag.cyan());
-                git::create_and_push_tag(workspace_root, tag, self.dry_run)?;
+                if git::tag_exists(workspace_root, tag)? {
+                    println!("  {} {}", tag.cyan(), "(already exists, skipped)".dimmed());
+                } else {
+                    println!("  {}", tag.cyan());
+                    git::create_and_push_tag(workspace_root, tag, self.dry_run)?;
+                    any_created = true;
+                }
             }
             println!();
-            println!("{}", "Tags published successfully!".green().bold());
+            if any_created {
+                println!("{}", "Tags published successfully!".green().bold());
+            } else {
+                println!("{}", "All tags already exist, nothing to publish.".yellow());
+            }
         } else {
             // Create tags locally and configure git redirect for CI
             git::create_local_tags_for_deps(workspace_root, &tags, REPO_URL)?;

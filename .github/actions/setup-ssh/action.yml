@@ -19,4 +19,6 @@ runs:
 
     - name: Configure git for SSH
       shell: bash
-      run: git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
+      run: |
+        git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
+        git config --global url."git@github.com:".insteadOf "https://github.com/"
