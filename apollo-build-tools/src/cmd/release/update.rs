@@ -12,7 +12,7 @@ use crate::core::{
     git, github,
 };
 use crate::release_plan::create_release_plan;
-use crate::version::{convert_path_to_release_deps, update_cargo_toml_version};
+use crate::version::{convert_path_to_release_deps, tag_name, update_cargo_toml_version};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -253,11 +253,15 @@ The Release Publish workflow will:
                 rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
             }
 
-            // Configure git redirect for local dependencies before updating lockfile.
-            // This ensures cargo can resolve git+tag dependencies from local workspace
-            // since tags haven't been pushed to GitHub yet.
+            // For git strategy, create local tags and configure redirect so cargo can
+            // resolve git+tag dependencies from the local workspace during lockfile update.
             if let ReleaseStrategy::Git { repo_url } = &strategy {
-                git::configure_local_deps_redirect(workspace_root, repo_url)?;
+                let tags: Vec<String> = plan
+                    .releases
+                    .iter()
+                    .map(|r| tag_name(&r.name, &r.new_version))
+                    .collect();
+                git::create_local_tags_for_deps(workspace_root, &tags, repo_url)?;
             }
 
             // Update Cargo.lock to reflect version changes
@@ -316,11 +320,15 @@ The Release Publish workflow will:
                         rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
                     }
 
-                    // Configure git redirect for local dependencies before updating lockfile.
-                    // This ensures cargo can resolve git+tag dependencies from local workspace
-                    // since tags haven't been pushed to GitHub yet.
+                    // For git strategy, create local tags and configure redirect so cargo can
+                    // resolve git+tag dependencies from the local workspace during lockfile update.
                     if let ReleaseStrategy::Git { repo_url } = &strategy {
-                        git::configure_local_deps_redirect(workspace_root, repo_url)?;
+                        let tags: Vec<String> = plan
+                            .releases
+                            .iter()
+                            .map(|r| tag_name(&r.name, &r.new_version))
+                            .collect();
+                        git::create_local_tags_for_deps(workspace_root, &tags, repo_url)?;
                     }
 
                     // Update Cargo.lock to reflect version changes

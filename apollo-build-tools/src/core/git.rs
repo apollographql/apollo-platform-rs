@@ -598,6 +598,37 @@ pub(crate) fn configure_local_deps_redirect(workspace_root: &Path, repo_url: &st
     Ok(())
 }
 
+/// Create local tags and configure git redirect for dependency resolution.
+///
+/// This is used during release to allow cargo to resolve git+tag dependencies
+/// from the local workspace before tags are pushed to GitHub.
+///
+/// Returns the list of tags that were created.
+pub(crate) fn create_local_tags_for_deps(
+    workspace_root: &Path,
+    tags: &[String],
+    repo_url: &str,
+) -> Result<Vec<String>> {
+    use colored::Colorize;
+
+    let mut created_tags = Vec::new();
+
+    println!("{}", "Creating local tags for dependency resolution:".bold());
+    for tag in tags {
+        if tag_exists(workspace_root, tag)? {
+            println!("  {} (exists)", tag.dimmed());
+        } else {
+            println!("  {}", tag.cyan());
+            create_tag(workspace_root, tag)?;
+            created_tags.push(tag.clone());
+        }
+    }
+
+    configure_local_deps_redirect(workspace_root, repo_url)?;
+
+    Ok(created_tags)
+}
+
 /// Push a ref directly to origin as a new branch (without modifying local state)
 pub(crate) fn push_ref_as_branch(
     workspace_root: &Path,
