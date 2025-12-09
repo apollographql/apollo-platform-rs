@@ -352,10 +352,10 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
- "apollo-errors-core",
- "apollo-errors-derive",
+ "apollo-errors-core 0.0.1 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-core%400.0.1)",
+ "apollo-errors-derive 0.0.1 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-derive%400.0.1)",
  "bytes",
  "http",
  "http-body",
@@ -372,8 +372,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-errors"
+version = "0.0.1"
+source = "git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors%400.0.1#89c74e66cf4620c1c5987cecb5b95ae7419caa0e"
+dependencies = [
+ "apollo-errors-core 0.0.1 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-core%400.0.1)",
+ "apollo-errors-derive 0.0.1 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-derive%400.0.1)",
+ "linkme",
+ "miette",
+ "serde_json",
+]
+
+[[package]]
 name = "apollo-errors-core"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "linkme",
  "miette",
@@ -383,12 +395,34 @@ dependencies = [
 ]
 
 [[package]]
-name = "apollo-errors-derive"
-version = "0.0.0"
+name = "apollo-errors-core"
+version = "0.0.1"
+source = "git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-core%400.0.1#89c74e66cf4620c1c5987cecb5b95ae7419caa0e"
 dependencies = [
- "apollo-errors",
+ "linkme",
+ "miette",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "apollo-errors-derive"
+version = "0.0.1"
+dependencies = [
+ "apollo-errors 0.0.1 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors%400.0.1)",
  "heck",
  "macrotest",
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "apollo-errors-derive"
+version = "0.0.1"
+source = "git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-derive%400.0.1#89c74e66cf4620c1c5987cecb5b95ae7419caa0e"
+dependencies = [
+ "heck",
  "proc-macro2",
  "quote",
  "syn",
