@@ -143,4 +143,23 @@ mod tests {
         };
         assert_eq!(err.to_string(), "duplicate #[config] attribute `required`");
     }
+
+    #[test]
+    fn regex_syntax_is_validated() {
+        parse_config_attribute(&parse_quote!(#[config(pattern("^this.regex.is.valid$"))]))
+            .expect("valid regex should be accepted");
+
+        // "s-g" is an invalid character group, because g comes before s alphabetically
+        let Err(err) =
+            parse_config_attribute(&parse_quote!(#[config(pattern("^[this-group-is-invalid]$"))]))
+        else {
+            panic!("should error on invalid regex syntax");
+        };
+        insta::assert_snapshot!(err, @r"
+        regex parse error:
+            ^[this-group-is-invalid]$
+                 ^^^
+        error: invalid character class range, the start must be <= the end
+        ");
+    }
 }
