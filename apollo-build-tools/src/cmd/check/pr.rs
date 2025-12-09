@@ -336,6 +336,16 @@ impl PrCmd {
             return Ok(());
         }
 
+        // Skip validation for reconciliation PRs
+        if Self::is_reconciliation_pr(&pr_info.title) {
+            println!("  Skipping body validation for reconciliation PR");
+            ci::write_success_summary(
+                "PR Body Validation Skipped",
+                "Reconciliation PRs are auto-generated and exempt from body validation.",
+            );
+            return Ok(());
+        }
+
         let mut missing_sections = Vec::new();
         let mut found_sections = Vec::new();
 
@@ -402,6 +412,16 @@ impl PrCmd {
             ci::write_success_summary(
                 "Changeset Validation Skipped",
                 "Dependency update PRs (chore(deps) or fix(deps)) are exempt from changeset requirements.",
+            );
+            return Ok(());
+        }
+
+        // Skip changeset validation for reconciliation PRs
+        if Self::is_reconciliation_pr(&pr_info.title) {
+            println!("  Skipping changeset validation for reconciliation PR");
+            ci::write_success_summary(
+                "Changeset Validation Skipped",
+                "Reconciliation PRs merge released changes back to main and are exempt from changeset requirements.",
             );
             return Ok(());
         }
@@ -737,6 +757,11 @@ impl PrCmd {
         title.contains("chore(deps)") || title.contains("fix(deps)")
     }
 
+    /// Check if this is a reconciliation PR (merging release back to main)
+    fn is_reconciliation_pr(title: &str) -> bool {
+        title.contains("chore(reconcile)")
+    }
+
     fn find_new_changeset_files(
         &self,
         workspace_root: &Path,
@@ -842,5 +867,14 @@ mod tests {
         assert!(!PrCmd::is_dependency_update_pr(
             "chore: update documentation"
         ));
+    }
+
+    #[test]
+    fn test_is_reconciliation_pr() {
+        assert!(PrCmd::is_reconciliation_pr(
+            "chore(reconcile): apollo-errors v0.1.0 release"
+        ));
+        assert!(!PrCmd::is_reconciliation_pr("chore: reconcile something"));
+        assert!(!PrCmd::is_reconciliation_pr("feat: add new feature"));
     }
 }

@@ -94,8 +94,9 @@ impl ReconcileCmd {
         println!();
 
         // Create the PR
+        // Use chore(reconcile) prefix so PR checks skip validation
         let title = format!(
-            "chore: reconcile {} v{} release",
+            "chore(reconcile): {} v{} release",
             info.primary_crate, info.version
         );
 
@@ -120,6 +121,30 @@ If there are conflicts, resolve them carefully to preserve both main and release
         println!();
         println!("{}", "Reconciliation PR created!".green().bold());
         println!("  {}", pr_url.cyan());
+
+        // Extract PR number from URL and enable auto-merge
+        // URL format: https://github.com/owner/repo/pull/123
+        if let Some(pr_number) = pr_url
+            .split('/')
+            .next_back()
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            println!();
+            println!("Enabling auto-merge...");
+            match github::enable_auto_merge(workspace_root, pr_number) {
+                Ok(()) => {
+                    println!(
+                        "{} Auto-merge enabled - PR will merge when checks pass",
+                        "✓".green()
+                    );
+                }
+                Err(e) => {
+                    // Don't fail the whole command if auto-merge fails
+                    // (repo might not have auto-merge enabled)
+                    println!("{} Could not enable auto-merge: {}", "⚠".yellow(), e);
+                }
+            }
+        }
 
         Ok(())
     }
