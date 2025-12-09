@@ -80,9 +80,11 @@ fn create_release_plan_impl(
     let sorted = workspace.topological_sort(&release_names)?;
 
     // Create release items
+    // When publishing (!validate_changes), use current versions from Cargo.toml
+    // When planning (validate_changes), calculate bumped versions
     let mut releases = Vec::new();
     for name in sorted {
-        let release = create_crate_release(workspace, &name, &release_set)?;
+        let release = create_crate_release(workspace, &name, &release_set, !validate_changes)?;
         releases.push(release);
     }
 
@@ -159,10 +161,15 @@ fn add_unpinned_dependencies(
 }
 
 /// Create a release entry for a single crate
+///
+/// When `use_current_version` is true (publish mode), the version from Cargo.toml
+/// is used directly without bumping. This is for re-running publish after the
+/// release branch was already prepared with the correct versions.
 fn create_crate_release(
     workspace: &Workspace,
     crate_name: &str,
     release_set: &HashSet<String>,
+    use_current_version: bool,
 ) -> Result<CrateRelease> {
     let crate_info = workspace
         .get_crate(crate_name)
@@ -195,8 +202,10 @@ fn create_crate_release(
     };
 
     // Calculate new version
-    let new_version = if crate_info.is_first_release() {
-        current_version.clone() // Use current version for first release
+    // In publish mode, use current version from Cargo.toml (already set correctly)
+    // In planning mode, calculate the bumped version
+    let new_version = if use_current_version || crate_info.is_first_release() {
+        current_version.clone()
     } else {
         bump_version(&current_version, bump_type)
     };
