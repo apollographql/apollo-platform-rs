@@ -6,7 +6,11 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{cargo, config::ReleaseConfig, git, github};
+use crate::core::{
+    cargo,
+    config::{ReleaseConfig, ReleaseStrategy},
+    git, github,
+};
 use crate::release_plan::create_release_plan;
 use crate::version::{convert_path_to_release_deps, update_cargo_toml_version};
 use crate::workspace::Workspace;
@@ -249,6 +253,13 @@ The Release Publish workflow will:
                 rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
             }
 
+            // Configure git redirect for local dependencies before updating lockfile.
+            // This ensures cargo can resolve git+tag dependencies from local workspace
+            // since tags haven't been pushed to GitHub yet.
+            if let ReleaseStrategy::Git { repo_url } = &strategy {
+                git::configure_local_deps_redirect(workspace_root, repo_url)?;
+            }
+
             // Update Cargo.lock to reflect version changes
             cargo::update_lockfile(workspace_root)?;
 
@@ -303,6 +314,13 @@ The Release Publish workflow will:
                         // Smart-merge changesets to preserve manual edits
                         let crate_path = workspace_root.join(&crate_info.path);
                         rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
+                    }
+
+                    // Configure git redirect for local dependencies before updating lockfile.
+                    // This ensures cargo can resolve git+tag dependencies from local workspace
+                    // since tags haven't been pushed to GitHub yet.
+                    if let ReleaseStrategy::Git { repo_url } = &strategy {
+                        git::configure_local_deps_redirect(workspace_root, repo_url)?;
                     }
 
                     // Update Cargo.lock to reflect version changes

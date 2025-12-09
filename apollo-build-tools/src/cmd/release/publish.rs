@@ -12,7 +12,6 @@ use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use std::path::Path;
-use std::process::Command;
 
 /// Tag and publish a release
 ///
@@ -248,9 +247,6 @@ impl PublishCmd {
     }
 
     /// Configure git to resolve dependencies from local workspace
-    ///
-    /// This sets up git URL rewriting so that git+tag dependencies resolve
-    /// from the local workspace instead of fetching from GitHub.
     fn setup_local_deps(&self, workspace_root: &Path) -> Result<()> {
         const REPO_URL: &str = "https://github.com/apollographql/apollo-platform-rs";
 
@@ -270,21 +266,7 @@ impl PublishCmd {
             return Ok(());
         }
 
-        let output = Command::new("git")
-            .args([
-                "config",
-                "--global",
-                &format!("url.{}.insteadOf", local_url),
-                REPO_URL,
-            ])
-            .current_dir(workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("Failed to configure git: {}", stderr);
-        }
+        git::configure_local_deps_redirect(workspace_root, REPO_URL)?;
 
         println!();
         Ok(())

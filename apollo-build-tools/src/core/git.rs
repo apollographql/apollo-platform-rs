@@ -565,6 +565,39 @@ pub(crate) fn current_branch(workspace_root: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+/// Configure git to resolve dependencies from local workspace
+///
+/// Sets up git URL rewriting so that git+tag dependencies resolve
+/// from the local workspace instead of fetching from GitHub.
+/// This is necessary during CI builds where tags haven't been pushed yet.
+pub(crate) fn configure_local_deps_redirect(workspace_root: &Path, repo_url: &str) -> Result<()> {
+    let workspace_path = workspace_root
+        .canonicalize()
+        .into_diagnostic()?
+        .to_string_lossy()
+        .to_string();
+
+    let local_url = format!("file://{}", workspace_path);
+
+    let output = Command::new("git")
+        .args([
+            "config",
+            "--global",
+            &format!("url.{}.insteadOf", local_url),
+            repo_url,
+        ])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("Failed to configure git redirect: {}", stderr);
+    }
+
+    Ok(())
+}
+
 /// Push a ref directly to origin as a new branch (without modifying local state)
 pub(crate) fn push_ref_as_branch(
     workspace_root: &Path,
