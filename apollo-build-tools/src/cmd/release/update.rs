@@ -66,7 +66,9 @@ impl UpdateCmd {
 
         // Load workspace and get release plan
         let workspace = Workspace::load(workspace_root)?;
-        let plan = create_release_plan(&workspace, &info.primary_crate)?;
+        let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
+        // Use the version from the branch name (set by release start --version)
+        plan.override_primary_version(info.version.clone());
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
