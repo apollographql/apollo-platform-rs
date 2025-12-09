@@ -13,6 +13,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     // References to external crates
     let private = quote!(::apollo_errors_core::private);
     let linkme_crate = quote!(#private::linkme);
+    let serde_json_crate = quote!(#private::serde_json);
 
     let name = &ir.name;
     let name_str = name.to_string();
@@ -98,7 +99,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             };
 
         // Render functions
-        fn #render_json_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<serde_json::Value, serde_json::Error>> {
+        fn #render_json_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #json_body
         }
 
@@ -110,7 +111,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #html_body
         }
 
-        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<serde_json::Value, serde_json::Error>> {
+        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #graphql_body
         }
 

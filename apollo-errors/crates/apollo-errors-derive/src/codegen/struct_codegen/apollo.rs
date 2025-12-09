@@ -9,6 +9,9 @@ use super::helpers::generate_field_value;
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
+    let private = quote!(::apollo_errors_core::private);
+    let serde_json_crate = quote!(#private::serde_json);
+
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
     let message = &ir.error_message;
@@ -31,7 +34,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     quote! {
         #[automatically_derived]
         impl #impl_generics ::apollo_errors_core::Error for #name #ty_generics #where_clause {
-            fn to_json(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
+            fn to_json(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_json_body
             }
 
@@ -43,7 +46,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
                 #to_html_body
             }
 
-            fn to_graphql(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
+            fn to_graphql(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_graphql_body
             }
 
@@ -59,10 +62,13 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
 }
 
 fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> TokenStream {
+    let private = quote!(::apollo_errors_core::private);
+    let serde_json_crate = quote!(#private::serde_json);
+
     if extension_fields.is_empty() {
         quote! {
             let code = ::apollo_errors_core::diagnostic_code(self);
-            ::std::result::Result::Ok(serde_json::json!({
+            ::std::result::Result::Ok(#serde_json_crate::json!({
                 "error": code,
                 "message": #message
             }))
@@ -70,11 +76,11 @@ fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> Tok
     } else {
         quote! {
             let code = ::apollo_errors_core::diagnostic_code(self);
-            let mut obj = serde_json::json!({
+            let mut obj = #serde_json_crate::json!({
                 "error": code,
                 "message": #message
             });
-            if let serde_json::Value::Object(ref mut map) = obj {
+            if let #serde_json_crate::Value::Object(ref mut map) = obj {
                 #(
                     let (key, value) = #extension_fields;
                     map.insert(key.to_string(), value);
@@ -86,6 +92,9 @@ fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> Tok
 }
 
 fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream {
+    let private = quote!(::apollo_errors_core::private);
+    let serde_json_crate = quote!(#private::serde_json);
+
     let extension_fields: Vec<_> = ir
         .fields
         .iter()
@@ -96,7 +105,7 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream
     if extension_fields.is_empty() {
         quote! {
             let code = ::apollo_errors_core::diagnostic_code(self);
-            ::std::result::Result::Ok(serde_json::json!({
+            ::std::result::Result::Ok(#serde_json_crate::json!({
                 "message": #message,
                 "extensions": {
                     "code": code
@@ -106,16 +115,16 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream
     } else {
         quote! {
             let code = ::apollo_errors_core::diagnostic_code(self);
-            let mut extensions = serde_json::json!({
+            let mut extensions = #serde_json_crate::json!({
                 "code": code
             });
-            if let serde_json::Value::Object(ref mut map) = extensions {
+            if let #serde_json_crate::Value::Object(ref mut map) = extensions {
                 #(
                     let (key, value) = #extension_fields;
                     map.insert(key.to_string(), value);
                 )*
             }
-            ::std::result::Result::Ok(serde_json::json!({
+            ::std::result::Result::Ok(#serde_json_crate::json!({
                 "message": #message,
                 "extensions": extensions
             }))
