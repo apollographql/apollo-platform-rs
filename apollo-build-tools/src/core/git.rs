@@ -417,6 +417,24 @@ pub(crate) fn commit(workspace_root: &Path, message: &str) -> Result<()> {
     Ok(())
 }
 
+/// Amend the last commit with staged changes (keeps the same message)
+pub(crate) fn amend_commit(workspace_root: &Path) -> Result<()> {
+    let output = Command::new("git")
+        .args(["commit", "--amend", "--no-edit"])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        bail!(
+            "Failed to amend commit: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    Ok(())
+}
+
 /// Check if a tag exists locally
 pub(crate) fn tag_exists(workspace_root: &Path, tag: &str) -> Result<bool> {
     let output = Command::new("git")

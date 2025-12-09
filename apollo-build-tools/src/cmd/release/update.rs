@@ -253,6 +253,12 @@ The Release Publish workflow will:
                 rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
             }
 
+            // Commit version changes first, then create tags on that commit.
+            // This ensures the tagged commit has the correct version in Cargo.toml.
+            let final_msg = format!("release: {} v{}", crate_list, info.version);
+            git::add_all(workspace_root)?;
+            git::commit(workspace_root, &final_msg)?;
+
             // For git strategy, create local tags and configure redirect so cargo can
             // resolve git+tag dependencies from the local workspace during lockfile update.
             if let ReleaseStrategy::Git { repo_url } = &strategy {
@@ -267,10 +273,12 @@ The Release Publish workflow will:
             // Update Cargo.lock to reflect version changes
             cargo::update_lockfile(workspace_root)?;
 
-            // Commit and push
-            let final_msg = format!("release: {} v{}", crate_list, info.version);
-            git::add_all(workspace_root)?;
-            git::commit(workspace_root, &final_msg)?;
+            // Amend the commit to include lockfile changes
+            if git::has_uncommitted_changes(workspace_root)? {
+                git::add_all(workspace_root)?;
+                git::amend_commit(workspace_root)?;
+            }
+
             git::push_branch(workspace_root, self.dry_run)?;
         } else {
             // Branch exists (locally and/or remotely) - merge into it
@@ -320,6 +328,12 @@ The Release Publish workflow will:
                         rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
                     }
 
+                    // Commit changes first so tags point to correct versions
+                    if git::has_uncommitted_changes(workspace_root)? {
+                        git::add_all(workspace_root)?;
+                        git::commit(workspace_root, "chore: rollup changesets after merge")?;
+                    }
+
                     // For git strategy, create local tags and configure redirect so cargo can
                     // resolve git+tag dependencies from the local workspace during lockfile update.
                     if let ReleaseStrategy::Git { repo_url } = &strategy {
@@ -334,10 +348,10 @@ The Release Publish workflow will:
                     // Update Cargo.lock to reflect version changes
                     cargo::update_lockfile(workspace_root)?;
 
-                    // Commit any changelog/lockfile changes
+                    // Amend the commit to include lockfile changes
                     if git::has_uncommitted_changes(workspace_root)? {
                         git::add_all(workspace_root)?;
-                        git::commit(workspace_root, "chore: rollup changesets after merge")?;
+                        git::amend_commit(workspace_root)?;
                     }
 
                     // Push final branch
