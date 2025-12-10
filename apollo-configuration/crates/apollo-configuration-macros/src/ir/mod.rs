@@ -5,6 +5,7 @@ use quote::quote;
 use quote::ToTokens;
 pub(crate) use enums::ConfigEnumDefinition;
 pub(crate) use enums::VariantDefinition;
+pub(crate) use enums::VariantFields;
 pub(crate) use structs::ConfigStructDefinition;
 
 #[derive(Clone)]

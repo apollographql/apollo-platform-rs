@@ -12,8 +12,8 @@ expression: pretty_print(output)
 #[schemars(crate = "::apollo_configuration::private::schemars")]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Endpoint {
-    Http { url: String, timeout: u64 },
-    Grpc { host: String, port: u16 },
+    Http { #[serde(default)] url: String, #[serde(default)] timeout: u64 },
+    Grpc { #[serde(default)] host: String, #[serde(default)] port: u16 },
 }
 #[automatically_derived]
 impl ::core::default::Default for Endpoint {

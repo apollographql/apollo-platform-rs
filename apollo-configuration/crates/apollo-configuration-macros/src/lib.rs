@@ -99,6 +99,20 @@ fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::T
         ));
     }
 
+    // Validate that default variants don't have required fields
+    if let Some(default_variant) = default_variants.first() {
+        if let ir::VariantFields::Struct(fields) = &default_variant.fields {
+            for field in fields {
+                if let Some(required_ident) = &field.required {
+                    return Err(syn::Error::new_spanned(
+                        required_ident,
+                        "cannot mark field as required in a #[config(default)] variant",
+                    ));
+                }
+            }
+        }
+    }
+
     let ir = ir::ConfigEnumDefinition {
         enum_token,
         name: ident,
@@ -455,6 +469,95 @@ mod tests {
                     err.to_string(),
                     "only one variant can be marked as #[config(default)]"
                 );
+            }
+
+            #[test]
+            fn enum_struct_variant_with_field_defaults() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Endpoint {
+                        #[config(default)]
+                        Http {
+                            #[config(default = "http://localhost".to_string())]
+                            url: String,
+                            #[config(default = 30)]
+                            timeout: u64,
+                        },
+                        Grpc {
+                            #[config(required)]
+                            host: String,
+                            #[config(default = 9090)]
+                            port: u16,
+                        },
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_struct_variant_with_required_fields() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Auth {
+                        ApiKey {
+                            #[config(required)]
+                            key: String,
+                        },
+                        Basic {
+                            #[config(required)]
+                            username: String,
+                            #[config(required)]
+                            password: String,
+                        },
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_default_variant_with_required_field_error() {
+                let result = derive_configuration_enum(syn::parse_quote! {
+                    enum Invalid {
+                        #[config(default)]
+                        Variant {
+                            #[config(required)]
+                            field: String,
+                        },
+                    }
+                });
+
+                let Err(err) = result else {
+                    panic!("default variant with required field should return error");
+                };
+                assert_eq!(
+                    err.to_string(),
+                    "cannot mark field as required in a #[config(default)] variant"
+                );
+            }
+
+            #[test]
+            fn enum_struct_variant_with_validation() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Auth {
+                        ApiKey {
+                            #[config(pattern("^[A-Za-z0-9_-]+$"))]
+                            key: String,
+                        },
+                        Timeout {
+                            #[config(range(min = 1, max = 3600))]
+                            seconds: u64,
+                        },
+                        Name {
+                            #[config(length(min = 1, max = 100))]
+                            value: String,
+                        },
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
             }
         }
     }

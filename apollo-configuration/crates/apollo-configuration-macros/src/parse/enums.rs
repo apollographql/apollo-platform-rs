@@ -1,6 +1,8 @@
 use syn::spanned::Spanned as _;
 
 use crate::ir::VariantDefinition;
+use crate::ir::VariantFields;
+use crate::parse::parse_named_field;
 
 /// The arguments to a `#[config]` variant attribute.
 #[derive(Default)]
@@ -55,10 +57,24 @@ pub(crate) fn parse_variant(input: syn::Variant) -> syn::Result<VariantDefinitio
         }
     };
 
+    // Parse fields based on variant type
+    let parsed_fields = match fields {
+        syn::Fields::Unit => VariantFields::Unit,
+        syn::Fields::Unnamed(fields) => VariantFields::Tuple(fields),
+        syn::Fields::Named(fields) => {
+            let field_definitions = fields
+                .named
+                .into_iter()
+                .map(parse_named_field)
+                .collect::<Result<Vec<_>, _>>()?;
+            VariantFields::Struct(field_definitions)
+        }
+    };
+
     Ok(VariantDefinition {
         name: ident,
         attrs,
-        fields,
+        fields: parsed_fields,
         is_default: args.is_default,
     })
 }

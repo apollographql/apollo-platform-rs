@@ -1,3 +1,15 @@
+use crate::ir::FieldDefinition;
+
+/// The fields of an enum variant, either parsed (for struct variants) or raw (for tuple/unit).
+pub(crate) enum VariantFields {
+    /// Unit variant (no fields).
+    Unit,
+    /// Tuple variant - fields are passed through without parsing.
+    Tuple(syn::FieldsUnnamed),
+    /// Struct variant - fields are parsed for #[config] attributes.
+    Struct(Vec<FieldDefinition>),
+}
+
 /// A variant within a configuration enum.
 pub(crate) struct VariantDefinition {
     pub(crate) name: syn::Ident,
@@ -5,7 +17,7 @@ pub(crate) struct VariantDefinition {
     /// Non-apollo-configuration variant attributes to pass through to the output.
     pub(crate) attrs: Vec<syn::Attribute>,
 
-    pub(crate) fields: syn::Fields,
+    pub(crate) fields: VariantFields,
 
     /// Whether this variant is marked as the default.
     pub(crate) is_default: bool,
