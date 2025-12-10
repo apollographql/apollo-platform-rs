@@ -9,7 +9,7 @@ This is a private repository. To use these libraries as dependencies in your pro
 ### 1. Configure Git to use SSH for GitHub
 
 ```sh
-git config --global url."git@github.com:".insteadOf "https://github.com/"
+git config url."git@github.com:".insteadOf "https://github.com/"
 ```
 
 ### 2. Configure Cargo to use Git CLI for fetching
