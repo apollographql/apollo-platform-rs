@@ -100,7 +100,7 @@ where
                 Self::add_cors_headers(
                     &mut response,
                     &config,
-                    &policy,
+                    policy,
                     &request_origin,
                     true,
                     request_headers,
@@ -118,7 +118,7 @@ where
                 Self::add_cors_headers(
                     &mut response,
                     &config,
-                    &policy,
+                    policy,
                     &request_origin,
                     false,
                     request_headers,

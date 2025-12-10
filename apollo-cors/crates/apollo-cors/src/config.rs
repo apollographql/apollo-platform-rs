@@ -64,6 +64,7 @@
 
 use apollo_configuration::configuration;
 use apollo_errors::Error;
+use apollo_errors::miette;
 use regex::Regex;
 use std::time::Duration;
 
@@ -183,7 +184,7 @@ fn default_policies() -> Vec<PolicyConfig> {
     vec![PolicyConfig::default()]
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Error, miette::Diagnostic, PartialEq, Eq)]
 pub enum CorsConfigError {
     #[error(
         "Invalid CORS configuration: use `allow_any_origin: true` to set `Access-Control-Allow-Origin: *`"
@@ -381,8 +382,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::default;
-
     use super::*;
 
     #[test]
