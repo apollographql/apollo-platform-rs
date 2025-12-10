@@ -2,26 +2,33 @@
 
 Shared Rust libraries for Apollo products.
 
-## Directory Structure
+## Using These Libraries
 
+This is a private repository. To use these libraries as dependencies in your project, you need to configure Cargo to fetch private Git dependencies via SSH.
+
+### 1. Configure Git to use SSH for GitHub
+
+```sh
+git config --global url."git@github.com:".insteadOf "https://github.com/"
 ```
-apollo-platform-rs/
-├── build/
-│   ├── just/                   # Shared justfile recipes
-│   │   ├── common.just         # Common build/test/lint recipes
-│   │   ├── cargo.just          # Cargo commands
-│   │   ├── book.just           # mdbook documentation
-│   │   ├── changelog.just      # Changeset management
-│   │   └── setup.just          # Scaffolding recipes
-│   └── book/
-│       └── assets/             # Shared mdbook assets (mermaid.css, mermaid.js)
-├── apollo-build-tools/         # Build and release automation CLI
-├── apollo-errors/              # Error handling library
-│   └── crates/
-│       ├── apollo-errors/      # Main error crate
-│       ├── apollo-errors-core/ # Core error types
-│       └── apollo-errors-derive/ # Derive macros
-└── justfile                    # Root workspace commands
+
+### 2. Configure Cargo to use Git CLI for fetching
+
+Add the following to `.cargo/config.toml` in your project (or `~/.cargo/config.toml` for global configuration):
+
+```toml
+[net]
+git-fetch-with-cli = true
+```
+
+This tells Cargo to use the system Git CLI (which respects your SSH configuration) instead of its built-in libgit2.
+
+### 3. Add the dependency to your `Cargo.toml`
+
+For example:
+```toml
+[dependencies]
+apollo-errors = { version = "0.0.1", git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors@0.0.1"}
 ```
 
 ## Getting Started
