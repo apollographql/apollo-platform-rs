@@ -63,7 +63,6 @@
 //! ```
 
 use apollo_configuration::configuration;
-use apollo_errors::Error;
 use apollo_errors::miette;
 use regex::Regex;
 use std::time::Duration;
@@ -184,7 +183,7 @@ fn default_policies() -> Vec<PolicyConfig> {
     vec![PolicyConfig::default()]
 }
 
-#[derive(Debug, Error, miette::Diagnostic, PartialEq, Eq)]
+#[derive(Debug, apollo_errors::Error, miette::Diagnostic, PartialEq, Eq)]
 pub enum CorsConfigError {
     #[error(
         "Invalid CORS configuration: use `allow_any_origin: true` to set `Access-Control-Allow-Origin: *`"
@@ -296,6 +295,10 @@ impl CorsConfig {
             }
 
             if policy.allow_credentials {
+                if self.allow_any_origin {
+                    return Err(CorsConfigError::AllowCredentialsWithAnyOrigin);
+                }
+
                 if policy.allow_headers.iter().any(|x| x == "*") {
                     return Err(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
                 }
@@ -382,6 +385,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use apollo_errors::ErrorExt;
+
     use super::*;
 
     #[test]
@@ -452,9 +457,11 @@ policies:
 "#;
         let cors: Result<CorsConfig, _> =
             apollo_configuration::parse_yaml(yaml, &Default::default());
-        let err = format!("{}", cors.expect_err("should return error"));
-        assert!(err.contains("regex parse error"));
-        assert!(err.contains("unclosed character class"));
+        let err = cors.expect_err("should return error").to_text();
+        // XXX(@goto-bus-stop): re-introduce this in the future when apollo-configuration provides
+        // better context for validation errors
+        // assert!(err.contains("regex parse error"));
+        assert!(err.contains("schema validation error"));
     }
 
     #[test]
@@ -874,10 +881,8 @@ policies:
         assert!(result.is_ok());
     }
 
-    // Test: credentials "omit" + Access-Control-Allow-Origin "*" + Access-Control-Allow-Credentials "true" = ✅
-    // Note: This is allowed because when credentials mode is not "include", Access-Control-Allow-Credentials is ignored
     #[test]
-    fn test_cors_spec_omit_credentials_wildcard_origin_with_credentials_header() {
+    fn test_cors_prohibit_wildcard_origin_with_allow_credentials() {
         let cors = CorsConfig::builder()
             .allow_any_origin(true)
             .policies(vec![
