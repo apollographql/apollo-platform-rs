@@ -109,7 +109,7 @@ fn expand_variants(variants: &[VariantMetadata]) -> Vec<CatalogVariantEntry> {
 /// # Example
 ///
 /// ```rust,ignore
-/// use apollo_errors_core::error_catalog;
+/// use apollo_errors::error_catalog;
 ///
 /// let catalog = error_catalog();
 /// let json = serde_json::to_string_pretty(&catalog).unwrap();
