@@ -18,7 +18,7 @@ pub fn configuration(
             .unwrap_or_else(syn::Error::into_compile_error)
             .into(),
         Err(struct_err) => match syn::parse::<syn::ItemEnum>(input) {
-            Ok(input) => derive_configuration_enum(input)
+            Ok(input) => codegen::generate_configuration_enum(input)
                 .unwrap_or_else(syn::Error::into_compile_error)
                 .into(),
             // TODO(@goto-bus-stop): pick the error to report based on the keyword that was used
@@ -65,28 +65,9 @@ fn derive_configuration_struct(input: syn::ItemStruct) -> syn::Result<proc_macro
     Ok(codegen::generate_configuration_struct(ir))
 }
 
-fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::TokenStream> {
-    // TODO(@goto-bus-stop): This should have a similar parse -> ir -> codegen system like structs
-    // do, so we can implement more features. For now, it only provides some default attributes.
-    let token_stream = quote::quote! {
-        #[derive(
-            ::std::fmt::Debug,
-            ::std::clone::Clone,
-            ::apollo_configuration::private::schemars::JsonSchema,
-            ::apollo_configuration::private::serde::Deserialize,
-        )]
-        #[serde(crate = "::apollo_configuration::private::serde")]
-        #[schemars(crate = "::apollo_configuration::private::schemars")]
-        #[serde(rename_all = "snake_case", deny_unknown_fields)]
-        #input
-    };
-
-    Ok(token_stream)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::derive_configuration_enum;
+    use super::codegen::generate_configuration_enum as derive_configuration_enum;
     use super::derive_configuration_struct;
 
     fn pretty_print(tokens: proc_macro2::TokenStream) -> String {

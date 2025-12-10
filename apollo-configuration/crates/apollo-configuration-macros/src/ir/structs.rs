@@ -1,5 +1,5 @@
-use quote::ToTokens;
 use quote::quote;
+use quote::ToTokens;
 
 #[derive(Clone)]
 pub(crate) enum DefaultValue {
@@ -64,6 +64,5 @@ pub(crate) struct ConfigStructDefinition {
     /// Non-apollo-configuration field attributes to pass through to the output.
     pub(crate) attrs: Vec<syn::Attribute>,
 
-    // XXX(@goto-bus-stop): Only named fields are supported currently.
     pub(crate) fields: Vec<FieldDefinition>,
 }
