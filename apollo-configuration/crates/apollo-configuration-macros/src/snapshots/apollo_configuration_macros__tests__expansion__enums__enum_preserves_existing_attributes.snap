@@ -2,6 +2,8 @@
 source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
 expression: pretty_print(output)
 ---
+#[derive(PartialEq, Eq)]
+#[allow(dead_code)]
 #[derive(
     ::std::fmt::Debug,
     ::std::clone::Clone,
@@ -11,11 +13,10 @@ expression: pretty_print(output)
 #[serde(crate = "::apollo_configuration::private::serde")]
 #[schemars(crate = "::apollo_configuration::private::schemars")]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-#[derive(PartialEq, Eq)]
-#[allow(dead_code)]
 enum Status {
     #[serde(rename = "ACTIVE")]
     Active,
     #[serde(rename = "INACTIVE")]
     Inactive,
 }
+impl ::apollo_configuration::Configuration for Status {}

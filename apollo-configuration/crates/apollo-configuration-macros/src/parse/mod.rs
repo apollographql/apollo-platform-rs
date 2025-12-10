@@ -9,6 +9,8 @@ use syn::Token;
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
 
+pub(crate) use enums::parse_variant;
+
 /// The arguments to a `#[config]` field attribute.
 #[derive(Default)]
 struct FieldArgs {

@@ -16,3 +16,4 @@ enum Container<T> {
     Single(T),
     Multiple(Vec<T>),
 }
+impl<T> ::apollo_configuration::Configuration for Container<T> {}

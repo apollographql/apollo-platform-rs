@@ -2,6 +2,47 @@ use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 
 #[test]
+fn enum_tuple_variant_with_config_struct() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    struct Inner {
+        #[config(default = "hello".to_string())]
+        name: String,
+        #[config(default = 42)]
+        value: i64,
+    }
+
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum Wrapper {
+        #[config(default)]
+        Wrapped(Inner),
+        Empty,
+    }
+
+    // Default creates Wrapped(Inner::default()) with Inner's field defaults
+    let default = Wrapper::default();
+    assert_eq!(
+        default,
+        Wrapper::Wrapped(Inner {
+            name: "hello".to_string(),
+            value: 42,
+        })
+    );
+
+    // Parse YAML - inner struct should use its own defaults for missing fields
+    let parsed: Wrapper =
+        parse_yaml(r#"wrapped: { name: "custom" }"#, &Default::default()).expect("should parse");
+    assert_eq!(
+        parsed,
+        Wrapper::Wrapped(Inner {
+            name: "custom".to_string(),
+            value: 42,
+        })
+    );
+}
+
+#[test]
 #[ignore = "the helpful error message is not yet implemented"]
 fn enum_of_structs_gives_helpful_error() {
     #[configuration]

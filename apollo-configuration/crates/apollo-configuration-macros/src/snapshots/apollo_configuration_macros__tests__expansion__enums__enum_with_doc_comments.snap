@@ -2,6 +2,7 @@
 source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
 expression: pretty_print(output)
 ---
+/// The mode of operation.
 #[derive(
     ::std::fmt::Debug,
     ::std::clone::Clone,
@@ -11,10 +12,10 @@ expression: pretty_print(output)
 #[serde(crate = "::apollo_configuration::private::serde")]
 #[schemars(crate = "::apollo_configuration::private::schemars")]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-/// The mode of operation.
 enum Mode {
     /// Development mode with debug features.
     Development,
     /// Production mode optimized for performance.
     Production,
 }
+impl ::apollo_configuration::Configuration for Mode {}

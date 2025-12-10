@@ -17,3 +17,4 @@ enum LogLevel {
     Warn,
     Error,
 }
+impl ::apollo_configuration::Configuration for LogLevel {}

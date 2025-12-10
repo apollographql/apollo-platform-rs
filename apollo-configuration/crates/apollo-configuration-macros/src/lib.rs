@@ -18,7 +18,7 @@ pub fn configuration(
             .unwrap_or_else(syn::Error::into_compile_error)
             .into(),
         Err(struct_err) => match syn::parse::<syn::ItemEnum>(input) {
-            Ok(input) => codegen::generate_configuration_enum(input)
+            Ok(input) => derive_configuration_enum(input)
                 .unwrap_or_else(syn::Error::into_compile_error)
                 .into(),
             // TODO(@goto-bus-stop): pick the error to report based on the keyword that was used
@@ -65,9 +65,44 @@ fn derive_configuration_struct(input: syn::ItemStruct) -> syn::Result<proc_macro
     Ok(codegen::generate_configuration_struct(ir))
 }
 
+fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::TokenStream> {
+    let syn::ItemEnum {
+        attrs,
+        enum_token,
+        generics,
+        ident,
+        vis,
+        variants,
+        brace_token: _,
+    } = input;
+
+    // Separate serde/schemars helper attributes from other attributes.
+    // Helper attributes must come AFTER the derive that introduces them.
+    let (derive_helper_attrs, attrs): (Vec<_>, Vec<_>) = attrs
+        .into_iter()
+        .partition(|attr| attr.path().is_ident("serde") || attr.path().is_ident("schemars"));
+
+    let variant_definitions = variants
+        .into_iter()
+        .map(parse::parse_variant)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let ir = ir::ConfigEnumDefinition {
+        enum_token,
+        name: ident,
+        vis,
+        generics,
+        attrs,
+        derive_helper_attrs,
+        variants: variant_definitions,
+    };
+
+    Ok(codegen::generate_configuration_enum(ir))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::codegen::generate_configuration_enum as derive_configuration_enum;
+    use super::derive_configuration_enum;
     use super::derive_configuration_struct;
 
     fn pretty_print(tokens: proc_macro2::TokenStream) -> String {

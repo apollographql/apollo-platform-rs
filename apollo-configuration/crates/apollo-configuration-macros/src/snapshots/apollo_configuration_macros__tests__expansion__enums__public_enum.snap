@@ -16,3 +16,4 @@ pub enum Visibility {
     Private,
     Internal,
 }
+impl ::apollo_configuration::Configuration for Visibility {}
