@@ -14,7 +14,7 @@ git config url."git@github.com:".insteadOf "https://github.com/"
 
 ### 2. Configure Cargo to use Git CLI for fetching
 
-Add the following to `.cargo/config.toml` in your project (or `~/.cargo/config.toml` for global configuration):
+Add the following to `.cargo/config.toml` in your project:
 
 ```toml
 [net]
