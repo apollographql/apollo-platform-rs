@@ -10,7 +10,7 @@ use super::helpers::{generate_regular_match_arms, generate_transparent_match_arm
 /// Generate code to serialize a field value
 fn generate_field_value(field: &FieldDefinition) -> TokenStream {
     // References to external crates
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let rust_name = &field.rust_name;
@@ -32,7 +32,7 @@ fn generate_extension_field_values(variant: &RegularVariantDefinition) -> Vec<To
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
     // References to external crates
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let name = &ir.name;
@@ -55,12 +55,12 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
     // Generate http_status() method for transparent variants (delegates to inner)
     let http_status_transparent_arms =
         generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
-            quote! { ::apollo_errors_core::Error::http_status(inner) }
+            quote! { ::apollo_errors::Error::http_status(inner) }
         });
 
     quote! {
         #[automatically_derived]
-        impl #impl_generics ::apollo_errors_core::Error for #name #ty_generics #where_clause {
+        impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
             fn to_json(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 match self {
                     #(#to_json_arms)*
@@ -104,7 +104,7 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
 /// Generate match arms for to_json method (returns serde_json::Value)
 fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     // References to external crates
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
@@ -114,7 +114,7 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
         if field_values.is_empty() {
             quote! {
                 {
-                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    let code = ::apollo_errors::diagnostic_code(self);
                     ::std::result::Result::Ok(#serde_json_crate::json!({
                         "error": code,
                         "message": #message
@@ -124,7 +124,7 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
         } else {
             quote! {
                 {
-                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    let code = ::apollo_errors::diagnostic_code(self);
                     let mut obj = #serde_json_crate::json!({
                         "error": code,
                         "message": #message
@@ -142,7 +142,7 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     });
 
     let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
-        quote! { ::apollo_errors_core::Error::to_json(inner) }
+        quote! { ::apollo_errors::Error::to_json(inner) }
     });
 
     regular_arms.into_iter().chain(transparent_arms).collect()
@@ -179,7 +179,7 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     });
 
     let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
-        quote! { ::apollo_errors_core::Error::to_debug(inner) }
+        quote! { ::apollo_errors::Error::to_debug(inner) }
     });
 
     regular_arms.into_iter().chain(transparent_arms).collect()
@@ -188,7 +188,7 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 /// Generate match arms for to_graphql method (returns serde_json::Value)
 fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     // References to external crates
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
@@ -198,7 +198,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
         if extension_fields.is_empty() {
             quote! {
                 {
-                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    let code = ::apollo_errors::diagnostic_code(self);
                     ::std::result::Result::Ok(#serde_json_crate::json!({
                         "message": #message,
                         "extensions": {
@@ -210,7 +210,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
         } else {
             quote! {
                 {
-                    let code = ::apollo_errors_core::diagnostic_code(self);
+                    let code = ::apollo_errors::diagnostic_code(self);
                     let mut extensions = #serde_json_crate::json!({
                         "code": code
                     });
@@ -230,7 +230,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
     });
 
     let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
-        quote! { ::apollo_errors_core::Error::to_graphql(inner) }
+        quote! { ::apollo_errors::Error::to_graphql(inner) }
     });
 
     regular_arms.into_iter().chain(transparent_arms).collect()
@@ -243,14 +243,14 @@ fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 
         quote! {
             {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::diagnostic_code(self);
                 format!("[{}] {}", code, #message)
             }
         }
     });
 
     let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
-        quote! { ::apollo_errors_core::Error::to_text(inner) }
+        quote! { ::apollo_errors::Error::to_text(inner) }
     });
 
     regular_arms.into_iter().chain(transparent_arms).collect()
@@ -266,15 +266,15 @@ fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 
         quote! {
             {
-                let code = ::apollo_errors_core::diagnostic_code(self);
-                let help_html = ::apollo_errors_core::diagnostic_help(self)
-                    .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors_core::private::HtmlEscaped(h)))
+                let code = ::apollo_errors::diagnostic_code(self);
+                let help_html = ::apollo_errors::diagnostic_help(self)
+                    .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors::private::HtmlEscaped(h)))
                     .unwrap_or_default();
                 let extensions_html = #extension_fields;
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors_core::private::HtmlEscaped(code),
-                    ::apollo_errors_core::private::HtmlEscaped(#message),
+                    ::apollo_errors::private::HtmlEscaped(code),
+                    ::apollo_errors::private::HtmlEscaped(#message),
                     help_html,
                     extensions_html
                 )
@@ -283,7 +283,7 @@ fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     });
 
     let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
-        quote! { ::apollo_errors_core::Error::to_html(inner) }
+        quote! { ::apollo_errors::Error::to_html(inner) }
     });
 
     regular_arms.into_iter().chain(transparent_arms).collect()
@@ -301,7 +301,7 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
             quote! {
                 format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                     #output_name,
-                    ::apollo_errors_core::private::HtmlEscaped(#rust_name)
+                    ::apollo_errors::private::HtmlEscaped(#rust_name)
                 )
             }
         })

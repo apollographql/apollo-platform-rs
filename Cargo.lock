@@ -388,7 +388,6 @@ name = "apollo-errors-derive"
 version = "0.0.1"
 dependencies = [
  "apollo-errors",
- "apollo-errors-core",
  "heck",
  "macrotest",
  "proc-macro2",

@@ -49,14 +49,14 @@ fn generate_regular_variant_metadata(
     );
 
     let fields_static = quote! {
-        static #fields_static_name: &[::apollo_errors_core::FieldMetadata] = &[
+        static #fields_static_name: &[::apollo_errors::FieldMetadata] = &[
             #(#field_metadata),*
         ];
     };
 
     let variant_metadata = quote! {
-        ::apollo_errors_core::VariantMetadata::Regular(
-            ::apollo_errors_core::RegularVariantMetadata {
+        ::apollo_errors::VariantMetadata::Regular(
+            ::apollo_errors::RegularVariantMetadata {
                 name: #variant_name,
                 message: #message,
                 code: #code,
@@ -84,8 +84,8 @@ fn generate_transparent_variant_metadata(
     let fields_static = quote! {};
 
     let variant_metadata = quote! {
-        ::apollo_errors_core::VariantMetadata::Transparent(
-            ::apollo_errors_core::TransparentVariantMetadata {
+        ::apollo_errors::VariantMetadata::Transparent(
+            ::apollo_errors::TransparentVariantMetadata {
                 name: #variant_name,
                 forward_to: #forward_to,
             }
@@ -98,7 +98,7 @@ fn generate_transparent_variant_metadata(
 /// Generate the registry entry for this error type
 pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     // References to external crates
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let linkme_crate = quote!(#private::linkme);
     let serde_json_crate = quote!(#private::serde_json);
 
@@ -175,13 +175,13 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         #(#field_statics)*
 
         // Variants array
-        static #variants_static_name: &[::apollo_errors_core::VariantMetadata] = &[
+        static #variants_static_name: &[::apollo_errors::VariantMetadata] = &[
             #(#variant_metadata),*
         ];
 
         // Error metadata
-        static #metadata_static_name: ::apollo_errors_core::ErrorMetadata =
-            ::apollo_errors_core::ErrorMetadata {
+        static #metadata_static_name: ::apollo_errors::ErrorMetadata =
+            ::apollo_errors::ErrorMetadata {
                 type_name: #name_str,
                 variants: #variants_static_name,
             };
@@ -211,11 +211,11 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             #http_status_body
         }
 
-        #[#linkme_crate::distributed_slice(::apollo_errors_core::private::ERROR_REGISTRY)]
+        #[#linkme_crate::distributed_slice(::apollo_errors::private::ERROR_REGISTRY)]
         #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
-        static #static_name: ::apollo_errors_core::ErrorRegistryEntry =
-            ::apollo_errors_core::ErrorRegistryEntry {
+        static #static_name: ::apollo_errors::ErrorRegistryEntry =
+            ::apollo_errors::ErrorRegistryEntry {
                 type_id: std::any::TypeId::of::<#name>(),
                 type_name: #name_str,
                 metadata: &#metadata_static_name,

@@ -8,7 +8,7 @@ use crate::ir::FieldDefinition;
 /// Generate field value for JSON/GraphQL
 pub fn generate_field_value(field: &FieldDefinition) -> TokenStream {
     // References to external crates
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let rust_name = &field.rust_name;
