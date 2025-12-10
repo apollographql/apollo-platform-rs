@@ -3,7 +3,7 @@
 //! This module provides functions to build an error catalog where transparent variants
 //! are expanded to show the actual variants they forward to.
 
-use crate::metadata::{ErrorMetadata, RegularVariantMetadata, VariantMetadata};
+use crate::metadata::{ErrorMetadata, FieldMetadata, RegularVariantMetadata, VariantMetadata};
 use crate::registry::ERROR_REGISTRY;
 use serde::Serialize;
 
@@ -50,7 +50,7 @@ pub struct CatalogVariantEntry {
     pub severity: Option<&'static str>,
 
     /// Fields in this variant
-    pub fields: &'static [crate::metadata::FieldMetadata],
+    pub fields: &'static [FieldMetadata],
 }
 
 impl From<&RegularVariantMetadata> for CatalogVariantEntry {

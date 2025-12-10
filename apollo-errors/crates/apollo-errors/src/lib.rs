@@ -123,9 +123,6 @@
 //! }
 //! ```
 
-// Re-export core types and traits
-pub use apollo_errors_core::*;
-
 // Re-export the derive macro
 pub use apollo_errors_derive::Error;
 
@@ -133,5 +130,26 @@ pub use apollo_errors_derive::Error;
 pub use miette;
 
 // Tower HTTP integration
+mod catalog;
+mod error;
+mod ext;
+mod html;
+mod metadata;
+mod registry;
+
+pub use catalog::*;
+pub use error::*;
+pub use ext::*;
+pub use metadata::*;
+pub use registry::{ErrorRegistryEntry, error_metadata};
+
 #[cfg(feature = "tower")]
 pub mod tower_http;
+
+#[doc(hidden)]
+pub mod private {
+    pub use crate::html::HtmlEscaped;
+    pub use crate::registry::ERROR_REGISTRY;
+    pub use linkme;
+    pub use serde_json;
+}

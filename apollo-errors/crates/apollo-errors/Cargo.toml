@@ -6,9 +6,10 @@ description = "Structured error handling with automatic format conversion"
 version = "0.0.1"
 
 [dependencies]
-apollo-errors-core = { path = "../apollo-errors-core" }
 apollo-errors-derive = { path = "../apollo-errors-derive" }
+linkme = { workspace = true }
 miette = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 # Tower integration dependencies

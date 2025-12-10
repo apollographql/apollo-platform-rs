@@ -1,7 +1,7 @@
 //! Future for error service
 
 use super::NegotiationConfig;
-use apollo_errors_core::HeapErrorExt;
+use crate::ext::HeapErrorExt;
 use bytes::{Buf, Bytes};
 use http::{Response, header};
 use http_body::Body;
