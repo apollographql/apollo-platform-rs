@@ -86,7 +86,13 @@ fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::T
 
 #[cfg(test)]
 mod tests {
+    use super::derive_configuration_enum;
     use super::derive_configuration_struct;
+
+    fn pretty_print(tokens: proc_macro2::TokenStream) -> String {
+        let file = syn::parse2(tokens).expect("valid tokens");
+        prettyplease::unparse(&file)
+    }
 
     #[test]
     fn deny_tuple_struct() {
@@ -98,5 +104,265 @@ mod tests {
             panic!("tuple struct should return error");
         };
         assert_eq!(err.to_string(), "tuple structs are not yet supported");
+    }
+
+    mod expansion {
+        use super::*;
+
+        mod structs {
+            use super::*;
+
+            #[test]
+            fn simple_struct() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    struct SimpleConfig {
+                        enabled: bool,
+                        name: String,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn unit_struct() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    struct EmptyConfig;
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn public_struct() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    pub struct PublicConfig {
+                        pub enabled: bool,
+                        pub(crate) internal: String,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn struct_with_defaults() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    struct ConfigWithDefaults {
+                        #[config(default)]
+                        enabled: bool,
+                        #[config(default = "default_name".to_string())]
+                        name: String,
+                        #[config(default = 42)]
+                        count: u32,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn struct_with_required() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    struct ConfigWithRequired {
+                        #[config(required)]
+                        api_key: String,
+                        #[config(default = false)]
+                        debug: bool,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn struct_all_required() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    struct AllRequiredConfig {
+                        #[config(required)]
+                        host: String,
+                        #[config(required)]
+                        port: u16,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn struct_with_validation() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    struct ConfigWithValidation {
+                        #[config(pattern(r"^[a-z]+$"))]
+                        slug: String,
+                        #[config(range(min = 1, max = 100))]
+                        percentage: u8,
+                        #[config(length(min = 1, max = 256))]
+                        description: String,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn struct_with_doc_comments() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    /// Configuration for the server.
+                    struct ServerConfig {
+                        /// The host to bind to.
+                        host: String,
+                        /// The port number.
+                        #[config(default = 8080)]
+                        port: u16,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn struct_with_generics() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    struct GenericConfig<T> {
+                        value: T,
+                        name: String,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn struct_preserves_existing_attributes() {
+                let output = derive_configuration_struct(syn::parse_quote! {
+                    #[derive(PartialEq)]
+                    #[allow(dead_code)]
+                    struct AttributedConfig {
+                        #[serde(rename = "userName")]
+                        user_name: String,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+        }
+
+        mod enums {
+            use super::*;
+
+            #[test]
+            fn simple_enum() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum LogLevel {
+                        Debug,
+                        Info,
+                        Warn,
+                        Error,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn public_enum() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    pub enum Visibility {
+                        Public,
+                        Private,
+                        Internal,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_with_tuple_variants() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Value {
+                        Int(i64),
+                        Float(f64),
+                        Text(String),
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_with_struct_variants() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Endpoint {
+                        Http { url: String, timeout: u64 },
+                        Grpc { host: String, port: u16 },
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_with_doc_comments() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    /// The mode of operation.
+                    enum Mode {
+                        /// Development mode with debug features.
+                        Development,
+                        /// Production mode optimized for performance.
+                        Production,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_preserves_existing_attributes() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    #[derive(PartialEq, Eq)]
+                    #[allow(dead_code)]
+                    enum Status {
+                        #[serde(rename = "ACTIVE")]
+                        Active,
+                        #[serde(rename = "INACTIVE")]
+                        Inactive,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_with_generics() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Container<T> {
+                        Empty,
+                        Single(T),
+                        Multiple(Vec<T>),
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+        }
     }
 }
