@@ -1,0 +1,27 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Endpoint {
+    Http { url: String, timeout: u64 },
+    Grpc { host: String, port: u16 },
+}
+#[automatically_derived]
+impl ::core::default::Default for Endpoint {
+    fn default() -> Self {
+        Self::Http {
+            url: Default::default(),
+            timeout: Default::default(),
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for Endpoint {}

@@ -6,6 +6,9 @@ pub(crate) struct VariantDefinition {
     pub(crate) attrs: Vec<syn::Attribute>,
 
     pub(crate) fields: syn::Fields,
+
+    /// Whether this variant is marked as the default.
+    pub(crate) is_default: bool,
 }
 
 pub(crate) struct ConfigEnumDefinition {

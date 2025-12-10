@@ -87,6 +87,18 @@ fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::T
         .map(parse::parse_variant)
         .collect::<Result<Vec<_>, _>>()?;
 
+    // Validate that at most one variant is marked as default
+    let default_variants: Vec<_> = variant_definitions
+        .iter()
+        .filter(|v| v.is_default)
+        .collect();
+    if default_variants.len() > 1 {
+        return Err(syn::Error::new(
+            default_variants[1].name.span(),
+            "only one variant can be marked as #[config(default)]",
+        ));
+    }
+
     let ir = ir::ConfigEnumDefinition {
         enum_token,
         name: ident,
@@ -378,6 +390,71 @@ mod tests {
                 .unwrap();
 
                 insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_with_default_unit_variant() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum LogLevel {
+                        Debug,
+                        #[config(default)]
+                        Info,
+                        Warn,
+                        Error,
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_with_default_tuple_variant() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Value {
+                        #[config(default)]
+                        Int(i64),
+                        Float(f64),
+                        Text(String),
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_with_default_struct_variant() {
+                let output = derive_configuration_enum(syn::parse_quote! {
+                    enum Endpoint {
+                        #[config(default)]
+                        Http { url: String, timeout: u64 },
+                        Grpc { host: String, port: u16 },
+                    }
+                })
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_multiple_defaults_error() {
+                let result = derive_configuration_enum(syn::parse_quote! {
+                    enum Invalid {
+                        #[config(default)]
+                        First,
+                        #[config(default)]
+                        Second,
+                    }
+                });
+
+                let Err(err) = result else {
+                    panic!("multiple defaults should return error");
+                };
+                assert_eq!(
+                    err.to_string(),
+                    "only one variant can be marked as #[config(default)]"
+                );
             }
         }
     }

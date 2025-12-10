@@ -43,6 +43,21 @@ fn enum_tuple_variant_with_config_struct() {
 }
 
 #[test]
+fn enum_default_unit_variant() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum LogLevel {
+        Debug,
+        #[config(default)]
+        Info,
+        Warn,
+        Error,
+    }
+
+    assert_eq!(LogLevel::default(), LogLevel::Info);
+}
+
+#[test]
 #[ignore = "the helpful error message is not yet implemented"]
 fn enum_of_structs_gives_helpful_error() {
     #[configuration]
