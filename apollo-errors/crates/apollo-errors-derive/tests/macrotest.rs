@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 //! Macro expansion tests using macrotest
 //!
 //! These tests verify that the derive macro generates the expected code.
@@ -7,6 +8,8 @@
 //! ```sh
 //! MACROTEST=overwrite cargo test --test macrotest
 //! ```
+//! Note: that linkme produces different output on different platforms, so we only test on OSX as
+//! this is what we develop on.
 
 #[test]
 fn expand() {
