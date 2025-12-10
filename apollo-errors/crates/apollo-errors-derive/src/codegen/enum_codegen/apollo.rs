@@ -114,7 +114,7 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
         if field_values.is_empty() {
             quote! {
                 {
-                    let code = ::apollo_errors::diagnostic_code(self);
+                    let code = ::apollo_errors::private::diagnostic_code(self);
                     ::std::result::Result::Ok(#serde_json_crate::json!({
                         "error": code,
                         "message": #message
@@ -124,7 +124,7 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
         } else {
             quote! {
                 {
-                    let code = ::apollo_errors::diagnostic_code(self);
+                    let code = ::apollo_errors::private::diagnostic_code(self);
                     let mut obj = #serde_json_crate::json!({
                         "error": code,
                         "message": #message
@@ -198,7 +198,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
         if extension_fields.is_empty() {
             quote! {
                 {
-                    let code = ::apollo_errors::diagnostic_code(self);
+                    let code = ::apollo_errors::private::diagnostic_code(self);
                     ::std::result::Result::Ok(#serde_json_crate::json!({
                         "message": #message,
                         "extensions": {
@@ -210,7 +210,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
         } else {
             quote! {
                 {
-                    let code = ::apollo_errors::diagnostic_code(self);
+                    let code = ::apollo_errors::private::diagnostic_code(self);
                     let mut extensions = #serde_json_crate::json!({
                         "code": code
                     });
@@ -243,7 +243,7 @@ fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 
         quote! {
             {
-                let code = ::apollo_errors::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 format!("[{}] {}", code, #message)
             }
         }
@@ -266,8 +266,8 @@ fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 
         quote! {
             {
-                let code = ::apollo_errors::diagnostic_code(self);
-                let help_html = ::apollo_errors::diagnostic_help(self)
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                let help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors::private::HtmlEscaped(h)))
                     .unwrap_or_default();
                 let extensions_html = #extension_fields;

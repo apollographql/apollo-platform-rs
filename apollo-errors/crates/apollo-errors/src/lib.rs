@@ -138,7 +138,7 @@ mod metadata;
 mod registry;
 
 pub use catalog::*;
-pub use error::*;
+pub use error::Error;
 pub use ext::*;
 pub use metadata::*;
 pub use registry::{ErrorRegistryEntry, error_metadata};
@@ -148,6 +148,7 @@ pub mod tower_http;
 
 #[doc(hidden)]
 pub mod private {
+    pub use crate::error::{diagnostic_code, diagnostic_help};
     pub use crate::html::HtmlEscaped;
     pub use crate::registry::ERROR_REGISTRY;
     pub use linkme;

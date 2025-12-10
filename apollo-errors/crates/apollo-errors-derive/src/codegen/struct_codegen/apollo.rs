@@ -67,7 +67,7 @@ fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> Tok
 
     if extension_fields.is_empty() {
         quote! {
-            let code = ::apollo_errors::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             ::std::result::Result::Ok(#serde_json_crate::json!({
                 "error": code,
                 "message": #message
@@ -75,7 +75,7 @@ fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> Tok
         }
     } else {
         quote! {
-            let code = ::apollo_errors::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             let mut obj = #serde_json_crate::json!({
                 "error": code,
                 "message": #message
@@ -104,7 +104,7 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream
 
     if extension_fields.is_empty() {
         quote! {
-            let code = ::apollo_errors::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             ::std::result::Result::Ok(#serde_json_crate::json!({
                 "message": #message,
                 "extensions": {
@@ -114,7 +114,7 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream
         }
     } else {
         quote! {
-            let code = ::apollo_errors::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             let mut extensions = #serde_json_crate::json!({
                 "code": code
             });
@@ -158,7 +158,7 @@ fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
 
 fn generate_to_text_body(message: &str) -> TokenStream {
     quote! {
-        let code = ::apollo_errors::diagnostic_code(self);
+        let code = ::apollo_errors::private::diagnostic_code(self);
         format!("[{}] {}", code, #message)
     }
 }
@@ -194,8 +194,8 @@ fn generate_to_html_body(ir: &StructDefinition, message: &str) -> TokenStream {
     };
 
     quote! {
-        let code = ::apollo_errors::diagnostic_code(self);
-        let help_html = ::apollo_errors::diagnostic_help(self)
+        let code = ::apollo_errors::private::diagnostic_code(self);
+        let help_html = ::apollo_errors::private::diagnostic_help(self)
             .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors::private::HtmlEscaped(h)))
             .unwrap_or_default();
         let extensions_html = #extensions_html;

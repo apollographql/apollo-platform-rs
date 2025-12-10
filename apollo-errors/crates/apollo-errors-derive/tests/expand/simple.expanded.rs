@@ -30,7 +30,7 @@ impl ::apollo_errors::Error for SimpleError {
     > {
         match self {
             Self::Simple => {
-                let code = ::apollo_errors::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -62,8 +62,8 @@ impl ::apollo_errors::Error for SimpleError {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::Simple => {
-                let code = ::apollo_errors::diagnostic_code(self);
-                let help_html = ::apollo_errors::diagnostic_help(self)
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                let help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
                             format_args!(
@@ -95,7 +95,7 @@ impl ::apollo_errors::Error for SimpleError {
     > {
         match self {
             Self::Simple => {
-                let code = ::apollo_errors::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -126,7 +126,7 @@ impl ::apollo_errors::Error for SimpleError {
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::Simple => {
-                let code = ::apollo_errors::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!("[{0}] {1}", code, "Something went wrong"),
