@@ -24,21 +24,46 @@ impl ::std::error::Error for ErrorWithFields {
 }
 #[automatically_derived]
 impl ::apollo_errors_core::Error for ErrorWithFields {
-    fn to_json(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
+    fn to_json(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors_core::private::serde_json::Value,
+        ::apollo_errors_core::private::serde_json::Error,
+    > {
         match self {
             Self::InvalidPort { port, config_file } => {
                 let code = ::apollo_errors_core::diagnostic_code(self);
-                let mut obj = (/*ERROR*/);
-                if let serde_json::Value::Object(ref mut map) = obj {
+                let mut obj = ::serde_json::Value::Object({
+                    let mut object = ::serde_json::Map::new();
+                    let _ = object
+                        .insert(
+                            ("error").into(),
+                            ::serde_json::to_value(&code).unwrap(),
+                        );
+                    let _ = object
+                        .insert(
+                            ("message").into(),
+                            ::serde_json::to_value(&"Invalid port").unwrap(),
+                        );
+                    object
+                });
+                if let ::apollo_errors_core::private::serde_json::Value::Object(
+                    ref mut map,
+                ) = obj {
                     let (key, value) = (
                         "port",
-                        serde_json::to_value(port).unwrap_or(serde_json::Value::Null),
+                        ::apollo_errors_core::private::serde_json::to_value(port)
+                            .unwrap_or(
+                                ::apollo_errors_core::private::serde_json::Value::Null,
+                            ),
                     );
                     map.insert(key.to_string(), value);
                     let (key, value) = (
                         "configFile",
-                        serde_json::to_value(config_file)
-                            .unwrap_or(serde_json::Value::Null),
+                        ::apollo_errors_core::private::serde_json::to_value(config_file)
+                            .unwrap_or(
+                                ::apollo_errors_core::private::serde_json::Value::Null,
+                            ),
                     );
                     map.insert(key.to_string(), value);
                 }
@@ -125,25 +150,57 @@ impl ::apollo_errors_core::Error for ErrorWithFields {
             }
         }
     }
-    fn to_graphql(&self) -> ::std::result::Result<serde_json::Value, serde_json::Error> {
+    fn to_graphql(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors_core::private::serde_json::Value,
+        ::apollo_errors_core::private::serde_json::Error,
+    > {
         match self {
             Self::InvalidPort { port, config_file } => {
                 let code = ::apollo_errors_core::diagnostic_code(self);
-                let mut extensions = (/*ERROR*/);
-                if let serde_json::Value::Object(ref mut map) = extensions {
+                let mut extensions = ::serde_json::Value::Object({
+                    let mut object = ::serde_json::Map::new();
+                    let _ = object
+                        .insert(("code").into(), ::serde_json::to_value(&code).unwrap());
+                    object
+                });
+                if let ::apollo_errors_core::private::serde_json::Value::Object(
+                    ref mut map,
+                ) = extensions {
                     let (key, value) = (
                         "port",
-                        serde_json::to_value(port).unwrap_or(serde_json::Value::Null),
+                        ::apollo_errors_core::private::serde_json::to_value(port)
+                            .unwrap_or(
+                                ::apollo_errors_core::private::serde_json::Value::Null,
+                            ),
                     );
                     map.insert(key.to_string(), value);
                     let (key, value) = (
                         "configFile",
-                        serde_json::to_value(config_file)
-                            .unwrap_or(serde_json::Value::Null),
+                        ::apollo_errors_core::private::serde_json::to_value(config_file)
+                            .unwrap_or(
+                                ::apollo_errors_core::private::serde_json::Value::Null,
+                            ),
                     );
                     map.insert(key.to_string(), value);
                 }
-                ::std::result::Result::Ok((/*ERROR*/))
+                ::std::result::Result::Ok(
+                    ::serde_json::Value::Object({
+                        let mut object = ::serde_json::Map::new();
+                        let _ = object
+                            .insert(
+                                ("message").into(),
+                                ::serde_json::to_value(&"Invalid port").unwrap(),
+                            );
+                        let _ = object
+                            .insert(
+                                ("extensions").into(),
+                                ::serde_json::to_value(&extensions).unwrap(),
+                            );
+                        object
+                    }),
+                )
             }
         }
     }
@@ -195,7 +252,12 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_METADATA: ::apollo_errors_core::ErrorMetada
 };
 fn _apollo_error_errorwithfields_render_json(
     error: &(dyn std::error::Error + 'static),
-) -> Option<::std::result::Result<serde_json::Value, serde_json::Error>> {
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors_core::private::serde_json::Value,
+        ::apollo_errors_core::private::serde_json::Error,
+    >,
+> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithFields>() {
         return Some(::apollo_errors_core::Error::to_json(concrete));
     }
@@ -246,7 +308,12 @@ fn _apollo_error_errorwithfields_render_html(
 }
 fn _apollo_error_errorwithfields_render_graphql(
     error: &(dyn std::error::Error + 'static),
-) -> Option<::std::result::Result<serde_json::Value, serde_json::Error>> {
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors_core::private::serde_json::Value,
+        ::apollo_errors_core::private::serde_json::Error,
+    >,
+> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithFields>() {
         return Some(::apollo_errors_core::Error::to_graphql(concrete));
     }
@@ -295,19 +362,33 @@ fn _apollo_error_errorwithfields_http_status(
     }
     None
 }
-#[::apollo_errors_core::private::linkme::distributed_slice(
-    ::apollo_errors_core::private::ERROR_REGISTRY
-)]
+#[used]
+#[unsafe(link_section = "__DATA,__linkmetnI9H1aT,regular,no_dead_strip")]
 #[doc(hidden)]
-static _APOLLO_ERROR_ERRORWITHFIELDS_REGISTRY_ENTRY: ::apollo_errors_core::ErrorRegistryEntry = ::apollo_errors_core::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<ErrorWithFields>(),
-    type_name: "ErrorWithFields",
-    metadata: &_APOLLO_ERROR_ERRORWITHFIELDS_METADATA,
-    render_json: _apollo_error_errorwithfields_render_json,
-    render_debug: _apollo_error_errorwithfields_render_debug,
-    render_html: _apollo_error_errorwithfields_render_html,
-    render_graphql: _apollo_error_errorwithfields_render_graphql,
-    render_text: _apollo_error_errorwithfields_render_text,
-    http_status: _apollo_error_errorwithfields_http_status,
+static _APOLLO_ERROR_ERRORWITHFIELDS_REGISTRY_ENTRY: ::apollo_errors_core::ErrorRegistryEntry = {
+    #[allow(clippy::no_effect_underscore_binding)]
+    unsafe fn __typecheck(_: ::apollo_errors_core::private::linkme::__private35::Void) {
+        #[allow(clippy::ref_option_ref)]
+        let __new = || -> fn() -> &'static ::apollo_errors_core::ErrorRegistryEntry {
+            || &_APOLLO_ERROR_ERRORWITHFIELDS_REGISTRY_ENTRY
+        };
+        unsafe {
+            ::apollo_errors_core::private::linkme::DistributedSlice::private_typecheck(
+                ::apollo_errors_core::private::ERROR_REGISTRY,
+                __new(),
+            );
+        }
+    }
+    ::apollo_errors_core::ErrorRegistryEntry {
+        type_id: std::any::TypeId::of::<ErrorWithFields>(),
+        type_name: "ErrorWithFields",
+        metadata: &_APOLLO_ERROR_ERRORWITHFIELDS_METADATA,
+        render_json: _apollo_error_errorwithfields_render_json,
+        render_debug: _apollo_error_errorwithfields_render_debug,
+        render_html: _apollo_error_errorwithfields_render_html,
+        render_graphql: _apollo_error_errorwithfields_render_graphql,
+        render_text: _apollo_error_errorwithfields_render_text,
+        http_status: _apollo_error_errorwithfields_http_status,
+    }
 };
 fn main() {}

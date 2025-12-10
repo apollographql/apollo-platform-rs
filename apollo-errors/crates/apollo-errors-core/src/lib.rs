@@ -33,4 +33,5 @@ pub mod private {
     pub use crate::html::HtmlEscaped;
     pub use crate::registry::ERROR_REGISTRY;
     pub use linkme;
+    pub use serde_json;
 }

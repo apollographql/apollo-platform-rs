@@ -10,6 +10,11 @@ use crate::ir::StructDefinition;
 
 /// Generate the registry entry for a struct error
 pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
+    // References to external crates
+    let private = quote!(::apollo_errors_core::private);
+    let linkme_crate = quote!(#private::linkme);
+    let serde_json_crate = quote!(#private::serde_json);
+
     let name = &ir.name;
     let name_str = name.to_string();
     let message = &ir.error_message;
@@ -94,7 +99,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             };
 
         // Render functions
-        fn #render_json_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<serde_json::Value, serde_json::Error>> {
+        fn #render_json_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #json_body
         }
 
@@ -106,7 +111,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #html_body
         }
 
-        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<serde_json::Value, serde_json::Error>> {
+        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #graphql_body
         }
 
@@ -118,7 +123,8 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #http_status_body
         }
 
-        #[::apollo_errors_core::private::linkme::distributed_slice(::apollo_errors_core::private::ERROR_REGISTRY)]
+        #[#linkme_crate::distributed_slice(::apollo_errors_core::private::ERROR_REGISTRY)]
+        #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
         static #static_name: ::apollo_errors_core::ErrorRegistryEntry =
             ::apollo_errors_core::ErrorRegistryEntry {

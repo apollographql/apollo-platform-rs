@@ -16,4 +16,5 @@ heck = "0.5"
 
 [dev-dependencies]
 macrotest = "1.0"
-apollo-errors = { version = "0.0.1", git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors@0.0.1"}
+apollo-errors = { path = "../apollo-errors" }
+apollo-errors-core = { path = "../apollo-errors-core" }
