@@ -189,72 +189,72 @@ pub enum CorsConfigError {
     #[error(
         "Invalid CORS configuration: use `allow_any_origin: true` to set `Access-Control-Allow-Origin: *`"
     )]
-    #[diagnostic(code(apollo::cors::config::allow_any_origin))]
+    #[diagnostic(code(cors::config::allow_any_origin))]
     AllowAnyOrigin,
     #[error(
         "Invalid CORS configuration: origins cannot have trailing slashes (a serialized origin has no trailing slash)"
     )]
-    #[diagnostic(code(apollo::cors::config::trailing_slash))]
+    #[diagnostic(code(cors::config::trailing_slash))]
     TrailingSlashInOrigin,
     #[error(
         "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `Access-Control-Allow-Headers: *` in policy"
     )]
-    #[diagnostic(code(apollo::cors::config::illegal_allow_credentials))]
+    #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithAllowAnyHeaders,
     #[error(
         "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `Access-Control-Allow-Methods: *` in policy"
     )]
-    #[diagnostic(code(apollo::cors::config::illegal_allow_credentials))]
+    #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithAllowAnyMethods,
     #[error(
         "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `allow_any_origin: true`"
     )]
-    #[diagnostic(code(apollo::cors::config::illegal_allow_credentials))]
+    #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithAnyOrigin,
     #[error(
         "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `Access-Control-Expose-Headers: *` in policy"
     )]
-    #[diagnostic(code(apollo::cors::config::illegal_allow_credentials))]
+    #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithExposeAnyHeaders,
     #[error(
         r#"Invalid CORS configuration: `Allow-Origins` value "{value}" could not be parsed as a header value."#
     )]
-    #[diagnostic(code(apollo::cors::config::allow_origins))]
+    #[diagnostic(code(cors::config::allow_origins))]
     InvalidAllowOrigin { value: String },
     #[error(
         r#"Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
     )]
-    #[diagnostic(code(apollo::cors::config::allow_headers))]
+    #[diagnostic(code(cors::config::allow_headers))]
     InvalidAllowHeaderName { value: String },
     #[error(
         r#"Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
     )]
-    #[diagnostic(code(apollo::cors::config::allow_methods))]
+    #[diagnostic(code(cors::config::allow_methods))]
     InvalidAllowMethodName { value: String },
     #[error(
         r#"Invalid CORS configuration: `Expose-Headers` value "{value}" could not be parsed as a header name."#
     )]
-    #[diagnostic(code(apollo::cors::config::expose_headers))]
+    #[diagnostic(code(cors::config::expose_headers))]
     InvalidExposeHeaderName { value: String },
     #[error(
         "Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
     )]
-    #[diagnostic(code(apollo::cors::config::pna_name))]
+    #[diagnostic(code(cors::config::pna_name))]
     EmptyPrivateNetworkAccessName,
     #[error(
         "Invalid CORS configuration: `Private-Network-Access-Name` header value must be no longer than 248 characters."
     )]
-    #[diagnostic(code(apollo::cors::config::pna_name))]
+    #[diagnostic(code(cors::config::pna_name))]
     LengthyPrivateNetworkAccessName,
     #[error(
         "Invalid CORS configuration: `Private-Network-Access-Name` header value can only contain the characters a-z0-9_-."
     )]
-    #[diagnostic(code(apollo::cors::config::pna_name))]
+    #[diagnostic(code(cors::config::pna_name))]
     InvalidPrivateNetworkAccessName,
     #[error(
         "Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
     )]
-    #[diagnostic(code(apollo::cors::config::pna_id))]
+    #[diagnostic(code(cors::config::pna_id))]
     InvalidPrivateNetworkAccessId,
 }
 
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(
             result.expect_err("should return error").to_text(),
             // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
-            r#"[APOLLO_CORS_CONFIG_ALLOW_HEADERS] Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
+            r#"[cors::config::allow_headers] Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
         );
     }
 
@@ -412,7 +412,7 @@ mod tests {
         assert_eq!(
             result.expect_err("should return error").to_text(),
             // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
-            r#"[APOLLO_CORS_CONFIG_ALLOW_METHODS] Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
+            r#"[cors::config::allow_methods] Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
         );
     }
 
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(
             result.expect_err("should return error").to_text(),
             // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
-            r#"[APOLLO_CORS_CONFIG_ALLOW_ORIGINS] Invalid CORS configuration: `Allow-Origins` value "{value}" could not be parsed as a header value."#
+            r#"[cors::config::allow_origins] Invalid CORS configuration: `Allow-Origins` value "{value}" could not be parsed as a header value."#
         );
     }
 
@@ -1085,7 +1085,7 @@ policies:
 
         assert_eq!(
             result.expect_err("should return error").to_text(),
-            "[APOLLO_CORS_CONFIG_PNA_NAME] Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
+            "[cors::config::pna_name] Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
         );
     }
 
@@ -1106,7 +1106,7 @@ policies:
 
         assert_eq!(
             result.expect_err("should return error").to_text(),
-            "[APOLLO_CORS_CONFIG_PNA_NAME] Invalid CORS configuration: `Private-Network-Access-Name` header value can only contain the characters a-z0-9_-."
+            "[cors::config::pna_name] Invalid CORS configuration: `Private-Network-Access-Name` header value can only contain the characters a-z0-9_-."
         );
     }
 
@@ -1127,7 +1127,7 @@ policies:
 
         assert_eq!(
             result.expect_err("should return error").to_text(),
-            "[APOLLO_CORS_CONFIG_PNA_NAME] Invalid CORS configuration: `Private-Network-Access-Name` header value must be no longer than 248 characters."
+            "[cors::config::pna_name] Invalid CORS configuration: `Private-Network-Access-Name` header value must be no longer than 248 characters."
         );
     }
 
@@ -1148,7 +1148,7 @@ policies:
 
         assert_eq!(
             result.expect_err("should return error").to_text(),
-            "[APOLLO_CORS_CONFIG_PNA_ID] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
+            "[cors::config::pna_id] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
         );
     }
 
@@ -1169,7 +1169,7 @@ policies:
 
         assert_eq!(
             result.expect_err("should return error").to_text(),
-            "[APOLLO_CORS_CONFIG_PNA_ID] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
+            "[cors::config::pna_id] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
         );
     }
 
@@ -1190,7 +1190,7 @@ policies:
 
         assert_eq!(
             result.expect_err("should return error").to_text(),
-            "[APOLLO_CORS_CONFIG_PNA_ID] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
+            "[cors::config::pna_id] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
         );
     }
 }
