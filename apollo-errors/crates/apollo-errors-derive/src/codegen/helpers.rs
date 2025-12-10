@@ -47,7 +47,7 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let is_extension = field.is_extension;
 
     quote! {
-        ::apollo_errors::FieldMetadata {
+        ::apollo_errors::private::FieldMetadata {
             rust_name: #rust_name,
             output_name: #output_name,
             ty: #ty_str,

@@ -49,14 +49,14 @@ fn generate_regular_variant_metadata(
     );
 
     let fields_static = quote! {
-        static #fields_static_name: &[::apollo_errors::FieldMetadata] = &[
+        static #fields_static_name: &[::apollo_errors::private::FieldMetadata] = &[
             #(#field_metadata),*
         ];
     };
 
     let variant_metadata = quote! {
-        ::apollo_errors::VariantMetadata::Regular(
-            ::apollo_errors::RegularVariantMetadata {
+        ::apollo_errors::private::VariantMetadata::Regular(
+            ::apollo_errors::private::RegularVariantMetadata {
                 name: #variant_name,
                 message: #message,
                 code: #code,
@@ -84,8 +84,8 @@ fn generate_transparent_variant_metadata(
     let fields_static = quote! {};
 
     let variant_metadata = quote! {
-        ::apollo_errors::VariantMetadata::Transparent(
-            ::apollo_errors::TransparentVariantMetadata {
+        ::apollo_errors::private::VariantMetadata::Transparent(
+            ::apollo_errors::private::TransparentVariantMetadata {
                 name: #variant_name,
                 forward_to: #forward_to,
             }
@@ -175,13 +175,13 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         #(#field_statics)*
 
         // Variants array
-        static #variants_static_name: &[::apollo_errors::VariantMetadata] = &[
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] = &[
             #(#variant_metadata),*
         ];
 
         // Error metadata
-        static #metadata_static_name: ::apollo_errors::ErrorMetadata =
-            ::apollo_errors::ErrorMetadata {
+        static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =
+            ::apollo_errors::private::ErrorMetadata {
                 type_name: #name_str,
                 variants: #variants_static_name,
             };
@@ -214,8 +214,8 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         #[#linkme_crate::distributed_slice(::apollo_errors::private::ERROR_REGISTRY)]
         #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
-        static #static_name: ::apollo_errors::ErrorRegistryEntry =
-            ::apollo_errors::ErrorRegistryEntry {
+        static #static_name: ::apollo_errors::private::ErrorRegistryEntry =
+            ::apollo_errors::private::ErrorRegistryEntry {
                 type_id: std::any::TypeId::of::<#name>(),
                 type_name: #name_str,
                 metadata: &#metadata_static_name,

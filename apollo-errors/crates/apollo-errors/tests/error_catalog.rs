@@ -2,7 +2,7 @@
 
 mod common;
 
-use apollo_errors::{error_catalog, error_metadata};
+use apollo_errors::error_catalog;
 use insta::assert_json_snapshot;
 
 /// Helper to find an error type by name in the catalog
@@ -17,10 +17,9 @@ fn find_error_by_name<'a>(
 
 #[test]
 fn test_simple_error_catalog() {
-    let entries = error_metadata();
-    let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
-    let catalog = serde_json::to_value(&metadata).unwrap();
-    let errors = catalog.as_array().unwrap();
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
     let simple_error = find_error_by_name(errors, "SimpleError").unwrap();
 
     assert_json_snapshot!(simple_error, @r#"
@@ -48,10 +47,9 @@ fn test_simple_error_catalog() {
 
 #[test]
 fn test_error_with_fields_catalog() {
-    let entries = error_metadata();
-    let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
-    let catalog = serde_json::to_value(&metadata).unwrap();
-    let errors = catalog.as_array().unwrap();
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
     let error_with_fields = find_error_by_name(errors, "ErrorWithFields").unwrap();
 
     assert_json_snapshot!(error_with_fields, @r###"
@@ -99,10 +97,9 @@ fn test_error_with_fields_catalog() {
 
 #[test]
 fn test_error_with_status_catalog() {
-    let entries = error_metadata();
-    let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
-    let catalog = serde_json::to_value(&metadata).unwrap();
-    let errors = catalog.as_array().unwrap();
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
     let error_with_status = find_error_by_name(errors, "ErrorWithStatus").unwrap();
 
     assert_json_snapshot!(error_with_status, @r#"
@@ -144,10 +141,9 @@ fn test_error_with_status_catalog() {
 
 #[test]
 fn test_error_with_help_catalog() {
-    let entries = error_metadata();
-    let metadata: Vec<_> = entries.iter().map(|e| e.metadata).collect();
-    let catalog = serde_json::to_value(&metadata).unwrap();
-    let errors = catalog.as_array().unwrap();
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
     let error_with_help = find_error_by_name(errors, "ErrorWithHelp").unwrap();
 
     assert_json_snapshot!(error_with_help, @r#"

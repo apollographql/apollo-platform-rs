@@ -137,11 +137,12 @@ mod html;
 mod metadata;
 mod registry;
 
-pub use catalog::*;
+pub use catalog::CatalogErrorEntry as ErrorMetadata;
+pub use catalog::CatalogVariantEntry as ErrorVariantMetadata;
+pub use catalog::error_catalog;
 pub use error::Error;
-pub use ext::*;
-pub use metadata::*;
-pub use registry::{ErrorRegistryEntry, error_metadata};
+pub use ext::{ErrorExt, HeapErrorExt};
+pub use metadata::FieldMetadata as ErrorFieldMetadata;
 
 #[cfg(feature = "tower")]
 pub mod tower_http;
@@ -150,7 +151,8 @@ pub mod tower_http;
 pub mod private {
     pub use crate::error::{diagnostic_code, diagnostic_help};
     pub use crate::html::HtmlEscaped;
-    pub use crate::registry::ERROR_REGISTRY;
+    pub use crate::metadata::*;
+    pub use crate::registry::*;
     pub use linkme;
     pub use serde_json;
 }

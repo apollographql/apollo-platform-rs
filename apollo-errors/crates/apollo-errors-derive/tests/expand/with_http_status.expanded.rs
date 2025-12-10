@@ -321,11 +321,11 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
         }
     }
 }
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND: &[::apollo_errors::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED: &[::apollo_errors::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::VariantMetadata] = &[
-    ::apollo_errors::VariantMetadata::Regular(::apollo_errors::RegularVariantMetadata {
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "NotFound",
         message: "Resource not found",
         code: "resource::not_found",
@@ -335,7 +335,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::VariantMet
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND,
     }),
-    ::apollo_errors::VariantMetadata::Regular(::apollo_errors::RegularVariantMetadata {
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "Unauthorized",
         message: "Unauthorized access",
         code: "auth::unauthorized",
@@ -345,7 +345,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::VariantMet
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED,
     }),
-    ::apollo_errors::VariantMetadata::Regular(::apollo_errors::RegularVariantMetadata {
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "InternalError",
         message: "Internal server error",
         code: "server::internal",
@@ -356,7 +356,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::VariantMet
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR,
     }),
 ];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors::ErrorMetadata = ::apollo_errors::ErrorMetadata {
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithHttpStatus",
     variants: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS,
 };
@@ -487,11 +487,11 @@ fn _apollo_error_errorwithhttpstatus_http_status(
 #[used]
 #[unsafe(link_section = "__DATA,__linkmetnI9H1aT,regular,no_dead_strip")]
 #[doc(hidden)]
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY: ::apollo_errors::ErrorRegistryEntry = {
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = {
     #[allow(clippy::no_effect_underscore_binding)]
     unsafe fn __typecheck(_: ::apollo_errors::private::linkme::__private35::Void) {
         #[allow(clippy::ref_option_ref)]
-        let __new = || -> fn() -> &'static ::apollo_errors::ErrorRegistryEntry {
+        let __new = || -> fn() -> &'static ::apollo_errors::private::ErrorRegistryEntry {
             || &_APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY
         };
         unsafe {
@@ -501,7 +501,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY: ::apollo_errors::ErrorR
             );
         }
     }
-    ::apollo_errors::ErrorRegistryEntry {
+    ::apollo_errors::private::ErrorRegistryEntry {
         type_id: std::any::TypeId::of::<ErrorWithHttpStatus>(),
         type_name: "ErrorWithHttpStatus",
         metadata: &_APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA,

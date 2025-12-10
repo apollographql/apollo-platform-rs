@@ -71,14 +71,14 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
 
     quote! {
         // Field metadata static
-        static #fields_static_name: &[::apollo_errors::FieldMetadata] = &[
+        static #fields_static_name: &[::apollo_errors::private::FieldMetadata] = &[
             #(#field_metadata),*
         ];
 
         // Variants array (struct has a single implicit variant)
-        static #variants_static_name: &[::apollo_errors::VariantMetadata] = &[
-            ::apollo_errors::VariantMetadata::Regular(
-                ::apollo_errors::RegularVariantMetadata {
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] = &[
+            ::apollo_errors::private::VariantMetadata::Regular(
+                ::apollo_errors::private::RegularVariantMetadata {
                     name: #name_str,
                     message: #message,
                     code: #code,
@@ -92,8 +92,8 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         ];
 
         // Error metadata
-        static #metadata_static_name: ::apollo_errors::ErrorMetadata =
-            ::apollo_errors::ErrorMetadata {
+        static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =
+            ::apollo_errors::private::ErrorMetadata {
                 type_name: #name_str,
                 variants: #variants_static_name,
             };
@@ -126,8 +126,8 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         #[#linkme_crate::distributed_slice(::apollo_errors::private::ERROR_REGISTRY)]
         #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
-        static #static_name: ::apollo_errors::ErrorRegistryEntry =
-            ::apollo_errors::ErrorRegistryEntry {
+        static #static_name: ::apollo_errors::private::ErrorRegistryEntry =
+            ::apollo_errors::private::ErrorRegistryEntry {
                 type_id: std::any::TypeId::of::<#name>(),
                 type_name: #name_str,
                 metadata: &#metadata_static_name,

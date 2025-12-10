@@ -141,9 +141,9 @@ impl ::apollo_errors::Error for ErrorWithSeverity {
         }
     }
 }
-static _APOLLO_ERROR_ERRORWITHSEVERITY_FIELDS_DEPRECATEDAPI: &[::apollo_errors::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors::VariantMetadata] = &[
-    ::apollo_errors::VariantMetadata::Regular(::apollo_errors::RegularVariantMetadata {
+static _APOLLO_ERROR_ERRORWITHSEVERITY_FIELDS_DEPRECATEDAPI: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "DeprecatedApi",
         message: "Deprecated API usage",
         code: "api::deprecated",
@@ -154,7 +154,7 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors::VariantMetad
         fields: _APOLLO_ERROR_ERRORWITHSEVERITY_FIELDS_DEPRECATEDAPI,
     }),
 ];
-static _APOLLO_ERROR_ERRORWITHSEVERITY_METADATA: ::apollo_errors::ErrorMetadata = ::apollo_errors::ErrorMetadata {
+static _APOLLO_ERROR_ERRORWITHSEVERITY_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithSeverity",
     variants: _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS,
 };
@@ -279,11 +279,11 @@ fn _apollo_error_errorwithseverity_http_status(
 #[used]
 #[unsafe(link_section = "__DATA,__linkmetnI9H1aT,regular,no_dead_strip")]
 #[doc(hidden)]
-static _APOLLO_ERROR_ERRORWITHSEVERITY_REGISTRY_ENTRY: ::apollo_errors::ErrorRegistryEntry = {
+static _APOLLO_ERROR_ERRORWITHSEVERITY_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = {
     #[allow(clippy::no_effect_underscore_binding)]
     unsafe fn __typecheck(_: ::apollo_errors::private::linkme::__private35::Void) {
         #[allow(clippy::ref_option_ref)]
-        let __new = || -> fn() -> &'static ::apollo_errors::ErrorRegistryEntry {
+        let __new = || -> fn() -> &'static ::apollo_errors::private::ErrorRegistryEntry {
             || &_APOLLO_ERROR_ERRORWITHSEVERITY_REGISTRY_ENTRY
         };
         unsafe {
@@ -293,7 +293,7 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_REGISTRY_ENTRY: ::apollo_errors::ErrorReg
             );
         }
     }
-    ::apollo_errors::ErrorRegistryEntry {
+    ::apollo_errors::private::ErrorRegistryEntry {
         type_id: std::any::TypeId::of::<ErrorWithSeverity>(),
         type_name: "ErrorWithSeverity",
         metadata: &_APOLLO_ERROR_ERRORWITHSEVERITY_METADATA,

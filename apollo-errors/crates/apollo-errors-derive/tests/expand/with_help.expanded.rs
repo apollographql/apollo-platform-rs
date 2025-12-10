@@ -144,9 +144,9 @@ impl ::apollo_errors::Error for ErrorWithHelp {
         }
     }
 }
-static _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG: &[::apollo_errors::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors::VariantMetadata] = &[
-    ::apollo_errors::VariantMetadata::Regular(::apollo_errors::RegularVariantMetadata {
+static _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "InvalidConfig",
         message: "Invalid configuration",
         code: "config::invalid",
@@ -157,7 +157,7 @@ static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors::VariantMetadata]
         fields: _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG,
     }),
 ];
-static _APOLLO_ERROR_ERRORWITHHELP_METADATA: ::apollo_errors::ErrorMetadata = ::apollo_errors::ErrorMetadata {
+static _APOLLO_ERROR_ERRORWITHHELP_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithHelp",
     variants: _APOLLO_ERROR_ERRORWITHHELP_VARIANTS,
 };
@@ -276,11 +276,11 @@ fn _apollo_error_errorwithhelp_http_status(
 #[used]
 #[unsafe(link_section = "__DATA,__linkmetnI9H1aT,regular,no_dead_strip")]
 #[doc(hidden)]
-static _APOLLO_ERROR_ERRORWITHHELP_REGISTRY_ENTRY: ::apollo_errors::ErrorRegistryEntry = {
+static _APOLLO_ERROR_ERRORWITHHELP_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = {
     #[allow(clippy::no_effect_underscore_binding)]
     unsafe fn __typecheck(_: ::apollo_errors::private::linkme::__private35::Void) {
         #[allow(clippy::ref_option_ref)]
-        let __new = || -> fn() -> &'static ::apollo_errors::ErrorRegistryEntry {
+        let __new = || -> fn() -> &'static ::apollo_errors::private::ErrorRegistryEntry {
             || &_APOLLO_ERROR_ERRORWITHHELP_REGISTRY_ENTRY
         };
         unsafe {
@@ -290,7 +290,7 @@ static _APOLLO_ERROR_ERRORWITHHELP_REGISTRY_ENTRY: ::apollo_errors::ErrorRegistr
             );
         }
     }
-    ::apollo_errors::ErrorRegistryEntry {
+    ::apollo_errors::private::ErrorRegistryEntry {
         type_id: std::any::TypeId::of::<ErrorWithHelp>(),
         type_name: "ErrorWithHelp",
         metadata: &_APOLLO_ERROR_ERRORWITHHELP_METADATA,
