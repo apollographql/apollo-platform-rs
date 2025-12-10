@@ -12,6 +12,7 @@ on:
       - 'release/**'
       - '!release/**-rc'
       - '!release/**-final'
+      - '!main'
 
 env:
   CARGO_TERM_COLOR: always

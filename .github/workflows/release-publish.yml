@@ -34,6 +34,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Setup SSH for private dependencies
+        uses: ./.github/actions/setup-ssh
+        with:
+          deploy-key: ${{ secrets.DEPLOY_KEY }}
+
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
@@ -56,6 +61,7 @@ jobs:
         with:
           ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
@@ -81,6 +87,11 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
+
+      - name: Setup SSH deploy key
+        uses: ./.github/actions/setup-ssh
+        with:
+          deploy-key: ${{ secrets.DEPLOY_KEY }}
 
       - name: Create GitHub releases and reconciliation PR
         env:
