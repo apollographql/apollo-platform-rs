@@ -1,4 +1,4 @@
-//! Cross Origin Resource Sharing (CORS)
+//! Implements a tower layer for CORS.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -33,13 +33,57 @@ const PRIVATE_NETWORK_ACCESS_NAME: HeaderName =
     HeaderName::from_static("private-network-access-name");
 const PRIVATE_NETWORK_ACCESS_ID: HeaderName = HeaderName::from_static("private-network-access-id");
 
-/// Our custom CORS layer that supports per-origin configuration
+/// A [`tower`] layer that handles CORS headers and preflight requests.
+///
+/// Adding this layer with appropriate config lets browsers talk to your service from other
+/// origins. If your service will not be exposed to browser clients, do not add this layer.
+/// Browsers have strict cross-origin security by default, and supporting CORS only selectively
+/// *lifts* that security.
+///
+/// # Layer placement
+/// CORS should be very early on in your tower layer stack. There are two reasons for this:
+/// - The CORS layer short-circuits on `OPTIONS` requests, and this should happen *before* things
+///   like authentication. `OPTIONS` requests can be cross-origin requests that your service *must
+///   not* accept.
+/// - Without CORS handling, a browser cannot read the body of error responses. This means that
+///   any layer *before* CORS that can return an error appears to browser clients as
+///   indistinguishable from a *network error*.
+///
+/// Out of this come two rules for CORS placement:
+/// - The CORS layer **must be** placed before any layer that can read or write state. **This is
+///   security-critical**.
+/// - As much as possible, you should place CORS before any layer that can return an error response,
+///   so that allowed browser clients can handle the errors appropriately.
+///
+/// ```rust,ignore
+/// use tower::ServiceBuilder;
+/// use apollo_cors::CorsConfig;
+/// use apollo_cors::CorsLayer;
+///
+/// let config = apollo_configuration::parse_yaml::<CorsConfig>(r#"
+///   policies:
+///    - origins: [https://studio.apollographql.com]
+/// "#, &Default::default()).expect("valid configuration");
+///
+/// let service = tower::service_fn(|req: http::Request<()>| {
+///     http::Response::builder().status(http::StatusCode::OK).body(())
+/// });
+///
+/// // Add CORS functionality in front of your service
+/// let service = ServiceBuilder::new()
+///     .layer(CorsLayer::new(config))
+///     .service(service);
+/// ```
 #[derive(Clone, Debug)]
 pub struct CorsLayer {
     config: Arc<CorsConfig>,
 }
 
 impl CorsLayer {
+    /// Instantiate the CORS layer with the given configuration.
+    ///
+    /// # Errors
+    /// Returns an error if the CORS configuration does not validate.
     pub fn new(config: CorsConfig) -> Result<Self, CorsConfigError> {
         config.validate()?;
         Ok(Self {
