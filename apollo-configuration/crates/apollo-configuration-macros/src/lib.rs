@@ -100,15 +100,15 @@ fn derive_configuration_enum(input: syn::ItemEnum) -> syn::Result<proc_macro2::T
     }
 
     // Validate that default variants don't have required fields
-    if let Some(default_variant) = default_variants.first() {
-        if let ir::VariantFields::Struct(fields) = &default_variant.fields {
-            for field in fields {
-                if let Some(required_ident) = &field.required {
-                    return Err(syn::Error::new_spanned(
-                        required_ident,
-                        "cannot mark field as required in a #[config(default)] variant",
-                    ));
-                }
+    if let Some(default_variant) = default_variants.first()
+        && let ir::VariantFields::Struct(fields) = &default_variant.fields
+    {
+        for field in fields {
+            if let Some(required_ident) = &field.required {
+                return Err(syn::Error::new_spanned(
+                    required_ident,
+                    "cannot mark field as required in a #[config(default)] variant",
+                ));
             }
         }
     }

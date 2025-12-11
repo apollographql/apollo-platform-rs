@@ -113,8 +113,11 @@ fn enum_struct_variant_field_defaults_in_yaml() {
     }
 
     // HTTP with defaults - only specify url
-    let config: Config = parse_yaml(r#"endpoint: { http: { url: "http://example.com" } }"#, &Default::default())
-        .expect("should parse");
+    let config: Config = parse_yaml(
+        r#"endpoint: { http: { url: "http://example.com" } }"#,
+        &Default::default(),
+    )
+    .expect("should parse");
     assert_eq!(
         config.endpoint,
         Endpoint::Http {
@@ -124,8 +127,11 @@ fn enum_struct_variant_field_defaults_in_yaml() {
     );
 
     // GRPC with required host, default port
-    let config: Config = parse_yaml(r#"endpoint: { grpc: { host: "localhost" } }"#, &Default::default())
-        .expect("should parse");
+    let config: Config = parse_yaml(
+        r#"endpoint: { grpc: { host: "localhost" } }"#,
+        &Default::default(),
+    )
+    .expect("should parse");
     assert_eq!(
         config.endpoint,
         Endpoint::Grpc {
@@ -135,8 +141,11 @@ fn enum_struct_variant_field_defaults_in_yaml() {
     );
 
     // GRPC with explicit port
-    let config: Config = parse_yaml(r#"endpoint: { grpc: { host: "localhost", port: 8080 } }"#, &Default::default())
-        .expect("should parse");
+    let config: Config = parse_yaml(
+        r#"endpoint: { grpc: { host: "localhost", port: 8080 } }"#,
+        &Default::default(),
+    )
+    .expect("should parse");
     assert_eq!(
         config.endpoint,
         Endpoint::Grpc {
@@ -163,7 +172,10 @@ fn enum_struct_variant_required_field_error() {
 
     // Missing required field should fail at parse time
     let result: Result<Auth, _> = parse_yaml(r#"api_key: {}"#, &Default::default());
-    assert!(result.is_err(), "should fail when required field is missing");
+    assert!(
+        result.is_err(),
+        "should fail when required field is missing"
+    );
 
     // Providing the required field should work
     let auth: Auth = parse_yaml(r#"api_key: { key: "secret" }"#, &Default::default())
@@ -196,8 +208,12 @@ fn enum_struct_variant_validation() {
     );
 
     // Invalid key (contains space) should fail validation
-    let result: Result<Auth, _> = parse_yaml(r#"api_key: { key: "invalid key" }"#, &Default::default());
-    assert!(result.is_err(), "invalid key should fail pattern validation");
+    let result: Result<Auth, _> =
+        parse_yaml(r#"api_key: { key: "invalid key" }"#, &Default::default());
+    assert!(
+        result.is_err(),
+        "invalid key should fail pattern validation"
+    );
 }
 
 #[test]

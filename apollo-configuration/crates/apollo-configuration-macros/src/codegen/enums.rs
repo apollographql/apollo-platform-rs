@@ -53,10 +53,7 @@ struct VariantOutput {
     auxiliary_fns: Vec<syn::ItemFn>,
 }
 
-fn generate_variant(
-    enum_name: &syn::Ident,
-    variant: VariantDefinition,
-) -> VariantOutput {
+fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> VariantOutput {
     let VariantDefinition {
         name: variant_name,
         attrs,
@@ -178,9 +175,7 @@ fn generate_default_impl(
     }
 }
 
-pub(crate) fn generate_configuration_enum(
-    ir: ConfigEnumDefinition,
-) -> proc_macro2::TokenStream {
+pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macro2::TokenStream {
     let ConfigEnumDefinition {
         enum_token,
         name,
