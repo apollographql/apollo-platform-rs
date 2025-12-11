@@ -3,7 +3,7 @@ type: refactor!
 description: remove apollo-errors-core crate and inline into apollo-errors
 ---
 
-The `apollo-errors-core` crate has been removed and its functionality inlined directly into `apollo-errors`. This simplifies the crate structure by eliminating an internal dependency while maintaining the same public API.
+The `apollo-errors-core` crate has been removed and its functionality inlined directly into `apollo-errors`. You can remove the `apollo-errors-core` dependency from your crates using `apollo-errors`:
 
 ```toml
 [dependencies]
