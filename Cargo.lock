@@ -359,6 +359,7 @@ dependencies = [
  "http-body",
  "humantime-serde",
  "regex",
+ "schemars",
  "serde",
  "serde_json",
  "serde_regex",

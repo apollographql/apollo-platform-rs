@@ -65,16 +65,151 @@
 use apollo_configuration::configuration;
 use apollo_errors::miette;
 use regex::Regex;
+use serde::de::Error as _;
 use std::time::Duration;
+
+const WILDCARD: &str = "*";
+
+#[derive(Debug, Clone)]
+pub enum Origins {
+    /// Allow any origin ("Access-Control-Allow-Origin: *").
+    Any,
+    /// Allow a limited set of origins.
+    Allowlist(Vec<String>),
+}
+
+impl serde::Serialize for Origins {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Origins::Any => serializer.serialize_str(WILDCARD),
+            Origins::Allowlist(list) => serializer.collect_seq(list.iter()),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Origins {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct OriginVisitor;
+        impl<'de> serde::de::Visitor<'de> for OriginVisitor {
+            type Value = Origins;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str(r#"the wildcard * or a list of origins"#)
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                if v == WILDCARD {
+                    Ok(Origins::Any)
+                } else {
+                    Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
+                }
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let mut list = vec![];
+                // XXX(@goto-bus-stop): it's not _great_ UX to do this here.
+                // A custom validation could do better.
+                while let Some(origin) = seq.next_element::<String>()? {
+                    if origin == WILDCARD {
+                        return Err(A::Error::invalid_value(
+                            serde::de::Unexpected::Str(&origin),
+                            &r#"an origin URL. The wildcard value "*" must not be wrapped in an array"#,
+                        ));
+                    }
+
+                    if origin.ends_with('/') {
+                        return Err(A::Error::invalid_value(
+                            serde::de::Unexpected::Str(&origin),
+                            &"an origin URL without trailing slashes",
+                        ));
+                    }
+
+                    list.push(origin);
+                }
+                Ok(Origins::Allowlist(list))
+            }
+        }
+
+        deserializer.deserialize_any(OriginVisitor)
+    }
+}
+
+impl From<Vec<String>> for Origins {
+    fn from(value: Vec<String>) -> Self {
+        Self::Allowlist(value)
+    }
+}
+
+impl<const N: usize> From<[String; N]> for Origins {
+    fn from(value: [String; N]) -> Self {
+        Self::Allowlist(value.to_vec())
+    }
+}
+
+impl Default for Origins {
+    fn default() -> Self {
+        Self::Allowlist(vec![])
+    }
+}
+
+impl Origins {
+    /// Returns true if the origin is the "*" wildcard origin.
+    pub(crate) fn is_any(&self) -> bool {
+        matches!(self, Origins::Any)
+    }
+
+    /// Returns true if the given origin matches the allow list, or if `self` is the "*" wildcard
+    /// origin.
+    pub(crate) fn matches(&self, origin: &str) -> bool {
+        match self {
+            Origins::Any => true,
+            Origins::Allowlist(list) => list.iter().any(|allowed_origin| allowed_origin == origin),
+        }
+    }
+}
+
+impl schemars::JsonSchema for Origins {
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        "apollo-cors:Origins".into()
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "CorsOrigins".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "oneOf": [
+                { "const": WILDCARD },
+                Vec::<String>::json_schema(generator)
+            ],
+        })
+    }
+}
 
 /// Configuration for a specific set of origins
 #[configuration]
 #[derive(bon::Builder)]
 pub struct PolicyConfig {
     /// The origins to allow requests from.
-    #[config(default = default_origins())]
-    #[builder(into, default = default_origins())]
-    pub allow_origins: Vec<String>,
+    #[builder(into, default)]
+    pub allow_origins: Origins,
 
     /// Regex patterns to match origins against.
     #[serde(with = "serde_regex")]
@@ -145,10 +280,6 @@ pub struct PrivateNetworkAccessPolicyConfig {
     pub access_name: Option<String>,
 }
 
-fn default_origins() -> Vec<String> {
-    vec!["https://studio.apollographql.com".into()]
-}
-
 fn default_cors_methods() -> Vec<String> {
     vec!["GET".into(), "POST".into(), "OPTIONS".into()]
 }
@@ -157,12 +288,6 @@ fn default_cors_methods() -> Vec<String> {
 #[configuration]
 #[derive(bon::Builder)]
 pub struct CorsConfig {
-    /// Set to true to allow any origin. Defaults to false. This is the only way to allow Origin: null.
-    // TODO(@goto-bus-stop) think about what to do for `null` -- i would probably suggest that we
-    // should not treat it specially at all
-    #[builder(default)]
-    pub allow_any_origin: bool,
-
     /// CORS configurations for different origins. Policies are matched against request origins
     /// in order, first looking for an exact match, then for regex matches.
     ///
@@ -180,16 +305,14 @@ pub struct CorsConfig {
 }
 
 fn default_policies() -> Vec<PolicyConfig> {
-    vec![PolicyConfig::default()]
+    vec![PolicyConfig {
+        allow_origins: vec!["https://studio.apollographql.com".into()].into(),
+        ..Default::default()
+    }]
 }
 
 #[derive(Debug, apollo_errors::Error, miette::Diagnostic, PartialEq, Eq)]
 pub enum CorsConfigError {
-    #[error(
-        "Invalid CORS configuration: use `allow_any_origin: true` to set `Access-Control-Allow-Origin: *`"
-    )]
-    #[diagnostic(code(cors::config::allow_any_origin))]
-    AllowAnyOrigin,
     #[error(
         "Invalid CORS configuration: origins cannot have trailing slashes (a serialized origin has no trailing slash)"
     )]
@@ -206,7 +329,7 @@ pub enum CorsConfigError {
     #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithAllowAnyMethods,
     #[error(
-        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `allow_any_origin: true`"
+        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `allow_origins: *`"
     )]
     #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithAnyOrigin,
@@ -282,32 +405,20 @@ impl CorsConfig {
     // response headers can only use `*` as value when request's credentials mode is not "include".
     pub(crate) fn validate(&self) -> Result<(), CorsConfigError> {
         for policy in &self.policies {
-            if policy.allow_origins.iter().any(|x| x == "*") {
-                return Err(CorsConfigError::AllowAnyOrigin);
-            }
-
-            // Validate that origins don't have trailing slashes (per CORS spec)
-            for origin in policy.allow_origins.iter() {
-                if origin.ends_with('/') && origin != "/" {
-                    // XXX(@goto-bus-stop): A "/" origin doesn't make sense, right?
-                    return Err(CorsConfigError::TrailingSlashInOrigin);
-                }
-            }
-
             if policy.allow_credentials {
-                if self.allow_any_origin {
+                if policy.allow_origins.is_any() {
                     return Err(CorsConfigError::AllowCredentialsWithAnyOrigin);
                 }
 
-                if policy.allow_headers.iter().any(|x| x == "*") {
+                if policy.allow_headers.iter().any(|x| x == WILDCARD) {
                     return Err(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
                 }
 
-                if policy.allow_methods.iter().any(|x| x == "*") {
+                if policy.allow_methods.iter().any(|x| x == WILDCARD) {
                     return Err(CorsConfigError::AllowCredentialsWithAllowAnyMethods);
                 }
 
-                if policy.expose_headers.iter().any(|x| x == "*") {
+                if policy.expose_headers.iter().any(|x| x == WILDCARD) {
                     return Err(CorsConfigError::AllowCredentialsWithExposeAnyHeaders);
                 }
             }
@@ -346,9 +457,11 @@ impl CorsConfig {
                 }
             }
 
-            assert_parseable_values::<http::HeaderValue>(&policy.allow_origins, |value| {
-                CorsConfigError::InvalidAllowOrigin { value }
-            })?;
+            if let Origins::Allowlist(list) = &policy.allow_origins {
+                assert_parseable_values::<http::HeaderValue>(list, |value| {
+                    CorsConfigError::InvalidAllowOrigin { value }
+                })?;
+            }
 
             assert_parseable_values::<http::HeaderName>(&policy.allow_headers, |value| {
                 CorsConfigError::InvalidAllowHeaderName { value }
@@ -388,6 +501,65 @@ mod tests {
     use apollo_errors::ErrorExt;
 
     use super::*;
+
+    #[test]
+    fn deserialize_origin() {
+        #[configuration]
+        struct OriginConfig {
+            allow_origins: Origins,
+        }
+
+        let config: OriginConfig = apollo_configuration::parse_yaml(
+            r#"
+        allow_origins: "*"
+    "#,
+            &Default::default(),
+        )
+        .expect("should parse");
+
+        assert!(matches!(config.allow_origins, Origins::Any));
+
+        let config: OriginConfig = apollo_configuration::parse_yaml(
+            r#"
+        allow_origins:
+          - https://studio.apollographql.com
+    "#,
+            &Default::default(),
+        )
+        .expect("should parse");
+
+        let Origins::Allowlist(list) = config.allow_origins else {
+            panic!("allow_origins should be a list");
+        };
+        assert_eq!(list, vec!["https://studio.apollographql.com".to_string()]);
+
+        let err = apollo_configuration::parse_yaml::<OriginConfig>(
+            r#"
+        allow_origins:
+          - "*"
+    "#,
+            &Default::default(),
+        )
+        .expect_err("should not parse");
+        assert!(
+            err.to_string().contains("wildcard")
+                && err.to_string().contains("must not be wrapped in an array"),
+            "error should provide useful context"
+        );
+
+        let err = apollo_configuration::parse_yaml::<OriginConfig>(
+            r#"
+        allow_origins:
+          - https://studio.apollographql.com/
+    "#,
+            &Default::default(),
+        )
+        .expect_err("should not parse");
+        assert!(
+            err.to_string().contains("trailing slashes"),
+            "error should provide useful context"
+        );
+    }
 
     #[test]
     fn test_bad_allow_headers_cors_configuration() {
@@ -442,11 +614,6 @@ mod tests {
     #[test]
     fn test_bad_match_origins_cors_configuration() {
         let yaml = r#"
-allow_any_origin: false
-allow_credentials: false
-allow_headers: []
-expose_headers: []
-methods: ["GET", "POST", "OPTIONS"]
 policies:
   - origins: ["https://studio.apollographql.com"]
     allow_credentials: false
@@ -521,13 +688,12 @@ policies:
     }
 
     // Test that wildcard origins in Policy are rejected
-    // This ensures users must use allow_any_origin: true for wildcard behavior
     #[test]
-    fn test_wildcard_origin_in_origin_config_rejected() {
+    fn test_wildcard_origin_in_origin_list_rejected() {
         let cors = CorsConfig::builder()
             .policies(vec![
                 PolicyConfig::builder()
-                    .allow_origins(vec!["*".into()])
+                    .allow_origins(vec![WILDCARD.into()])
                     .build(),
             ])
             .build();
@@ -536,17 +702,19 @@ policies:
             result
                 .expect_err("should return error")
                 .to_text()
-                .contains("use `allow_any_origin: true`")
+                .contains("use `allow_origin: *`")
         );
     }
 
-    // Test that allow_any_origin with credentials is rejected
+    // Test that `allow_origins: *` with credentials is rejected
     // This is forbidden by the CORS spec and prevents security issues
     #[test]
     fn test_allow_any_origin_with_credentials_rejected() {
         let cors = CorsConfig::builder()
-            .allow_any_origin(true)
-            .policies([PolicyConfig::builder().allow_credentials(true).build()])
+            .policies([PolicyConfig::builder()
+                .allow_origins(Origins::Any)
+                .allow_credentials(true)
+                .build()])
             .build();
         let result = cors.validate();
         assert!(
@@ -564,7 +732,7 @@ policies:
         let cors = CorsConfig::builder()
             .policies([PolicyConfig::builder()
                 .allow_credentials(true)
-                .allow_headers(vec!["*".into()])
+                .allow_headers(vec![WILDCARD.into()])
                 .build()])
             .build();
         let result = cors.validate();
@@ -583,7 +751,7 @@ policies:
         let cors = CorsConfig::builder()
             .policies([PolicyConfig::builder()
                 .allow_credentials(true)
-                .allow_methods(vec!["*".into()])
+                .allow_methods(vec![WILDCARD.into()])
                 .build()])
             .build();
         let result = cors.validate();
@@ -602,7 +770,7 @@ policies:
         let cors = CorsConfig::builder()
             .policies([PolicyConfig::builder()
                 .allow_credentials(true)
-                .expose_headers(vec!["*".into()])
+                .expose_headers(vec![WILDCARD.into()])
                 .build()])
             .build();
         let result = cors.validate();
@@ -622,26 +790,13 @@ policies:
             .policies([PolicyConfig::builder()
                 .allow_credentials(false)
                 .allow_origins(vec!["https://example.com".into()])
-                .allow_headers(vec!["*".into()])
-                .allow_methods(vec!["*".into()])
-                .expose_headers(vec!["*".into()])
+                .allow_headers(vec![WILDCARD.into()])
+                .allow_methods(vec![WILDCARD.into()])
+                .expose_headers(vec![WILDCARD.into()])
                 .build()])
             .build();
         let result = cors.validate();
         assert!(result.is_ok());
-    }
-
-    // Test that Origin: null is only allowed with allow_any_origin: true
-    // This ensures compliance with the CORS spec which only allows null origin in this case
-    #[test]
-    fn test_origin_null_only_allowed_with_allow_any_origin() {
-        let cors = CorsConfig::builder().allow_any_origin(true).build();
-        let result = cors.validate();
-        assert!(result.is_ok());
-
-        let cors_without_allow_any = CorsConfig::builder().allow_any_origin(false).build();
-        let result = cors_without_allow_any.validate();
-        assert!(result.is_ok()); // This should be valid config, but null origin requests should be rejected
     }
 
     // Test that max_age is properly validated and handled
@@ -868,13 +1023,15 @@ policies:
     // Tests based on CORS specification table for credentials mode and Access-Control-Allow-Origin combinations
     // https://fetch.spec.whatwg.org/#cors-protocol
 
-    // Test: credentials "omit" + Access-Control-Allow-Origin "*" + Access-Control-Allow-Credentials omitted = ✅
+    // Test: credentials "omit" + Access-Control-Allow-Origin WILDCARD + Access-Control-Allow-Credentials omitted = ✅
     #[test]
     fn test_cors_spec_omit_credentials_wildcard_origin_no_credentials_header() {
         let cors = CorsConfig::builder()
-            .allow_any_origin(true)
             .policies(vec![
-                PolicyConfig::builder().allow_credentials(false).build(),
+                PolicyConfig::builder()
+                    .allow_origins(Origins::Any)
+                    .allow_credentials(false)
+                    .build(),
             ])
             .build();
         let result = cors.validate();
@@ -884,9 +1041,11 @@ policies:
     #[test]
     fn test_cors_prohibit_wildcard_origin_with_allow_credentials() {
         let cors = CorsConfig::builder()
-            .allow_any_origin(true)
             .policies(vec![
-                PolicyConfig::builder().allow_credentials(true).build(),
+                PolicyConfig::builder()
+                    .allow_origins(Origins::Any)
+                    .allow_credentials(true)
+                    .build(),
             ])
             .build();
         let result = cors.validate();
@@ -972,7 +1131,7 @@ policies:
                 PolicyConfig::builder()
                     .allow_origins(vec!["https://example.com".into()])
                     .allow_credentials(true)
-                    .allow_headers(vec!["*".into()]) // This should be rejected with policy-level credentials
+                    .allow_headers(vec![WILDCARD.into()]) // This should be rejected with policy-level credentials
                     .build(),
             ])
             .build();
@@ -992,7 +1151,7 @@ policies:
                 PolicyConfig::builder()
                     .allow_origins(vec!["https://example.com".into()])
                     .allow_credentials(false)
-                    .allow_headers(vec!["*".into()]) // This should be allowed with policy-level credentials disabled
+                    .allow_headers(vec![WILDCARD.into()]) // This should be allowed with policy-level credentials disabled
                     .build(),
             ])
             .build();
@@ -1059,9 +1218,9 @@ policies:
                 PolicyConfig::builder()
                     .allow_origins(vec!["https://example.com".into()])
                     .allow_credentials(true)
-                    .allow_headers(vec!["*".into()])
-                    .allow_methods(vec!["*".into()])
-                    .expose_headers(vec!["*".into()])
+                    .allow_headers(vec![WILDCARD.into()])
+                    .allow_methods(vec![WILDCARD.into()])
+                    .expose_headers(vec![WILDCARD.into()])
                     .build(),
             ])
             .build();

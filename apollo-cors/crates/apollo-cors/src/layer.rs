@@ -143,7 +143,6 @@ where
                 // Add CORS headers for preflight
                 Self::add_cors_headers(
                     &mut response,
-                    &config,
                     policy,
                     &request_origin,
                     true,
@@ -161,7 +160,6 @@ where
                 // Add CORS headers for non-preflight
                 Self::add_cors_headers(
                     &mut response,
-                    &config,
                     policy,
                     &request_origin,
                     false,
@@ -182,15 +180,13 @@ impl<S> CorsService<S> {
         let origin_str = origin.as_ref()?.to_str().ok()?;
 
         // Security guard: null origins are only allowed when allow_any_origin is true
-        if origin_str == "null" && !config.allow_any_origin {
-            return None;
-        }
+        // if origin_str == "null" && !config.allow_any_origin {
+        //     return None;
+        // }
 
         for policy in &config.policies {
-            for url in policy.allow_origins.iter() {
-                if &**url == origin_str {
-                    return Some(policy);
-                }
+            if policy.allow_origins.matches(origin_str) {
+                return Some(policy);
             }
 
             for regex in policy.match_origins.iter() {
@@ -206,7 +202,6 @@ impl<S> CorsService<S> {
     /// Add CORS headers to the response
     fn add_cors_headers<ResBody>(
         response: &mut Response<ResBody>,
-        config: &CorsConfig,
         policy: &PolicyConfig,
         request_origin: &Option<http::HeaderValue>,
         is_preflight: bool,
@@ -214,7 +209,7 @@ impl<S> CorsService<S> {
     ) {
         // Set Access-Control-Allow-Origin
         if let Some(origin) = request_origin {
-            if config.allow_any_origin {
+            if policy.allow_origins.is_any() {
                 response.headers_mut().insert(
                     ACCESS_CONTROL_ALLOW_ORIGIN,
                     http::HeaderValue::from_static("*"),
@@ -368,6 +363,7 @@ mod tests {
 
     use super::*;
     use crate::config::CorsConfig;
+    use crate::config::Origins;
     use crate::config::PolicyConfig;
     use crate::config::PrivateNetworkAccessPolicyConfig;
 
@@ -704,7 +700,6 @@ mod tests {
 
         // Test that null origins are rejected even when there's a catch-all regex pattern
         let cors = CorsConfig::builder()
-            .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
                     .allow_origins(vec![])
@@ -737,7 +732,6 @@ mod tests {
 
         // Test that null origins are rejected even with a regex that matches "null"
         let cors = CorsConfig::builder()
-            .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
                     .allow_origins(vec![])
@@ -769,7 +763,11 @@ mod tests {
         });
 
         // Test that null origins are allowed when allow_any_origin is true
-        let cors = CorsConfig::builder().allow_any_origin(true).build();
+        let cors = CorsConfig::builder()
+            .policies(vec![
+                PolicyConfig::builder().allow_origins(Origins::Any).build(),
+            ])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
 
@@ -796,7 +794,6 @@ mod tests {
 
         // Test that regular origins still work normally after adding null guard
         let cors = CorsConfig::builder()
-            .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
                     .allow_origins(vec!["https://example.com".into()])
@@ -858,7 +855,6 @@ mod tests {
 
         // Test that null origins are rejected in preflight requests too
         let cors = CorsConfig::builder()
-            .allow_any_origin(false)
             .policies(vec![
                 PolicyConfig::builder()
                     .allow_origins(vec![])
@@ -895,7 +891,11 @@ mod tests {
         });
 
         // Test that null origins are allowed in preflight requests when allow_any_origin is true
-        let cors = CorsConfig::builder().allow_any_origin(true).build();
+        let cors = CorsConfig::builder()
+            .policies(vec![
+                PolicyConfig::builder().allow_origins(Origins::Any).build(),
+            ])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
 
@@ -923,7 +923,11 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder().allow_any_origin(true).build();
+        let cors = CorsConfig::builder()
+            .policies(vec![
+                PolicyConfig::builder().allow_origins(Origins::Any).build(),
+            ])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
 
@@ -949,7 +953,11 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder().allow_any_origin(true).build();
+        let cors = CorsConfig::builder()
+            .policies(vec![
+                PolicyConfig::builder().allow_origins(Origins::Any).build(),
+            ])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
 
@@ -972,7 +980,11 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder().allow_any_origin(true).build();
+        let cors = CorsConfig::builder()
+            .policies(vec![
+                PolicyConfig::builder().allow_origins(Origins::Any).build(),
+            ])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
 
@@ -998,7 +1010,11 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder().allow_any_origin(true).build();
+        let cors = CorsConfig::builder()
+            .policies(vec![
+                PolicyConfig::builder().allow_origins(Origins::Any).build(),
+            ])
+            .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
 
@@ -1315,7 +1331,6 @@ mod tests {
                     .allow_origins(vec!["https://studio.apollographql.com".into()])
                     .build(),
             ])
-            .allow_any_origin(true)
             .build();
         let layer = CorsLayer::new(cors).unwrap();
         let service = layer.layer(mock_service);
