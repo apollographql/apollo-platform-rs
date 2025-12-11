@@ -135,6 +135,65 @@
 //! ```
 //!
 //! In the future, apollo-configuration may provide a shorthand to simplify this common case.
+//!
+//! # Enum configuration
+//!
+//! Enums can also use the `#[configuration]` attribute directly. This is useful for configuration
+//! options where the user selects between different modes or backends.
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//!
+//! #[configuration]
+//! enum Endpoint {
+//!     Http { url: String, timeout: u64 },
+//!     Grpc { host: String, port: u16 },
+//! }
+//! ```
+//!
+//! ## Default variant
+//!
+//! Mark a variant with `#[config(default)]` to make the enum implement [`Default`]:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//!
+//! #[configuration]
+//! enum LogLevel {
+//!     Debug,
+//!     #[config(default)]
+//!     Info,
+//!     Warn,
+//!     Error,
+//! }
+//!
+//! assert!(matches!(LogLevel::default(), LogLevel::Info));
+//! ```
+//!
+//! ## Struct variant fields
+//!
+//! Struct variant fields support the same `#[config(...)]` attributes as struct fields:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//!
+//! #[configuration]
+//! enum Endpoint {
+//!     #[config(default)]
+//!     Http {
+//!         #[config(default = "http://localhost".to_string())]
+//!         url: String,
+//!         #[config(default = 30)]
+//!         timeout: u64,
+//!     },
+//!     Grpc {
+//!         #[config(required)]
+//!         host: String,
+//!         #[config(default = 9090)]
+//!         port: u16,
+//!     },
+//! }
+//! ```
 use std::sync::Arc;
 
 use jsonschema::paths::LazyLocation;
