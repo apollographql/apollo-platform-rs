@@ -1,6 +1,11 @@
 name: 'CI'
 description: 'Run cargo test, fmt, clippy, and doc checks'
 
+inputs:
+  codecov-token:
+    description: 'Codecov token for uploading coverage'
+    required: false
+
 runs:
   using: 'composite'
   steps:
@@ -20,6 +25,23 @@ runs:
     - name: Run tests
       shell: bash
       run: just test-all
+
+    - name: Install cargo-llvm-cov
+      if: inputs.codecov-token != '' && runner.os == 'Linux'
+      uses: taiki-e/install-action@cargo-llvm-cov
+
+    - name: Generate coverage
+      if: inputs.codecov-token != '' && runner.os == 'Linux'
+      shell: bash
+      run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
+
+    - name: Upload coverage to Codecov
+      if: inputs.codecov-token != '' && runner.os == 'Linux'
+      uses: codecov/codecov-action@v5
+      with:
+        token: ${{ inputs.codecov-token }}
+        files: lcov.info
+        fail_ci_if_error: true
 
     - name: Build docs
       shell: bash
