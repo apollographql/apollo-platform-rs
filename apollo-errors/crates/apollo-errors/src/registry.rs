@@ -130,7 +130,7 @@ pub(crate) fn http_status(error: &(dyn StdError + 'static)) -> Option<u16> {
 /// # Example
 ///
 /// ```ignore
-/// use apollo_errors_core::error_metadata;
+/// use apollo_errors::error_metadata;
 ///
 /// for entry in error_metadata() {
 ///     println!("Type: {}", entry.type_name);

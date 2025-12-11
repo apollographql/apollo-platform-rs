@@ -23,16 +23,16 @@ pub(crate) fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -
     let method_ident = syn::Ident::new(method_name, name.span());
     quote! {
         if let Some(concrete) = error.downcast_ref::<#name>() {
-            return Some(::apollo_errors_core::Error::#method_ident(concrete));
+            return Some(::apollo_errors::Error::#method_ident(concrete));
         }
         if let Some(boxed) = error.downcast_ref::<Box<#name>>() {
-            return Some(::apollo_errors_core::Error::#method_ident(boxed.as_ref()));
+            return Some(::apollo_errors::Error::#method_ident(boxed.as_ref()));
         }
         if let Some(arc) = error.downcast_ref::<std::sync::Arc<#name>>() {
-            return Some(::apollo_errors_core::Error::#method_ident(arc.as_ref()));
+            return Some(::apollo_errors::Error::#method_ident(arc.as_ref()));
         }
         if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<#name>>>() {
-            return Some(::apollo_errors_core::Error::#method_ident(box_arc.as_ref().as_ref()));
+            return Some(::apollo_errors::Error::#method_ident(box_arc.as_ref().as_ref()));
         }
         None
     }
@@ -47,7 +47,7 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let is_extension = field.is_extension;
 
     quote! {
-        ::apollo_errors_core::FieldMetadata {
+        ::apollo_errors::private::FieldMetadata {
             rust_name: #rust_name,
             output_name: #output_name,
             ty: #ty_str,

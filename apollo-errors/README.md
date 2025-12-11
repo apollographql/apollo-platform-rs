@@ -146,13 +146,14 @@ let service = ServiceBuilder::new()
 Query registered errors at runtime:
 
 ```rust
-use apollo_errors_core::get_all_errors;
+use apollo_errors::error_catalog;
 
 // Get all registered error entries
-let entries = get_all_errors();
-for entry in entries {
+for entry in error_catalog() {
     println!("Type: {}", entry.type_name);
-    println!("Metadata: {:?}", entry.metadata);
+    for variant in entry.variants {
+        println!("  Variant: {} - {}", variant.name, variant.message);
+    }
 }
 ```
 
@@ -236,8 +237,7 @@ See the [examples](examples/) directory for complete examples:
 
 ## Crate Structure
 
-- **`apollo-errors`** - Main facade crate with derive macro re-export and `ErrorExt` trait
-- **`apollo-errors-core`** - Core types: `Error` trait, registry, and format types
+- **`apollo-errors`** - Main crate with `Error` trait, registry, format types, and `ErrorExt` trait
 - **`apollo-errors-derive`** - Procedural macro for code generation
 
 ## Comparison with Other Crates

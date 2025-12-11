@@ -9,7 +9,7 @@ use super::helpers::generate_field_value;
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let name = &ir.name;
@@ -33,7 +33,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
 
     quote! {
         #[automatically_derived]
-        impl #impl_generics ::apollo_errors_core::Error for #name #ty_generics #where_clause {
+        impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
             fn to_json(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_json_body
             }
@@ -62,12 +62,12 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
 }
 
 fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> TokenStream {
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     if extension_fields.is_empty() {
         quote! {
-            let code = ::apollo_errors_core::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             ::std::result::Result::Ok(#serde_json_crate::json!({
                 "error": code,
                 "message": #message
@@ -75,7 +75,7 @@ fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> Tok
         }
     } else {
         quote! {
-            let code = ::apollo_errors_core::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             let mut obj = #serde_json_crate::json!({
                 "error": code,
                 "message": #message
@@ -92,7 +92,7 @@ fn generate_to_json_body(message: &str, extension_fields: &[TokenStream]) -> Tok
 }
 
 fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream {
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let extension_fields: Vec<_> = ir
@@ -104,7 +104,7 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream
 
     if extension_fields.is_empty() {
         quote! {
-            let code = ::apollo_errors_core::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             ::std::result::Result::Ok(#serde_json_crate::json!({
                 "message": #message,
                 "extensions": {
@@ -114,7 +114,7 @@ fn generate_to_graphql_body(ir: &StructDefinition, message: &str) -> TokenStream
         }
     } else {
         quote! {
-            let code = ::apollo_errors_core::diagnostic_code(self);
+            let code = ::apollo_errors::private::diagnostic_code(self);
             let mut extensions = #serde_json_crate::json!({
                 "code": code
             });
@@ -158,7 +158,7 @@ fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
 
 fn generate_to_text_body(message: &str) -> TokenStream {
     quote! {
-        let code = ::apollo_errors_core::diagnostic_code(self);
+        let code = ::apollo_errors::private::diagnostic_code(self);
         format!("[{}] {}", code, #message)
     }
 }
@@ -175,7 +175,7 @@ fn generate_to_html_body(ir: &StructDefinition, message: &str) -> TokenStream {
             quote! {
                 format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                     #output_name,
-                    ::apollo_errors_core::private::HtmlEscaped(&self.#rust_name)
+                    ::apollo_errors::private::HtmlEscaped(&self.#rust_name)
                 )
             }
         })
@@ -194,15 +194,15 @@ fn generate_to_html_body(ir: &StructDefinition, message: &str) -> TokenStream {
     };
 
     quote! {
-        let code = ::apollo_errors_core::diagnostic_code(self);
-        let help_html = ::apollo_errors_core::diagnostic_help(self)
-            .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors_core::private::HtmlEscaped(h)))
+        let code = ::apollo_errors::private::diagnostic_code(self);
+        let help_html = ::apollo_errors::private::diagnostic_help(self)
+            .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors::private::HtmlEscaped(h)))
             .unwrap_or_default();
         let extensions_html = #extensions_html;
         format!(
             "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-            ::apollo_errors_core::private::HtmlEscaped(code),
-            ::apollo_errors_core::private::HtmlEscaped(#message),
+            ::apollo_errors::private::HtmlEscaped(code),
+            ::apollo_errors::private::HtmlEscaped(#message),
             help_html,
             extensions_html
         )

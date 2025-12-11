@@ -11,7 +11,7 @@ use crate::ir::StructDefinition;
 /// Generate the registry entry for a struct error
 pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     // References to external crates
-    let private = quote!(::apollo_errors_core::private);
+    let private = quote!(::apollo_errors::private);
     let linkme_crate = quote!(#private::linkme);
     let serde_json_crate = quote!(#private::serde_json);
 
@@ -71,14 +71,14 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
 
     quote! {
         // Field metadata static
-        static #fields_static_name: &[::apollo_errors_core::FieldMetadata] = &[
+        static #fields_static_name: &[::apollo_errors::private::FieldMetadata] = &[
             #(#field_metadata),*
         ];
 
         // Variants array (struct has a single implicit variant)
-        static #variants_static_name: &[::apollo_errors_core::VariantMetadata] = &[
-            ::apollo_errors_core::VariantMetadata::Regular(
-                ::apollo_errors_core::RegularVariantMetadata {
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] = &[
+            ::apollo_errors::private::VariantMetadata::Regular(
+                ::apollo_errors::private::RegularVariantMetadata {
                     name: #name_str,
                     message: #message,
                     code: #code,
@@ -92,8 +92,8 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         ];
 
         // Error metadata
-        static #metadata_static_name: ::apollo_errors_core::ErrorMetadata =
-            ::apollo_errors_core::ErrorMetadata {
+        static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =
+            ::apollo_errors::private::ErrorMetadata {
                 type_name: #name_str,
                 variants: #variants_static_name,
             };
@@ -123,11 +123,11 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #http_status_body
         }
 
-        #[#linkme_crate::distributed_slice(::apollo_errors_core::private::ERROR_REGISTRY)]
+        #[#linkme_crate::distributed_slice(::apollo_errors::private::ERROR_REGISTRY)]
         #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
-        static #static_name: ::apollo_errors_core::ErrorRegistryEntry =
-            ::apollo_errors_core::ErrorRegistryEntry {
+        static #static_name: ::apollo_errors::private::ErrorRegistryEntry =
+            ::apollo_errors::private::ErrorRegistryEntry {
                 type_id: std::any::TypeId::of::<#name>(),
                 type_name: #name_str,
                 metadata: &#metadata_static_name,

@@ -33,16 +33,16 @@ impl ::std::error::Error for ErrorWithHttpStatus {
     }
 }
 #[automatically_derived]
-impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
+impl ::apollo_errors::Error for ErrorWithHttpStatus {
     fn to_json(
         &self,
     ) -> ::std::result::Result<
-        ::apollo_errors_core::private::serde_json::Value,
-        ::apollo_errors_core::private::serde_json::Error,
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
     > {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -61,7 +61,7 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 )
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -80,7 +80,7 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 )
             }
             Self::InternalError => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -122,13 +122,13 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
-                let help_html = ::apollo_errors_core::diagnostic_help(self)
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                let help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
                             format_args!(
                                 "<p class=\"error-help\">{0}</p>",
-                                ::apollo_errors_core::private::HtmlEscaped(h),
+                                ::apollo_errors::private::HtmlEscaped(h),
                             ),
                         )
                     }))
@@ -138,21 +138,21 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            ::apollo_errors_core::private::HtmlEscaped(code),
-                            ::apollo_errors_core::private::HtmlEscaped("Resource not found",),
+                            ::apollo_errors::private::HtmlEscaped(code),
+                            ::apollo_errors::private::HtmlEscaped("Resource not found"),
                             help_html, extensions_html,
                         ),
                     )
                 })
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
-                let help_html = ::apollo_errors_core::diagnostic_help(self)
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                let help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
                             format_args!(
                                 "<p class=\"error-help\">{0}</p>",
-                                ::apollo_errors_core::private::HtmlEscaped(h),
+                                ::apollo_errors::private::HtmlEscaped(h),
                             ),
                         )
                     }))
@@ -162,21 +162,21 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            ::apollo_errors_core::private::HtmlEscaped(code),
-                            ::apollo_errors_core::private::HtmlEscaped("Unauthorized access",),
+                            ::apollo_errors::private::HtmlEscaped(code),
+                            ::apollo_errors::private::HtmlEscaped("Unauthorized access"),
                             help_html, extensions_html,
                         ),
                     )
                 })
             }
             Self::InternalError => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
-                let help_html = ::apollo_errors_core::diagnostic_help(self)
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                let help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| ::alloc::__export::must_use({
                         ::alloc::fmt::format(
                             format_args!(
                                 "<p class=\"error-help\">{0}</p>",
-                                ::apollo_errors_core::private::HtmlEscaped(h),
+                                ::apollo_errors::private::HtmlEscaped(h),
                             ),
                         )
                     }))
@@ -186,8 +186,8 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                     ::alloc::fmt::format(
                         format_args!(
                             "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            ::apollo_errors_core::private::HtmlEscaped(code),
-                            ::apollo_errors_core::private::HtmlEscaped("Internal server error",),
+                            ::apollo_errors::private::HtmlEscaped(code),
+                            ::apollo_errors::private::HtmlEscaped("Internal server error",),
                             help_html, extensions_html,
                         ),
                     )
@@ -198,12 +198,12 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
     fn to_graphql(
         &self,
     ) -> ::std::result::Result<
-        ::apollo_errors_core::private::serde_json::Value,
-        ::apollo_errors_core::private::serde_json::Error,
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
     > {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -230,7 +230,7 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 )
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -257,7 +257,7 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 )
             }
             Self::InternalError => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
                     ::serde_json::Value::Object({
                         let mut object = ::serde_json::Map::new();
@@ -288,7 +288,7 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!("[{0}] {1}", code, "Resource not found"),
@@ -296,7 +296,7 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 })
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!("[{0}] {1}", code, "Unauthorized access"),
@@ -304,7 +304,7 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
                 })
             }
             Self::InternalError => {
-                let code = ::apollo_errors_core::diagnostic_code(self);
+                let code = ::apollo_errors::private::diagnostic_code(self);
                 ::alloc::__export::must_use({
                     ::alloc::fmt::format(
                         format_args!("[{0}] {1}", code, "Internal server error"),
@@ -321,11 +321,11 @@ impl ::apollo_errors_core::Error for ErrorWithHttpStatus {
         }
     }
 }
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND: &[::apollo_errors_core::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED: &[::apollo_errors_core::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors_core::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::VariantMetadata] = &[
-    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "NotFound",
         message: "Resource not found",
         code: "resource::not_found",
@@ -335,7 +335,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND,
     }),
-    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "Unauthorized",
         message: "Unauthorized access",
         code: "auth::unauthorized",
@@ -345,7 +345,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
         severity: None,
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED,
     }),
-    ::apollo_errors_core::VariantMetadata::Regular(::apollo_errors_core::RegularVariantMetadata {
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
         name: "InternalError",
         message: "Internal server error",
         code: "server::internal",
@@ -356,7 +356,7 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors_core::Varia
         fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR,
     }),
 ];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors_core::ErrorMetadata = ::apollo_errors_core::ErrorMetadata {
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithHttpStatus",
     variants: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS,
 };
@@ -364,23 +364,23 @@ fn _apollo_error_errorwithhttpstatus_render_json(
     error: &(dyn std::error::Error + 'static),
 ) -> Option<
     ::std::result::Result<
-        ::apollo_errors_core::private::serde_json::Value,
-        ::apollo_errors_core::private::serde_json::Error,
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<ErrorWithHttpStatus>() {
-        return Some(::apollo_errors_core::Error::to_json(concrete));
+        return Some(::apollo_errors::Error::to_json(concrete));
     }
     if let Some(boxed) = error.downcast_ref::<Box<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_json(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_json(boxed.as_ref()));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_json(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_json(arc.as_ref()));
     }
     if let Some(box_arc) = error
         .downcast_ref::<Box<std::sync::Arc<ErrorWithHttpStatus>>>()
     {
-        return Some(::apollo_errors_core::Error::to_json(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref()));
     }
     None
 }
@@ -388,18 +388,18 @@ fn _apollo_error_errorwithhttpstatus_render_debug(
     error: &(dyn std::error::Error + 'static),
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithHttpStatus>() {
-        return Some(::apollo_errors_core::Error::to_debug(concrete));
+        return Some(::apollo_errors::Error::to_debug(concrete));
     }
     if let Some(boxed) = error.downcast_ref::<Box<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_debug(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_debug(boxed.as_ref()));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_debug(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_debug(arc.as_ref()));
     }
     if let Some(box_arc) = error
         .downcast_ref::<Box<std::sync::Arc<ErrorWithHttpStatus>>>()
     {
-        return Some(::apollo_errors_core::Error::to_debug(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref()));
     }
     None
 }
@@ -407,18 +407,18 @@ fn _apollo_error_errorwithhttpstatus_render_html(
     error: &(dyn std::error::Error + 'static),
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithHttpStatus>() {
-        return Some(::apollo_errors_core::Error::to_html(concrete));
+        return Some(::apollo_errors::Error::to_html(concrete));
     }
     if let Some(boxed) = error.downcast_ref::<Box<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_html(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_html(boxed.as_ref()));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_html(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_html(arc.as_ref()));
     }
     if let Some(box_arc) = error
         .downcast_ref::<Box<std::sync::Arc<ErrorWithHttpStatus>>>()
     {
-        return Some(::apollo_errors_core::Error::to_html(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref()));
     }
     None
 }
@@ -426,23 +426,23 @@ fn _apollo_error_errorwithhttpstatus_render_graphql(
     error: &(dyn std::error::Error + 'static),
 ) -> Option<
     ::std::result::Result<
-        ::apollo_errors_core::private::serde_json::Value,
-        ::apollo_errors_core::private::serde_json::Error,
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<ErrorWithHttpStatus>() {
-        return Some(::apollo_errors_core::Error::to_graphql(concrete));
+        return Some(::apollo_errors::Error::to_graphql(concrete));
     }
     if let Some(boxed) = error.downcast_ref::<Box<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_graphql(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref()));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_graphql(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(arc.as_ref()));
     }
     if let Some(box_arc) = error
         .downcast_ref::<Box<std::sync::Arc<ErrorWithHttpStatus>>>()
     {
-        return Some(::apollo_errors_core::Error::to_graphql(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref()));
     }
     None
 }
@@ -450,18 +450,18 @@ fn _apollo_error_errorwithhttpstatus_render_text(
     error: &(dyn std::error::Error + 'static),
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithHttpStatus>() {
-        return Some(::apollo_errors_core::Error::to_text(concrete));
+        return Some(::apollo_errors::Error::to_text(concrete));
     }
     if let Some(boxed) = error.downcast_ref::<Box<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_text(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_text(boxed.as_ref()));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::to_text(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_text(arc.as_ref()));
     }
     if let Some(box_arc) = error
         .downcast_ref::<Box<std::sync::Arc<ErrorWithHttpStatus>>>()
     {
-        return Some(::apollo_errors_core::Error::to_text(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref()));
     }
     None
 }
@@ -469,39 +469,39 @@ fn _apollo_error_errorwithhttpstatus_http_status(
     error: &(dyn std::error::Error + 'static),
 ) -> Option<u16> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithHttpStatus>() {
-        return Some(::apollo_errors_core::Error::http_status(concrete));
+        return Some(::apollo_errors::Error::http_status(concrete));
     }
     if let Some(boxed) = error.downcast_ref::<Box<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::http_status(boxed.as_ref()));
+        return Some(::apollo_errors::Error::http_status(boxed.as_ref()));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithHttpStatus>>() {
-        return Some(::apollo_errors_core::Error::http_status(arc.as_ref()));
+        return Some(::apollo_errors::Error::http_status(arc.as_ref()));
     }
     if let Some(box_arc) = error
         .downcast_ref::<Box<std::sync::Arc<ErrorWithHttpStatus>>>()
     {
-        return Some(::apollo_errors_core::Error::http_status(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::http_status(box_arc.as_ref().as_ref()));
     }
     None
 }
 #[used]
 #[unsafe(link_section = "__DATA,__linkmetnI9H1aT,regular,no_dead_strip")]
 #[doc(hidden)]
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY: ::apollo_errors_core::ErrorRegistryEntry = {
+static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = {
     #[allow(clippy::no_effect_underscore_binding)]
-    unsafe fn __typecheck(_: ::apollo_errors_core::private::linkme::__private35::Void) {
+    unsafe fn __typecheck(_: ::apollo_errors::private::linkme::__private35::Void) {
         #[allow(clippy::ref_option_ref)]
-        let __new = || -> fn() -> &'static ::apollo_errors_core::ErrorRegistryEntry {
+        let __new = || -> fn() -> &'static ::apollo_errors::private::ErrorRegistryEntry {
             || &_APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY
         };
         unsafe {
-            ::apollo_errors_core::private::linkme::DistributedSlice::private_typecheck(
-                ::apollo_errors_core::private::ERROR_REGISTRY,
+            ::apollo_errors::private::linkme::DistributedSlice::private_typecheck(
+                ::apollo_errors::private::ERROR_REGISTRY,
                 __new(),
             );
         }
     }
-    ::apollo_errors_core::ErrorRegistryEntry {
+    ::apollo_errors::private::ErrorRegistryEntry {
         type_id: std::any::TypeId::of::<ErrorWithHttpStatus>(),
         type_name: "ErrorWithHttpStatus",
         metadata: &_APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA,

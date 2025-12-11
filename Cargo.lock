@@ -356,15 +356,16 @@ dependencies = [
 name = "apollo-errors"
 version = "0.0.1"
 dependencies = [
- "apollo-errors-core",
  "apollo-errors-derive",
  "bytes",
  "http",
  "http-body",
  "http-body-util",
  "insta",
+ "linkme",
  "miette",
  "pin-project-lite",
+ "serde",
  "serde_json",
  "simple-mermaid",
  "tokio",
@@ -373,22 +374,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "apollo-errors-core"
-version = "0.0.1"
-dependencies = [
- "linkme",
- "miette",
- "serde",
- "serde_json",
- "simple-mermaid",
-]
-
-[[package]]
 name = "apollo-errors-derive"
 version = "0.0.1"
 dependencies = [
  "apollo-errors",
- "apollo-errors-core",
  "heck",
  "macrotest",
  "proc-macro2",
