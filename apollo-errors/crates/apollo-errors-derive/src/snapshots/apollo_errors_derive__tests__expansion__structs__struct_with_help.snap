@@ -1,0 +1,264 @@
+---
+source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+expression: pretty_print(output)
+---
+#[automatically_derived]
+impl ::std::fmt::Display for MissingFieldError {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        let field_name = &self.field_name;
+        write!(f, "Missing required field")
+    }
+}
+#[automatically_derived]
+impl ::std::error::Error for MissingFieldError {
+    fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
+        ::std::option::Option::None
+    }
+}
+#[automatically_derived]
+impl ::apollo_errors::Error for MissingFieldError {
+    fn to_json(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        let code = ::apollo_errors::private::diagnostic_code(self);
+        let mut obj = ::apollo_errors::private::serde_json::json!(
+            { "error" : code, "message" : "Missing required field" }
+        );
+        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = obj {
+            let (key, value) = (
+                "fieldName",
+                ::apollo_errors::private::serde_json::to_value(&self.field_name)
+                    .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
+            );
+            map.insert(key.to_string(), value);
+        }
+        ::std::result::Result::Ok(obj)
+    }
+    fn to_debug(&self) -> ::std::string::String {
+        format!(
+            "{} {{ {} }}", "MissingFieldError", [format!("{}: {:?}", "field_name", self
+            .field_name)].join(", ")
+        )
+    }
+    fn to_html(&self) -> ::std::string::String {
+        let code = ::apollo_errors::private::diagnostic_code(self);
+        let help_html = ::apollo_errors::private::diagnostic_help(self)
+            .map(|h| {
+                format!(
+                    "<p class=\"error-help\">{}</p>",
+                    ::apollo_errors::private::HtmlEscaped(h)
+                )
+            })
+            .unwrap_or_default();
+        let extensions_html = {
+            let mut fields = Vec::new();
+            fields
+                .push(
+                    format!(
+                        "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
+                        "fieldName", ::apollo_errors::private::HtmlEscaped(& self
+                        .field_name)
+                    ),
+                );
+            format!("\n<div class=\"error-extensions\">\n{}\n</div>", fields.join("\n"))
+        };
+        format!(
+            "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+            ::apollo_errors::private::HtmlEscaped(code),
+            ::apollo_errors::private::HtmlEscaped("Missing required field"), help_html,
+            extensions_html
+        )
+    }
+    fn to_graphql(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        let code = ::apollo_errors::private::diagnostic_code(self);
+        let mut extensions = ::apollo_errors::private::serde_json::json!(
+            { "code" : code }
+        );
+        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = extensions {
+            let (key, value) = (
+                "fieldName",
+                ::apollo_errors::private::serde_json::to_value(&self.field_name)
+                    .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
+            );
+            map.insert(key.to_string(), value);
+        }
+        ::std::result::Result::Ok(
+            ::apollo_errors::private::serde_json::json!(
+                { "message" : "Missing required field", "extensions" : extensions }
+            ),
+        )
+    }
+    fn to_text(&self) -> ::std::string::String {
+        let code = ::apollo_errors::private::diagnostic_code(self);
+        format!("[{}] {}", code, "Missing required field")
+    }
+    fn http_status(&self) -> u16 {
+        500u16
+    }
+}
+static _APOLLO_ERROR_MISSINGFIELDERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] = &[
+    ::apollo_errors::private::FieldMetadata {
+        rust_name: "field_name",
+        output_name: "fieldName",
+        ty: "String",
+        is_extension: true,
+    },
+];
+static _APOLLO_ERROR_MISSINGFIELDERROR_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "MissingFieldError",
+        message: "Missing required field",
+        code: "validation::missing_field",
+        http_status: 500u16,
+        help: Some("Ensure all required fields are provided"),
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_MISSINGFIELDERROR_FIELDS,
+    }),
+];
+static _APOLLO_ERROR_MISSINGFIELDERROR_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
+    type_name: "MissingFieldError",
+    variants: _APOLLO_ERROR_MISSINGFIELDERROR_VARIANTS,
+};
+fn _apollo_error_missingfielderror_render_json(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<MissingFieldError>() {
+        return Some(::apollo_errors::Error::to_json(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_json(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_json(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MissingFieldError>>>()
+    {
+        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_missingfielderror_render_debug(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<MissingFieldError>() {
+        return Some(::apollo_errors::Error::to_debug(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_debug(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_debug(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MissingFieldError>>>()
+    {
+        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_missingfielderror_render_html(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<MissingFieldError>() {
+        return Some(::apollo_errors::Error::to_html(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_html(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_html(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MissingFieldError>>>()
+    {
+        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_missingfielderror_render_graphql(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<MissingFieldError>() {
+        return Some(::apollo_errors::Error::to_graphql(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_graphql(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MissingFieldError>>>()
+    {
+        return Some(::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_missingfielderror_render_text(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<MissingFieldError>() {
+        return Some(::apollo_errors::Error::to_text(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_text(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::to_text(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MissingFieldError>>>()
+    {
+        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_missingfielderror_http_status(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<u16> {
+    if let Some(concrete) = error.downcast_ref::<MissingFieldError>() {
+        return Some(::apollo_errors::Error::http_status(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::http_status(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MissingFieldError>>() {
+        return Some(::apollo_errors::Error::http_status(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MissingFieldError>>>()
+    {
+        return Some(::apollo_errors::Error::http_status(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+#[::apollo_errors::private::linkme::distributed_slice(
+    ::apollo_errors::private::ERROR_REGISTRY
+)]
+#[linkme(crate = ::apollo_errors::private::linkme)]
+#[doc(hidden)]
+static _APOLLO_ERROR_MISSINGFIELDERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
+    type_id: std::any::TypeId::of::<MissingFieldError>(),
+    type_name: "MissingFieldError",
+    metadata: &_APOLLO_ERROR_MISSINGFIELDERROR_METADATA,
+    render_json: _apollo_error_missingfielderror_render_json,
+    render_debug: _apollo_error_missingfielderror_render_debug,
+    render_html: _apollo_error_missingfielderror_render_html,
+    render_graphql: _apollo_error_missingfielderror_render_graphql,
+    render_text: _apollo_error_missingfielderror_render_text,
+    http_status: _apollo_error_missingfielderror_http_status,
+};

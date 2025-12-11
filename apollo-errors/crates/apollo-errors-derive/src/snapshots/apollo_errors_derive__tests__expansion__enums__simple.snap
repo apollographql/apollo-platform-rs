@@ -1,14 +1,12 @@
-use apollo_errors::Error;
-enum SimpleError {
-    #[error("Something went wrong")]
-    #[diagnostic(code(errors::simple))]
-    Simple,
-}
+---
+source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+expression: pretty_print(output)
+---
 #[automatically_derived]
 impl ::std::fmt::Display for SimpleError {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {
-            Self::Simple => f.write_fmt(format_args!("Something went wrong")),
+            Self::Simple => write!(f, "Something went wrong"),
         }
     }
 }
@@ -32,31 +30,16 @@ impl ::apollo_errors::Error for SimpleError {
             Self::Simple => {
                 let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
-                    ::serde_json::Value::Object({
-                        let mut object = ::serde_json::Map::new();
-                        let _ = object
-                            .insert(
-                                ("error").into(),
-                                ::serde_json::to_value(&code).unwrap(),
-                            );
-                        let _ = object
-                            .insert(
-                                ("message").into(),
-                                ::serde_json::to_value(&"Something went wrong").unwrap(),
-                            );
-                        object
-                    }),
+                    ::apollo_errors::private::serde_json::json!(
+                        { "error" : code, "message" : "Something went wrong" }
+                    ),
                 )
             }
         }
     }
     fn to_debug(&self) -> ::std::string::String {
         match self {
-            Self::Simple => {
-                ::alloc::__export::must_use({
-                    ::alloc::fmt::format(format_args!("{0}", "Simple"))
-                })
-            }
+            Self::Simple => format!("{}", stringify!(Simple)),
         }
     }
     fn to_html(&self) -> ::std::string::String {
@@ -64,26 +47,20 @@ impl ::apollo_errors::Error for SimpleError {
             Self::Simple => {
                 let code = ::apollo_errors::private::diagnostic_code(self);
                 let help_html = ::apollo_errors::private::diagnostic_help(self)
-                    .map(|h| ::alloc::__export::must_use({
-                        ::alloc::fmt::format(
-                            format_args!(
-                                "<p class=\"error-help\">{0}</p>",
-                                ::apollo_errors::private::HtmlEscaped(h),
-                            ),
+                    .map(|h| {
+                        format!(
+                            "<p class=\"error-help\">{}</p>",
+                            ::apollo_errors::private::HtmlEscaped(h)
                         )
-                    }))
+                    })
                     .unwrap_or_default();
                 let extensions_html = ::std::string::String::new();
-                ::alloc::__export::must_use({
-                    ::alloc::fmt::format(
-                        format_args!(
-                            "<div class=\"error\">\n<h3 class=\"error-code\">{0}</h3>\n<p class=\"error-message\">{1}</p>\n{2}{3}\n</div>",
-                            ::apollo_errors::private::HtmlEscaped(code),
-                            ::apollo_errors::private::HtmlEscaped("Something went wrong",),
-                            help_html, extensions_html,
-                        ),
-                    )
-                })
+                format!(
+                    "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                    ::apollo_errors::private::HtmlEscaped(code),
+                    ::apollo_errors::private::HtmlEscaped("Something went wrong"),
+                    help_html, extensions_html
+                )
             }
         }
     }
@@ -97,28 +74,10 @@ impl ::apollo_errors::Error for SimpleError {
             Self::Simple => {
                 let code = ::apollo_errors::private::diagnostic_code(self);
                 ::std::result::Result::Ok(
-                    ::serde_json::Value::Object({
-                        let mut object = ::serde_json::Map::new();
-                        let _ = object
-                            .insert(
-                                ("message").into(),
-                                ::serde_json::to_value(&"Something went wrong").unwrap(),
-                            );
-                        let _ = object
-                            .insert(
-                                ("extensions").into(),
-                                ::serde_json::Value::Object({
-                                    let mut object = ::serde_json::Map::new();
-                                    let _ = object
-                                        .insert(
-                                            ("code").into(),
-                                            ::serde_json::to_value(&code).unwrap(),
-                                        );
-                                    object
-                                }),
-                            );
-                        object
-                    }),
+                    ::apollo_errors::private::serde_json::json!(
+                        { "message" : "Something went wrong", "extensions" : { "code" :
+                        code } }
+                    ),
                 )
             }
         }
@@ -127,11 +86,7 @@ impl ::apollo_errors::Error for SimpleError {
         match self {
             Self::Simple => {
                 let code = ::apollo_errors::private::diagnostic_code(self);
-                ::alloc::__export::must_use({
-                    ::alloc::fmt::format(
-                        format_args!("[{0}] {1}", code, "Something went wrong"),
-                    )
-                })
+                format!("[{}] {}", code, "Something went wrong")
             }
         }
     }
@@ -270,33 +225,19 @@ fn _apollo_error_simpleerror_http_status(
     }
     None
 }
-#[used]
-#[unsafe(link_section = "__DATA,__linkmetnI9H1aT,regular,no_dead_strip")]
+#[::apollo_errors::private::linkme::distributed_slice(
+    ::apollo_errors::private::ERROR_REGISTRY
+)]
+#[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
-static _APOLLO_ERROR_SIMPLEERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = {
-    #[allow(clippy::no_effect_underscore_binding)]
-    unsafe fn __typecheck(_: ::apollo_errors::private::linkme::__private35::Void) {
-        #[allow(clippy::ref_option_ref)]
-        let __new = || -> fn() -> &'static ::apollo_errors::private::ErrorRegistryEntry {
-            || &_APOLLO_ERROR_SIMPLEERROR_REGISTRY_ENTRY
-        };
-        unsafe {
-            ::apollo_errors::private::linkme::DistributedSlice::private_typecheck(
-                ::apollo_errors::private::ERROR_REGISTRY,
-                __new(),
-            );
-        }
-    }
-    ::apollo_errors::private::ErrorRegistryEntry {
-        type_id: std::any::TypeId::of::<SimpleError>(),
-        type_name: "SimpleError",
-        metadata: &_APOLLO_ERROR_SIMPLEERROR_METADATA,
-        render_json: _apollo_error_simpleerror_render_json,
-        render_debug: _apollo_error_simpleerror_render_debug,
-        render_html: _apollo_error_simpleerror_render_html,
-        render_graphql: _apollo_error_simpleerror_render_graphql,
-        render_text: _apollo_error_simpleerror_render_text,
-        http_status: _apollo_error_simpleerror_http_status,
-    }
+static _APOLLO_ERROR_SIMPLEERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
+    type_id: std::any::TypeId::of::<SimpleError>(),
+    type_name: "SimpleError",
+    metadata: &_APOLLO_ERROR_SIMPLEERROR_METADATA,
+    render_json: _apollo_error_simpleerror_render_json,
+    render_debug: _apollo_error_simpleerror_render_debug,
+    render_html: _apollo_error_simpleerror_render_html,
+    render_graphql: _apollo_error_simpleerror_render_graphql,
+    render_text: _apollo_error_simpleerror_render_text,
+    http_status: _apollo_error_simpleerror_http_status,
 };
-fn main() {}

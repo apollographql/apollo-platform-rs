@@ -1,0 +1,270 @@
+---
+source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+expression: pretty_print(output)
+---
+#[automatically_derived]
+impl ::std::fmt::Display for ErrorWithTransparent {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match self {
+            Self::Regular => write!(f, "Regular error"),
+            Self::Inner(inner) => ::std::fmt::Display::fmt(inner, f),
+        }
+    }
+}
+#[automatically_derived]
+impl ::std::error::Error for ErrorWithTransparent {
+    fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
+        match self {
+            Self::Regular => ::std::option::Option::None,
+            Self::Inner(inner) => {
+                ::std::option::Option::Some(
+                    inner as &(dyn ::std::error::Error + 'static),
+                )
+            }
+        }
+    }
+}
+#[automatically_derived]
+impl ::apollo_errors::Error for ErrorWithTransparent {
+    fn to_json(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        match self {
+            Self::Regular => {
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "error" : code, "message" : "Regular error" }
+                    ),
+                )
+            }
+            Self::Inner(inner) => ::apollo_errors::Error::to_json(inner),
+        }
+    }
+    fn to_debug(&self) -> ::std::string::String {
+        match self {
+            Self::Regular => format!("{}", stringify!(Regular)),
+            Self::Inner(inner) => ::apollo_errors::Error::to_debug(inner),
+        }
+    }
+    fn to_html(&self) -> ::std::string::String {
+        match self {
+            Self::Regular => {
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                    .map(|h| {
+                        format!(
+                            "<p class=\"error-help\">{}</p>",
+                            ::apollo_errors::private::HtmlEscaped(h)
+                        )
+                    })
+                    .unwrap_or_default();
+                let extensions_html = ::std::string::String::new();
+                format!(
+                    "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                    ::apollo_errors::private::HtmlEscaped(code),
+                    ::apollo_errors::private::HtmlEscaped("Regular error"), help_html,
+                    extensions_html
+                )
+            }
+            Self::Inner(inner) => ::apollo_errors::Error::to_html(inner),
+        }
+    }
+    fn to_graphql(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        match self {
+            Self::Regular => {
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "message" : "Regular error", "extensions" : { "code" : code } }
+                    ),
+                )
+            }
+            Self::Inner(inner) => ::apollo_errors::Error::to_graphql(inner),
+        }
+    }
+    fn to_text(&self) -> ::std::string::String {
+        match self {
+            Self::Regular => {
+                let code = ::apollo_errors::private::diagnostic_code(self);
+                format!("[{}] {}", code, "Regular error")
+            }
+            Self::Inner(inner) => ::apollo_errors::Error::to_text(inner),
+        }
+    }
+    fn http_status(&self) -> u16 {
+        match self {
+            Self::Regular => 500u16,
+            Self::Inner(inner) => ::apollo_errors::Error::http_status(inner),
+        }
+    }
+}
+static _APOLLO_ERROR_ERRORWITHTRANSPARENT_FIELDS_REGULAR: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHTRANSPARENT_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "Regular",
+        message: "Regular error",
+        code: "errors::regular",
+        http_status: 500u16,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_ERRORWITHTRANSPARENT_FIELDS_REGULAR,
+    }),
+    ::apollo_errors::private::VariantMetadata::Transparent(::apollo_errors::private::TransparentVariantMetadata {
+        name: "Inner",
+        forward_to: "std :: io :: Error",
+    }),
+];
+static _APOLLO_ERROR_ERRORWITHTRANSPARENT_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
+    type_name: "ErrorWithTransparent",
+    variants: _APOLLO_ERROR_ERRORWITHTRANSPARENT_VARIANTS,
+};
+fn _apollo_error_errorwithtransparent_render_json(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
+        return Some(::apollo_errors::Error::to_json(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_json(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_json(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
+    {
+        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_errorwithtransparent_render_debug(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
+        return Some(::apollo_errors::Error::to_debug(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_debug(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_debug(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
+    {
+        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_errorwithtransparent_render_html(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
+        return Some(::apollo_errors::Error::to_html(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_html(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_html(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
+    {
+        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_errorwithtransparent_render_graphql(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
+        return Some(::apollo_errors::Error::to_graphql(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_graphql(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
+    {
+        return Some(::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_errorwithtransparent_render_text(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
+        return Some(::apollo_errors::Error::to_text(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_text(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_text(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
+    {
+        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_errorwithtransparent_http_status(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<u16> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
+        return Some(::apollo_errors::Error::http_status(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::http_status(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::http_status(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
+    {
+        return Some(::apollo_errors::Error::http_status(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+#[::apollo_errors::private::linkme::distributed_slice(
+    ::apollo_errors::private::ERROR_REGISTRY
+)]
+#[linkme(crate = ::apollo_errors::private::linkme)]
+#[doc(hidden)]
+static _APOLLO_ERROR_ERRORWITHTRANSPARENT_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
+    type_id: std::any::TypeId::of::<ErrorWithTransparent>(),
+    type_name: "ErrorWithTransparent",
+    metadata: &_APOLLO_ERROR_ERRORWITHTRANSPARENT_METADATA,
+    render_json: _apollo_error_errorwithtransparent_render_json,
+    render_debug: _apollo_error_errorwithtransparent_render_debug,
+    render_html: _apollo_error_errorwithtransparent_render_html,
+    render_graphql: _apollo_error_errorwithtransparent_render_graphql,
+    render_text: _apollo_error_errorwithtransparent_render_text,
+    http_status: _apollo_error_errorwithtransparent_http_status,
+};
