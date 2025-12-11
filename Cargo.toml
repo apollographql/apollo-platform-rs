@@ -14,6 +14,7 @@ members = [
     "apollo-redaction/crates/*",
     "apollo-wasm/crates/*",
     "apollo-build-tools",
+    "apollo-platform-demo",
 ]
 
 [workspace.package]
@@ -109,6 +110,9 @@ apollo-client-mcp = { path = "apollo-clients/crates/apollo-client-mcp" }
 apollo-client-jsonrpc = { path = "apollo-clients/crates/apollo-client-jsonrpc" }
 apollo-client-grpc = { path = "apollo-clients/crates/apollo-client-grpc" }
 apollo-client-sockets = { path = "apollo-clients/crates/apollo-client-sockets" }
+
+# Internal crates - apollo-configuration
+apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" }
 
 # Internal crates - apollo-errors
 apollo-errors = { path = "apollo-errors/crates/apollo-errors" }
