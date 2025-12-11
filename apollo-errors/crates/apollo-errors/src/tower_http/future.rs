@@ -5,7 +5,7 @@ use crate::ext::HeapErrorExt;
 use bytes::{Buf, Bytes};
 use http::{Response, header};
 use http_body::Body;
-use http_body_util::{BodyExt as _, Full};
+use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
 use pin_project_lite::pin_project;
 use std::{
     future::Future,
@@ -32,14 +32,11 @@ impl<F, ResBody, E> Future for ErrorServiceFuture<F, ResBody>
 where
     F: Future<Output = Result<Response<ResBody>, E>>,
     E: Into<BoxError>,
-    ResBody: Body + Send + Sync + 'static,
+    ResBody: Body + Send + 'static,
     ResBody::Data: Send,
     ResBody::Error: Into<BoxError>,
 {
-    type Output = Result<
-        Response<http_body_util::combinators::BoxBody<Bytes, BoxError>>,
-        std::convert::Infallible,
-    >;
+    type Output = Result<Response<UnsyncBoxBody<Bytes, BoxError>>, std::convert::Infallible>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
@@ -62,7 +59,7 @@ where
                         frame.map_data(|mut data| data.copy_to_bytes(data.remaining()))
                     })
                     .map_err(Into::into)
-                    .boxed();
+                    .boxed_unsync();
                 let response = Response::from_parts(parts, boxed_body);
                 Poll::Ready(Ok(response))
             }
@@ -84,7 +81,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
         boxed_error: &BoxError,
         config: &NegotiationConfig,
         accept: Option<&str>,
-    ) -> Response<http_body_util::combinators::BoxBody<Bytes, BoxError>> {
+    ) -> Response<UnsyncBoxBody<Bytes, BoxError>> {
         // Error - render based on Accept header
         let (renderer, content_type) = config.negotiate_with_content_type(accept);
 
@@ -136,7 +133,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
         let body = Full::new(Bytes::from(body_bytes));
         let boxed_body = body
             .map_err(|_: std::convert::Infallible| unreachable!())
-            .boxed();
+            .boxed_unsync();
 
         Response::builder()
             .status(status_code)
@@ -147,7 +144,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
                 // This should never happen with valid headers and status codes
                 let fallback_body = Full::new(Bytes::from_static(b"Internal Server Error"))
                     .map_err(|_: std::convert::Infallible| unreachable!())
-                    .boxed();
+                    .boxed_unsync();
 
                 Response::builder()
                     .status(500)
@@ -158,7 +155,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
                         Response::new(
                             Full::new(Bytes::from_static(b"Internal Server Error"))
                                 .map_err(|_: std::convert::Infallible| unreachable!())
-                                .boxed(),
+                                .boxed_unsync(),
                         )
                     })
             })

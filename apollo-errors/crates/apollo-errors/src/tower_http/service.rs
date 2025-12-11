@@ -43,11 +43,11 @@ impl<S, ReqBody, ResBody> Service<Request<ReqBody>> for ErrorService<S>
 where
     S: Service<Request<ReqBody>, Response = Response<ResBody>>,
     S::Error: Into<BoxError>,
-    ResBody: Body + Send + Sync + 'static,
+    ResBody: Body + Send + 'static,
     ResBody::Data: Send,
     ResBody::Error: Into<BoxError>,
 {
-    type Response = Response<http_body_util::combinators::BoxBody<bytes::Bytes, BoxError>>;
+    type Response = Response<http_body_util::combinators::UnsyncBoxBody<bytes::Bytes, BoxError>>;
     type Error = std::convert::Infallible;
     type Future = ErrorServiceFuture<S::Future, ResBody>;
 

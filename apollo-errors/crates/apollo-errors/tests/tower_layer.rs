@@ -6,42 +6,19 @@ mod common;
 
 use std::convert::Infallible;
 use std::future::Ready;
-use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
 use common::{ErrorWithFields, ErrorWithStatus};
 use http::{Request, Response, StatusCode, header};
-use http_body::{Body, Frame};
+use http_body_util::combinators::UnsyncBoxBody;
 use tower::{BoxError, Layer, Service, ServiceExt};
 use tower_test::mock;
 
-// Simple body type for testing
-#[derive(Default)]
-struct TestBody {
-    data: Option<Bytes>,
-}
-
-impl Body for TestBody {
-    type Data = Bytes;
-    type Error = Infallible;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
-        if let Some(data) = self.data.take() {
-            Poll::Ready(Some(Ok(Frame::data(data))))
-        } else {
-            Poll::Ready(None)
-        }
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.data.is_none()
-    }
-}
+// Use UnsyncBoxBody as the test body type - this ensures that the tower layer will work with any
+// service that uses !Sync body types, including tower-http's Full body type.
+type TestBody = UnsyncBoxBody<Bytes, Infallible>;
 
 // Service that returns our real error types
 #[derive(Clone)]
