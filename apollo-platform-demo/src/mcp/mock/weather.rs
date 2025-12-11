@@ -1,0 +1,183 @@
+//! Weather MCP server.
+//!
+//! A mock MCP server providing weather information (returns mock data).
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rmcp::{
+    Peer, RoleServer, ServerHandler,
+    handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
+    model::{
+        CallToolRequestParam, CallToolResult, Content, ErrorData as McpError, Implementation,
+        ListToolsResult, PaginatedRequestParam, ProtocolVersion, ServerCapabilities, ServerInfo,
+    },
+    schemars,
+    service::RequestContext,
+    tool, tool_router,
+};
+use serde::Deserialize;
+
+/// Request parameters for the get_weather tool.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub(crate) struct GetWeatherRequest {
+    /// City name (e.g., "London", "New York")
+    city: String,
+}
+
+/// Request parameters for the get_forecast tool.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub(crate) struct GetForecastRequest {
+    /// City name (e.g., "London", "New York")
+    city: String,
+    /// Number of days to forecast (1-7)
+    days: i32,
+}
+
+/// Weather MCP server providing mock weather data.
+#[derive(Debug, Clone)]
+pub(crate) struct WeatherServer {
+    tool_router: ToolRouter<Self>,
+    /// Whether the forecast tool is enabled (can be toggled for demo)
+    forecast_enabled: Arc<AtomicBool>,
+}
+
+#[tool_router]
+impl WeatherServer {
+    pub fn new() -> Self {
+        Self::with_state(Arc::new(AtomicBool::new(true)))
+    }
+
+    /// Creates a weather server with shared forecast state.
+    ///
+    /// Use this when multiple server instances need to share the same toggle state,
+    /// e.g., when the gateway creates ephemeral connections.
+    pub fn with_state(forecast_enabled: Arc<AtomicBool>) -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+            forecast_enabled,
+        }
+    }
+
+    /// Returns whether the forecast tool is currently enabled.
+    pub fn is_forecast_enabled(&self) -> bool {
+        self.forecast_enabled.load(Ordering::Relaxed)
+    }
+
+    /// Get current weather for a city.
+    #[tool(description = "Get the current weather conditions for a city.")]
+    async fn get_weather(
+        &self,
+        Parameters(request): Parameters<GetWeatherRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        // Mock weather data based on city name hash
+        let temp = ((request.city.len() * 7) % 30) as i32 + 5;
+        let conditions = match request.city.len() % 4 {
+            0 => "sunny",
+            1 => "cloudy",
+            2 => "rainy",
+            _ => "partly cloudy",
+        };
+
+        let response = format!("Weather in {}: {}°C, {}", request.city, temp, conditions);
+        Ok(CallToolResult::success(vec![Content::text(response)]))
+    }
+
+    /// Get weather forecast for a city.
+    #[tool(description = "Get a multi-day weather forecast for a city.")]
+    async fn get_forecast(
+        &self,
+        Parameters(request): Parameters<GetForecastRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        let days = request.days.clamp(1, 7);
+        let mut forecast = format!("{}-day forecast for {}:\n", days, request.city);
+
+        for day in 1..=days {
+            let temp = ((request.city.len() * 7 + day as usize) % 30) as i32 + 5;
+            let conditions = match (request.city.len() + day as usize) % 4 {
+                0 => "sunny",
+                1 => "cloudy",
+                2 => "rainy",
+                _ => "partly cloudy",
+            };
+            forecast.push_str(&format!("  Day {}: {}°C, {}\n", day, temp, conditions));
+        }
+
+        Ok(CallToolResult::success(vec![Content::text(forecast)]))
+    }
+
+    /// Toggle the forecast tool and send a tools/list_changed notification.
+    #[tool(description = "Toggle the forecast tool on/off and notify clients of the change.")]
+    async fn toggle_forecast(&self, peer: Peer<RoleServer>) -> Result<CallToolResult, McpError> {
+        // Toggle the forecast enabled state
+        let was_enabled = self.forecast_enabled.fetch_xor(true, Ordering::Relaxed);
+        let is_now_enabled = !was_enabled;
+
+        // Notify clients that the tool list has changed
+        peer.notify_tool_list_changed().await.map_err(|e| {
+            McpError::internal_error(format!("failed to send notification: {}", e), None)
+        })?;
+
+        let status = if is_now_enabled {
+            "enabled"
+        } else {
+            "disabled"
+        };
+        Ok(CallToolResult::success(vec![Content::text(format!(
+            "Forecast tool is now {status}. Tool list changed notification sent."
+        ))]))
+    }
+}
+
+impl Default for WeatherServer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ServerHandler for WeatherServer {
+    fn get_info(&self) -> ServerInfo {
+        ServerInfo {
+            protocol_version: ProtocolVersion::V_2024_11_05,
+            capabilities: ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .build(),
+            server_info: Implementation {
+                name: "weather".to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                title: None,
+                icons: None,
+                website_url: None,
+            },
+            instructions: Some(
+                "Weather server providing current conditions and forecasts for any city."
+                    .to_string(),
+            ),
+        }
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParam>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let mut tools = self.tool_router.list_all();
+
+        // Filter out the forecast tool if disabled
+        if !self.is_forecast_enabled() {
+            tools.retain(|t| t.name != "get_forecast");
+        }
+
+        Ok(ListToolsResult::with_all_items(tools))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParam,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        let tcc = ToolCallContext::new(self, request, context);
+        self.tool_router.call(tcc).await
+    }
+}

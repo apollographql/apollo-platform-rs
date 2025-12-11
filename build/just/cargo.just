@@ -28,7 +28,7 @@ check:
     cargo check --all-targets
 
 # Run clippy linter
-lint:
+lint: demo::check-readme
     cargo clippy --all-targets --all-features --workspace -- -D warnings
 
 # Format code
