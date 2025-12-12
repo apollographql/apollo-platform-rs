@@ -1,3 +1,4 @@
+use crate::ValidationErrors;
 use crate::YamlLocationData;
 use crate::errors::ValidationError;
 use jsonschema::paths::Location;
@@ -5,6 +6,9 @@ use jsonschema::paths::LocationSegment;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
+/// The `T` type parameter is meaningless, and only exists to prevent misuse like forgetting to
+/// call `.nest()` when calling a nested validator.
+/// XXX(@goto-bus-stop): This might not be worth the ergonomic hit.
 pub struct Validator<'e, T: ?Sized> {
     location_data: &'e YamlLocationData,
     errors: &'e mut Vec<ValidationError>,
@@ -144,7 +148,55 @@ impl<T: Validate> Validate for Vec<T> {
 #[cfg(feature = "url2")]
 impl Validate for url2::Url {}
 
+/// Validate a programmatically created value.
+///
+/// This is intended for use in testing custom validation rules, so you can
+/// create a Rust value and just run the validator.
+///
+/// In the real world, configurations should be deserialized with [`crate::parse_yaml`], and
+/// validation will be done by the apollo-configuration crate.
+///
+/// We also recommend using YAML configurations in tests as much as possible, to make sure
+/// that you're testing configurations that your users can actually write.
+pub fn validate<T: Validate>(mut value: T) -> Result<T, ValidationErrors> {
+    let location_data = YamlLocationData::empty();
+
+    let mut errors = vec![];
+    value.validate(Validator::new(&location_data, &mut errors));
+
+    if errors.is_empty() {
+        Ok(value)
+    } else {
+        Err(ValidationErrors { source_code: None, errors })
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::Validate;
+    use super::validate;
+    use super::Validator;
+
+    #[test]
+    fn programmatic_validation() {
+        validate("".to_string()).expect("should pass for a simple value");
+        validate(0).expect("should pass for a primitive value");
+
+        #[derive(Debug)]
+        struct Config {
+            #[expect(unused)]
+            a: usize,
+            #[expect(unused)]
+            b: usize,
+        }
+        impl Validate for Config {
+            fn validate(&mut self, mut errors: Validator<'_, Self>) {
+                errors.nest::<usize>("a").report("always wrong");
+                errors.nest::<usize>("b").report("never correct");
+            }
+        }
+
+        let err = validate(Config { a: 0, b: 1 }).expect_err("should return errors");
+        assert_eq!(err.errors.len(), 2);
+    }
 }
