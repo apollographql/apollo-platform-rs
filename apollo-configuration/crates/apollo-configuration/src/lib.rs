@@ -166,8 +166,6 @@
 //!     Enforce,
 //! }
 //!
-//! impl apollo_configuration::Validate for EnabledMode {}
-//!
 //! #[configuration]
 //! struct DemandControlConfig {
 //!     enabled: bool,

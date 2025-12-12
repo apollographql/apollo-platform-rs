@@ -208,13 +208,16 @@ fn custom_type_validation_traces_lists() {
         nested: Nested,
     }
 
-    let err = parse_yaml::<Config>(r#"
+    let err = parse_yaml::<Config>(
+        r#"
 nested:
   alphas:
     - valid
     - abcd!f123
-    "#, &Default::default())
-        .expect_err("should report a validation error");
+    "#,
+        &Default::default(),
+    )
+    .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
       × schema validation error
 

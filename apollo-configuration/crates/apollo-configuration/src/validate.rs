@@ -167,15 +167,18 @@ pub fn validate<T: Validate>(mut value: T) -> Result<T, ValidationErrors> {
     if errors.is_empty() {
         Ok(value)
     } else {
-        Err(ValidationErrors { source_code: None, errors })
+        Err(ValidationErrors {
+            source_code: None,
+            errors,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Validate;
-    use super::validate;
     use super::Validator;
+    use super::validate;
 
     #[test]
     fn programmatic_validation() {

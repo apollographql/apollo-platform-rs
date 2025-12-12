@@ -15,4 +15,18 @@ enum Auth {
     ApiKey { key: String },
     Basic { username: String, password: String },
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Auth {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+        match self {
+            Self::ApiKey { key } => {
+                key.validate(errors.nest("ApiKey"));
+            }
+            Self::Basic { username, password } => {
+                username.validate(errors.nest("Basic"));
+                password.validate(errors.nest("Basic"));
+            }
+        }
+    }
+}
 impl ::apollo_configuration::Configuration for Auth {}

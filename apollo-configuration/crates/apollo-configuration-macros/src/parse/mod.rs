@@ -4,6 +4,7 @@ use quote::quote;
 use syn::Attribute;
 use syn::Token;
 use syn::parenthesized;
+use syn::parse::Parser as _;
 use syn::spanned::Spanned as _;
 
 use crate::ir::DefaultValue;
@@ -14,6 +15,12 @@ pub(crate) use enums::parse_variant;
 
 /// The arguments to a `#[config]` field attribute.
 #[derive(Default)]
+pub(crate) struct ItemArgs {
+    pub(crate) validator: Option<syn::Path>,
+}
+
+/// The arguments to a `#[config]` field attribute.
+#[derive(Default)]
 struct FieldArgs {
     /// `Some` if the field is marked as required.
     required: Option<syn::Ident>,
@@ -21,6 +28,26 @@ struct FieldArgs {
     validator: Option<FieldValidator>,
     /// Raw attributes for schemars.
     schemars_attrs: Vec<proc_macro2::TokenStream>,
+}
+
+/// Parse a `#[configuration]` struct or enum-level attribute.
+pub(crate) fn parse_configuration_attribute(
+    attr: proc_macro2::TokenStream,
+) -> syn::Result<ItemArgs> {
+    let mut args = ItemArgs::default();
+
+    let parser = syn::meta::parser(|meta| {
+        if meta.path.is_ident("validate") {
+            args.validator = Some(meta.value()?.parse()?);
+            Ok(())
+        } else {
+            Err(meta.error("unsupported `#[configuration]` property"))
+        }
+    });
+
+    parser.parse2(attr)?;
+
+    Ok(args)
 }
 
 /// Parse a `#[config]` field attribute.
@@ -70,7 +97,9 @@ fn parse_config_attribute(attr: &Attribute) -> syn::Result<FieldArgs> {
                 return Err(meta.error("duplicate or conflicting #[config] attribute `validate`"));
             }
             "skip_validate" if args.validator.is_some() => {
-                return Err(meta.error("duplicate or conflicting #[config] attribute `skip_validate`"));
+                return Err(
+                    meta.error("duplicate or conflicting #[config] attribute `skip_validate`")
+                );
             }
             "validate" => {
                 meta.input.parse::<Token![=]>()?;
@@ -149,6 +178,21 @@ mod tests {
     use syn::parse_quote;
 
     use super::*;
+
+    #[test]
+    fn custom_validator() {
+        let args = parse_configuration_attribute(quote!(validate = validate_fn)).unwrap();
+        assert!(
+            args.validator
+                .is_some_and(|path| path.is_ident("validate_fn"))
+        );
+
+        parse_configuration_attribute(quote!(validate = path::to::validate_fn))
+            .expect("should parse a path");
+
+        let result = parse_configuration_attribute(quote!(validate));
+        assert!(result.is_err(), "must fail parsing if no argument provided");
+    }
 
     #[test]
     fn required_attribute() {

@@ -58,21 +58,21 @@ fn generate_validate_impl<'a>(
 
         match &field.validator {
             Some(crate::ir::FieldValidator::Skip) => None,
-            Some(crate::ir::FieldValidator::Custom(path)) => {
-                Some(quote! {
-                    #path(&mut self.#name, errors.nest(#serde_name));
-                })
-            }
+            Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+                #path(&mut self.#name, errors.nest(#serde_name));
+            }),
             None => Some(quote! {
                 self.#name.validate(errors.nest(#serde_name));
-            })
+            }),
         }
     });
 
     // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
     // structure after all fields are validated.
-    let struct_validator = struct_validator.map(|path| quote! {
-        #path(self, errors);
+    let struct_validator = struct_validator.map(|path| {
+        quote! {
+            #path(self, errors);
+        }
     });
 
     quote! {
@@ -158,11 +158,7 @@ pub(crate) fn generate_configuration_struct(
         Default::default()
     };
 
-    let validate_impl = generate_validate_impl(
-        &name,
-        fields.iter(),
-        validator,
-    );
+    let validate_impl = generate_validate_impl(&name, fields.iter(), validator);
 
     let mut output_fields = vec![];
     for def in fields {

@@ -175,6 +175,72 @@ fn generate_default_impl(
     }
 }
 
+fn generate_validate_impl<'a>(
+    ty: &syn::Ident,
+    variants: impl Iterator<Item = &'a VariantDefinition>,
+    enum_validator: Option<syn::Path>,
+) -> proc_macro2::TokenStream {
+    let branches = variants.map(|variant| {
+        let name = &variant.name;
+        let serde_name = format!("{}", variant.name);
+
+        match &variant.fields {
+            VariantFields::Unit => quote::quote! {
+                Self::#name => {}
+            },
+            VariantFields::Tuple(unnamed) => {
+                let destructure = unnamed.unnamed.iter().map(|_field| quote::quote! { _ });
+                // TODO(@goto-bus-stop): this should use the Validate trait
+                quote::quote! {
+                    Self::#name ( #( #destructure ),* ) => {}
+                }
+            }
+            VariantFields::Struct(fields) => {
+                let validators = fields.iter().flat_map(|field| {
+                    let field_name = &field.name;
+                    match &field.validator {
+                        Some(crate::ir::FieldValidator::Skip) => None,
+                        Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+                            #path(&mut #field_name, errors.nest(#serde_name));
+                        }),
+                        None => Some(quote! {
+                            #field_name.validate(errors.nest(#serde_name));
+                        }),
+                    }
+                });
+
+                let destructure = fields.iter().map(|field| &field.name);
+                quote::quote! {
+                    Self::#name { #( #destructure ),* } => {
+                        #( #validators )*
+                    }
+                }
+            }
+        }
+    });
+
+    // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+    // enum after all fields are validated.
+    let enum_validator = enum_validator.map(|path| {
+        quote! {
+            #path(self, errors);
+        }
+    });
+
+    quote! {
+        #[automatically_derived]
+        impl ::apollo_configuration::Validate for #ty {
+            fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+                match self {
+                    #(#branches)*
+                }
+
+                #enum_validator
+            }
+        }
+    }
+}
+
 pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macro2::TokenStream {
     let ConfigEnumDefinition {
         enum_token,
@@ -184,6 +250,7 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         attrs,
         derive_helper_attrs,
         variants,
+        validator,
     } = ir;
 
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
@@ -193,6 +260,8 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
     let default_impl = default_variant
         .map(|v| generate_default_impl(&name, &generics, v))
         .unwrap_or_default();
+
+    let validate_impl = generate_validate_impl(&name, variants.iter(), validator);
 
     // Generate variants and collect auxiliary functions
     let mut output_variants = vec![];
@@ -222,6 +291,8 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         #( #all_auxiliary_fns )*
 
         #default_impl
+
+        #validate_impl
 
         impl #impl_generics ::apollo_configuration::Configuration for #name #ty_generics #where_clause {}
     }

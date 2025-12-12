@@ -26,4 +26,11 @@ impl ::core::default::Default for PublicConfig {
         }
     }
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for PublicConfig {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+        self.enabled.validate(errors.nest("enabled"));
+        self.internal.validate(errors.nest("internal"));
+    }
+}
 impl ::apollo_configuration::Configuration for PublicConfig {}

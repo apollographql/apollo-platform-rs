@@ -39,4 +39,7 @@ pub(crate) struct ConfigEnumDefinition {
     pub(crate) derive_helper_attrs: Vec<syn::Attribute>,
 
     pub(crate) variants: Vec<VariantDefinition>,
+
+    /// Path to a custom validation function for the whole enum.
+    pub(crate) validator: Option<syn::Path>,
 }

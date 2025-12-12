@@ -15,4 +15,19 @@ enum Endpoint {
     Http { #[serde(default)] url: String, #[serde(default)] timeout: u64 },
     Grpc { #[serde(default)] host: String, #[serde(default)] port: u16 },
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Endpoint {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+        match self {
+            Self::Http { url, timeout } => {
+                url.validate(errors.nest("Http"));
+                timeout.validate(errors.nest("Http"));
+            }
+            Self::Grpc { host, port } => {
+                host.validate(errors.nest("Grpc"));
+                port.validate(errors.nest("Grpc"));
+            }
+        }
+    }
+}
 impl ::apollo_configuration::Configuration for Endpoint {}

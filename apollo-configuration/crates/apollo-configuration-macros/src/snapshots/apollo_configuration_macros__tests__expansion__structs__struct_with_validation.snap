@@ -32,4 +32,12 @@ impl ::core::default::Default for ConfigWithValidation {
         }
     }
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for ConfigWithValidation {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+        self.slug.validate(errors.nest("slug"));
+        self.percentage.validate(errors.nest("percentage"));
+        self.description.validate(errors.nest("description"));
+    }
+}
 impl ::apollo_configuration::Configuration for ConfigWithValidation {}
