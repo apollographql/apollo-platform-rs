@@ -1,3 +1,5 @@
+mod enums;
+
 use quote::quote;
 use syn::Attribute;
 use syn::Token;
@@ -6,6 +8,8 @@ use syn::spanned::Spanned as _;
 
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
+
+pub(crate) use enums::parse_variant;
 
 /// The arguments to a `#[config]` field attribute.
 #[derive(Default)]

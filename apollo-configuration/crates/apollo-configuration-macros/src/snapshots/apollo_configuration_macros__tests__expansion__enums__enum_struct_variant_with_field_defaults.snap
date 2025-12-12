@@ -1,0 +1,45 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Endpoint {
+    Http {
+        #[serde(default = "_apollo_configuration_default_value_Endpoint_Http_url")]
+        url: String,
+        #[serde(default = "_apollo_configuration_default_value_Endpoint_Http_timeout")]
+        timeout: u64,
+    },
+    Grpc {
+        host: String,
+        #[serde(default = "_apollo_configuration_default_value_Endpoint_Grpc_port")]
+        port: u16,
+    },
+}
+fn _apollo_configuration_default_value_Endpoint_Http_url() -> String {
+    "http://localhost".to_string()
+}
+fn _apollo_configuration_default_value_Endpoint_Http_timeout() -> u64 {
+    30
+}
+fn _apollo_configuration_default_value_Endpoint_Grpc_port() -> u16 {
+    9090
+}
+#[automatically_derived]
+impl ::core::default::Default for Endpoint {
+    fn default() -> Self {
+        Self::Http {
+            url: "http://localhost".to_string(),
+            timeout: 30,
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for Endpoint {}

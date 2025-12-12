@@ -2,6 +2,237 @@ use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 
 #[test]
+fn enum_tuple_variant_with_config_struct() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    struct Inner {
+        #[config(default = "hello".to_string())]
+        name: String,
+        #[config(default = 42)]
+        value: i64,
+    }
+
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum Wrapper {
+        #[config(default)]
+        Wrapped(Inner),
+        Empty,
+    }
+
+    let default = Wrapper::default();
+    assert_eq!(
+        default,
+        Wrapper::Wrapped(Inner {
+            name: "hello".to_string(),
+            value: 42,
+        })
+    );
+
+    let parsed: Wrapper =
+        parse_yaml(r#"wrapped: { name: "custom" }"#, &Default::default()).expect("should parse");
+    assert_eq!(
+        parsed,
+        Wrapper::Wrapped(Inner {
+            name: "custom".to_string(),
+            value: 42,
+        })
+    );
+}
+
+#[test]
+fn enum_default_unit_variant() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum LogLevel {
+        Debug,
+        #[config(default)]
+        Info,
+        Warn,
+        Error,
+    }
+
+    assert_eq!(LogLevel::default(), LogLevel::Info);
+}
+
+#[test]
+fn enum_unit_variant_parses_from_yaml() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum LogLevel {
+        Debug,
+        #[config(default)]
+        Info,
+        Warn,
+        Error,
+    }
+
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    struct Config {
+        log_level: LogLevel,
+    }
+
+    let config: Config =
+        parse_yaml(r#"log_level: debug"#, &Default::default()).expect("should parse");
+    assert_eq!(config.log_level, LogLevel::Debug);
+
+    let config: Config =
+        parse_yaml(r#"log_level: warn"#, &Default::default()).expect("should parse");
+    assert_eq!(config.log_level, LogLevel::Warn);
+
+    let config: Config = parse_yaml(r#"{}"#, &Default::default()).expect("should parse");
+    assert_eq!(config.log_level, LogLevel::Info);
+}
+
+#[test]
+fn enum_default_struct_variant() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum Endpoint {
+        #[config(default)]
+        Http {
+            #[config(default = "http://localhost:8080".to_string())]
+            url: String,
+            #[config(default = 30)]
+            timeout: u64,
+        },
+        Grpc {
+            host: String,
+            port: u16,
+        },
+    }
+
+    let default = Endpoint::default();
+    assert_eq!(
+        default,
+        Endpoint::Http {
+            url: "http://localhost:8080".to_string(),
+            timeout: 30,
+        }
+    );
+}
+
+#[test]
+fn enum_struct_variant_field_defaults_in_yaml() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum Endpoint {
+        #[config(default)]
+        Http {
+            #[config(default = "http://localhost".to_string())]
+            url: String,
+            #[config(default = 30)]
+            timeout: u64,
+        },
+        Grpc {
+            #[config(required)]
+            host: String,
+            #[config(default = 9090)]
+            port: u16,
+        },
+    }
+
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    struct Config {
+        #[config(required)]
+        endpoint: Endpoint,
+    }
+
+    let config: Config = parse_yaml(
+        r#"endpoint: { http: { url: "http://example.com" } }"#,
+        &Default::default(),
+    )
+    .expect("should parse");
+    assert_eq!(
+        config.endpoint,
+        Endpoint::Http {
+            url: "http://example.com".to_string(),
+            timeout: 30,
+        }
+    );
+
+    let config: Config = parse_yaml(
+        r#"endpoint: { grpc: { host: "localhost" } }"#,
+        &Default::default(),
+    )
+    .expect("should parse");
+    assert_eq!(
+        config.endpoint,
+        Endpoint::Grpc {
+            host: "localhost".to_string(),
+            port: 9090,
+        }
+    );
+
+    let config: Config = parse_yaml(
+        r#"endpoint: { grpc: { host: "localhost", port: 8080 } }"#,
+        &Default::default(),
+    )
+    .expect("should parse");
+    assert_eq!(
+        config.endpoint,
+        Endpoint::Grpc {
+            host: "localhost".to_string(),
+            port: 8080,
+        }
+    );
+}
+
+#[test]
+fn enum_struct_variant_required_field_error() {
+    #[configuration]
+    enum Auth {
+        ApiKey {
+            #[config(required)]
+            key: String,
+        },
+        Token {
+            _token: String,
+        },
+    }
+
+    let result: Result<Auth, _> = parse_yaml(r#"api_key: {}"#, &Default::default());
+    assert!(result.is_err(), "missing required field `key` should fail");
+
+    let auth: Auth =
+        parse_yaml(r#"api_key: { key: "secret" }"#, &Default::default()).expect("should parse");
+    match auth {
+        Auth::ApiKey { key } => assert_eq!(key, "secret"),
+        _ => panic!("expected ApiKey variant"),
+    }
+}
+
+#[test]
+fn enum_struct_variant_validation() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum Auth {
+        ApiKey {
+            #[config(pattern("^[A-Za-z0-9_-]+$"))]
+            key: String,
+        },
+    }
+
+    let auth: Auth = parse_yaml(r#"api_key: { key: "valid-key_123" }"#, &Default::default())
+        .expect("should parse");
+    assert_eq!(
+        auth,
+        Auth::ApiKey {
+            key: "valid-key_123".to_string()
+        }
+    );
+
+    let result: Result<Auth, _> =
+        parse_yaml(r#"api_key: { key: "invalid key" }"#, &Default::default());
+    assert!(
+        result.is_err(),
+        "key with spaces should fail pattern validation"
+    );
+}
+
+#[test]
 #[ignore = "the helpful error message is not yet implemented"]
 fn enum_of_structs_gives_helpful_error() {
     #[configuration]

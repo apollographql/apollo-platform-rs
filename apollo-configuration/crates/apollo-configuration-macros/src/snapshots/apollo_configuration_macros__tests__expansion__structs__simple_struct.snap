@@ -1,0 +1,29 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct SimpleConfig {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    name: String,
+}
+#[automatically_derived]
+impl ::core::default::Default for SimpleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: Default::default(),
+            name: Default::default(),
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for SimpleConfig {}

@@ -1,0 +1,29 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct GenericConfig<T> {
+    #[serde(default)]
+    value: T,
+    #[serde(default)]
+    name: String,
+}
+#[automatically_derived]
+impl ::core::default::Default for GenericConfig {
+    fn default() -> Self {
+        Self {
+            value: Default::default(),
+            name: Default::default(),
+        }
+    }
+}
+impl<T> ::apollo_configuration::Configuration for GenericConfig<T> {}

@@ -1,0 +1,35 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+/// Configuration for the server.
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct ServerConfig {
+    /// The host to bind to.
+    #[serde(default)]
+    host: String,
+    /// The port number.
+    #[serde(default = "_apollo_configuration_default_value_ServerConfig_port")]
+    port: u16,
+}
+fn _apollo_configuration_default_value_ServerConfig_port() -> u16 {
+    8080
+}
+#[automatically_derived]
+impl ::core::default::Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            host: Default::default(),
+            port: 8080,
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for ServerConfig {}

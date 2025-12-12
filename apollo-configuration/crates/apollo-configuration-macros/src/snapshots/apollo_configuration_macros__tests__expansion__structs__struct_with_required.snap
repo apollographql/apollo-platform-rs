@@ -1,0 +1,23 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+/// If there are any required fields, we should not generate a Default impl
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct ConfigWithRequired {
+    api_key: String,
+    #[serde(default = "_apollo_configuration_default_value_ConfigWithRequired_debug")]
+    debug: bool,
+}
+fn _apollo_configuration_default_value_ConfigWithRequired_debug() -> bool {
+    false
+}
+impl ::apollo_configuration::Configuration for ConfigWithRequired {}

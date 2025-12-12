@@ -1,5 +1,12 @@
+mod enums;
+mod structs;
+
+pub(crate) use enums::ConfigEnumDefinition;
+pub(crate) use enums::VariantDefinition;
+pub(crate) use enums::VariantFields;
 use quote::ToTokens;
 use quote::quote;
+pub(crate) use structs::ConfigStructDefinition;
 
 #[derive(Clone)]
 pub(crate) enum DefaultValue {
@@ -16,7 +23,7 @@ impl ToTokens for DefaultValue {
     }
 }
 
-/// A (named) field within a configuration structure.
+/// A (named) field within a configuration structure or enum struct variant.
 pub(crate) struct FieldDefinition {
     pub(crate) name: syn::Ident,
 
@@ -50,20 +57,4 @@ impl FieldDefinition {
             .clone()
             .or_else(|| self.required.is_none().then_some(DefaultValue::Default))
     }
-}
-
-pub(crate) struct ConfigStructDefinition {
-    pub(crate) struct_token: syn::Token![struct],
-
-    pub(crate) name: syn::Ident,
-
-    pub(crate) vis: syn::Visibility,
-
-    pub(crate) generics: syn::Generics,
-
-    /// Non-apollo-configuration field attributes to pass through to the output.
-    pub(crate) attrs: Vec<syn::Attribute>,
-
-    // XXX(@goto-bus-stop): Only named fields are supported currently.
-    pub(crate) fields: Vec<FieldDefinition>,
 }

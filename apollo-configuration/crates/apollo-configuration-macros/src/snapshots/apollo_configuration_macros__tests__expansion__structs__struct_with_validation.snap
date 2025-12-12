@@ -1,0 +1,35 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct ConfigWithValidation {
+    #[serde(default)]
+    #[schemars(pattern(r"^[a-z]+$"))]
+    slug: String,
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 100))]
+    percentage: u8,
+    #[serde(default)]
+    #[schemars(length(min = 1, max = 256))]
+    description: String,
+}
+#[automatically_derived]
+impl ::core::default::Default for ConfigWithValidation {
+    fn default() -> Self {
+        Self {
+            slug: Default::default(),
+            percentage: Default::default(),
+            description: Default::default(),
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for ConfigWithValidation {}
