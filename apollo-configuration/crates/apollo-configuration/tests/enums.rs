@@ -56,6 +56,36 @@ fn enum_default_unit_variant() {
 }
 
 #[test]
+fn enum_unit_variant_parses_from_yaml() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum LogLevel {
+        Debug,
+        #[config(default)]
+        Info,
+        Warn,
+        Error,
+    }
+
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    struct Config {
+        log_level: LogLevel,
+    }
+
+    let config: Config =
+        parse_yaml(r#"log_level: debug"#, &Default::default()).expect("should parse");
+    assert_eq!(config.log_level, LogLevel::Debug);
+
+    let config: Config =
+        parse_yaml(r#"log_level: warn"#, &Default::default()).expect("should parse");
+    assert_eq!(config.log_level, LogLevel::Warn);
+
+    let config: Config = parse_yaml(r#"{}"#, &Default::default()).expect("should parse");
+    assert_eq!(config.log_level, LogLevel::Info);
+}
+
+#[test]
 fn enum_default_struct_variant() {
     #[configuration]
     #[derive(PartialEq, Eq)]
