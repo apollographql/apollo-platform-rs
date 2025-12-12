@@ -47,6 +47,27 @@ fn generate_default_impl<'a>(
     }
 }
 
+fn generate_validate_impl<'a>(
+    ty: &syn::Ident,
+    fields: impl Iterator<Item = &'a FieldDefinition>,
+) -> proc_macro2::TokenStream {
+    let fields = fields.flat_map(|field| {
+        let name = &field.name;
+        Some(quote! {
+            self.#name.validate(errors);
+        })
+    });
+
+    quote! {
+        #[automatically_derived]
+        impl ::apollo_configuration::Validate for #ty {
+            fn validate(&mut self, errors: &mut ::std::vec::Vec<::apollo_configuration::ValidationError>) {
+                #(#fields)*
+            }
+        }
+    }
+}
+
 /// Returns a field and auxiliary definitions.
 fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&parsed_field, default_fn);
@@ -117,6 +138,8 @@ pub(crate) fn generate_configuration_struct(
         Default::default()
     };
 
+    let validate_impl = generate_validate_impl(&name, fields.iter());
+
     let mut output_fields = vec![];
     for def in fields {
         let default_fn = field_defaults
@@ -154,6 +177,7 @@ pub(crate) fn generate_configuration_struct(
 
         #( #auxiliary_definitions )*
         #default_impl
+        #validate_impl
 
         impl #impl_generics ::apollo_configuration::Configuration for #name #ty_generics #where_clause {}
     }

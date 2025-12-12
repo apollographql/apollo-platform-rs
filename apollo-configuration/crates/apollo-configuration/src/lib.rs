@@ -166,6 +166,8 @@
 //!     Enforce,
 //! }
 //!
+//! impl apollo_configuration::Validate for EnabledMode {}
+//!
 //! #[configuration]
 //! struct DemandControlConfig {
 //!     enabled: bool,
@@ -242,15 +244,17 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+mod validate;
 
 pub use apollo_configuration_macros::configuration;
+pub use validate::Validate;
 
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
 /// documentation.
-pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> {}
+pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> + Validate {}
 
 impl<T> Configuration for Box<T> where T: Configuration {}
-// how to do this?
+// XXX(@goto-bus-stop): make sure we can do this?
 // impl <T> Configuration for Arc<T> where T: Configuration {}
 
 pub use overridable::Overridable;
@@ -447,7 +451,19 @@ pub fn parse_yaml<T: Configuration>(
             errors,
         }));
     }
-    Ok(serde_json::from_value(instance)?)
+
+    let mut instance: T = serde_json::from_value(instance)?;
+
+    let mut errors = vec![];
+    instance.validate(&mut errors);
+    if !errors.is_empty() {
+        return Err(ConfigError::ValidationError(ValidationErrors {
+            source_code: location_data.source_code.clone(),
+            errors,
+        }));
+    }
+
+    Ok(instance)
 }
 
 #[cfg(test)]
