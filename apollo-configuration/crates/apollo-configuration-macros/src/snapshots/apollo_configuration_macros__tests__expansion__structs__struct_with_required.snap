@@ -2,6 +2,7 @@
 source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
 expression: pretty_print(output)
 ---
+/// If there are any required fields, we should not generate a Default impl
 #[derive(
     ::std::fmt::Debug,
     ::std::clone::Clone,
