@@ -247,7 +247,10 @@ pub mod private;
 mod validate;
 
 pub use apollo_configuration_macros::configuration;
+pub use errors::*;
+pub use overridable::Overridable;
 pub use validate::Validate;
+pub use validate::Validator;
 
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
 /// documentation.
@@ -256,8 +259,6 @@ pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> + Validate {}
 impl<T> Configuration for Box<T> where T: Configuration {}
 // XXX(@goto-bus-stop): make sure we can do this?
 // impl <T> Configuration for Arc<T> where T: Configuration {}
-
-pub use overridable::Overridable;
 
 /// Return a JSON schema for the given configuration structure.
 ///
@@ -344,8 +345,6 @@ fn yaml_to_json<'a, 'b>(
         ),
     })
 }
-
-pub use errors::*;
 
 struct YamlLocationData {
     source_code: Option<Arc<str>>,
@@ -455,7 +454,7 @@ pub fn parse_yaml<T: Configuration>(
     let mut instance: T = serde_json::from_value(instance)?;
 
     let mut errors = vec![];
-    instance.validate(&mut errors);
+    instance.validate(Validator::new(&location_data, &mut errors));
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
             source_code: location_data.source_code.clone(),

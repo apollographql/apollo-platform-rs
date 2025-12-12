@@ -13,10 +13,11 @@ pub struct Overridable<T> {
 }
 
 impl<T: Validate> Validate for Overridable<T> {
-    fn validate(&mut self, errors: &mut Vec<crate::ValidationError>) {
-        self.global.validate(errors);
-        for value in self.overrides.values_mut() {
-            value.validate(errors);
+    fn validate<'a>(&mut self, mut errors: crate::validate::Validator<'a, Self>) {
+        self.global.validate(errors.nest("global"));
+        let mut errors = errors.nest::<()>("overrides");
+        for (index, value) in self.overrides.values_mut().enumerate() {
+            value.validate(errors.nest(index));
         }
     }
 }

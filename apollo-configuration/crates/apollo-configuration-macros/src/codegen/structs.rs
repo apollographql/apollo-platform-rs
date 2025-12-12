@@ -53,15 +53,16 @@ fn generate_validate_impl<'a>(
 ) -> proc_macro2::TokenStream {
     let fields = fields.flat_map(|field| {
         let name = &field.name;
+        let serde_name = format!("{}", field.name);
         Some(quote! {
-            self.#name.validate(errors);
+            self.#name.validate(errors.nest(#serde_name));
         })
     });
 
     quote! {
         #[automatically_derived]
         impl ::apollo_configuration::Validate for #ty {
-            fn validate(&mut self, errors: &mut ::std::vec::Vec<::apollo_configuration::ValidationError>) {
+            fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
                 #(#fields)*
             }
         }

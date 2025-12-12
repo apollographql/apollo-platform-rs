@@ -1,6 +1,11 @@
+use apollo_configuration::Validate;
+use apollo_configuration::Validator;
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 use miette::EyreContext as _;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde::Serialize;
 
 fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
     struct F<'a>(&'a dyn miette::Diagnostic);
@@ -141,4 +146,87 @@ fn regex_patterns() {
         .expect("should pass pattern");
     parse_yaml::<SampleConfig>(r#"numeric_string: "20a""#, &Default::default())
         .expect_err("should not pass pattern");
+}
+
+#[test]
+fn custom_type_validation() {
+    #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+    struct AlphanumericString(String);
+
+    impl Validate for AlphanumericString {
+        fn validate(&mut self, mut errors: Validator<'_, Self>) {
+            if !self.0.chars().all(|c| c.is_alphanumeric()) {
+                errors.report("must be alphanumeric");
+            }
+        }
+    }
+
+    #[configuration]
+    struct Config {
+        #[config(required)]
+        alpha: AlphanumericString,
+    }
+
+    parse_yaml::<Config>("alpha: abcdef123", &Default::default()).expect("should be valid");
+
+    let err = parse_yaml::<Config>("alpha: abcd!f123", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × must be alphanumeric
+       ╭────
+     1 │ alpha: abcd!f123
+       ·        ────┬────
+       ·            ╰── must be alphanumeric
+       ╰────
+    ");
+}
+
+#[test]
+fn custom_type_validation_traces_lists() {
+    #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+    struct AlphanumericString(String);
+
+    impl Validate for AlphanumericString {
+        fn validate(&mut self, mut errors: Validator<'_, Self>) {
+            if !self.0.chars().all(|c| c.is_alphanumeric()) {
+                errors.report("must be alphanumeric");
+            }
+        }
+    }
+
+    #[configuration]
+    struct Nested {
+        alphas: Vec<AlphanumericString>,
+    }
+
+    #[configuration]
+    struct Config {
+        nested: Nested,
+    }
+
+    let err = parse_yaml::<Config>(r#"
+nested:
+  alphas:
+    - valid
+    - abcd!f123
+    "#, &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × must be alphanumeric
+       ╭─[5:7]
+     4 │     - valid
+     5 │     - abcd!f123
+       ·       ────┬────
+       ·           ╰── must be alphanumeric
+     6 │     
+       ╰────
+    ");
 }
