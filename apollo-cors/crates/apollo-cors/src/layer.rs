@@ -81,14 +81,10 @@ pub struct CorsLayer {
 
 impl CorsLayer {
     /// Instantiate the CORS layer with the given configuration.
-    ///
-    /// # Errors
-    /// Returns an error if the CORS configuration does not validate.
-    pub fn new(config: CorsConfig) -> Result<Self, CorsConfigError> {
-        config.validate()?;
-        Ok(Self {
+    pub fn new(config: CorsConfig) -> Self {
+        Self {
             config: Arc::new(config),
-        })
+        }
     }
 }
 
@@ -392,7 +388,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://trusted.com")
@@ -428,7 +424,7 @@ mod tests {
                 .expose_headers(vec!["x-foo".into(), "x-bar".into()])
                 .build()])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
@@ -455,7 +451,7 @@ mod tests {
         });
 
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
@@ -484,7 +480,7 @@ mod tests {
                 .allow_headers(vec![])
                 .build()])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
@@ -515,7 +511,7 @@ mod tests {
                 .allow_headers(vec![])
                 .build()])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
             .header(ORIGIN, "https://studio.apollographql.com")
@@ -551,7 +547,7 @@ mod tests {
                 ])
                 .build()])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::builder()
             .method("OPTIONS")
@@ -589,7 +585,7 @@ mod tests {
                 .allow_methods(vec!["GET".into(), "POST".into(), "PUT".into()])
                 .build()])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::builder()
             .method("OPTIONS")
@@ -629,7 +625,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test preflight request from the policy origin
@@ -668,7 +664,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test preflight request from the policy origin
@@ -708,7 +704,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test that null origin is rejected (no ACCESS_CONTROL_ALLOW_ORIGIN header)
@@ -740,7 +736,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test that null origin is rejected despite matching the regex
@@ -768,7 +764,7 @@ mod tests {
                 PolicyConfig::builder().allow_origins(Origins::Any).build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test that null origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
@@ -804,7 +800,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test exact match still works
@@ -863,7 +859,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test that null origin preflight request is rejected
@@ -896,7 +892,7 @@ mod tests {
                 PolicyConfig::builder().allow_origins(Origins::Any).build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test that null origin preflight request is allowed
@@ -928,7 +924,7 @@ mod tests {
                 PolicyConfig::builder().allow_origins(Origins::Any).build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test that any origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
@@ -958,7 +954,7 @@ mod tests {
                 PolicyConfig::builder().allow_origins(Origins::Any).build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // This is not a cross-origin request, so no need to reply
@@ -985,7 +981,7 @@ mod tests {
                 PolicyConfig::builder().allow_origins(Origins::Any).build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // Test that any origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
@@ -1015,7 +1011,7 @@ mod tests {
                 PolicyConfig::builder().allow_origins(Origins::Any).build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         // No origin means we treat it as not a CORS request, even if method is OPTIONS
@@ -1039,7 +1035,7 @@ mod tests {
 
         // Test that Vary header is properly set to "Origin" for CORS requests
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::get("/")
@@ -1070,7 +1066,7 @@ mod tests {
         });
 
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::get("/")
@@ -1104,7 +1100,7 @@ mod tests {
         });
 
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::get("/")
@@ -1139,7 +1135,7 @@ mod tests {
         });
 
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::get("/")
@@ -1169,7 +1165,7 @@ mod tests {
 
         // Test that preflight requests include both Origin and Access-Control-Request-Headers in Vary
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::options("/")
@@ -1198,7 +1194,7 @@ mod tests {
 
         // Test that non-preflight requests only include Origin in Vary (not Access-Control-Request-Headers)
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::get("/")
@@ -1232,7 +1228,7 @@ mod tests {
         });
 
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::get("/")
@@ -1260,7 +1256,7 @@ mod tests {
         // Test that preflight requests only contain CORS-related Vary headers
         // (no headers from underlying service since it's never called)
         let cors = CorsConfig::builder().build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::options("/")
@@ -1294,7 +1290,7 @@ mod tests {
             ])
             .build();
         println!("{cors:?}");
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::options("/")
@@ -1332,7 +1328,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::options("/")
@@ -1373,7 +1369,7 @@ mod tests {
                     .build(),
             ])
             .build();
-        let layer = CorsLayer::new(cors).unwrap();
+        let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
         let req = Request::options("/")

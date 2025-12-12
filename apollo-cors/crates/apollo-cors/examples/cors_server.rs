@@ -33,7 +33,7 @@ async fn main() -> anyhow::Result<()> {
     let listener = TcpListener::bind(config.server.listen).await?;
 
     // Build a service stack using platform layers and your own layers
-    let stack = ServiceBuilder::new().layer(CorsLayer::new(config.cors).unwrap());
+    let stack = ServiceBuilder::new().layer(CorsLayer::new(config.cors));
 
     let app = Router::new().route("/call", get(async move || "hello world"));
 
