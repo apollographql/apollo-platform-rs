@@ -20,7 +20,6 @@ fn enum_tuple_variant_with_config_struct() {
         Empty,
     }
 
-    // Default creates Wrapped(Inner::default()) with Inner's field defaults
     let default = Wrapper::default();
     assert_eq!(
         default,
@@ -30,7 +29,6 @@ fn enum_tuple_variant_with_config_struct() {
         })
     );
 
-    // Parse YAML - inner struct should use its own defaults for missing fields
     let parsed: Wrapper =
         parse_yaml(r#"wrapped: { name: "custom" }"#, &Default::default()).expect("should parse");
     assert_eq!(
@@ -112,7 +110,6 @@ fn enum_struct_variant_field_defaults_in_yaml() {
         endpoint: Endpoint,
     }
 
-    // HTTP with defaults - only specify url
     let config: Config = parse_yaml(
         r#"endpoint: { http: { url: "http://example.com" } }"#,
         &Default::default(),
@@ -126,7 +123,6 @@ fn enum_struct_variant_field_defaults_in_yaml() {
         }
     );
 
-    // GRPC with required host, default port
     let config: Config = parse_yaml(
         r#"endpoint: { grpc: { host: "localhost" } }"#,
         &Default::default(),
@@ -140,7 +136,6 @@ fn enum_struct_variant_field_defaults_in_yaml() {
         }
     );
 
-    // GRPC with explicit port
     let config: Config = parse_yaml(
         r#"endpoint: { grpc: { host: "localhost", port: 8080 } }"#,
         &Default::default(),
@@ -157,8 +152,6 @@ fn enum_struct_variant_field_defaults_in_yaml() {
 
 #[test]
 fn enum_struct_variant_required_field_error() {
-    // Note: Struct variant fields default by default (same as struct fields).
-    // Required fields have no serde(default) attribute, so they must be provided.
     #[configuration]
     enum Auth {
         ApiKey {
@@ -170,16 +163,11 @@ fn enum_struct_variant_required_field_error() {
         },
     }
 
-    // Missing required field should fail at parse time
     let result: Result<Auth, _> = parse_yaml(r#"api_key: {}"#, &Default::default());
-    assert!(
-        result.is_err(),
-        "should fail when required field is missing"
-    );
+    assert!(result.is_err(), "missing required field `key` should fail");
 
-    // Providing the required field should work
-    let auth: Auth = parse_yaml(r#"api_key: { key: "secret" }"#, &Default::default())
-        .expect("should parse with required field");
+    let auth: Auth =
+        parse_yaml(r#"api_key: { key: "secret" }"#, &Default::default()).expect("should parse");
     match auth {
         Auth::ApiKey { key } => assert_eq!(key, "secret"),
         _ => panic!("expected ApiKey variant"),
@@ -197,9 +185,8 @@ fn enum_struct_variant_validation() {
         },
     }
 
-    // Valid key should parse
     let auth: Auth = parse_yaml(r#"api_key: { key: "valid-key_123" }"#, &Default::default())
-        .expect("valid key should parse");
+        .expect("should parse");
     assert_eq!(
         auth,
         Auth::ApiKey {
@@ -207,12 +194,11 @@ fn enum_struct_variant_validation() {
         }
     );
 
-    // Invalid key (contains space) should fail validation
     let result: Result<Auth, _> =
         parse_yaml(r#"api_key: { key: "invalid key" }"#, &Default::default());
     assert!(
         result.is_err(),
-        "invalid key should fail pattern validation"
+        "key with spaces should fail pattern validation"
     );
 }
 
