@@ -27,21 +27,5 @@ pub fn derive_error(input: TokenStream) -> TokenStream {
     }
 }
 
-/// Derive Error for an enum (for testing)
-#[cfg(test)]
-pub(crate) fn derive_error_enum(input: syn::DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
-    let ir = parse::parse_error_derive(input)?;
-    Ok(codegen::generate(&ir))
-}
-
-/// Derive Error for a struct (for testing)
-#[cfg(test)]
-pub(crate) fn derive_error_struct(
-    input: syn::DeriveInput,
-) -> syn::Result<proc_macro2::TokenStream> {
-    let ir = parse::parse_error_derive(input)?;
-    Ok(codegen::generate(&ir))
-}
-
 #[cfg(test)]
 mod tests;

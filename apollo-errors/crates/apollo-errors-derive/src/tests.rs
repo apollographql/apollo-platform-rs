@@ -1,10 +1,22 @@
 //! Tests for the Error derive macro using insta snapshots
 
-use super::{derive_error_enum, derive_error_struct};
+use super::{codegen, parse};
 
 fn pretty_print(tokens: proc_macro2::TokenStream) -> String {
     let file = syn::parse2(tokens).expect("valid tokens");
     prettyplease::unparse(&file)
+}
+
+/// Derive Error for an enum (for testing)
+fn derive_error_enum(input: syn::DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    let ir = parse::parse_error_derive(input)?;
+    Ok(codegen::generate(&ir))
+}
+
+/// Derive Error for a struct (for testing)
+fn derive_error_struct(input: syn::DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    let ir = parse::parse_error_derive(input)?;
+    Ok(codegen::generate(&ir))
 }
 
 mod expansion {
