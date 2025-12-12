@@ -28,3 +28,5 @@ jobs:
 
       - name: Run CI
         uses: ./.github/actions/ci
+        with:
+          codecov-token: ${{ secrets.CODECOV_TOKEN }}
