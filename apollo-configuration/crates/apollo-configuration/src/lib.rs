@@ -103,21 +103,17 @@
 //! Where it makes sense, types used in configuration values should also implement [`Clone`],
 //! [`Default`], and [`serde::Serialize`].
 //!
-//! A common case where you have to implement these traits yourself is when using "stringy" enums,
-//! where users write a string value and it's parsed and validated into a Rust enum when loading
-//! the YAML. Use the `#[serde(rename_all = "snake_case")]` attribute on such enums.
+//! Unit variant enums can be parsed directly from string values in YAML. The `#[configuration]`
+//! attribute applies `#[serde(rename_all = "snake_case")]` automatically:
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
-//! use serde::Deserialize;
-//! use serde::Serialize;
-//! use schemars::JsonSchema;
 //!
-//! #[derive(Debug, Clone, Default, JsonSchema, Serialize, Deserialize, PartialEq, Eq)]
-//! #[serde(rename_all = "snake_case")]
+//! #[configuration]
+//! #[derive(PartialEq, Eq)]
 //! enum EnabledMode {
 //!     Measure,
-//!     #[default]
+//!     #[config(default)]
 //!     Enforce,
 //! }
 //!
@@ -134,12 +130,10 @@
 //! assert_eq!(config.mode, EnabledMode::Measure);
 //! ```
 //!
-//! In the future, apollo-configuration may provide a shorthand to simplify this common case.
-//!
 //! # Enum configuration
 //!
-//! Enums can also use the `#[configuration]` attribute directly. This is useful for configuration
-//! options where the user selects between different modes or backends.
+//! Enums can use the `#[configuration]` attribute. This is useful for configuration options
+//! where the user selects between different modes or backends.
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
@@ -153,12 +147,15 @@
 //!
 //! ## Default variant
 //!
-//! Mark a variant with `#[config(default)]` to make the enum implement [`Default`]:
+//! Mark a variant with `#[config(default)]` to make the enum implement [`Default`]. When parsing
+//! from YAML, omitted enum fields will use this default:
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
+//! use apollo_configuration::parse_yaml;
 //!
 //! #[configuration]
+//! #[derive(PartialEq, Eq)]
 //! enum LogLevel {
 //!     Debug,
 //!     #[config(default)]
@@ -167,7 +164,17 @@
 //!     Error,
 //! }
 //!
-//! assert!(matches!(LogLevel::default(), LogLevel::Info));
+//! #[configuration]
+//! #[derive(PartialEq, Eq)]
+//! struct Config {
+//!     log_level: LogLevel,
+//! }
+//!
+//! let config: Config = parse_yaml(r#"log_level: debug"#, &Default::default()).unwrap();
+//! assert_eq!(config.log_level, LogLevel::Debug);
+//!
+//! let config: Config = parse_yaml(r#"{}"#, &Default::default()).unwrap();
+//! assert_eq!(config.log_level, LogLevel::Info);
 //! ```
 //!
 //! ## Struct variant fields
