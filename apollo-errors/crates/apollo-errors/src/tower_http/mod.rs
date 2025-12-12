@@ -196,11 +196,13 @@
 //!   resource: user/123
 //! ```
 
+mod body;
 mod future;
 mod layer;
 mod negotiate;
 mod service;
 
+pub use body::ErrorBody;
 pub use layer::ErrorLayer;
 pub use negotiate::{NegotiationConfig, Renderer};
 pub use service::ErrorService;

@@ -1,11 +1,10 @@
 //! Future for error service
 
-use super::NegotiationConfig;
+use super::{NegotiationConfig, body::ErrorBody};
 use crate::ext::HeapErrorExt;
-use bytes::{Buf, Bytes};
+use bytes::Bytes;
 use http::{Response, header};
 use http_body::Body;
-use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
 use pin_project_lite::pin_project;
 use std::{
     future::Future,
@@ -32,11 +31,10 @@ impl<F, ResBody, E> Future for ErrorServiceFuture<F, ResBody>
 where
     F: Future<Output = Result<Response<ResBody>, E>>,
     E: Into<BoxError>,
-    ResBody: Body + Send + 'static,
-    ResBody::Data: Send,
+    ResBody: Body,
     ResBody::Error: Into<BoxError>,
 {
-    type Output = Result<Response<UnsyncBoxBody<Bytes, BoxError>>, std::convert::Infallible>;
+    type Output = Result<Response<ErrorBody<ResBody>>, std::convert::Infallible>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
@@ -52,15 +50,9 @@ where
 
         match this.inner.poll(cx) {
             Poll::Ready(Ok(response)) => {
-                // Success - box the body and pass through
+                // Success - wrap the body in ErrorBody::Passthrough
                 let (parts, body) = response.into_parts();
-                let boxed_body = body
-                    .map_frame(|frame| {
-                        frame.map_data(|mut data| data.copy_to_bytes(data.remaining()))
-                    })
-                    .map_err(Into::into)
-                    .boxed_unsync();
-                let response = Response::from_parts(parts, boxed_body);
+                let response = Response::from_parts(parts, ErrorBody::passthrough(body));
                 Poll::Ready(Ok(response))
             }
             Poll::Ready(Err(error)) => {
@@ -77,11 +69,11 @@ where
 }
 
 impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
-    fn render_error_response(
+    fn render_error_response<B>(
         boxed_error: &BoxError,
         config: &NegotiationConfig,
         accept: Option<&str>,
-    ) -> Response<UnsyncBoxBody<Bytes, BoxError>> {
+    ) -> Response<ErrorBody<B>> {
         // Error - render based on Accept header
         let (renderer, content_type) = config.negotiate_with_content_type(accept);
 
@@ -129,34 +121,24 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
         // Get HTTP status code from the error, or use 500 as default
         let status_code = boxed_error.http_status();
 
-        // Create response with rendered error
-        let body = Full::new(Bytes::from(body_bytes));
-        let boxed_body = body
-            .map_err(|_: std::convert::Infallible| unreachable!())
-            .boxed_unsync();
-
         Response::builder()
             .status(status_code)
             .header(header::CONTENT_TYPE, content_type)
-            .body(boxed_body)
+            .body(ErrorBody::error(Bytes::from(body_bytes)))
             .unwrap_or_else(|_e| {
                 // If we can't build the error response, return a minimal 500
                 // This should never happen with valid headers and status codes
-                let fallback_body = Full::new(Bytes::from_static(b"Internal Server Error"))
-                    .map_err(|_: std::convert::Infallible| unreachable!())
-                    .boxed_unsync();
-
                 Response::builder()
                     .status(500)
                     .header(header::CONTENT_TYPE, "text/plain")
-                    .body(fallback_body)
+                    .body(ErrorBody::error(Bytes::from_static(
+                        b"Internal Server Error",
+                    )))
                     .unwrap_or_else(|_| {
                         // Ultimate fallback - this really should never happen
-                        Response::new(
-                            Full::new(Bytes::from_static(b"Internal Server Error"))
-                                .map_err(|_: std::convert::Infallible| unreachable!())
-                                .boxed_unsync(),
-                        )
+                        Response::new(ErrorBody::error(Bytes::from_static(
+                            b"Internal Server Error",
+                        )))
                     })
             })
     }

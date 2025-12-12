@@ -8,11 +8,12 @@ use std::convert::Infallible;
 use std::future::Ready;
 use std::task::{Context, Poll};
 
-use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
+use apollo_errors::tower_http::{ErrorBody, ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
 use common::{ErrorWithFields, ErrorWithStatus};
 use http::{Request, Response, StatusCode, header};
-use http_body_util::combinators::UnsyncBoxBody;
+use http_body::Body;
+use http_body_util::{Full, combinators::UnsyncBoxBody};
 use tower::{BoxError, Layer, Service, ServiceExt};
 use tower_test::mock;
 
@@ -341,4 +342,90 @@ async fn test_content_negotiation_quality() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     handle_task.await.unwrap();
+}
+
+// Service that returns successful responses with a known body size
+#[derive(Clone)]
+struct SuccessService {
+    body: Bytes,
+}
+
+impl Service<Request<()>> for SuccessService {
+    type Response = Response<Full<Bytes>>;
+    type Error = Infallible;
+    type Future = Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _req: Request<()>) -> Self::Future {
+        std::future::ready(Ok(Response::new(Full::new(self.body.clone()))))
+    }
+}
+
+#[tokio::test]
+async fn test_size_hint_preserved_for_success_response() {
+    let body_content = Bytes::from_static(b"Hello, World!");
+    let expected_size = body_content.len() as u64;
+
+    let layer = ErrorLayer::new();
+    let service = SuccessService { body: body_content };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder().body(()).unwrap();
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // The size hint should be preserved through ErrorBody::Passthrough
+    let size_hint = response.body().size_hint();
+    assert_eq!(
+        size_hint.exact(),
+        Some(expected_size),
+        "size_hint should report exact size for Full<Bytes> body"
+    );
+}
+
+#[tokio::test]
+async fn test_size_hint_preserved_for_error_response() {
+    let layer = ErrorLayer::new();
+    let service = RealErrorService {
+        error: ErrorWithFields::InvalidPort {
+            port: 8080,
+            config_file: "/etc/config.toml".to_string(),
+        },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Error responses use Full<Bytes> internally, so size_hint should be exact
+    let size_hint = response.body().size_hint();
+    assert!(
+        size_hint.exact().is_some(),
+        "size_hint should report exact size for error response body"
+    );
+}
+
+#[test]
+fn test_error_body_size_hint_passthrough() {
+    // Directly test ErrorBody::Passthrough preserves size hints
+    let inner = Full::new(Bytes::from_static(b"test data"));
+    let body: ErrorBody<Full<Bytes>> = ErrorBody::passthrough(inner);
+
+    let hint = body.size_hint();
+    assert_eq!(hint.exact(), Some(9)); // "test data" is 9 bytes
+}
+
+#[test]
+fn test_error_body_size_hint_error() {
+    // Directly test ErrorBody::Error has exact size hint
+    let body: ErrorBody<Full<Bytes>> = ErrorBody::error(Bytes::from_static(b"error message"));
+
+    let hint = body.size_hint();
+    assert_eq!(hint.exact(), Some(13)); // "error message" is 13 bytes
 }
