@@ -210,6 +210,7 @@ mod tests {
             #[test]
             fn struct_with_required() {
                 let output = derive_configuration_struct(syn::parse_quote! {
+                    /// If there are any required fields, we should not generate a Default impl
                     struct ConfigWithRequired {
                         #[config(required)]
                         api_key: String,
