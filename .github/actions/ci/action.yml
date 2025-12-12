@@ -5,6 +5,7 @@ inputs:
   codecov-token:
     description: 'Codecov token for uploading coverage'
     required: false
+    default: ''
 
 runs:
   using: 'composite'
