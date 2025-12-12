@@ -23,6 +23,14 @@ impl ToTokens for DefaultValue {
     }
 }
 
+pub(crate) enum FieldValidator {
+    /// This field is not validated. Note it must still pass JSON Schema validation and be able to
+    /// be deserialized into the field's type.
+    Skip,
+    /// Path to a validation function.
+    Custom(syn::Path),
+}
+
 /// A (named) field within a configuration structure or enum struct variant.
 pub(crate) struct FieldDefinition {
     pub(crate) name: syn::Ident,
@@ -44,6 +52,10 @@ pub(crate) struct FieldDefinition {
     ///
     /// Use the `default_value()` method to get the _actual_ default.
     pub(crate) default_value: Option<DefaultValue>,
+
+    /// Field validation override; if `None`, the field should be
+    /// validated using the `apollo_configuration::Validate` trait.
+    pub(crate) validator: Option<FieldValidator>,
 
     /// Field attributes to pass through to `schemars`.
     pub(crate) schemars_attrs: Vec<proc_macro2::TokenStream>,

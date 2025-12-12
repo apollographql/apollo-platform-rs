@@ -251,6 +251,7 @@ pub use errors::*;
 pub use overridable::Overridable;
 pub use validate::Validate;
 pub use validate::Validator;
+pub use validate::validate;
 
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
 /// documentation.

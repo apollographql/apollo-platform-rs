@@ -8,6 +8,7 @@ use syn::spanned::Spanned as _;
 
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
+use crate::ir::FieldValidator;
 
 pub(crate) use enums::parse_variant;
 
@@ -17,6 +18,7 @@ struct FieldArgs {
     /// `Some` if the field is marked as required.
     required: Option<syn::Ident>,
     default_value: Option<DefaultValue>,
+    validator: Option<FieldValidator>,
     /// Raw attributes for schemars.
     schemars_attrs: Vec<proc_macro2::TokenStream>,
 }
@@ -64,6 +66,19 @@ fn parse_config_attribute(attr: &Attribute) -> syn::Result<FieldArgs> {
                 };
             }
             // validation attributes
+            "validate" if args.validator.is_some() => {
+                return Err(meta.error("duplicate or conflicting #[config] attribute `validate`"));
+            }
+            "skip_validate" if args.validator.is_some() => {
+                return Err(meta.error("duplicate or conflicting #[config] attribute `skip_validate`"));
+            }
+            "validate" => {
+                meta.input.parse::<Token![=]>()?;
+                args.validator = Some(FieldValidator::Custom(meta.input.parse()?));
+            }
+            "skip_validate" => {
+                args.validator = Some(FieldValidator::Skip);
+            }
             "pattern" => {
                 let content;
                 parenthesized!(content in meta.input);
@@ -124,6 +139,7 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
         attrs,
         required: args.required,
         default_value: args.default_value,
+        validator: args.validator,
         schemars_attrs: args.schemars_attrs,
     })
 }

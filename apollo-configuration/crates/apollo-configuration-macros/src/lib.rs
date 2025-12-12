@@ -60,6 +60,7 @@ fn derive_configuration_struct(input: syn::ItemStruct) -> syn::Result<proc_macro
         generics,
         attrs,
         fields: field_definitions,
+        validator: None, // TODO(@goto-bus-stop): implement this
     };
 
     Ok(codegen::generate_configuration_struct(ir))

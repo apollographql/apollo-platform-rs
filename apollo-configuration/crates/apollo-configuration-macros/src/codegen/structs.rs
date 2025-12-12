@@ -50,13 +50,29 @@ fn generate_default_impl<'a>(
 fn generate_validate_impl<'a>(
     ty: &syn::Ident,
     fields: impl Iterator<Item = &'a FieldDefinition>,
+    struct_validator: Option<syn::Path>,
 ) -> proc_macro2::TokenStream {
     let fields = fields.flat_map(|field| {
         let name = &field.name;
         let serde_name = format!("{}", field.name);
-        Some(quote! {
-            self.#name.validate(errors.nest(#serde_name));
-        })
+
+        match &field.validator {
+            Some(crate::ir::FieldValidator::Skip) => None,
+            Some(crate::ir::FieldValidator::Custom(path)) => {
+                Some(quote! {
+                    #path(&mut self.#name, errors.nest(#serde_name));
+                })
+            }
+            None => Some(quote! {
+                self.#name.validate(errors.nest(#serde_name));
+            })
+        }
+    });
+
+    // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+    // structure after all fields are validated.
+    let struct_validator = struct_validator.map(|path| quote! {
+        #path(self, errors);
     });
 
     quote! {
@@ -64,6 +80,8 @@ fn generate_validate_impl<'a>(
         impl ::apollo_configuration::Validate for #ty {
             fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
                 #(#fields)*
+
+                #struct_validator
             }
         }
     }
@@ -106,6 +124,7 @@ pub(crate) fn generate_configuration_struct(
         vis,
         generics,
         attrs,
+        validator,
         fields,
     } = ir;
 
@@ -139,7 +158,11 @@ pub(crate) fn generate_configuration_struct(
         Default::default()
     };
 
-    let validate_impl = generate_validate_impl(&name, fields.iter());
+    let validate_impl = generate_validate_impl(
+        &name,
+        fields.iter(),
+        validator,
+    );
 
     let mut output_fields = vec![];
     for def in fields {
