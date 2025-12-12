@@ -103,33 +103,6 @@
 //! Where it makes sense, types used in configuration values should also implement [`Clone`],
 //! [`Default`], and [`serde::Serialize`].
 //!
-//! Unit variant enums can be parsed directly from string values in YAML. The `#[configuration]`
-//! attribute applies `#[serde(rename_all = "snake_case")]` automatically:
-//!
-//! ```rust
-//! use apollo_configuration::configuration;
-//!
-//! #[configuration]
-//! #[derive(PartialEq, Eq)]
-//! enum EnabledMode {
-//!     Measure,
-//!     #[config(default)]
-//!     Enforce,
-//! }
-//!
-//! #[configuration]
-//! struct DemandControlConfig {
-//!     enabled: bool,
-//!     mode: EnabledMode,
-//! }
-//!
-//! let config: DemandControlConfig = apollo_configuration::parse_yaml(r#"
-//!     enabled: true
-//!     mode: measure
-//! "#, &Default::default()).unwrap();
-//! assert_eq!(config.mode, EnabledMode::Measure);
-//! ```
-//!
 //! # Enum configuration
 //!
 //! Enums can use the `#[configuration]` attribute. This is useful for configuration options
@@ -177,6 +150,35 @@
 //! assert_eq!(config.log_level, LogLevel::Info);
 //! ```
 //!
+//! ## Unit variant fields
+//!
+//! Unit variant enums can be parsed directly from string values in YAML. The `#[configuration]`
+//! attribute applies `#[serde(rename_all = "snake_case")]` automatically:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//!
+//! #[configuration]
+//! #[derive(PartialEq, Eq)]
+//! enum EnabledMode {
+//!     Measure,
+//!     #[config(default)]
+//!     Enforce,
+//! }
+//!
+//! #[configuration]
+//! struct DemandControlConfig {
+//!     enabled: bool,
+//!     mode: EnabledMode,
+//! }
+//!
+//! let config: DemandControlConfig = apollo_configuration::parse_yaml(r#"
+//!     enabled: true
+//!     mode: measure
+//! "#, &Default::default()).unwrap();
+//! assert_eq!(config.mode, EnabledMode::Measure);
+//! ```
+//!
 //! ## Struct variant fields
 //!
 //! Struct variant fields support the same `#[config(...)]` attributes as struct fields:
@@ -201,6 +203,29 @@
 //!     },
 //! }
 //! ```
+//!
+//! ## Tuple variant fields
+//!
+//! Tuple variants wrap a single inner type. The `#[config(...)]` attributes apply to the inner
+//! type:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//!
+//! #[configuration]
+//! struct HttpConfig {
+//!     #[config(default = "http://localhost".to_string())]
+//!     url: String,
+//! }
+//!
+//! #[configuration]
+//! enum Endpoint {
+//!     #[config(default)]
+//!     Http(HttpConfig),
+//!     Custom(String),
+//! }
+//! ```
+//!
 use std::sync::Arc;
 
 use jsonschema::paths::LazyLocation;
