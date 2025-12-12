@@ -15,5 +15,6 @@ proc-macro2 = { workspace = true }
 heck = "0.5"
 
 [dev-dependencies]
-macrotest = "1.0"
 apollo-errors = { path = "../apollo-errors" }
+insta = "1.44"
+prettyplease = "0.2"

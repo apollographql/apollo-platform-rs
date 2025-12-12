@@ -26,3 +26,6 @@ pub fn derive_error(input: TokenStream) -> TokenStream {
         Err(err) => err.to_compile_error().into(),
     }
 }
+
+#[cfg(test)]
+mod tests;

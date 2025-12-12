@@ -379,7 +379,8 @@ version = "0.0.1"
 dependencies = [
  "apollo-errors",
  "heck",
- "macrotest",
+ "insta",
+ "prettyplease",
  "proc-macro2",
  "quote",
  "syn",
@@ -1177,12 +1178,6 @@ dependencies = [
  "fuzzy-matcher",
  "shell-words",
 ]
-
-[[package]]
-name = "diff"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8"
 
 [[package]]
 name = "digest"
@@ -3053,23 +3048,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "macrotest"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bf02346400dec0d7e4af0aa787c28acf174ce54a9c77f6507a1ee62e2aa2ca2"
-dependencies = [
- "diff",
- "fastrand",
- "glob",
- "prettyplease",
- "serde",
- "serde_derive",
- "serde_json",
- "syn",
- "toml 0.9.8",
 ]
 
 [[package]]
