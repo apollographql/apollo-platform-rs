@@ -77,9 +77,9 @@ impl<'e, T> Validator<'e, T> {
 /// object can be difficult or impossible. The `Validate` trait supports running additional
 /// validations on top of JSON Schema.
 ///
-/// Most of the time, you will not use the `Validate` trait directly, but instead use
-/// `#[config(validate)]` attributes. You will need to implement the `Validate` trait for custom
-/// types in order to use them in configuration.
+/// Most of the time, you should not use the `Validate` trait directly, but instead use
+/// `#[config(validate)]` attributes. You can implement the `Validate` trait to use a custom type
+/// as a configuration value.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
     fn validate<'a>(&mut self, _errors: Validator<'a, Self>) {}
