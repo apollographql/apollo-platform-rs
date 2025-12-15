@@ -1,22 +1,19 @@
+//! Implementation for custom validation rules in configuration.
+
 use crate::ValidationErrors;
 use crate::YamlLocationData;
 use crate::errors::ValidationError;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use std::fmt::Display;
-use std::marker::PhantomData;
 
-/// The `T` type parameter is meaningless, and only exists to prevent misuse like forgetting to
-/// call `.nest()` when calling a nested validator.
-/// XXX(@goto-bus-stop): This might not be worth the ergonomic hit.
-pub struct Validator<'e, T: ?Sized> {
+pub struct Validator<'e> {
     location_data: &'e YamlLocationData,
     errors: &'e mut Vec<ValidationError>,
     path: Location,
-    _data: PhantomData<T>,
 }
 
-impl<'e, T> Validator<'e, T> {
+impl<'e> Validator<'e> {
     pub(crate) fn new(
         location_data: &'e YamlLocationData,
         errors: &'e mut Vec<ValidationError>,
@@ -25,7 +22,6 @@ impl<'e, T> Validator<'e, T> {
             location_data,
             errors,
             path: Location::new(),
-            _data: PhantomData,
         }
     }
 
@@ -34,25 +30,20 @@ impl<'e, T> Validator<'e, T> {
     ///
     /// For example, the [`Validate`] implementation for `Option<T>` use `.inner()` to produce a
     /// validator for `T`.
-    pub fn inner<'s, S>(&'s mut self) -> Validator<'s, S> {
+    pub fn inner(&mut self) -> Validator<'_> {
         Validator {
             location_data: self.location_data,
             errors: self.errors,
             path: self.path.clone(),
-            _data: PhantomData,
         }
     }
 
     /// Produce a validator for a nested segment.
-    pub fn nest<'s, 'a, S>(
-        &'s mut self,
-        segment: impl Into<LocationSegment<'a>>,
-    ) -> Validator<'s, S> {
+    pub fn nest<'s, 'a>(&'s mut self, segment: impl Into<LocationSegment<'a>>) -> Validator<'s> {
         Validator {
             location_data: self.location_data,
             errors: self.errors,
             path: self.path.join(segment),
-            _data: PhantomData,
         }
     }
 
@@ -82,49 +73,37 @@ impl<'e, T> Validator<'e, T> {
 /// as a configuration value.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
-    fn validate<'a>(&mut self, _errors: Validator<'a, Self>) {}
+    fn validate<'a>(&mut self, _errors: Validator<'a>) {}
 }
 
-/// Implement a wildcard `Validate` for a list of types, accepting any input as valid.
-macro_rules! wildcard_validate {
-    ( $( $ty:ty ),+ ) => {
-        $(
-            impl Validate for $ty {
-                fn validate(&mut self, _errors: Validator<'_, $ty>) {}
-            }
-        )+
-    }
-}
-
-wildcard_validate!(
-    bool,
-    i8,
-    u8,
-    i16,
-    u16,
-    i32,
-    u32,
-    i64,
-    u64,
-    isize,
-    usize,
-    std::num::NonZeroI8,
-    std::num::NonZeroU8,
-    std::num::NonZeroI16,
-    std::num::NonZeroU16,
-    std::num::NonZeroI32,
-    std::num::NonZeroU32,
-    std::num::NonZeroI64,
-    std::num::NonZeroU64,
-    std::num::NonZeroIsize,
-    std::num::NonZeroUsize,
-    str,
-    String,
-    ()
-);
+// Implement a wildcard `Validate` for a bunch of types, accepting any input as valid.
+impl Validate for bool {}
+impl Validate for i8 {}
+impl Validate for u8 {}
+impl Validate for i16 {}
+impl Validate for u16 {}
+impl Validate for i32 {}
+impl Validate for u32 {}
+impl Validate for i64 {}
+impl Validate for u64 {}
+impl Validate for isize {}
+impl Validate for usize {}
+impl Validate for std::num::NonZeroI8 {}
+impl Validate for std::num::NonZeroU8 {}
+impl Validate for std::num::NonZeroI16 {}
+impl Validate for std::num::NonZeroU16 {}
+impl Validate for std::num::NonZeroI32 {}
+impl Validate for std::num::NonZeroU32 {}
+impl Validate for std::num::NonZeroI64 {}
+impl Validate for std::num::NonZeroU64 {}
+impl Validate for std::num::NonZeroIsize {}
+impl Validate for std::num::NonZeroUsize {}
+impl Validate for str {}
+impl Validate for String {}
+impl Validate for () {}
 
 impl<T: Validate> Validate for Option<T> {
-    fn validate(&mut self, mut errors: Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: Validator<'_>) {
         if let Some(inner) = self {
             inner.validate(errors.inner());
         }
@@ -132,13 +111,13 @@ impl<T: Validate> Validate for Option<T> {
 }
 
 impl<T: Validate> Validate for Box<T> {
-    fn validate(&mut self, mut errors: Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: Validator<'_>) {
         (**self).validate(errors.inner());
     }
 }
 
 impl<T: Validate> Validate for Vec<T> {
-    fn validate(&mut self, mut errors: Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: Validator<'_>) {
         for (index, element) in self.iter_mut().enumerate() {
             element.validate(errors.nest(index));
         }
@@ -193,9 +172,9 @@ mod tests {
             b: usize,
         }
         impl Validate for Config {
-            fn validate(&mut self, mut errors: Validator<'_, Self>) {
-                errors.nest::<usize>("a").report("always wrong");
-                errors.nest::<usize>("b").report("never correct");
+            fn validate(&mut self, mut errors: Validator<'_>) {
+                errors.nest("a").report("always wrong");
+                errors.nest("b").report("never correct");
             }
         }
 

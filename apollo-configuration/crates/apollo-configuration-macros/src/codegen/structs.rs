@@ -54,6 +54,7 @@ fn generate_validate_impl<'a>(
 ) -> proc_macro2::TokenStream {
     let fields = fields.flat_map(|field| {
         let name = &field.name;
+        // FIXME(@goto-bus-stop): need to use the actual name
         let serde_name = format!("{}", field.name);
 
         match &field.validator {
@@ -78,7 +79,7 @@ fn generate_validate_impl<'a>(
     quote! {
         #[automatically_derived]
         impl ::apollo_configuration::Validate for #ty {
-            fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+            fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
                 #(#fields)*
 
                 #struct_validator

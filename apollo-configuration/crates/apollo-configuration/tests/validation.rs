@@ -154,7 +154,7 @@ fn custom_type_validation() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&mut self, mut errors: Validator<'_, Self>) {
+        fn validate(&mut self, mut errors: Validator<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report("must be alphanumeric");
             }
@@ -191,7 +191,7 @@ fn custom_type_validation_traces_lists() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&mut self, mut errors: Validator<'_, Self>) {
+        fn validate(&mut self, mut errors: Validator<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report("must be alphanumeric");
             }

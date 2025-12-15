@@ -21,7 +21,7 @@ enum Status {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for Status {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Active => {}
             Self::Inactive => {}

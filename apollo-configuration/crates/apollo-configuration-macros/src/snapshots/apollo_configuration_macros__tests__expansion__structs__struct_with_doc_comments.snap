@@ -34,7 +34,7 @@ impl ::core::default::Default for ServerConfig {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for ServerConfig {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         self.host.validate(errors.nest("host"));
         self.port.validate(errors.nest("port"));
     }

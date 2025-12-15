@@ -28,7 +28,7 @@ impl ::core::default::Default for SimpleConfig {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for SimpleConfig {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         self.enabled.validate(errors.nest("enabled"));
         self.name.validate(errors.nest("name"));
     }

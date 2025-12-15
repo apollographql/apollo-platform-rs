@@ -18,7 +18,7 @@ enum Value {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for Value {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Int(_) => {}
             Self::Float(_) => {}

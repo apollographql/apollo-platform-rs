@@ -182,6 +182,7 @@ fn generate_validate_impl<'a>(
 ) -> proc_macro2::TokenStream {
     let branches = variants.map(|variant| {
         let name = &variant.name;
+        // FIXME(@goto-bus-stop): need to use the actual name
         let serde_name = format!("{}", variant.name);
 
         match &variant.fields {
@@ -230,7 +231,7 @@ fn generate_validate_impl<'a>(
     quote! {
         #[automatically_derived]
         impl ::apollo_configuration::Validate for #ty {
-            fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+            fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
                 match self {
                     #(#branches)*
                 }

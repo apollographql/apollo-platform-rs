@@ -18,7 +18,7 @@ enum Container<T> {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for Container {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Empty => {}
             Self::Single(_) => {}

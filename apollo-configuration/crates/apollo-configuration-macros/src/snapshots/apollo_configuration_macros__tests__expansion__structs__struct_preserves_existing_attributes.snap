@@ -28,7 +28,7 @@ impl ::core::default::Default for AttributedConfig {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for AttributedConfig {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         self.user_name.validate(errors.nest("user_name"));
     }
 }
