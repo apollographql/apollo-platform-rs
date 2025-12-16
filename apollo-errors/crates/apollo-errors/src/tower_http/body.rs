@@ -103,10 +103,10 @@ where
 
 #[cfg(test)]
 mod test {
+    use crate::tower_http::ErrorBody;
     use bytes::Bytes;
     use http_body::Body;
     use http_body_util::Full;
-    use crate::tower_http::ErrorBody;
 
     #[test]
     fn test_error_body_size_hint_passthrough() {
@@ -126,5 +126,4 @@ mod test {
         let hint = body.size_hint();
         assert_eq!(hint.exact(), Some(13)); // "error message" is 13 bytes
     }
-
 }
