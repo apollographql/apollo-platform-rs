@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use std::future::Ready;
 use std::task::{Context, Poll};
 
-use apollo_errors::tower_http::{ErrorBody, ErrorLayer, NegotiationConfig, Renderer};
+use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
 use common::{ErrorWithFields, ErrorWithStatus};
 use http::{Request, Response, StatusCode, header};
@@ -411,21 +411,3 @@ async fn test_size_hint_preserved_for_error_response() {
     );
 }
 
-#[test]
-fn test_error_body_size_hint_passthrough() {
-    // Directly test ErrorBody::Passthrough preserves size hints
-    let inner = Full::new(Bytes::from_static(b"test data"));
-    let body: ErrorBody<Full<Bytes>> = ErrorBody::passthrough(inner);
-
-    let hint = body.size_hint();
-    assert_eq!(hint.exact(), Some(9)); // "test data" is 9 bytes
-}
-
-#[test]
-fn test_error_body_size_hint_error() {
-    // Directly test ErrorBody::Error has exact size hint
-    let body: ErrorBody<Full<Bytes>> = ErrorBody::error(Bytes::from_static(b"error message"));
-
-    let hint = body.size_hint();
-    assert_eq!(hint.exact(), Some(13)); // "error message" is 13 bytes
-}

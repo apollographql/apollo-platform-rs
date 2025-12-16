@@ -38,14 +38,14 @@ pin_project! {
 
 impl<B> ErrorBody<B> {
     /// Create a passthrough body wrapping the inner body.
-    pub fn passthrough(body: B) -> Self {
+    pub(crate) fn passthrough(body: B) -> Self {
         Self {
             inner: ErrorBodyInner::Passthrough { inner: body },
         }
     }
 
     /// Create an error body from bytes.
-    pub fn error(bytes: Bytes) -> Self {
+    pub(crate) fn error(bytes: Bytes) -> Self {
         Self {
             inner: ErrorBodyInner::Rendered {
                 inner: Full::new(bytes),
@@ -99,4 +99,32 @@ where
             ErrorBodyInner::Rendered { inner } => inner.size_hint(),
         }
     }
+}
+
+#[cfg(test)]
+mod test {
+    use bytes::Bytes;
+    use http_body::Body;
+    use http_body_util::Full;
+    use crate::tower_http::ErrorBody;
+
+    #[test]
+    fn test_error_body_size_hint_passthrough() {
+        // Directly test ErrorBody::Passthrough preserves size hints
+        let inner = Full::new(Bytes::from_static(b"test data"));
+        let body: ErrorBody<Full<Bytes>> = ErrorBody::passthrough(inner);
+
+        let hint = body.size_hint();
+        assert_eq!(hint.exact(), Some(9)); // "test data" is 9 bytes
+    }
+
+    #[test]
+    fn test_error_body_size_hint_error() {
+        // Directly test ErrorBody::Error has exact size hint
+        let body: ErrorBody<Full<Bytes>> = ErrorBody::error(Bytes::from_static(b"error message"));
+
+        let hint = body.size_hint();
+        assert_eq!(hint.exact(), Some(13)); // "error message" is 13 bytes
+    }
+
 }
