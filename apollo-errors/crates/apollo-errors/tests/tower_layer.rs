@@ -6,42 +6,20 @@ mod common;
 
 use std::convert::Infallible;
 use std::future::Ready;
-use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
 use common::{ErrorWithFields, ErrorWithStatus};
 use http::{Request, Response, StatusCode, header};
-use http_body::{Body, Frame};
+use http_body::Body;
+use http_body_util::{Full, combinators::UnsyncBoxBody};
 use tower::{BoxError, Layer, Service, ServiceExt};
 use tower_test::mock;
 
-// Simple body type for testing
-#[derive(Default)]
-struct TestBody {
-    data: Option<Bytes>,
-}
-
-impl Body for TestBody {
-    type Data = Bytes;
-    type Error = Infallible;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
-        if let Some(data) = self.data.take() {
-            Poll::Ready(Some(Ok(Frame::data(data))))
-        } else {
-            Poll::Ready(None)
-        }
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.data.is_none()
-    }
-}
+// Use UnsyncBoxBody as the test body type - this ensures that the tower layer will work with any
+// service that uses !Sync body types, including tower-http's Full body type.
+type TestBody = UnsyncBoxBody<Bytes, Infallible>;
 
 // Service that returns our real error types
 #[derive(Clone)]
@@ -364,4 +342,71 @@ async fn test_content_negotiation_quality() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     handle_task.await.unwrap();
+}
+
+// Service that returns successful responses with a known body size
+#[derive(Clone)]
+struct SuccessService {
+    body: Bytes,
+}
+
+impl Service<Request<()>> for SuccessService {
+    type Response = Response<Full<Bytes>>;
+    type Error = Infallible;
+    type Future = Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _req: Request<()>) -> Self::Future {
+        std::future::ready(Ok(Response::new(Full::new(self.body.clone()))))
+    }
+}
+
+#[tokio::test]
+async fn test_size_hint_preserved_for_success_response() {
+    let body_content = Bytes::from_static(b"Hello, World!");
+    let expected_size = body_content.len() as u64;
+
+    let layer = ErrorLayer::new();
+    let service = SuccessService { body: body_content };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder().body(()).unwrap();
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // The size hint should be preserved through ErrorBody::Passthrough
+    let size_hint = response.body().size_hint();
+    assert_eq!(
+        size_hint.exact(),
+        Some(expected_size),
+        "size_hint should report exact size for Full<Bytes> body"
+    );
+}
+
+#[tokio::test]
+async fn test_size_hint_preserved_for_error_response() {
+    let layer = ErrorLayer::new();
+    let service = RealErrorService {
+        error: ErrorWithFields::InvalidPort {
+            port: 8080,
+            config_file: "/etc/config.toml".to_string(),
+        },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Error responses use Full<Bytes> internally, so size_hint should be exact
+    let size_hint = response.body().size_hint();
+    assert!(
+        size_hint.exact().is_some(),
+        "size_hint should report exact size for error response body"
+    );
 }
