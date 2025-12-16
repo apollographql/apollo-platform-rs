@@ -122,6 +122,37 @@ impl ::apollo_errors::Error for ConfigError {
     fn http_status(&self) -> u16 {
         500u16
     }
+    fn to_jsonrpc(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let message = ::std::string::ToString::to_string(self);
+        let mut data = ::apollo_errors::private::serde_json::json!(
+            { "diagnostic_code" : diagnostic_code }
+        );
+        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = data {
+            let (key, value) = (
+                "field",
+                ::apollo_errors::private::serde_json::to_value(&self.field)
+                    .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
+            );
+            map.insert(key.to_string(), value);
+            let (key, value) = (
+                "line",
+                ::apollo_errors::private::serde_json::to_value(&self.line)
+                    .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
+            );
+            map.insert(key.to_string(), value);
+        }
+        ::std::result::Result::Ok(
+            ::apollo_errors::private::serde_json::json!(
+                { "code" : - 32000i32, "message" : message, "data" : data }
+            ),
+        )
+    }
 }
 static _APOLLO_ERROR_CONFIGERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] = &[
     ::apollo_errors::private::FieldMetadata {
@@ -143,6 +174,7 @@ static _APOLLO_ERROR_CONFIGERROR_VARIANTS: &[::apollo_errors::private::VariantMe
         message: "Invalid configuration",
         code: "config::invalid",
         http_status: 500u16,
+        jsonrpc_code: -32000i32,
         help: None,
         url: None,
         severity: None,
@@ -265,6 +297,28 @@ fn _apollo_error_configerror_http_status(
     }
     None
 }
+fn _apollo_error_configerror_render_jsonrpc(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ConfigError>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ConfigError>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ConfigError>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ConfigError>>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -280,4 +334,5 @@ static _APOLLO_ERROR_CONFIGERROR_REGISTRY_ENTRY: ::apollo_errors::private::Error
     render_graphql: _apollo_error_configerror_render_graphql,
     render_text: _apollo_error_configerror_render_text,
     http_status: _apollo_error_configerror_http_status,
+    render_jsonrpc: _apollo_error_configerror_render_jsonrpc,
 };

@@ -87,4 +87,16 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     /// Returns the appropriate HTTP status code (e.g., 400, 404, 500).
     /// Defaults to 500 if not specified.
     fn http_status(&self) -> u16;
+
+    /// Render this error as JSON-RPC 2.0 error format
+    ///
+    /// Returns a serde_json::Value with:
+    /// - `code`: Integer error code (from `#[jsonrpc_code(...)]` or default -32000)
+    /// - `message`: The error message
+    /// - `data`: Object containing `diagnostic_code` and any `#[extension]` fields
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field fails to serialize to JSON
+    fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
 }

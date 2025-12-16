@@ -35,6 +35,9 @@ pub struct RegularVariantMetadata {
     /// HTTP status code
     pub http_status: u16,
 
+    /// JSON-RPC error code
+    pub jsonrpc_code: i32,
+
     /// Optional help text
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<&'static str>,

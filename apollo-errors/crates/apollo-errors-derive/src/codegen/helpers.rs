@@ -5,6 +5,9 @@ use quote::quote;
 
 use crate::ir::FieldDefinition;
 
+/// Default JSON-RPC error code when not specified (-32000 = "Server error")
+pub(crate) const DEFAULT_JSONRPC_CODE: i32 = -32000;
+
 /// Generate a token stream for an Option<String> field
 ///
 /// Returns `Some("value")` or `None` as appropriate.

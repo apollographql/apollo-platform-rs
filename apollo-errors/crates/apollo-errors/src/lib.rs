@@ -25,6 +25,7 @@
 //! // Render to different formats
 //! let json = error.to_json().unwrap();
 //! let graphql = error.to_graphql().unwrap();
+//! let jsonrpc = error.to_jsonrpc().unwrap();
 //! let html = error.to_html();
 //! let text = error.to_text();
 //! ```
@@ -84,6 +85,23 @@
 //! #[http_status(404)]
 //! NotFound,
 //! ```
+//!
+//! ## JSON-RPC Code
+//!
+//! Specify a JSON-RPC 2.0 error code (defaults to -32000, "Server error"):
+//!
+//! ```rust,ignore
+//! #[jsonrpc_code(-32602)]
+//! InvalidParams { param: String },
+//! ```
+//!
+//! Reserved JSON-RPC codes:
+//! - `-32700`: Parse error
+//! - `-32600`: Invalid Request
+//! - `-32601`: Method not found
+//! - `-32602`: Invalid params
+//! - `-32603`: Internal error
+//! - `-32000` to `-32099`: Server error (available for application use)
 //!
 //! ## Help Text and URLs
 //!
@@ -155,4 +173,7 @@ pub mod private {
     pub use crate::registry::*;
     pub use linkme;
     pub use serde_json;
+
+    /// Default JSON-RPC error code when not specified (-32000 = "Server error")
+    pub const DEFAULT_JSONRPC_CODE: i32 = -32000;
 }
