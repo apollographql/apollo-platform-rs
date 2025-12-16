@@ -11,20 +11,12 @@ use std::{
 use tower::BoxError;
 
 pin_project! {
-    /// Response body for [`ErrorService`](super::ErrorService).
-    ///
-    /// This enum body type avoids boxing by handling both success (passthrough) and
-    /// error responses in a single concrete type. It also preserves size hints from
-    /// the inner body, enabling correct `Content-Length` headers.
-    #[project = ErrorBodyProj]
-    pub enum ErrorBody<B> {
-        /// Passthrough variant wrapping the downstream service's body.
-        /// Data frames are converted from `B::Data` to `Bytes`.
+    #[project = ErrorBodyInnerProj]
+    enum ErrorBodyInner<B> {
         Passthrough {
             #[pin]
             inner: B,
         },
-        /// Rendered variant containing a rendered error response body.
         Rendered {
             #[pin]
             inner: Full<Bytes>,
@@ -32,16 +24,32 @@ pin_project! {
     }
 }
 
+pin_project! {
+    /// Response body for [`ErrorService`](super::ErrorService).
+    ///
+    /// This body type avoids boxing by handling both success (passthrough) and
+    /// error responses in a single concrete type. It also preserves size hints from
+    /// the inner body, enabling correct `Content-Length` headers.
+    pub struct ErrorBody<B> {
+        #[pin]
+        inner: ErrorBodyInner<B>,
+    }
+}
+
 impl<B> ErrorBody<B> {
     /// Create a passthrough body wrapping the inner body.
     pub fn passthrough(body: B) -> Self {
-        Self::Passthrough { inner: body }
+        Self {
+            inner: ErrorBodyInner::Passthrough { inner: body },
+        }
     }
 
     /// Create an error body from bytes.
     pub fn error(bytes: Bytes) -> Self {
-        Self::Rendered {
-            inner: Full::new(bytes),
+        Self {
+            inner: ErrorBodyInner::Rendered {
+                inner: Full::new(bytes),
+            },
         }
     }
 }
@@ -59,8 +67,8 @@ where
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
-        match self.project() {
-            ErrorBodyProj::Passthrough { inner } => match inner.poll_frame(cx) {
+        match self.project().inner.project() {
+            ErrorBodyInnerProj::Passthrough { inner } => match inner.poll_frame(cx) {
                 Poll::Pending => Poll::Pending,
                 Poll::Ready(None) => Poll::Ready(None),
                 Poll::Ready(Some(Ok(frame))) => {
@@ -69,7 +77,7 @@ where
                 }
                 Poll::Ready(Some(Err(err))) => Poll::Ready(Some(Err(err.into()))),
             },
-            ErrorBodyProj::Rendered { inner } => match inner.poll_frame(cx) {
+            ErrorBodyInnerProj::Rendered { inner } => match inner.poll_frame(cx) {
                 Poll::Pending => Poll::Pending,
                 Poll::Ready(None) => Poll::Ready(None),
                 Poll::Ready(Some(Ok(frame))) => Poll::Ready(Some(Ok(frame))),
@@ -79,16 +87,16 @@ where
     }
 
     fn is_end_stream(&self) -> bool {
-        match self {
-            Self::Passthrough { inner } => inner.is_end_stream(),
-            Self::Rendered { inner } => inner.is_end_stream(),
+        match &self.inner {
+            ErrorBodyInner::Passthrough { inner } => inner.is_end_stream(),
+            ErrorBodyInner::Rendered { inner } => inner.is_end_stream(),
         }
     }
 
     fn size_hint(&self) -> SizeHint {
-        match self {
-            Self::Passthrough { inner } => inner.size_hint(),
-            Self::Rendered { inner } => inner.size_hint(),
+        match &self.inner {
+            ErrorBodyInner::Passthrough { inner } => inner.size_hint(),
+            ErrorBodyInner::Rendered { inner } => inner.size_hint(),
         }
     }
 }
