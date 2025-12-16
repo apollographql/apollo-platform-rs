@@ -1,6 +1,6 @@
 # Error Output Formats
 
-Detailed specifications for GraphQL JSON, JSON, plain text, and HTML error formats.
+Detailed specifications for GraphQL JSON, JSON, JSON-RPC, plain text, and HTML error formats.
 
 ## Format Selection
 
@@ -12,6 +12,7 @@ use apollo_errors::ErrorExt;
 // Works on concrete error types
 let graphql = error.to_graphql();
 let json = error.to_json();
+let jsonrpc = error.to_jsonrpc();
 let text = error.to_text();
 let html = error.to_html();
 ```
@@ -22,6 +23,7 @@ use apollo_errors::HeapErrorExt;
 // Works on heap-allocated errors (Box, Arc)
 let boxed_error: Box<dyn std::error::Error + Send + Sync> = Box::new(my_error);
 let graphql = boxed_error.to_graphql();
+let jsonrpc = boxed_error.to_jsonrpc();
 ```
 
 These traits use the error registry to downcast to concrete types and call their `apollo_errors::Error` implementation.
@@ -139,6 +141,34 @@ Simple HTML fragment (not a complete document):
 - Extension fields in `<dl>` with class `error-extensions` (if present)
 
 **Note:** This generates an HTML fragment, not a complete HTML document. Wrap it in your application's HTML template with appropriate `<html>`, `<head>`, and `<body>` tags.
+
+## JSON-RPC Format
+
+```rust
+let jsonrpc_response = error.to_jsonrpc();
+```
+
+### Generated Format
+
+```json
+{
+  "code": -32602,
+  "message": "Invalid params",
+  "data": {
+    "diagnostic_code": "jsonrpc::invalid_params",
+    "paramName": "address"
+  }
+}
+```
+
+### Structure
+
+**Fields:**
+- `code`: Integer error code (from `#[jsonrpc_code(...)]` or default -32000)
+- `message`: Human-readable error message from `#[error("...")]`
+- `data`: Object containing structured error data
+  - `diagnostic_code`: Machine-readable error code
+  - Additional fields from `#[extension]` fields
 
 ## HTTP Status Codes
 
