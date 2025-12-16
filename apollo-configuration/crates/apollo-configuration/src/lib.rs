@@ -35,6 +35,45 @@
 //! ## YAML Parsing
 //! Use [`parse_yaml`] to parse and validate YAML text into a [`Configuration`] struct.
 //!
+//! ## Validation
+//! Configuration structs are validated using JSON Schema, and each field is validated according to
+//! its own [validation rules](#field-validation). It's common for configuration structures to
+//! require "cross-cutting" validation: for example, disallowing two features that cannot be used
+//! together. To do things like this, you can add an additional custom validation function using
+//! the `#[configuration(validate)]` attribute.
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::Validator;
+//!
+//! #[configuration]
+//! struct HomepageConfig {
+//!     enabled: bool,
+//!     graph_ref: Option<String>,
+//! }
+//!
+//! #[configuration]
+//! struct ApolloSandboxConfig {
+//!     enabled: bool,
+//! }
+//!
+//! #[configuration(validate = validate_config)]
+//! struct Config {
+//!     homepage: HomepageConfig,
+//!     sandbox: ApolloSandboxConfig,
+//! }
+//!
+//! fn validate_config(config: &mut Config, mut errors: Validator<'_>) {
+//!     if config.homepage.enabled && config.sandbox.enabled {
+//!         errors.nest("sandbox")
+//!             .report_simple("sandbox can only be enabled if homepage is disabled");
+//!     }
+//! }
+//! ```
+//!
+//! See the [`validate`] module for further examples, including for rich error reports that
+//! visually point to multiple relevant elements in the configuration.
+//!
 //! # The `#[config]` attribute
 //! The `#[config]` attribute can be used on the structure's fields to change how fields are
 //! parsed, validated, and displayed.
@@ -57,12 +96,44 @@
 //! }
 //! ```
 //!
-//! ## Validation
+//! ## Field validation
+//! apollo-configuration supports schema-level validation and fully custom validation.
+//!
+//! Schema-level validation works by using one of the below sub-attributes inside the `#[config]`
+//! attribute:
+//!
 //! - `range(min = 0, max = 1024)` - Restrict the value of an integer field to the given range.
 //! - `length(min = 0, max = 256)` - Restrict the length of a string or array field to the given
 //!   range.
 //! - `length(exact = 10)` - Require a string or array field to have the given length exactly.
 //! - `pattern(r"^\d+$")` - Require a string field to match the given regular expression.
+//!
+//! Schema-level validation is also reflected in the generated JSON schema.
+//!
+//! Custom validation works by specifying a validation function in the `#[config(validate)]`
+//! attribute:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::Validator;
+//!
+//! #[configuration]
+//! struct Config {
+//!     #[config(validate = validate_div_by_3)]
+//!     magic_number: usize,
+//! }
+//!
+//! fn validate_div_by_3(magic_number: &mut usize, mut errors: Validator<'_>) {
+//!     if !magic_number.is_multiple_of(3) {
+//!         errors.report_simple("magic number must be divisible by 3");
+//!     }
+//! }
+//! ```
+//!
+//! Custom validation is not reflected in the JSON schema. Generally, schema-level validation
+//! should be preferred. However, custom validation supports rich diagnostics using
+//! [`Validator::report`], so it can still be a good choice if schema-level validation gives poor
+//! errors.
 //!
 //! # Expansion
 //!
@@ -383,7 +454,6 @@ impl YamlLocationData {
             }
         }
 
-        dbg!(element);
         Some(to_miette_span(element.span))
     }
 }
@@ -444,7 +514,7 @@ pub fn parse_yaml<T: Configuration>(
                     .resolve_instance_span(err.instance_path())
                     .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
                 message: err.to_string(),
-            }) as Box<dyn Diagnostic>
+            }) as Box<dyn Diagnostic + Send + Sync + 'static>
         })
         .collect::<Vec<_>>();
     if !errors.is_empty() {

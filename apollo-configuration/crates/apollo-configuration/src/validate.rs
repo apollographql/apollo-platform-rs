@@ -10,14 +10,14 @@ use std::fmt::Display;
 
 pub struct Validator<'e> {
     location_data: &'e YamlLocationData,
-    errors: &'e mut Vec<Box<dyn Diagnostic>>,
+    errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
 }
 
 impl<'e> Validator<'e> {
     pub(crate) fn new(
         location_data: &'e YamlLocationData,
-        errors: &'e mut Vec<Box<dyn Diagnostic>>,
+        errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
         Self {
             location_data,
@@ -59,7 +59,7 @@ impl<'e> Validator<'e> {
     ///
     /// Any [`miette::Diagnostic`] can be used as the error value, but the recommendation for
     /// Apollo products is to use [`apollo_errors`], for its error code support.
-    pub fn report(&mut self, diag: impl Diagnostic + 'static) {
+    pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
         self.errors.push(Box::new(diag));
     }
 

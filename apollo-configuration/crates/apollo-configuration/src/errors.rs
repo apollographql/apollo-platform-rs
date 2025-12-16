@@ -63,7 +63,7 @@ pub struct ValidationErrors {
     #[source_code]
     pub(crate) source_code: Option<Arc<str>>,
     #[related]
-    pub(crate) errors: Vec<Box<dyn Diagnostic>>,
+    pub(crate) errors: Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
 }
 
 /// Error raised when NaN/Infinity are used in YAML values.

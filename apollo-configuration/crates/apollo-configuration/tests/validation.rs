@@ -253,7 +253,10 @@ fn cross_field_custom_validation() {
         if config.nested == config.other_nested {
             let labels = vec![
                 miette::LabeledSpan::at(errors.nest("nested").span(), "one value specified here"),
-                miette::LabeledSpan::at(errors.nest("other_nested").span(), "other value specified here"),
+                miette::LabeledSpan::at(
+                    errors.nest("other_nested").span(),
+                    "other value specified here",
+                ),
             ];
             errors.report(miette::diagnostic!(
                 code = "test::conflicting_nested",
