@@ -71,9 +71,6 @@
 //! }
 //! ```
 //!
-//! See the [`validate`] module for further examples, including for rich error reports that
-//! visually point to multiple relevant elements in the configuration.
-//!
 //! # The `#[config]` attribute
 //! The `#[config]` attribute can be used on the structure's fields to change how fields are
 //! parsed, validated, and displayed.

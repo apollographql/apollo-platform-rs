@@ -8,6 +8,16 @@ use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use std::fmt::Display;
 
+/// Error collector for custom validation rules.
+///
+/// When implementing your own validation rule for an object or list of elements, use the
+/// [`Validator::nest`] method to track the current location for error reporting.
+// XXX(@goto-bus-stop): an alternative API could not use the `.nest(property)` style, but have
+// several methods that take JSON pointers:
+//  - `report_at(JSONPointer, Diagnostic)`
+//  - `span_at(JSONPointer)`
+//  - `at(JSONPointer)`
+// This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct Validator<'e> {
     location_data: &'e YamlLocationData,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
@@ -28,9 +38,6 @@ impl<'e> Validator<'e> {
 
     /// Produce a validator for an "inner" type. This means a type that's nested in Rust-land, but
     /// not in the source YAML.
-    ///
-    /// For example, the [`Validate`] implementation for `Option<T>` use `.inner()` to produce a
-    /// validator for `T`.
     pub fn inner(&mut self) -> Validator<'_> {
         Validator {
             location_data: self.location_data,
@@ -39,7 +46,7 @@ impl<'e> Validator<'e> {
         }
     }
 
-    /// Produce a validator for a nested segment.
+    /// Produce a validator for a nested object property or array index.
     pub fn nest<'s, 'a>(&'s mut self, segment: impl Into<LocationSegment<'a>>) -> Validator<'s> {
         Validator {
             location_data: self.location_data,
@@ -86,6 +93,18 @@ impl<'e> Validator<'e> {
 /// Most of the time, you should not use the `Validate` trait directly, but instead use
 /// `#[config(validate)]` attributes. You can implement the `Validate` trait to use a custom type
 /// as a configuration value.
+///
+/// # Lifecycle
+///
+/// Configuration parsing and validation happens in several stages:
+///
+/// 1. Parse YAML into a dynamically typed object
+/// 2. Validate with JSON Schema
+/// 3. Convert dynamically typed object into the Rust configuration structure
+/// 4. Validate with custom validators
+///
+/// So, custom validators will only run if the JSON schema validation passed and the type could
+/// _actually_ be deserialized into its Rust representation.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
     fn validate<'a>(&mut self, _errors: Validator<'a>) {}
