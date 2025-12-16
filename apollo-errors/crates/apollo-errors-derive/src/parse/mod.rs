@@ -3,6 +3,7 @@
 mod diagnostic;
 mod field;
 mod http_status;
+mod jsonrpc_code;
 mod struct_parse;
 mod variant;
 

@@ -48,6 +48,9 @@ pub(crate) struct RegularVariantDefinition {
     /// Optional HTTP status code from `#[http_status(...)]`
     pub(crate) http_status: Option<u16>,
 
+    /// Optional JSON-RPC error code from `#[jsonrpc_code(...)]`
+    pub(crate) jsonrpc_code: Option<i32>,
+
     /// Fields of this variant
     pub(crate) fields: Vec<FieldDefinition>,
 }
