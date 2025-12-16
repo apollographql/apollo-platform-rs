@@ -352,7 +352,6 @@ dependencies = [
  "anyhow",
  "apollo-configuration",
  "apollo-errors",
- "apollo-errors-core",
  "axum 0.8.7",
  "bon",
  "http",

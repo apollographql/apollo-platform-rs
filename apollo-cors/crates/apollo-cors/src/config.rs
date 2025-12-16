@@ -62,9 +62,9 @@
 //!       # Uses global methods [POST]
 //! ```
 
-use apollo_configuration::configuration;
 use apollo_configuration::Validate;
 use apollo_configuration::Validator;
+use apollo_configuration::configuration;
 use apollo_errors::miette;
 use regex::Regex;
 use std::str::FromStr;
@@ -133,25 +133,27 @@ impl<'de> serde::Deserialize<'de> for Origins {
 }
 
 impl Validate for Origins {
-    fn validate(&mut self, mut errors: Validator<'_, Self>) {
+    fn validate(&mut self, mut errors: Validator<'_>) {
         let Origins::Allowlist(origins) = self else {
             return;
         };
 
         for (index, origin) in origins.iter().enumerate() {
-            let mut errors = errors.nest::<String>(index);
+            let mut errors = errors.nest(index);
 
             if origin == WILDCARD {
-                errors.report(r#"allowlist must not contain the wildcard value, instead use `allow_origins: "*"` without an array wrapper"#);
+                let span = errors.span();
+                errors.report(CorsConfigError::WildcardInList { label: span });
             }
 
             if origin.ends_with('/') {
-                // TODO(@goto-bus-stop): support reporting with full diagnostics
-                errors.report(CorsConfigError::TrailingSlashInOrigin);
+                let span = errors.span();
+                errors.report(CorsConfigError::TrailingSlashInOrigin { label: span });
             }
 
             if http::HeaderValue::from_str(origin).is_err() {
-                errors.report(CorsConfigError::InvalidAllowOrigin);
+                let span = errors.span();
+                errors.report(CorsConfigError::InvalidAllowOrigin { label: span });
             }
         }
     }
@@ -215,7 +217,7 @@ impl schemars::JsonSchema for Origins {
 }
 
 /// Configuration for a specific set of origins
-#[configuration]
+#[configuration(validate = validate_policy)]
 #[derive(bon::Builder)]
 pub struct PolicyConfig {
     /// The origins to allow requests from.
@@ -232,6 +234,7 @@ pub struct PolicyConfig {
     /// Allowed request methods for these origins. By default, GET, POST, and OPTIONS are allowed.
     #[config(default = default_cors_methods(), validate = validate_method_list)]
     #[builder(default = default_cors_methods())]
+    // TODO(@goto-bus-stop): AnyOrMethods
     pub allow_methods: Vec<String>,
 
     /// The headers to allow.
@@ -250,12 +253,14 @@ pub struct PolicyConfig {
     //   `examples/cors-and-csrf/custom-headers.router.yaml` files.
     #[builder(default)]
     #[config(validate = validate_header_list)]
+    // TODO(@goto-bus-stop): AnyOrHeaders
     pub allow_headers: Vec<String>,
 
     /// Which response headers should be made available to scripts running in the browser
     /// in response to a cross-origin request.
     #[builder(default)]
     #[config(validate = validate_header_list)]
+    // TODO(@goto-bus-stop): AnyOrHeaders
     pub expose_headers: Vec<String>,
 
     /// Specify the duration that the browser can cache the response for a preflight request as
@@ -275,18 +280,18 @@ pub struct PolicyConfig {
     pub private_network_access: Option<PrivateNetworkAccessPolicyConfig>,
 }
 
-fn validate_header_list(list: &mut Vec<String>, mut errors: Validator<'_, Vec<String>>) {
+fn validate_header_list(list: &mut Vec<String>, mut errors: Validator<'_>) {
     for (index, element) in list.iter_mut().enumerate() {
         if http::HeaderName::from_str(element.as_str()).is_err() {
-            errors.nest::<String>(index).report("invalid header name");
+            errors.nest(index).report_simple("invalid header name");
         }
     }
 }
 
-fn validate_method_list(list: &mut Vec<String>, mut errors: Validator<'_, Vec<String>>) {
+fn validate_method_list(list: &mut Vec<String>, mut errors: Validator<'_>) {
     for (index, element) in list.iter_mut().enumerate() {
         if http::Method::from_str(element.as_str()).is_err() {
-            errors.nest::<String>(index).report("invalid method name");
+            errors.nest(index).report_simple("invalid method name");
         }
     }
 }
@@ -311,27 +316,41 @@ pub struct PrivateNetworkAccessPolicyConfig {
     pub access_name: Option<String>,
 }
 
-/* TODO(@goto-bus-stop): Enable this with a custom validator function
-fn validate_policy(policy: &mut PolicyConfig, mut errors: Validator<'_, PolicyConfig>) {
+fn validate_policy(policy: &mut PolicyConfig, mut errors: Validator<'_>) {
     if policy.allow_credentials {
         if policy.allow_origins.is_any() {
-            errors.report(CorsConfigError::AllowCredentialsWithAnyOrigin);
+            let error = CorsConfigError::AllowCredentialsWithWildcard {
+                credentials: errors.nest("allow_credentials").span(),
+                conflict: errors.nest("allow_origins").span(),
+            };
+            errors.report(error);
         }
 
         if policy.allow_headers.iter().any(|x| x == WILDCARD) {
-            errors.report(CorsConfigError::AllowCredentialsWithAllowAnyHeaders);
+            let error = CorsConfigError::AllowCredentialsWithWildcard {
+                credentials: errors.nest("allow_credentials").span(),
+                conflict: errors.nest("allow_headers").span(),
+            };
+            errors.report(error);
         }
 
         if policy.allow_methods.iter().any(|x| x == WILDCARD) {
-            errors.report(CorsConfigError::AllowCredentialsWithAllowAnyMethods);
+            let error = CorsConfigError::AllowCredentialsWithWildcard {
+                credentials: errors.nest("allow_credentials").span(),
+                conflict: errors.nest("allow_methods").span(),
+            };
+            errors.report(error);
         }
 
         if policy.expose_headers.iter().any(|x| x == WILDCARD) {
-            errors.report(CorsConfigError::AllowCredentialsWithExposeAnyHeaders);
+            let error = CorsConfigError::AllowCredentialsWithWildcard {
+                credentials: errors.nest("allow_credentials").span(),
+                conflict: errors.nest("expose_headers").span(),
+            };
+            errors.report(error);
         }
     }
 }
-*/
 
 fn default_cors_methods() -> Vec<String> {
     vec!["GET".into(), "POST".into(), "OPTIONS".into()]
@@ -366,51 +385,42 @@ fn default_policies() -> Vec<PolicyConfig> {
 
 #[derive(Debug, apollo_errors::Error, miette::Diagnostic, PartialEq, Eq)]
 pub enum CorsConfigError {
-    #[error(
-        "Invalid CORS configuration: origins cannot have trailing slashes (a serialized origin has no trailing slash)"
+    #[error("Invalid CORS configuration: invalid origin")]
+    #[diagnostic(
+        code(cors::config::trailing_slash),
+        help("a serialized origin has no trailing slash")
     )]
-    #[diagnostic(code(cors::config::trailing_slash))]
-    TrailingSlashInOrigin,
+    TrailingSlashInOrigin {
+        #[label("origin must not have a trailing slash")]
+        label: miette::SourceSpan,
+    },
     #[error(
-        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `Access-Control-Allow-Headers: *` in policy"
-    )]
-    #[diagnostic(code(cors::config::illegal_allow_credentials))]
-    AllowCredentialsWithAllowAnyHeaders,
-    #[error(
-        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `Access-Control-Allow-Methods: *` in policy"
-    )]
-    #[diagnostic(code(cors::config::illegal_allow_credentials))]
-    AllowCredentialsWithAllowAnyMethods,
-    #[error(
-        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `allow_origins: *`"
+        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist"
     )]
     #[diagnostic(code(cors::config::illegal_allow_credentials))]
-    AllowCredentialsWithAnyOrigin,
-    #[error(
-        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with `Access-Control-Expose-Headers: *` in policy"
-    )]
-    #[diagnostic(code(cors::config::illegal_allow_credentials))]
-    AllowCredentialsWithExposeAnyHeaders,
+    AllowCredentialsWithWildcard {
+        #[label("Access-Control-Allow-Credentials enabled here")]
+        credentials: miette::SourceSpan,
+        #[label("conflicting wildcard configured here")]
+        conflict: miette::SourceSpan,
+    },
     #[error(
         r#"Invalid CORS configuration: `Allow-Origins` value could not be parsed as a header value."#
     )]
     #[diagnostic(code(cors::config::allow_origins))]
-    InvalidAllowOrigin,
-    #[error(
-        r#"Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
+    InvalidAllowOrigin {
+        #[label("not a valid header value")]
+        label: miette::SourceSpan,
+    },
+    #[error(r#"Invalid CORS configuration: wildcard "*" value not allowed in a list"#)]
+    #[diagnostic(
+        code(cors::config::wildcard),
+        help(r#"replace the list by the single string value "*""#)
     )]
-    #[diagnostic(code(cors::config::allow_headers))]
-    InvalidAllowHeaderName { value: String },
-    #[error(
-        r#"Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
-    )]
-    #[diagnostic(code(cors::config::allow_methods))]
-    InvalidAllowMethodName { value: String },
-    #[error(
-        r#"Invalid CORS configuration: `Expose-Headers` value "{value}" could not be parsed as a header name."#
-    )]
-    #[diagnostic(code(cors::config::expose_headers))]
-    InvalidExposeHeaderName { value: String },
+    WildcardInList {
+        #[label("wildcard value not allowed")]
+        label: miette::SourceSpan,
+    },
     #[error(
         "Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
     )]
@@ -433,27 +443,10 @@ pub enum CorsConfigError {
     InvalidPrivateNetworkAccessId,
 }
 
-fn assert_parseable_values<T>(
-    values_to_parse: &[String],
-    error_kind: impl FnOnce(String) -> CorsConfigError,
-) -> Result<(), CorsConfigError>
-where
-    T: std::str::FromStr,
-    <T as std::str::FromStr>::Err: std::fmt::Display,
-{
-    for val in values_to_parse {
-        if val.parse::<T>().is_err() {
-            return Err(error_kind(val.to_string()));
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use apollo_errors::ErrorExt;
-
     use super::*;
+    use apollo_errors::ErrorExt;
 
     #[test]
     fn deserialize_origin() {
