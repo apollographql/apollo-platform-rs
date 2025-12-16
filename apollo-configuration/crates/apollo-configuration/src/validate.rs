@@ -5,18 +5,19 @@ use crate::YamlLocationData;
 use crate::errors::ValidationError;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
+use miette::Diagnostic;
 use std::fmt::Display;
 
 pub struct Validator<'e> {
     location_data: &'e YamlLocationData,
-    errors: &'e mut Vec<ValidationError>,
+    errors: &'e mut Vec<Box<dyn Diagnostic>>,
     path: Location,
 }
 
 impl<'e> Validator<'e> {
     pub(crate) fn new(
         location_data: &'e YamlLocationData,
-        errors: &'e mut Vec<ValidationError>,
+        errors: &'e mut Vec<Box<dyn Diagnostic>>,
     ) -> Self {
         Self {
             location_data,
@@ -47,15 +48,29 @@ impl<'e> Validator<'e> {
         }
     }
 
+    /// Return the current location.
+    pub fn span(&self) -> miette::SourceSpan {
+        self.location_data
+            .resolve_instance_span(&self.path)
+            .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))
+    }
+
     /// Report a validation error at the current location.
-    /// XXX(@goto-bus-stop): Ideally we would integrate this with `apollo-errors`, i think, so that
-    /// you can produce rich diagnostics with custom error codes and help text etc
-    pub fn report(&mut self, message: impl Display) {
-        self.errors.push(ValidationError {
-            label: self
-                .location_data
-                .resolve_instance_span(&self.path)
-                .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
+    ///
+    /// Any [`miette::Diagnostic`] can be used as the error value, but the recommendation for
+    /// Apollo products is to use [`apollo_errors`], for its error code support.
+    pub fn report(&mut self, diag: impl Diagnostic + 'static) {
+        self.errors.push(Box::new(diag));
+    }
+
+    /// Report a validation error at the current location. This is intended for one-off, simple,
+    /// single-field errors pointing at the current value.
+    ///
+    /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
+    /// errors, for example for its error codes.
+    pub fn report_simple(&mut self, message: impl Display) {
+        self.report(ValidationError {
+            label: self.span(),
             message: message.to_string(),
         });
     }
@@ -173,8 +188,8 @@ mod tests {
         }
         impl Validate for Config {
             fn validate(&mut self, mut errors: Validator<'_>) {
-                errors.nest("a").report("always wrong");
-                errors.nest("b").report("never correct");
+                errors.nest("a").report_simple("always wrong");
+                errors.nest("b").report_simple("never correct");
             }
         }
 

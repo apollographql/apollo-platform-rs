@@ -156,7 +156,7 @@ fn custom_type_validation() {
     impl Validate for AlphanumericString {
         fn validate(&mut self, mut errors: Validator<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
-                errors.report("must be alphanumeric");
+                errors.report_simple("must be alphanumeric");
             }
         }
     }
@@ -193,7 +193,7 @@ fn custom_type_validation_traces_lists() {
     impl Validate for AlphanumericString {
         fn validate(&mut self, mut errors: Validator<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
-                errors.report("must be alphanumeric");
+                errors.report_simple("must be alphanumeric");
             }
         }
     }
@@ -230,6 +230,60 @@ nested:
        ·       ────┬────
        ·           ╰── must be alphanumeric
      6 │     
+       ╰────
+    ");
+}
+
+#[test]
+fn cross_field_custom_validation() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    struct Nested {
+        a: usize,
+        b: usize,
+    }
+
+    #[configuration(validate = validate_everything)]
+    struct Config {
+        nested: Nested,
+        other_nested: Nested,
+    }
+
+    fn validate_everything(config: &mut Config, mut errors: Validator<'_>) {
+        if config.nested == config.other_nested {
+            let labels = vec![
+                miette::LabeledSpan::at(errors.nest("nested").span(), "one value specified here"),
+                miette::LabeledSpan::at(errors.nest("other_nested").span(), "other value specified here"),
+            ];
+            errors.report(miette::diagnostic!(
+                code = "test::conflicting_nested",
+                labels = labels,
+                "`nested` and `other_nested` must not have the same values",
+            ));
+        }
+    }
+
+    let err = parse_yaml::<Config>(
+        r#"
+nested: { a: 1, b: 2 }
+other_nested: { a: 1, b: 2 }
+    "#,
+        &Default::default(),
+    )
+    .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+      × schema validation error
+
+    Error: test::conflicting_nested
+
+      × `nested` and `other_nested` must not have the same values
+       ╭─[1:1]
+     1 │ 
+       · ▲▲
+       · │╰── other value specified here
+       · ╰── one value specified here
+     2 │ nested: { a: 1, b: 2 }
+     3 │ other_nested: { a: 1, b: 2 }
        ╰────
     ");
 }

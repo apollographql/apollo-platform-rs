@@ -230,6 +230,7 @@ use std::sync::Arc;
 
 use jsonschema::paths::LazyLocation;
 use jsonschema::paths::Location;
+use miette::Diagnostic;
 use miette::SourceSpan;
 use saphyr::LoadableYamlNode as _;
 use saphyr::MarkedYamlOwned;
@@ -382,6 +383,7 @@ impl YamlLocationData {
             }
         }
 
+        dbg!(element);
         Some(to_miette_span(element.span))
     }
 }
@@ -433,14 +435,16 @@ pub fn parse_yaml<T: Configuration>(
     let errors = jsonschema::validator_for(&schema)
         .expect("schema is known to be valid")
         .iter_errors(&instance)
-        .map(|err| errors::ValidationError {
-            // TODO(@goto-bus-stop): We can transform these errors to be more useful;
-            // in particular for `anyOf` constraints, we can pick the most suitable error to
-            // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
-            label: location_data
-                .resolve_instance_span(err.instance_path())
-                .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
-            message: err.to_string(),
+        .map(|err| {
+            Box::new(errors::ValidationError {
+                // TODO(@goto-bus-stop): We can transform these errors to be more useful;
+                // in particular for `anyOf` constraints, we can pick the most suitable error to
+                // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
+                label: location_data
+                    .resolve_instance_span(err.instance_path())
+                    .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
+                message: err.to_string(),
+            }) as Box<dyn Diagnostic>
         })
         .collect::<Vec<_>>();
     if !errors.is_empty() {
@@ -450,6 +454,7 @@ pub fn parse_yaml<T: Configuration>(
         }));
     }
 
+    // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
     let mut instance: T = serde_json::from_value(instance)?;
 
     let mut errors = vec![];
