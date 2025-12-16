@@ -487,11 +487,11 @@ mod tests {
 
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(1)),
-            Some(miette::SourceSpan::new(0.into(), 0)), // FIXME This is wrong obviously
+            Some(miette::SourceSpan::new(71.into(), 20)), // FIXME This is wrong obviously
         );
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(1).join("b")),
-            Some(miette::SourceSpan::new(0.into(), 0)), // FIXME This is wrong obviously
+            Some(miette::SourceSpan::new(74.into(), 7)), // FIXME This is wrong obviously
         );
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(0).join("a").join("c")),

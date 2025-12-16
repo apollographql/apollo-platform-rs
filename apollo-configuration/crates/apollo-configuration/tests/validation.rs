@@ -127,8 +127,8 @@ fn additional_properties_not_allowed() {
       × Additional properties are not allowed ('unknown' was unexpected)
        ╭────
      1 │ { enabled: true, cache_size: 10, unknown: should_error }
-       · ▲
-       · ╰── Additional properties are not allowed ('unknown' was unexpected)
+       · ───────────────────────────┬───────────────────────────
+       ·                            ╰── Additional properties are not allowed ('unknown' was unexpected)
        ╰────
     ");
 }
@@ -277,13 +277,15 @@ other_nested: { a: 1, b: 2 }
     Error: test::conflicting_nested
 
       × `nested` and `other_nested` must not have the same values
-       ╭─[1:1]
+       ╭─[2:9]
      1 │ 
-       · ▲▲
-       · │╰── other value specified here
-       · ╰── one value specified here
      2 │ nested: { a: 1, b: 2 }
+       ·         ──────┬──────
+       ·               ╰── one value specified here
      3 │ other_nested: { a: 1, b: 2 }
+       ·               ──────┬──────
+       ·                     ╰── other value specified here
+     4 │     
        ╰────
     ");
 }
