@@ -1,6 +1,7 @@
 //! Error service middleware
 
-use super::{NegotiationConfig, future::ErrorServiceFuture};
+use super::{NegotiationConfig, body::ErrorBody, future::ErrorServiceFuture};
+use bytes::Buf;
 use http::{Request, Response, header};
 use http_body::Body;
 use std::{
@@ -43,11 +44,11 @@ impl<S, ReqBody, ResBody> Service<Request<ReqBody>> for ErrorService<S>
 where
     S: Service<Request<ReqBody>, Response = Response<ResBody>>,
     S::Error: Into<BoxError>,
-    ResBody: Body + Send + Sync + 'static,
-    ResBody::Data: Send,
+    ResBody: Body,
+    ResBody::Data: Buf,
     ResBody::Error: Into<BoxError>,
 {
-    type Response = Response<http_body_util::combinators::BoxBody<bytes::Bytes, BoxError>>;
+    type Response = Response<ErrorBody<ResBody>>;
     type Error = std::convert::Infallible;
     type Future = ErrorServiceFuture<S::Future, ResBody>;
 
