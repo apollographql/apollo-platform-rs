@@ -134,12 +134,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
                     .body(ErrorBody::error(Bytes::from_static(
                         b"Internal Server Error",
                     )))
-                    .unwrap_or_else(|_| {
-                        // Ultimate fallback - this really should never happen
-                        Response::new(ErrorBody::error(Bytes::from_static(
-                            b"Internal Server Error",
-                        )))
-                    })
+                    .expect("static error response should always build successfully")
             })
     }
 }
