@@ -316,6 +316,7 @@ name = "apollo-configuration"
 version = "0.0.0"
 dependencies = [
  "apollo-configuration-macros",
+ "apollo-errors",
  "insta",
  "jsonschema",
  "miette",

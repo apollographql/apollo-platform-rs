@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 apollo-configuration-macros = { path = "../apollo-configuration-macros" }
+apollo-errors.workspace = true
 jsonschema = { version = "0.37", default-features = false }
 miette.workspace = true
 saphyr = { git = "https://github.com/saphyr-rs/saphyr", rev ="001b7092d6ac21509aacacbd5810219132e8d4f7", version = "0.0.6" }
