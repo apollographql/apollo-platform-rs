@@ -21,6 +21,8 @@ schemars.workspace = true
 [dev-dependencies]
 anyhow = { workspace = true }
 axum = { workspace = true }
+indoc = "2.0.7"
+insta = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tower-test = { workspace = true }

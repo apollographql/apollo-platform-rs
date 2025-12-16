@@ -326,26 +326,26 @@ fn validate_policy(policy: &mut PolicyConfig, mut errors: Validator<'_>) {
             errors.report(error);
         }
 
-        if policy.allow_headers.iter().any(|x| x == WILDCARD) {
+        if let Some(index) = policy.allow_headers.iter().position(|x| x == WILDCARD) {
             let error = CorsConfigError::AllowCredentialsWithWildcard {
                 credentials: errors.nest("allow_credentials").span(),
-                conflict: errors.nest("allow_headers").span(),
+                conflict: errors.nest("allow_headers").nest(index).span(),
             };
             errors.report(error);
         }
 
-        if policy.allow_methods.iter().any(|x| x == WILDCARD) {
+        if let Some(index) = policy.allow_methods.iter().position(|x| x == WILDCARD) {
             let error = CorsConfigError::AllowCredentialsWithWildcard {
                 credentials: errors.nest("allow_credentials").span(),
-                conflict: errors.nest("allow_methods").span(),
+                conflict: errors.nest("allow_methods").nest(index).span(),
             };
             errors.report(error);
         }
 
-        if policy.expose_headers.iter().any(|x| x == WILDCARD) {
+        if let Some(index) = policy.expose_headers.iter().position(|x| x == WILDCARD) {
             let error = CorsConfigError::AllowCredentialsWithWildcard {
                 credentials: errors.nest("allow_credentials").span(),
-                conflict: errors.nest("expose_headers").span(),
+                conflict: errors.nest("expose_headers").nest(index).span(),
             };
             errors.report(error);
         }
@@ -446,7 +446,32 @@ pub enum CorsConfigError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apollo_errors::ErrorExt;
+    use apollo_configuration::Configuration;
+    use apollo_errors::{ErrorExt, miette::EyreContext as _};
+
+    fn parse_with_diagnostic<T: Configuration>(yaml: &str) -> Result<T, String> {
+        let result = apollo_configuration::parse_yaml::<T>(yaml, &Default::default());
+        result.map_err(|err| {
+            struct F<'a>(&'a dyn miette::Diagnostic);
+            impl std::fmt::Display for F<'_> {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    miette::MietteHandlerOpts::new()
+                        .color(false)
+                        .build()
+                        .debug(self.0, f)
+                }
+            }
+
+            F(&err).to_string()
+        })
+    }
+
+    macro_rules! assert_diagnostic {
+        ( $ty:ty, $input:literal, @$result:literal ) => {
+            let err = parse_with_diagnostic::<$ty>(indoc::indoc!($input)).expect_err("should not parse");
+            insta::assert_snapshot!(err, @$result);
+        }
+    }
 
     #[test]
     fn deserialize_origin() {
@@ -479,269 +504,278 @@ mod tests {
         };
         assert_eq!(list, vec!["https://studio.apollographql.com".to_string()]);
 
-        let err = apollo_configuration::parse_yaml::<OriginConfig>(
-            r#"
+        assert_diagnostic!(OriginConfig, r#"
         allow_origins:
           - "*"
-    "#,
-            &Default::default(),
-        )
-        .expect_err("should not parse");
-        assert!(
-            err.to_string().contains("wildcard")
-                && err.to_string().contains("must not be wrapped in an array"),
-            "error should provide useful context"
-        );
+        "#, @r#"
+          × schema validation error
 
-        let err = apollo_configuration::parse_yaml::<OriginConfig>(
-            r#"
+        Error: cors::config::wildcard
+
+          × Invalid CORS configuration: wildcard "*" value not allowed in a list
+           ╭─[2:5]
+         1 │ allow_origins:
+         2 │   - "*"
+           ·     ─┬─
+           ·      ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
+
+        assert_diagnostic!(OriginConfig, r#"
         allow_origins:
           - https://studio.apollographql.com/
-    "#,
-            &Default::default(),
-        )
-        .expect_err("should not parse");
-        assert!(
-            err.to_string().contains("trailing slashes"),
-            "error should provide useful context"
-        );
+        "#, @r"
+          × schema validation error
+
+        Error: cors::config::trailing_slash
+
+          × Invalid CORS configuration: invalid origin
+           ╭─[2:5]
+         1 │ allow_origins:
+         2 │   - https://studio.apollographql.com/
+           ·     ────────────────┬────────────────
+           ·                     ╰── origin must not have a trailing slash
+           ╰────
+          help: a serialized origin has no trailing slash
+        ");
     }
 
     #[test]
     fn test_bad_allow_headers_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_headers(vec!["bad\nname".into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_headers:
+            - "bad\nname"
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
-            r#"[cors::config::allow_headers] Invalid CORS configuration: `Allow-Headers` value "{value}" could not be parsed as a header name."#
-        );
+        Error: apollo::configuration::validation
+
+          × invalid header name
+           ╭─[3:7]
+         2 │   - allow_headers:
+         3 │     - "bad\nname"
+           ·       ─────┬─────
+           ·            ╰── invalid header name
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_bad_allow_methods_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_methods(vec!["bad\nmethod".into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_methods:
+            - "bad\nname"
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
-            r#"[cors::config::allow_methods] Invalid CORS configuration: `Allow-Methods` value "{value}" could not be parsed as a HTTP method."#
-        );
+        Error: apollo::configuration::validation
+
+          × invalid method name
+           ╭─[3:7]
+         2 │   - allow_methods:
+         3 │     - "bad\nname"
+           ·       ─────┬─────
+           ·            ╰── invalid method name
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_bad_origins_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["bad\norigin".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_origins:
+            - "bad\norigin"
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            // TODO: use the actual value after https://github.com/apollographql/apollo-platform-rs/pull/115
-            r#"[cors::config::allow_origins] Invalid CORS configuration: `Allow-Origins` value "{value}" could not be parsed as a header value."#
-        );
+        Error: cors::config::allow_origins
+
+          × Invalid CORS configuration: `Allow-Origins` value could not be parsed as a header value.
+           ╭─[3:7]
+         2 │   - allow_origins:
+         3 │     - "bad\norigin"
+           ·       ──────┬──────
+           ·             ╰── not a valid header value
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_bad_match_origins_cors_configuration() {
-        let yaml = r#"
-policies:
-  - origins: ["https://studio.apollographql.com"]
-    allow_credentials: false
-    allow_headers: []
-    expose_headers: []
-    match_origins: ["["]
-    methods: ["GET", "POST", "OPTIONS"]
-"#;
-        let cors: Result<CorsConfig, _> =
-            apollo_configuration::parse_yaml(yaml, &Default::default());
-        let err = cors.expect_err("should return error").to_text();
-        // XXX(@goto-bus-stop): re-introduce this in the future when apollo-configuration provides
-        // better context for validation errors
-        // assert!(err.contains("regex parse error"));
-        assert!(err.contains("schema validation error"));
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - origins: ["https://studio.apollographql.com"]
+            allow_credentials: false
+            allow_headers: []
+            expose_headers: []
+            match_origins: ["["]
+            methods: ["GET", "POST", "OPTIONS"]
+        "#, @r#"
+        "#);
     }
 
     #[test]
     fn test_good_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_headers(vec!["good-name".into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test that multiple Policy entries have correct precedence (exact match > regex)
-    // This ensures the matching logic is deterministic and follows the documented behavior
-    // XXX(@goto-bus-stop): ...no it doesn't?
-    #[test]
-    fn test_multiple_origin_config_precedence() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                // This should match by regex but be lower priority
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![
-                        regex::Regex::new(r"https://.*\.example\.com").unwrap(),
-                    ])
-                    .allow_headers(vec!["regex-header".into()])
-                    .build(),
-                // This should match by exact match and be higher priority
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://api.example.com".into()])
-                    .allow_headers(vec!["exact-header".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test regex matching edge cases to ensure regexes are not too permissive or restrictive
-    // This prevents security issues where unintended origins might be allowed
-    // XXX(@goto-bus-stop): ...not sure what this is even meant to do?
-    #[test]
-    fn test_regex_matching_edge_cases() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![
-                        regex::Regex::new(r"https://[a-z]+\.example\.com").unwrap(),
-                    ])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        let result = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        policies:
+          - allow_headers:
+            - good-name
+        "#,
+            &Default::default(),
+        );
         assert!(result.is_ok());
     }
 
     // Test that wildcard origins in Policy are rejected
     #[test]
     fn test_wildcard_origin_in_origin_list_rejected() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![WILDCARD.into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("use `allow_origin: *`")
-        );
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_origins:
+            - "*"
+        "#, @r#"
+          × schema validation error
+
+        Error: cors::config::wildcard
+
+          × Invalid CORS configuration: wildcard "*" value not allowed in a list
+           ╭─[3:7]
+         2 │   - allow_origins:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
     }
 
     // Test that `allow_origins: *` with credentials is rejected
     // This is forbidden by the CORS spec and prevents security issues
     #[test]
     fn test_allow_any_origin_with_credentials_rejected() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_origins(Origins::Any)
-                .allow_credentials(true)
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
-        );
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_origins: "*"
+            allow_credentials: true
+        "#, @r#"
+          × schema validation error
+
+        Error: cors::config::illegal_allow_credentials
+
+          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+           ╭─[2:20]
+         1 │ policies:
+         2 │   - allow_origins: "*"
+           ·                    ─┬─
+           ·                     ╰── conflicting wildcard configured here
+         3 │     allow_credentials: true
+           ·                        ──┬─
+           ·                          ╰── Access-Control-Allow-Credentials enabled here
+           ╰────
+        "#);
     }
 
     // Test that wildcard headers with credentials are rejected
     // This prevents security issues where credentials could be sent with any header
     #[test]
     fn test_wildcard_headers_with_credentials_rejected() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_credentials(true)
-                .allow_headers(vec![WILDCARD.into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
-        );
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_headers:
+            - "*"
+            allow_credentials: true
+        "#, @r#"
+          × schema validation error
+
+        Error: cors::config::illegal_allow_credentials
+
+          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+           ╭─[3:7]
+         2 │   - allow_headers:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── conflicting wildcard configured here
+         4 │     allow_credentials: true
+           ·                        ──┬─
+           ·                          ╰── Access-Control-Allow-Credentials enabled here
+           ╰────
+        "#);
     }
 
     // Test that wildcard methods with credentials are rejected
     // This prevents security issues where credentials could be sent with any method
     #[test]
     fn test_wildcard_methods_with_credentials_rejected() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_credentials(true)
-                .allow_methods(vec![WILDCARD.into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
-        );
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_methods:
+            - "*"
+            allow_credentials: true
+        "#, @r#"
+          × schema validation error
+
+        Error: cors::config::illegal_allow_credentials
+
+          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+           ╭─[3:7]
+         2 │   - allow_methods:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── conflicting wildcard configured here
+         4 │     allow_credentials: true
+           ·                        ──┬─
+           ·                          ╰── Access-Control-Allow-Credentials enabled here
+           ╰────
+        "#);
     }
 
     // Test that wildcard expose headers with credentials are rejected
     // This prevents security issues where any header could be exposed with credentials
     #[test]
     fn test_wildcard_expose_headers_with_credentials_rejected() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_credentials(true)
-                .expose_headers(vec![WILDCARD.into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("Cannot combine `Access-Control-Allow-Credentials: true`")
-        );
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - expose_headers:
+            - "*"
+            allow_credentials: true
+        "#, @r#"
+          × schema validation error
+
+        Error: cors::config::illegal_allow_credentials
+
+          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+           ╭─[3:7]
+         2 │   - expose_headers:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── conflicting wildcard configured here
+         4 │     allow_credentials: true
+           ·                        ──┬─
+           ·                          ╰── Access-Control-Allow-Credentials enabled here
+           ╰────
+        "#);
     }
 
     // Test that per-policy wildcard validation is skipped when credentials are disabled
     // This ensures that wildcards are allowed when credentials are not enabled
     #[test]
     fn test_per_policy_wildcard_allowed_when_credentials_disabled() {
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_credentials(false)
-                .allow_origins(vec!["https://example.com".into()])
-                .allow_headers(vec![WILDCARD.into()])
-                .allow_methods(vec![WILDCARD.into()])
-                .expose_headers(vec![WILDCARD.into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        let result = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        policies:
+          - allow_credentials: false
+            allow_origins: "*"
+            allow_headers: ["*"]
+            allow_methods: ["*"]
+            expose_headers: ["*"]
+        "#,
+            &Default::default(),
+        );
         assert!(result.is_ok());
     }
 
@@ -749,28 +783,24 @@ policies:
     // This ensures preflight caching works correctly and prevents invalid configurations
     #[test]
     fn test_max_age_duration_syntax() {
-        let cors = apollo_configuration::parse_yaml::<CorsConfig>(
+        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
             r#"
             policies:
              - max_age: 1h
         "#,
             &Default::default(),
         )
-        .expect("should parse");
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
+        .expect("should be valid");
 
         // Zero max_age should be valid
-        let cors_zero = apollo_configuration::parse_yaml::<CorsConfig>(
+        let _cors_zero = apollo_configuration::parse_yaml::<CorsConfig>(
             r#"
             policies:
              - max_age: 0s
         "#,
             &Default::default(),
         )
-        .expect("should parse");
-        let result = apollo_configuration::validate(cors_zero);
-        assert!(result.is_ok());
+        .expect("should be valid");
     }
 
     // Test that expose_headers are properly validated
