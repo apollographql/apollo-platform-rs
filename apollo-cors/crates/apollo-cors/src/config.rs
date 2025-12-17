@@ -280,7 +280,7 @@ pub struct PolicyConfig {
     pub private_network_access: Option<PrivateNetworkAccessPolicyConfig>,
 }
 
-fn validate_header_list(list: &mut Vec<String>, mut errors: Validator<'_>) {
+fn validate_header_list(list: &mut [String], mut errors: Validator<'_>) {
     for (index, element) in list.iter_mut().enumerate() {
         if http::HeaderName::from_str(element.as_str()).is_err() {
             errors.nest(index).report_simple("invalid header name");
@@ -288,7 +288,7 @@ fn validate_header_list(list: &mut Vec<String>, mut errors: Validator<'_>) {
     }
 }
 
-fn validate_method_list(list: &mut Vec<String>, mut errors: Validator<'_>) {
+fn validate_method_list(list: &mut [String], mut errors: Validator<'_>) {
     for (index, element) in list.iter_mut().enumerate() {
         if http::Method::from_str(element.as_str()).is_err() {
             errors.nest(index).report_simple("invalid method name");
