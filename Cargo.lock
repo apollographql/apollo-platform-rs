@@ -335,6 +335,7 @@ dependencies = [
 name = "apollo-configuration-macros"
 version = "0.0.0"
 dependencies = [
+ "heck",
  "insta",
  "prettyplease",
  "proc-macro2",

@@ -21,13 +21,13 @@ impl ::apollo_configuration::Validate for Auth {
     fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::ApiKey { key } => {
-                key.validate(errors.nest("ApiKey"));
+                key.validate(errors.nest("api_key"));
             }
             Self::Timeout { seconds } => {
-                seconds.validate(errors.nest("Timeout"));
+                seconds.validate(errors.nest("timeout"));
             }
             Self::Name { value } => {
-                value.validate(errors.nest("Name"));
+                value.validate(errors.nest("name"));
             }
         }
     }

@@ -14,8 +14,8 @@ use std::fmt::Display;
 /// [`Validator::nest`] method to track the current location for error reporting.
 // XXX(@goto-bus-stop): an alternative API could not use the `.nest(property)` style, but have
 // several methods that take JSON pointers:
-//  - `report_at(JSONPointer, Diagnostic)`
-//  - `span_at(JSONPointer)`
+//  - `report_at(JSONPointer, Diagnostic)` (and `report(Diagnostic)`)
+//  - `span_at(JSONPointer)` (and `span()`)
 //  - `at(JSONPointer)`
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct Validator<'e> {

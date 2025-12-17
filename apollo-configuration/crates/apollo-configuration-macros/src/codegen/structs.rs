@@ -1,3 +1,4 @@
+use heck::ToSnakeCase as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
@@ -54,8 +55,10 @@ fn generate_validate_impl<'a>(
 ) -> proc_macro2::TokenStream {
     let fields = fields.flat_map(|field| {
         let name = &field.name;
-        // FIXME(@goto-bus-stop): need to use the actual name
-        let serde_name = format!("{}", field.name);
+        // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
+        // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
+        // then this is wrong.
+        let serde_name = field.name.to_string().to_snake_case();
 
         match &field.validator {
             Some(crate::ir::FieldValidator::Skip) => None,
