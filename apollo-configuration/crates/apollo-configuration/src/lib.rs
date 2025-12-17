@@ -132,6 +132,20 @@
 //! [`Validator::report`], so it can still be a good choice if schema-level validation gives poor
 //! errors.
 //!
+//! Custom validation can be disabled using the `#[config(skip_validate)]` attribute. This
+//! can be necessary when using external types that do not implement `Validate`:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//!
+//! #[configuration]
+//! struct Config {
+//!     #[config(skip_validate, default = tinystr::TinyAsciiStr::try_from_utf8(b"unnamed").unwrap())]
+//!     #[schemars(with = "String")]
+//!     name: tinystr::TinyAsciiStr<16>,
+//! }
+//! ```
+//!
 //! # Expansion
 //!
 //! Your users can write `${env.VAR_NAME}` syntax inside YAML values to insert the value of an
