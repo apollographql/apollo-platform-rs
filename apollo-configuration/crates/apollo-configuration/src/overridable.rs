@@ -16,8 +16,8 @@ impl<T: Validate> Validate for Overridable<T> {
     fn validate(&mut self, mut errors: crate::validate::Validator<'_>) {
         self.global.validate(errors.nest("global"));
         let mut errors = errors.nest("overrides");
-        for (index, value) in self.overrides.values_mut().enumerate() {
-            value.validate(errors.nest(index));
+        for (key, value) in self.overrides.iter_mut() {
+            value.validate(errors.nest(key.as_str()));
         }
     }
 }

@@ -1,3 +1,4 @@
+use apollo_configuration::Overridable;
 use apollo_configuration::Validate;
 use apollo_configuration::Validator;
 use apollo_configuration::configuration;
@@ -134,7 +135,7 @@ fn additional_properties_not_allowed() {
 }
 
 #[test]
-fn regex_patterns() {
+fn regex_patterns_are_enforced() {
     #[configuration]
     struct SampleConfig {
         #[config(pattern(r"^\d+$"))]
@@ -229,6 +230,87 @@ nested:
      5 │     - abcd!f123
        ·       ────┬────
        ·           ╰── must be alphanumeric
+     6 │     
+       ╰────
+    ");
+}
+
+#[test]
+fn custom_tye_validation_through_overrides() {
+    #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+    struct AlphanumericString(String);
+
+    impl Validate for AlphanumericString {
+        fn validate(&mut self, mut errors: Validator<'_>) {
+            if !self.0.chars().all(|c| c.is_alphanumeric()) {
+                errors.report_simple("must be alphanumeric");
+            }
+        }
+    }
+
+    #[configuration]
+    struct Config {
+        #[config(required)]
+        alpha: Overridable<AlphanumericString>,
+    }
+
+    parse_yaml::<Config>(
+        "
+alpha:
+    global: abcdef123
+    overrides:
+        key: abcdef456
+    ",
+        &Default::default(),
+    )
+    .expect("should be valid");
+
+    let err = parse_yaml::<Config>(
+        "
+alpha:
+    global: abcdef!123
+    overrides:
+        key: abcdef456
+    ",
+        &Default::default(),
+    )
+    .expect_err("should report a validation error in the global part");
+    insta::assert_snapshot!(print_miette(&err), @r"
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × must be alphanumeric
+       ╭─[3:13]
+     2 │ alpha:
+     3 │     global: abcdef!123
+       ·             ─────┬────
+       ·                  ╰── must be alphanumeric
+     4 │     overrides:
+       ╰────
+    ");
+
+    let err = parse_yaml::<Config>(
+        "
+alpha:
+    global: abcdef123
+    overrides:
+        key: abcdef!456
+    ",
+        &Default::default(),
+    )
+    .expect_err("should report a validation error in the overrides part");
+    insta::assert_snapshot!(print_miette(&err), @r"
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × must be alphanumeric
+       ╭─[5:14]
+     4 │     overrides:
+     5 │         key: abcdef!456
+       ·              ─────┬────
+       ·                   ╰── must be alphanumeric
      6 │     
        ╰────
     ");
