@@ -189,11 +189,33 @@ fn generate_validate_impl<'a>(
             VariantFields::Unit => quote::quote! {
                 Self::#name => {}
             },
-            VariantFields::Tuple(unnamed) => {
-                let destructure = unnamed.unnamed.iter().map(|_field| quote::quote! { _ });
-                // TODO(@goto-bus-stop): this should use the Validate trait
+            // Single-element tuple means there's no nesting in the YAML representation
+            VariantFields::Tuple(unnamed) if unnamed.unnamed.len() == 1 => {
                 quote::quote! {
-                    Self::#name ( #( #destructure ),* ) => {}
+                    Self::#name ( inner ) => inner.validate(errors.inner()),
+                }
+            }
+            VariantFields::Tuple(unnamed) => {
+                let (destructure, validators): (Vec<_>, Vec<_>) = unnamed
+                    .unnamed
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _field)| {
+                        let ident = format_ident!("f{index}");
+
+                        (
+                            ident.clone(),
+                            quote::quote! {
+                                #ident.validate(errors.nest(#index));
+                            },
+                        )
+                    })
+                    .unzip();
+
+                quote::quote! {
+                    Self::#name ( #( #destructure ),* ) => {
+                        #( #validators )*
+                    }
                 }
             }
             VariantFields::Struct(fields) => {

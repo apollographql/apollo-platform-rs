@@ -21,8 +21,8 @@ impl ::apollo_configuration::Validate for Container {
     fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Empty => {}
-            Self::Single(_) => {}
-            Self::Multiple(_) => {}
+            Self::Single(inner) => inner.validate(errors.inner()),
+            Self::Multiple(inner) => inner.validate(errors.inner()),
         }
     }
 }

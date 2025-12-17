@@ -20,9 +20,9 @@ enum Value {
 impl ::apollo_configuration::Validate for Value {
     fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
-            Self::Int(_) => {}
-            Self::Float(_) => {}
-            Self::Text(_) => {}
+            Self::Int(inner) => inner.validate(errors.inner()),
+            Self::Float(inner) => inner.validate(errors.inner()),
+            Self::Text(inner) => inner.validate(errors.inner()),
         }
     }
 }
