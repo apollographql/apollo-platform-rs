@@ -107,7 +107,7 @@ impl<'e> Validator<'e> {
 /// _actually_ be deserialized into its Rust representation.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
-    fn validate<'a>(&mut self, _errors: Validator<'a>) {}
+    fn validate<'a>(&self, _errors: Validator<'a>) {}
 }
 
 // Implement a wildcard `Validate` for a bunch of types, accepting any input as valid.
@@ -137,7 +137,7 @@ impl Validate for String {}
 impl Validate for () {}
 
 impl<T: Validate> Validate for Option<T> {
-    fn validate(&mut self, mut errors: Validator<'_>) {
+    fn validate(&self, mut errors: Validator<'_>) {
         if let Some(inner) = self {
             inner.validate(errors.inner());
         }
@@ -145,14 +145,14 @@ impl<T: Validate> Validate for Option<T> {
 }
 
 impl<T: Validate> Validate for Box<T> {
-    fn validate(&mut self, mut errors: Validator<'_>) {
+    fn validate(&self, mut errors: Validator<'_>) {
         (**self).validate(errors.inner());
     }
 }
 
 impl<T: Validate> Validate for Vec<T> {
-    fn validate(&mut self, mut errors: Validator<'_>) {
-        for (index, element) in self.iter_mut().enumerate() {
+    fn validate(&self, mut errors: Validator<'_>) {
+        for (index, element) in self.iter().enumerate() {
             element.validate(errors.nest(index));
         }
     }
@@ -171,7 +171,7 @@ impl Validate for url2::Url {}
 ///
 /// We also recommend using YAML configurations in tests as much as possible, to make sure
 /// that you're testing configurations that your users can actually write.
-pub fn validate<T: Validate>(mut value: T) -> Result<T, ValidationErrors> {
+pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
 
     let mut errors = vec![];
@@ -206,7 +206,7 @@ mod tests {
             b: usize,
         }
         impl Validate for Config {
-            fn validate(&mut self, mut errors: Validator<'_>) {
+            fn validate(&self, mut errors: Validator<'_>) {
                 errors.nest("a").report_simple("always wrong");
                 errors.nest("b").report_simple("never correct");
             }

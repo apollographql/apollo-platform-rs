@@ -19,7 +19,7 @@ enum LogLevel {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for LogLevel {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
+    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Debug => {}
             Self::Info => {}

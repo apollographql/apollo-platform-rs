@@ -155,7 +155,7 @@ fn custom_type_validation() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&mut self, mut errors: Validator<'_>) {
+        fn validate(&self, mut errors: Validator<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report_simple("must be alphanumeric");
             }
@@ -192,7 +192,7 @@ fn custom_type_validation_traces_lists() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&mut self, mut errors: Validator<'_>) {
+        fn validate(&self, mut errors: Validator<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report_simple("must be alphanumeric");
             }
@@ -241,7 +241,7 @@ fn custom_tye_validation_through_overrides() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&mut self, mut errors: Validator<'_>) {
+        fn validate(&self, mut errors: Validator<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report_simple("must be alphanumeric");
             }
@@ -331,7 +331,7 @@ fn cross_field_custom_validation() {
         other_nested: Nested,
     }
 
-    fn validate_everything(config: &mut Config, mut errors: Validator<'_>) {
+    fn validate_everything(config: &Config, mut errors: Validator<'_>) {
         if config.nested == config.other_nested {
             let labels = vec![
                 miette::LabeledSpan::at(errors.nest("nested").span(), "one value specified here"),

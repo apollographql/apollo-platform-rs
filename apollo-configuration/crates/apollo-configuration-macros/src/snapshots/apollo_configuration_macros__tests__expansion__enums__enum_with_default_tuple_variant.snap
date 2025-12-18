@@ -24,7 +24,7 @@ impl ::core::default::Default for Value {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for Value {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
+    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Int(inner) => inner.validate(errors.inner()),
             Self::Float(inner) => inner.validate(errors.inner()),

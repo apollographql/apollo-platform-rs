@@ -44,7 +44,7 @@ impl ::core::default::Default for Endpoint {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for Endpoint {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
+    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Http { url, timeout } => {
                 url.validate(errors.nest("http"));

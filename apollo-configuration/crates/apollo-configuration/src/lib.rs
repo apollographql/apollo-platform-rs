@@ -63,7 +63,7 @@
 //!     sandbox: ApolloSandboxConfig,
 //! }
 //!
-//! fn validate_config(config: &mut Config, mut errors: Validator<'_>) {
+//! fn validate_config(config: &Config, mut errors: Validator<'_>) {
 //!     if config.homepage.enabled && config.sandbox.enabled {
 //!         errors.nest("sandbox")
 //!             .report_simple("sandbox can only be enabled if homepage is disabled");
@@ -120,7 +120,7 @@
 //!     magic_number: usize,
 //! }
 //!
-//! fn validate_div_by_3(magic_number: &mut usize, mut errors: Validator<'_>) {
+//! fn validate_div_by_3(magic_number: &usize, mut errors: Validator<'_>) {
 //!     if !magic_number.is_multiple_of(3) {
 //!         errors.report_simple("magic number must be divisible by 3");
 //!     }
@@ -536,7 +536,7 @@ pub fn parse_yaml<T: Configuration>(
     }
 
     // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
-    let mut instance: T = serde_json::from_value(instance)?;
+    let instance: T = serde_json::from_value(instance)?;
 
     let mut errors = vec![];
     instance.validate(Validator::new(&location_data, &mut errors));

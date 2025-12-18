@@ -63,7 +63,7 @@ fn generate_validate_impl<'a>(
         match &field.validator {
             Some(crate::ir::FieldValidator::Skip) => None,
             Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
-                #path(&mut self.#name, errors.nest(#serde_name));
+                #path(&self.#name, errors.nest(#serde_name));
             }),
             None => Some(quote! {
                 self.#name.validate(errors.nest(#serde_name));
@@ -82,7 +82,7 @@ fn generate_validate_impl<'a>(
     quote! {
         #[automatically_derived]
         impl ::apollo_configuration::Validate for #ty {
-            fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
+            fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
                 #(#fields)*
 
                 #struct_validator

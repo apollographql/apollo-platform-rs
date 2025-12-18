@@ -17,7 +17,7 @@ enum Auth {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for Auth {
-    fn validate(&mut self, mut errors: ::apollo_configuration::Validator<'_>) {
+    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::ApiKey { key } => {
                 key.validate(errors.nest("api_key"));

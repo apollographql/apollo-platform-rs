@@ -14,7 +14,7 @@ struct Config {
     headers: Vec<HeaderOverride>,
 }
 
-fn unique_headers(headers: &mut [HeaderOverride], mut errors: Validator<'_>) {
+fn unique_headers(headers: &[HeaderOverride], mut errors: Validator<'_>) {
     let mut seen_headers = HashMap::new();
 
     for (index, header) in headers.iter().enumerate() {
