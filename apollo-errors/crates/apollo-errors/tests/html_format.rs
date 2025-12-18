@@ -44,7 +44,7 @@ fn test_error_with_single_extension_field_html() {
     <p class="error-message">Missing configuration</p>
 
     <div class="error-extensions">
-    <div class="error-field"><span class="field-name">expectedPath:</span> <span class="field-value">/etc/app/config.yaml</span></div>
+    <div class="error-field"><span class="field-name">expected_path:</span> <span class="field-value">/etc/app/config.yaml</span></div>
     </div>
     </div>
     "###);
@@ -64,7 +64,7 @@ fn test_error_with_multiple_extension_fields_html() {
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">8080</span></div>
-    <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/etc/server.conf</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/etc/server.conf</span></div>
     </div>
     </div>
     "###);
@@ -84,7 +84,7 @@ fn test_error_with_numeric_extension_html() {
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">65535</span></div>
-    <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/app/settings.toml</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/app/settings.toml</span></div>
     </div>
     </div>
     "###);

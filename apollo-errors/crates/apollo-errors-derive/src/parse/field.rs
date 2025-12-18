@@ -20,8 +20,7 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         .clone()
         .ok_or_else(|| syn::Error::new_spanned(&field, "fields must be named"))?;
 
-    // Convert rust_name to camelCase for output
-    let output_name = FieldDefinition::to_camel_case(&rust_name.to_string());
+    let output_name = rust_name.to_string();
 
     Ok(FieldDefinition {
         rust_name,

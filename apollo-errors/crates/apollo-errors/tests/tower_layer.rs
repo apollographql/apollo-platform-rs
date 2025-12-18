@@ -81,7 +81,7 @@ async fn test_real_error_with_fields_json() {
 
     insta::assert_json_snapshot!(json, @r###"
     {
-      "configFile": "/etc/config.toml",
+      "config_file": "/etc/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
@@ -117,7 +117,7 @@ async fn test_real_error_with_fields_graphql() {
         {
           "extensions": {
             "code": "config::missing",
-            "expectedPath": "/app/config.yaml"
+            "expected_path": "/app/config.yaml"
           },
           "message": "Missing configuration"
         }
@@ -219,17 +219,17 @@ async fn test_html_rendering() {
     let body = collect_body(response.into_body()).await;
     let html = String::from_utf8(body).unwrap();
 
-    insta::assert_snapshot!(html, @r###"
+    insta::assert_snapshot!(html, @r#"
     <div class="error">
     <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">9000</span></div>
-    <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/etc/app.conf</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/etc/app.conf</span></div>
     </div>
     </div>
-    "###);
+    "#);
 }
 
 #[tokio::test]
@@ -290,20 +290,20 @@ async fn test_graphql_legacy_content_type() {
     let body = collect_body(response.into_body()).await;
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
-    insta::assert_json_snapshot!(json, @r###"
+    insta::assert_json_snapshot!(json, @r#"
     {
       "errors": [
         {
           "extensions": {
             "code": "config::invalid_port",
-            "configFile": "/etc/config.toml",
+            "config_file": "/etc/config.toml",
             "port": 8080
           },
           "message": "Invalid port"
         }
       ]
     }
-    "###);
+    "#);
 }
 
 #[tokio::test]

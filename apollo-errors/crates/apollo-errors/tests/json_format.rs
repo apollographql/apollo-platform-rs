@@ -39,7 +39,7 @@ fn test_error_with_fields_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "configFile": "/etc/config.toml",
+      "config_file": "/etc/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
@@ -56,7 +56,7 @@ fn test_error_with_single_field_json() {
     assert_json_snapshot!(json, @r#"
     {
       "error": "config::missing",
-      "expectedPath": "/app/config.yaml",
+      "expected_path": "/app/config.yaml",
       "message": "Missing configuration"
     }
     "#);

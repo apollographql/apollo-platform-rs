@@ -9,7 +9,7 @@ pub struct FieldMetadata {
     /// The field name in Rust (snake_case)
     pub rust_name: &'static str,
 
-    /// The output name (camelCase for JSON/GraphQL)
+    /// The output name for serialization
     pub output_name: &'static str,
 
     /// The Rust type as a string

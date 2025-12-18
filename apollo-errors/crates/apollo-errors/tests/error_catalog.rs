@@ -67,7 +67,7 @@ fn test_error_with_fields_catalog() {
             },
             {
               "isExtension": true,
-              "outputName": "configFile",
+              "outputName": "config_file",
               "rustName": "config_file",
               "ty": "String"
             }
@@ -81,7 +81,7 @@ fn test_error_with_fields_catalog() {
           "fields": [
             {
               "isExtension": true,
-              "outputName": "expectedPath",
+              "outputName": "expected_path",
               "rustName": "expected_path",
               "ty": "String"
             }
@@ -198,7 +198,7 @@ fn test_transparent_wrapper_error_catalog() {
           "fields": [
             {
               "isExtension": true,
-              "outputName": "timeoutMs",
+              "outputName": "timeout_ms",
               "rustName": "timeout_ms",
               "ty": "u64"
             }
@@ -243,7 +243,7 @@ fn test_transparent_to_struct_error_catalog() {
             },
             {
               "isExtension": true,
-              "outputName": "configPath",
+              "outputName": "config_path",
               "rustName": "config_path",
               "ty": "String"
             }

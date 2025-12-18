@@ -121,7 +121,7 @@ async fn test_box_error_with_service_builder() {
 
     insta::assert_json_snapshot!(json, @r#"
     {
-      "configFile": "/etc/config.toml",
+      "config_file": "/etc/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
@@ -164,7 +164,7 @@ async fn test_box_error_from_poll_ready() {
     insta::assert_json_snapshot!(json, @r#"
     {
       "error": "config::missing",
-      "expectedPath": "/etc/config.yaml",
+      "expected_path": "/etc/config.yaml",
       "message": "Missing configuration"
     }
     "#);
@@ -217,7 +217,7 @@ async fn test_box_error_with_tower_test_mock() {
 
     insta::assert_json_snapshot!(json, @r#"
     {
-      "configFile": "/app/config.toml",
+      "config_file": "/app/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 9000

@@ -29,7 +29,7 @@ fn test_nested_code_format() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "configFile": "",
+      "config_file": "",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
