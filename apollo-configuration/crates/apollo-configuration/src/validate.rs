@@ -79,7 +79,6 @@ impl<'e> ErrorCollector<'e> {
     /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
-        dbg!(&self.path);
         self.report(ValidationError {
             label: self.span(),
             message: message.to_string(),
@@ -155,16 +154,16 @@ impl Validate for String {}
 impl Validate for () {}
 
 impl<T: Validate> Validate for Option<T> {
-    fn validate(&self, mut errors: ErrorCollector<'_>) {
+    fn validate(&self, errors: ErrorCollector<'_>) {
         if let Some(inner) = self {
-            inner.validate(errors.inner());
+            inner.validate(errors);
         }
     }
 }
 
 impl<T: Validate> Validate for Box<T> {
-    fn validate(&self, mut errors: ErrorCollector<'_>) {
-        (**self).validate(errors.inner());
+    fn validate(&self, errors: ErrorCollector<'_>) {
+        (**self).validate(errors);
     }
 }
 
