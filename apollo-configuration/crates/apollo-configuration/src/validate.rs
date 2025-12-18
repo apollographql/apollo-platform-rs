@@ -111,15 +111,15 @@ impl<'e> Validator<'e> {
 ///
 /// # Lifecycle
 ///
-/// Configuration parsing and validation happens in several stages:
+/// Custom validation works on the actual Rust types. This means that any error that occurs
+/// _before_ values are deserialized into Rust types short-circuits validation. Custom validation
+/// can only enforce _additional constraints_ on top of the other steps.
 ///
-/// 1. Parse YAML into a dynamically typed object
-/// 2. Validate with JSON Schema
-/// 3. Convert dynamically typed object into the Rust configuration structure
-/// 4. Validate with custom validators
-///
-/// So, custom validators will only run if the JSON schema validation passed and the type could
-/// _actually_ be deserialized into its Rust representation.
+/// One way this can manifest is that a user might get a single JSON schema validation error for a
+/// field, but once they fix it, they might start getting an unrelated custom validation error for
+/// a different field. This is similar to how fixing a function signature error in your Rust code
+/// can make your code reach the "next stage" of compilation, so after fixing the one error you
+/// might get dozens of new borrow-checker errors.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
     fn validate<'a>(&self, _errors: Validator<'a>) {}
