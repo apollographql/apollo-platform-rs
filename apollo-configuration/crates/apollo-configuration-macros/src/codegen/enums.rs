@@ -186,7 +186,7 @@ fn generate_validate_impl<'a>(
         // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
         // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
         // then this is wrong.
-        let serde_name = variant.name.to_string().to_snake_case();
+        let serde_variant_name = variant.name.to_string().to_snake_case();
 
         match &variant.fields {
             VariantFields::Unit => quote::quote! {
@@ -195,7 +195,7 @@ fn generate_validate_impl<'a>(
             // Single-element tuple means there's no nesting in the YAML representation
             VariantFields::Tuple(unnamed) if unnamed.unnamed.len() == 1 => {
                 quote::quote! {
-                    Self::#name ( inner ) => inner.validate(errors.inner()),
+                    Self::#name ( inner ) => inner.validate(errors.nest(#serde_variant_name)),
                 }
             }
             VariantFields::Tuple(unnamed) => {
@@ -217,20 +217,30 @@ fn generate_validate_impl<'a>(
 
                 quote::quote! {
                     Self::#name ( #( #destructure ),* ) => {
+                        let mut errors = errors.nest(#serde_variant_name);
                         #( #validators )*
                     }
                 }
             }
             VariantFields::Struct(fields) => {
+                // XXX(@goto-bus-stop): This is currently _always assuming_ the default serde
+                // strategy of serializing enums as objects with a single property (the variant
+                // name). It will produce incorrect code for other serialization strategies. We
+                // will want to support other (untagged, tagged-by-property) strategies in the
+                // future.
                 let validators = fields.iter().flat_map(|field| {
                     let field_name = &field.name;
+                    // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
+                    // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
+                    // then this is wrong.
+                    let serde_field_name = field.name.to_string().to_snake_case();
                     match &field.validator {
                         Some(crate::ir::FieldValidator::Skip) => None,
                         Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
-                            #path(&mut #field_name, errors.nest(#serde_name));
+                            #path(&mut #field_name, errors.nest(#serde_field_name));
                         }),
                         None => Some(quote! {
-                            #field_name.validate(errors.nest(#serde_name));
+                            #field_name.validate(errors.nest(#serde_field_name));
                         }),
                     }
                 });
@@ -238,6 +248,7 @@ fn generate_validate_impl<'a>(
                 let destructure = fields.iter().map(|field| &field.name);
                 quote::quote! {
                     Self::#name { #( #destructure ),* } => {
+                        let mut errors = errors.nest(#serde_variant_name);
                         #( #validators )*
                     }
                 }
@@ -245,23 +256,32 @@ fn generate_validate_impl<'a>(
         }
     });
 
-    // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
-    // enum after all fields are validated.
-    let enum_validator = enum_validator.map(|path| {
-        quote! {
-            #path(self, errors);
+    let validate_branches = quote::quote! {
+        match self {
+            #(#branches)*
         }
-    });
+    };
+
+    let body = match enum_validator {
+        // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+        // enum after all fields are validated.
+        Some(path) => quote! {
+            let pre_validate_len = errors.len();
+
+            #validate_branches
+
+            if errors.len() == pre_validate_len {
+                #path(self, errors);
+            }
+        },
+        None => validate_branches,
+    };
 
     quote! {
         #[automatically_derived]
         impl ::apollo_configuration::Validate for #ty {
             fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
-                match self {
-                    #(#branches)*
-                }
-
-                #enum_validator
+                #body
             }
         }
     }

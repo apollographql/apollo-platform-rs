@@ -374,3 +374,84 @@ other_nested: { a: 1, b: 2 }
        ╰────
     ");
 }
+
+#[test]
+fn structure_or_enum_validation_only_runs_with_valid_fields() {
+    #[configuration(validate = validate_struct)]
+    struct StructConfig {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration]
+    struct ValidConfig {
+        valid_field: usize,
+    }
+
+    #[configuration]
+    struct InvalidConfig {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration(validate = validate_enum)]
+    enum EnumConfig {
+        #[config(default)]
+        Valid(ValidConfig),
+        Invalid(InvalidConfig),
+    }
+
+    #[configuration]
+    struct Config {
+        s: StructConfig,
+        e: EnumConfig,
+    }
+
+    fn always_errors(_v: &usize, mut errors: Validator<'_>) {
+        errors.report_simple("you're cooked");
+    }
+
+    fn validate_struct(_config: &StructConfig, _errors: Validator<'_>) {
+        panic!("struct validator should not be called when field is invalid");
+    }
+
+    fn validate_enum(_config: &EnumConfig, _errors: Validator<'_>) {
+        panic!("enum validator should not be called when field is invalid");
+    }
+
+    let err = parse_yaml::<Config>(
+        r#"
+s: { erroring_field: 0 }
+e: { invalid: { erroring_field: 0 } }
+    "#,
+        &Default::default(),
+    )
+    .expect_err("should report a validation error");
+    // Must produce validation errors for both `erroring_field`s,
+    // but not for the yaml objects around them
+    insta::assert_snapshot!(print_miette(&err), @r"
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭─[2:22]
+     1 │ 
+     2 │ s: { erroring_field: 0 }
+       ·                      ┬
+       ·                      ╰── you're cooked
+     3 │ e: { invalid: { erroring_field: 0 } }
+       ╰────
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭─[3:33]
+     2 │ s: { erroring_field: 0 }
+     3 │ e: { invalid: { erroring_field: 0 } }
+       ·                                 ┬
+       ·                                 ╰── you're cooked
+     4 │     
+       ╰────
+    ");
+}

@@ -76,10 +76,25 @@ impl<'e> Validator<'e> {
     /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
+        dbg!(&self.path);
         self.report(ValidationError {
             label: self.span(),
             message: message.to_string(),
         });
+    }
+
+    /// Returns the number of errors already reported.
+    ///
+    /// This concerns *all* errors, not just errors generated in the current call to
+    /// [`Validate::validate`] or its descendents. For example, when validating the second item in
+    /// a list, `.len()` will include validation errors from the first item in the list.
+    pub fn len(&self) -> usize {
+        self.errors.len()
+    }
+
+    /// Returns true if any errors have been reported.
+    pub fn is_empty(&self) -> bool {
+        self.errors.is_empty()
     }
 }
 

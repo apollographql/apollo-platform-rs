@@ -53,7 +53,7 @@ fn generate_validate_impl<'a>(
     fields: impl Iterator<Item = &'a FieldDefinition>,
     struct_validator: Option<syn::Path>,
 ) -> proc_macro2::TokenStream {
-    let fields = fields.flat_map(|field| {
+    let validate_fields = fields.flat_map(|field| {
         let name = &field.name;
         // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
         // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
@@ -70,22 +70,30 @@ fn generate_validate_impl<'a>(
             }),
         }
     });
+    let validate_fields = quote! {
+        #(#validate_fields)*
+    };
 
-    // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
-    // structure after all fields are validated.
-    let struct_validator = struct_validator.map(|path| {
-        quote! {
-            #path(self, errors);
-        }
-    });
+    let body = match struct_validator {
+        // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+        // structure after all fields are validated.
+        Some(path) => quote! {
+            let pre_validate_len = errors.len();
+
+            #validate_fields
+
+            if errors.len() == pre_validate_len {
+                #path(self, errors);
+            }
+        },
+        None => validate_fields,
+    };
 
     quote! {
         #[automatically_derived]
         impl ::apollo_configuration::Validate for #ty {
             fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
-                #(#fields)*
-
-                #struct_validator
+                #body
             }
         }
     }
