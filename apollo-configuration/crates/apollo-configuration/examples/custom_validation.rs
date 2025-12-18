@@ -1,4 +1,4 @@
-use apollo_configuration::Validator;
+use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use std::collections::HashMap;
 
@@ -14,7 +14,7 @@ struct Config {
     headers: Vec<HeaderOverride>,
 }
 
-fn unique_headers(headers: &[HeaderOverride], mut errors: Validator<'_>) {
+fn unique_headers(headers: &[HeaderOverride], mut errors: ErrorCollector<'_>) {
     let mut seen_headers = HashMap::new();
 
     for (index, header) in headers.iter().enumerate() {

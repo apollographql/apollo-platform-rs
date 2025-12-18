@@ -280,7 +280,7 @@ fn generate_validate_impl<'a>(
     quote! {
         #[automatically_derived]
         impl ::apollo_configuration::Validate for #ty {
-            fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
+            fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
                 #body
             }
         }

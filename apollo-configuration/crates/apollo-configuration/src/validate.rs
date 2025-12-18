@@ -11,20 +11,20 @@ use std::fmt::Display;
 /// Error collector for custom validation rules.
 ///
 /// When implementing your own validation rule for an object or list of elements, use the
-/// [`Validator::nest`] method to track the current location for error reporting.
+/// [`ErrorCollector::nest`] method to track the current location for error reporting.
 // XXX(@goto-bus-stop): an alternative API could not use the `.nest(property)` style, but have
 // several methods that take JSON pointers:
 //  - `report_at(JSONPointer, Diagnostic)` (and `report(Diagnostic)`)
 //  - `span_at(JSONPointer)` (and `span()`)
 //  - `at(JSONPointer)`
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
-pub struct Validator<'e> {
+pub struct ErrorCollector<'e> {
     location_data: &'e YamlLocationData,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
 }
 
-impl<'e> Validator<'e> {
+impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
         location_data: &'e YamlLocationData,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
@@ -38,8 +38,8 @@ impl<'e> Validator<'e> {
 
     /// Produce a validator for an "inner" type. This means a type that's nested in Rust-land, but
     /// not in the source YAML.
-    pub fn inner(&mut self) -> Validator<'_> {
-        Validator {
+    pub fn inner(&mut self) -> ErrorCollector<'_> {
+        ErrorCollector {
             location_data: self.location_data,
             errors: self.errors,
             path: self.path.clone(),
@@ -47,8 +47,11 @@ impl<'e> Validator<'e> {
     }
 
     /// Produce a validator for a nested object property or array index.
-    pub fn nest<'s, 'a>(&'s mut self, segment: impl Into<LocationSegment<'a>>) -> Validator<'s> {
-        Validator {
+    pub fn nest<'s, 'a>(
+        &'s mut self,
+        segment: impl Into<LocationSegment<'a>>,
+    ) -> ErrorCollector<'s> {
+        ErrorCollector {
             location_data: self.location_data,
             errors: self.errors,
             path: self.path.join(segment),
@@ -122,7 +125,7 @@ impl<'e> Validator<'e> {
 /// might get dozens of new borrow-checker errors.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
-    fn validate<'a>(&self, _errors: Validator<'a>) {}
+    fn validate<'a>(&self, _errors: ErrorCollector<'a>) {}
 }
 
 // Implement a wildcard `Validate` for a bunch of types, accepting any input as valid.
@@ -152,7 +155,7 @@ impl Validate for String {}
 impl Validate for () {}
 
 impl<T: Validate> Validate for Option<T> {
-    fn validate(&self, mut errors: Validator<'_>) {
+    fn validate(&self, mut errors: ErrorCollector<'_>) {
         if let Some(inner) = self {
             inner.validate(errors.inner());
         }
@@ -160,13 +163,13 @@ impl<T: Validate> Validate for Option<T> {
 }
 
 impl<T: Validate> Validate for Box<T> {
-    fn validate(&self, mut errors: Validator<'_>) {
+    fn validate(&self, mut errors: ErrorCollector<'_>) {
         (**self).validate(errors.inner());
     }
 }
 
 impl<T: Validate> Validate for Vec<T> {
-    fn validate(&self, mut errors: Validator<'_>) {
+    fn validate(&self, mut errors: ErrorCollector<'_>) {
         for (index, element) in self.iter().enumerate() {
             element.validate(errors.nest(index));
         }
@@ -190,7 +193,7 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
 
     let mut errors = vec![];
-    value.validate(Validator::new(&location_data, &mut errors));
+    value.validate(ErrorCollector::new(&location_data, &mut errors));
 
     if errors.is_empty() {
         Ok(value)
@@ -204,8 +207,8 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
 
 #[cfg(test)]
 mod tests {
+    use super::ErrorCollector;
     use super::Validate;
-    use super::Validator;
     use super::validate;
 
     #[test]
@@ -221,7 +224,7 @@ mod tests {
             b: usize,
         }
         impl Validate for Config {
-            fn validate(&self, mut errors: Validator<'_>) {
+            fn validate(&self, mut errors: ErrorCollector<'_>) {
                 errors.nest("a").report_simple("always wrong");
                 errors.nest("b").report_simple("never correct");
             }

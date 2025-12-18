@@ -25,7 +25,7 @@ impl ::core::default::Default for LogLevel {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for LogLevel {
-    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
         match self {
             Self::Debug => {}
             Self::Info => {}

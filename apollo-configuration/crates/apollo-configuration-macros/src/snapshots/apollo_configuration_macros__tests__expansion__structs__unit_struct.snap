@@ -20,6 +20,6 @@ impl ::core::default::Default for EmptyConfig {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for EmptyConfig {
-    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {}
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {}
 }
 impl ::apollo_configuration::Configuration for EmptyConfig {}

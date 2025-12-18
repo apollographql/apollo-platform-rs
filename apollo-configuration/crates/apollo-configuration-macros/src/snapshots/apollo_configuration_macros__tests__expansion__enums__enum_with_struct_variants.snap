@@ -17,7 +17,7 @@ enum Endpoint {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for Endpoint {
-    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
         match self {
             Self::Http { url, timeout } => {
                 let mut errors = errors.nest("http");

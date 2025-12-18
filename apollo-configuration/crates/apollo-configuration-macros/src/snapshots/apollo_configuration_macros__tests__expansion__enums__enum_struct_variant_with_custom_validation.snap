@@ -25,7 +25,7 @@ impl ::core::default::Default for EnumConfig {
 }
 #[automatically_derived]
 impl ::apollo_configuration::Validate for EnumConfig {
-    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
         match self {
             Self::Valid { valid_field } => {
                 let mut errors = errors.nest("valid");

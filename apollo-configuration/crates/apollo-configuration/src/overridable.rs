@@ -13,7 +13,7 @@ pub struct Overridable<T> {
 }
 
 impl<T: Validate> Validate for Overridable<T> {
-    fn validate(&self, mut errors: crate::validate::Validator<'_>) {
+    fn validate(&self, mut errors: crate::validate::ErrorCollector<'_>) {
         self.global.validate(errors.nest("global"));
         let mut errors = errors.nest("overrides");
         for (key, value) in self.overrides.iter() {

@@ -44,7 +44,7 @@
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
-//! use apollo_configuration::Validator;
+//! use apollo_configuration::ErrorCollector;
 //!
 //! #[configuration]
 //! struct HomepageConfig {
@@ -63,7 +63,7 @@
 //!     sandbox: ApolloSandboxConfig,
 //! }
 //!
-//! fn validate_config(config: &Config, mut errors: Validator<'_>) {
+//! fn validate_config(config: &Config, mut errors: ErrorCollector<'_>) {
 //!     if config.homepage.enabled && config.sandbox.enabled {
 //!         errors.nest("sandbox")
 //!             .report_simple("sandbox can only be enabled if homepage is disabled");
@@ -112,7 +112,7 @@
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
-//! use apollo_configuration::Validator;
+//! use apollo_configuration::ErrorCollector;
 //!
 //! #[configuration]
 //! struct Config {
@@ -120,7 +120,7 @@
 //!     magic_number: usize,
 //! }
 //!
-//! fn validate_div_by_3(magic_number: &usize, mut errors: Validator<'_>) {
+//! fn validate_div_by_3(magic_number: &usize, mut errors: ErrorCollector<'_>) {
 //!     if !magic_number.is_multiple_of(3) {
 //!         errors.report_simple("magic number must be divisible by 3");
 //!     }
@@ -129,7 +129,7 @@
 //!
 //! Custom validation is not reflected in the JSON schema. Generally, schema-level validation
 //! should be preferred. However, custom validation supports rich diagnostics using
-//! [`Validator::report`], so it can still be a good choice if schema-level validation gives poor
+//! [`ErrorCollector::report`], so it can still be a good choice if schema-level validation gives poor
 //! errors.
 //!
 //! Custom validation can be disabled using the `#[config(skip_validate)]` attribute. This
@@ -330,8 +330,8 @@ mod validate;
 pub use apollo_configuration_macros::configuration;
 pub use errors::*;
 pub use overridable::Overridable;
+pub use validate::ErrorCollector;
 pub use validate::Validate;
-pub use validate::Validator;
 pub use validate::validate;
 
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
@@ -539,7 +539,7 @@ pub fn parse_yaml<T: Configuration>(
     let instance: T = serde_json::from_value(instance)?;
 
     let mut errors = vec![];
-    instance.validate(Validator::new(&location_data, &mut errors));
+    instance.validate(ErrorCollector::new(&location_data, &mut errors));
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
             source_code: location_data.source_code.clone(),

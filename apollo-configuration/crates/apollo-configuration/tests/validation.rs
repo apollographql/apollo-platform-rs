@@ -1,6 +1,6 @@
+use apollo_configuration::ErrorCollector;
 use apollo_configuration::Overridable;
 use apollo_configuration::Validate;
-use apollo_configuration::Validator;
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 use miette::EyreContext as _;
@@ -155,7 +155,7 @@ fn custom_type_validation() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&self, mut errors: Validator<'_>) {
+        fn validate(&self, mut errors: ErrorCollector<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report_simple("must be alphanumeric");
             }
@@ -192,7 +192,7 @@ fn custom_type_validation_traces_lists() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&self, mut errors: Validator<'_>) {
+        fn validate(&self, mut errors: ErrorCollector<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report_simple("must be alphanumeric");
             }
@@ -241,7 +241,7 @@ fn custom_tye_validation_through_overrides() {
     struct AlphanumericString(String);
 
     impl Validate for AlphanumericString {
-        fn validate(&self, mut errors: Validator<'_>) {
+        fn validate(&self, mut errors: ErrorCollector<'_>) {
             if !self.0.chars().all(|c| c.is_alphanumeric()) {
                 errors.report_simple("must be alphanumeric");
             }
@@ -331,7 +331,7 @@ fn cross_field_custom_validation() {
         other_nested: Nested,
     }
 
-    fn validate_everything(config: &Config, mut errors: Validator<'_>) {
+    fn validate_everything(config: &Config, mut errors: ErrorCollector<'_>) {
         if config.nested == config.other_nested {
             let labels = vec![
                 miette::LabeledSpan::at(errors.nest("nested").span(), "one value specified here"),
@@ -407,15 +407,15 @@ fn structure_or_enum_validation_only_runs_with_valid_fields() {
         e: EnumConfig,
     }
 
-    fn always_errors(_v: &usize, mut errors: Validator<'_>) {
+    fn always_errors(_v: &usize, mut errors: ErrorCollector<'_>) {
         errors.report_simple("you're cooked");
     }
 
-    fn validate_struct(_config: &StructConfig, _errors: Validator<'_>) {
+    fn validate_struct(_config: &StructConfig, _errors: ErrorCollector<'_>) {
         panic!("struct validator should not be called when field is invalid");
     }
 
-    fn validate_enum(_config: &EnumConfig, _errors: Validator<'_>) {
+    fn validate_enum(_config: &EnumConfig, _errors: ErrorCollector<'_>) {
         panic!("enum validator should not be called when field is invalid");
     }
 
@@ -473,7 +473,7 @@ fn validate_enum_field() {
         e: EnumConfig,
     }
 
-    fn always_errors(_v: &usize, mut errors: Validator<'_>) {
+    fn always_errors(_v: &usize, mut errors: ErrorCollector<'_>) {
         errors.report_simple("you're cooked");
     }
 
