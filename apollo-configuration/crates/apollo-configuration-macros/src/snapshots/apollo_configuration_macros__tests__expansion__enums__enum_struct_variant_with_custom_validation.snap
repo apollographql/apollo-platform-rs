@@ -1,0 +1,41 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum EnumConfig {
+    Valid { #[serde(default)] valid_field: usize },
+    Invalid { #[serde(default)] erroring_field: usize },
+}
+#[automatically_derived]
+impl ::core::default::Default for EnumConfig {
+    fn default() -> Self {
+        Self::Valid {
+            valid_field: Default::default(),
+        }
+    }
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for EnumConfig {
+    fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
+        match self {
+            Self::Valid { valid_field } => {
+                let mut errors = errors.nest("valid");
+                valid_field.validate(errors.nest("valid_field"));
+            }
+            Self::Invalid { erroring_field } => {
+                let mut errors = errors.nest("invalid");
+                always_errors(erroring_field, errors.nest("erroring_field"));
+            }
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for EnumConfig {}

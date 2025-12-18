@@ -652,6 +652,26 @@ mod tests {
 
                 insta::assert_snapshot!(pretty_print(output));
             }
+
+            #[test]
+            fn enum_struct_variant_with_custom_validation() {
+                let output = derive_configuration_enum(
+                    Default::default(),
+                    syn::parse_quote! {
+                        enum EnumConfig {
+                            #[config(default)]
+                            Valid { valid_field: usize },
+                            Invalid {
+                                #[config(validate = always_errors)]
+                                erroring_field: usize,
+                            },
+                        }
+                    },
+                )
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
         }
     }
 }

@@ -455,3 +455,57 @@ e: { invalid: { erroring_field: 0 } }
        ╰────
     ");
 }
+
+#[test]
+fn validate_enum_field() {
+    #[configuration]
+    enum EnumConfig {
+        #[config(default)]
+        Valid { valid_field: usize },
+        Invalid {
+            #[config(validate = always_errors)]
+            erroring_field: usize,
+        },
+    }
+
+    #[configuration]
+    struct Config {
+        e: EnumConfig,
+    }
+
+    fn always_errors(_v: &usize, mut errors: Validator<'_>) {
+        errors.report_simple("you're cooked");
+    }
+
+    parse_yaml::<Config>(
+        r#"
+e: { valid: { valid_field: 0 } }
+    "#,
+        &Default::default(),
+    )
+    .expect("should parse and validate");
+
+    let err = parse_yaml::<Config>(
+        r#"
+e: { invalid: { erroring_field: 0 } }
+    "#,
+        &Default::default(),
+    )
+    .expect_err("should report a validation error");
+    // Must produce validation errors for both `erroring_field`s,
+    // but not for the yaml objects around them
+    insta::assert_snapshot!(print_miette(&err), @r"
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭─[2:33]
+     1 │ 
+     2 │ e: { invalid: { erroring_field: 0 } }
+       ·                                 ┬
+       ·                                 ╰── you're cooked
+     3 │     
+       ╰────
+    ");
+}

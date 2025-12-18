@@ -237,7 +237,7 @@ fn generate_validate_impl<'a>(
                     match &field.validator {
                         Some(crate::ir::FieldValidator::Skip) => None,
                         Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
-                            #path(&mut #field_name, errors.nest(#serde_field_name));
+                            #path(#field_name, errors.nest(#serde_field_name));
                         }),
                         None => Some(quote! {
                             #field_name.validate(errors.nest(#serde_field_name));
