@@ -20,4 +20,11 @@ struct ConfigWithRequired {
 fn _apollo_configuration_default_value_ConfigWithRequired_debug() -> bool {
     false
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for ConfigWithRequired {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        self.api_key.validate(errors.nest("api_key"));
+        self.debug.validate(errors.nest("debug"));
+    }
+}
 impl ::apollo_configuration::Configuration for ConfigWithRequired {}

@@ -1,3 +1,4 @@
+use heck::ToSnakeCase as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
@@ -175,6 +176,117 @@ fn generate_default_impl(
     }
 }
 
+fn generate_validate_impl<'a>(
+    ty: &syn::Ident,
+    variants: impl Iterator<Item = &'a VariantDefinition>,
+    enum_validator: Option<syn::Path>,
+) -> proc_macro2::TokenStream {
+    let branches = variants.map(|variant| {
+        let name = &variant.name;
+        // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
+        // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
+        // then this is wrong.
+        let serde_variant_name = variant.name.to_string().to_snake_case();
+
+        match &variant.fields {
+            VariantFields::Unit => quote::quote! {
+                Self::#name => {}
+            },
+            // Single-element tuple means there's no nesting in the YAML representation
+            VariantFields::Tuple(unnamed) if unnamed.unnamed.len() == 1 => {
+                quote::quote! {
+                    Self::#name ( inner ) => inner.validate(errors.nest(#serde_variant_name)),
+                }
+            }
+            VariantFields::Tuple(unnamed) => {
+                let (destructure, validators): (Vec<_>, Vec<_>) = unnamed
+                    .unnamed
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _field)| {
+                        let ident = format_ident!("f{index}");
+
+                        (
+                            ident.clone(),
+                            quote::quote! {
+                                #ident.validate(errors.nest(#index));
+                            },
+                        )
+                    })
+                    .unzip();
+
+                quote::quote! {
+                    Self::#name ( #( #destructure ),* ) => {
+                        let mut errors = errors.nest(#serde_variant_name);
+                        #( #validators )*
+                    }
+                }
+            }
+            VariantFields::Struct(fields) => {
+                // XXX(@goto-bus-stop): This is currently _always assuming_ the default serde
+                // strategy of serializing enums as objects with a single property (the variant
+                // name). It will produce incorrect code for other serialization strategies. We
+                // will want to support other (untagged, tagged-by-property) strategies in the
+                // future.
+                let validators = fields.iter().flat_map(|field| {
+                    let field_name = &field.name;
+                    // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
+                    // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
+                    // then this is wrong.
+                    let serde_field_name = field.name.to_string().to_snake_case();
+                    match &field.validator {
+                        Some(crate::ir::FieldValidator::Skip) => None,
+                        Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+                            #path(#field_name, errors.nest(#serde_field_name));
+                        }),
+                        None => Some(quote! {
+                            #field_name.validate(errors.nest(#serde_field_name));
+                        }),
+                    }
+                });
+
+                let destructure = fields.iter().map(|field| &field.name);
+                quote::quote! {
+                    Self::#name { #( #destructure ),* } => {
+                        let mut errors = errors.nest(#serde_variant_name);
+                        #( #validators )*
+                    }
+                }
+            }
+        }
+    });
+
+    let validate_branches = quote::quote! {
+        match self {
+            #(#branches)*
+        }
+    };
+
+    let body = match enum_validator {
+        // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+        // enum after all fields are validated.
+        Some(path) => quote! {
+            let pre_validate_len = errors.len();
+
+            #validate_branches
+
+            if errors.len() == pre_validate_len {
+                #path(self, errors);
+            }
+        },
+        None => validate_branches,
+    };
+
+    quote! {
+        #[automatically_derived]
+        impl ::apollo_configuration::Validate for #ty {
+            fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+                #body
+            }
+        }
+    }
+}
+
 pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macro2::TokenStream {
     let ConfigEnumDefinition {
         enum_token,
@@ -184,6 +296,7 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         attrs,
         derive_helper_attrs,
         variants,
+        validator,
     } = ir;
 
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
@@ -193,6 +306,8 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
     let default_impl = default_variant
         .map(|v| generate_default_impl(&name, &generics, v))
         .unwrap_or_default();
+
+    let validate_impl = generate_validate_impl(&name, variants.iter(), validator);
 
     // Generate variants and collect auxiliary functions
     let mut output_variants = vec![];
@@ -222,6 +337,8 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         #( #all_auxiliary_fns )*
 
         #default_impl
+
+        #validate_impl
 
         impl #impl_generics ::apollo_configuration::Configuration for #name #ty_generics #where_clause {}
     }

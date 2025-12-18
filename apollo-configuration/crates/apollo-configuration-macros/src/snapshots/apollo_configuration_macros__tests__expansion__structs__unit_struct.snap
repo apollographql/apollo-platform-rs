@@ -18,4 +18,8 @@ impl ::core::default::Default for EmptyConfig {
         Self {}
     }
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for EmptyConfig {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {}
+}
 impl ::apollo_configuration::Configuration for EmptyConfig {}

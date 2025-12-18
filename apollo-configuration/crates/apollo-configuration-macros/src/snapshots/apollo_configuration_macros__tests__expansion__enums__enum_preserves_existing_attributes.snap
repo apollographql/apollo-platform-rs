@@ -19,4 +19,13 @@ enum Status {
     #[serde(rename = "INACTIVE")]
     Inactive,
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Status {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Active => {}
+            Self::Inactive => {}
+        }
+    }
+}
 impl ::apollo_configuration::Configuration for Status {}

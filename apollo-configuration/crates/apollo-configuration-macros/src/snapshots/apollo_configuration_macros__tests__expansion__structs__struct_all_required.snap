@@ -15,4 +15,11 @@ struct AllRequiredConfig {
     host: String,
     port: u16,
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for AllRequiredConfig {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        self.host.validate(errors.nest("host"));
+        self.port.validate(errors.nest("port"));
+    }
+}
 impl ::apollo_configuration::Configuration for AllRequiredConfig {}

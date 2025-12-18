@@ -1,4 +1,5 @@
 use crate::Configuration;
+use crate::Validate;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -9,6 +10,16 @@ use std::collections::HashMap;
 pub struct Overridable<T> {
     pub global: T,
     pub overrides: HashMap<String, T>,
+}
+
+impl<T: Validate> Validate for Overridable<T> {
+    fn validate(&self, mut errors: crate::validate::ErrorCollector<'_>) {
+        self.global.validate(errors.nest("global"));
+        let mut errors = errors.nest("overrides");
+        for (key, value) in self.overrides.iter() {
+            value.validate(errors.nest(key.as_str()));
+        }
+    }
 }
 
 impl<T: Configuration> Configuration for Overridable<T> {}

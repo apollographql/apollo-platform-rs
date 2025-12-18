@@ -26,4 +26,11 @@ impl ::core::default::Default for GenericConfig {
         }
     }
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for GenericConfig {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        self.value.validate(errors.nest("value"));
+        self.name.validate(errors.nest("name"));
+    }
+}
 impl<T> ::apollo_configuration::Configuration for GenericConfig<T> {}

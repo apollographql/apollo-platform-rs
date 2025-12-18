@@ -316,6 +316,7 @@ name = "apollo-configuration"
 version = "0.0.0"
 dependencies = [
  "apollo-configuration-macros",
+ "apollo-errors",
  "insta",
  "jsonschema",
  "miette",
@@ -327,6 +328,7 @@ dependencies = [
  "serde_yaml",
  "shellexpand",
  "thiserror 2.0.17",
+ "tinystr",
  "url",
 ]
 
@@ -334,6 +336,7 @@ dependencies = [
 name = "apollo-configuration-macros"
 version = "0.0.0"
 dependencies = [
+ "heck",
  "insta",
  "prettyplease",
  "proc-macro2",
@@ -4054,24 +4057,22 @@ dependencies = [
 [[package]]
 name = "saphyr"
 version = "0.0.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3767dfe8889ebb55a21409df2b6f36e66abfbe1eb92d64ff76ae799d3f91016"
+source = "git+https://github.com/saphyr-rs/saphyr?rev=001b7092d6ac21509aacacbd5810219132e8d4f7#001b7092d6ac21509aacacbd5810219132e8d4f7"
 dependencies = [
- "arraydeque",
  "encoding_rs",
  "hashlink",
  "ordered-float",
  "saphyr-parser",
+ "thiserror 2.0.17",
 ]
 
 [[package]]
 name = "saphyr-parser"
 version = "0.0.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fb771b59f6b1985d1406325ec28f97cfb14256abcec4fdfb37b36a1766d6af7"
+source = "git+https://github.com/saphyr-rs/saphyr?rev=001b7092d6ac21509aacacbd5810219132e8d4f7#001b7092d6ac21509aacacbd5810219132e8d4f7"
 dependencies = [
  "arraydeque",
- "hashlink",
+ "thiserror 2.0.17",
 ]
 
 [[package]]
@@ -4853,6 +4854,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42d3e9c45c09de15d06dd8acf5f4e0e399e85927b7f00711024eb7ae10fa4869"
 dependencies = [
  "displaydoc",
+ "serde_core",
  "zerovec",
 ]
 
@@ -6397,6 +6399,7 @@ version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c28719294829477f525be0186d13efa9a3c602f7ec202ca9e353d310fb9a002"
 dependencies = [
+ "serde",
  "yoke",
  "zerofrom",
  "zerovec-derive",

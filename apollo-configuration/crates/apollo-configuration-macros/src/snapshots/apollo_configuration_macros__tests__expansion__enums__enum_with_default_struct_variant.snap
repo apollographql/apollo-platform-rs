@@ -24,4 +24,21 @@ impl ::core::default::Default for Endpoint {
         }
     }
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Endpoint {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Http { url, timeout } => {
+                let mut errors = errors.nest("http");
+                url.validate(errors.nest("url"));
+                timeout.validate(errors.nest("timeout"));
+            }
+            Self::Grpc { host, port } => {
+                let mut errors = errors.nest("grpc");
+                host.validate(errors.nest("host"));
+                port.validate(errors.nest("port"));
+            }
+        }
+    }
+}
 impl ::apollo_configuration::Configuration for Endpoint {}

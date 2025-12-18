@@ -16,4 +16,14 @@ enum Container<T> {
     Single(T),
     Multiple(Vec<T>),
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Container {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Empty => {}
+            Self::Single(inner) => inner.validate(errors.nest("single")),
+            Self::Multiple(inner) => inner.validate(errors.nest("multiple")),
+        }
+    }
+}
 impl<T> ::apollo_configuration::Configuration for Container<T> {}

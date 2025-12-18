@@ -18,4 +18,13 @@ enum Mode {
     /// Production mode optimized for performance.
     Production,
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Mode {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Development => {}
+            Self::Production => {}
+        }
+    }
+}
 impl ::apollo_configuration::Configuration for Mode {}

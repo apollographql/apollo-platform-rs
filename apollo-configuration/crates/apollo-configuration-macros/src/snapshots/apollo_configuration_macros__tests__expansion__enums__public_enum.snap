@@ -16,4 +16,14 @@ pub enum Visibility {
     Private,
     Internal,
 }
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Visibility {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Public => {}
+            Self::Private => {}
+            Self::Internal => {}
+        }
+    }
+}
 impl ::apollo_configuration::Configuration for Visibility {}

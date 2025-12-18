@@ -1,3 +1,4 @@
+use heck::ToSnakeCase as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
@@ -47,6 +48,57 @@ fn generate_default_impl<'a>(
     }
 }
 
+fn generate_validate_impl<'a>(
+    ty: &syn::Ident,
+    fields: impl Iterator<Item = &'a FieldDefinition>,
+    struct_validator: Option<syn::Path>,
+) -> proc_macro2::TokenStream {
+    let validate_fields = fields.flat_map(|field| {
+        let name = &field.name;
+        // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
+        // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
+        // then this is wrong.
+        let serde_name = field.name.to_string().to_snake_case();
+
+        match &field.validator {
+            Some(crate::ir::FieldValidator::Skip) => None,
+            Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+                #path(&self.#name, errors.nest(#serde_name));
+            }),
+            None => Some(quote! {
+                self.#name.validate(errors.nest(#serde_name));
+            }),
+        }
+    });
+    let validate_fields = quote! {
+        #(#validate_fields)*
+    };
+
+    let body = match struct_validator {
+        // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+        // structure after all fields are validated.
+        Some(path) => quote! {
+            let pre_validate_len = errors.len();
+
+            #validate_fields
+
+            if errors.len() == pre_validate_len {
+                #path(self, errors);
+            }
+        },
+        None => validate_fields,
+    };
+
+    quote! {
+        #[automatically_derived]
+        impl ::apollo_configuration::Validate for #ty {
+            fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+                #body
+            }
+        }
+    }
+}
+
 /// Returns a field and auxiliary definitions.
 fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&parsed_field, default_fn);
@@ -84,6 +136,7 @@ pub(crate) fn generate_configuration_struct(
         vis,
         generics,
         attrs,
+        validator,
         fields,
     } = ir;
 
@@ -116,6 +169,8 @@ pub(crate) fn generate_configuration_struct(
     } else {
         Default::default()
     };
+
+    let validate_impl = generate_validate_impl(&name, fields.iter(), validator);
 
     let mut output_fields = vec![];
     for def in fields {
@@ -154,6 +209,7 @@ pub(crate) fn generate_configuration_struct(
 
         #( #auxiliary_definitions )*
         #default_impl
+        #validate_impl
 
         impl #impl_generics ::apollo_configuration::Configuration for #name #ty_generics #where_clause {}
     }

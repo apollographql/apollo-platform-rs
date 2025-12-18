@@ -35,6 +35,42 @@
 //! ## YAML Parsing
 //! Use [`parse_yaml`] to parse and validate YAML text into a [`Configuration`] struct.
 //!
+//! ## Validation
+//! Configuration structs are validated using JSON Schema, and each field is validated according to
+//! its own [validation rules](#field-validation). It's common for configuration structures to
+//! require "cross-cutting" validation: for example, disallowing two features that cannot be used
+//! together. To do things like this, you can add an additional custom validation function using
+//! the `#[configuration(validate)]` attribute.
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::ErrorCollector;
+//!
+//! #[configuration]
+//! struct HomepageConfig {
+//!     enabled: bool,
+//!     graph_ref: Option<String>,
+//! }
+//!
+//! #[configuration]
+//! struct ApolloSandboxConfig {
+//!     enabled: bool,
+//! }
+//!
+//! #[configuration(validate = validate_config)]
+//! struct Config {
+//!     homepage: HomepageConfig,
+//!     sandbox: ApolloSandboxConfig,
+//! }
+//!
+//! fn validate_config(config: &Config, mut errors: ErrorCollector<'_>) {
+//!     if config.homepage.enabled && config.sandbox.enabled {
+//!         errors.nest("sandbox")
+//!             .report_simple("sandbox can only be enabled if homepage is disabled");
+//!     }
+//! }
+//! ```
+//!
 //! # The `#[config]` attribute
 //! The `#[config]` attribute can be used on the structure's fields to change how fields are
 //! parsed, validated, and displayed.
@@ -57,12 +93,58 @@
 //! }
 //! ```
 //!
-//! ## Validation
+//! ## Field validation
+//! apollo-configuration supports schema-level validation and fully custom validation.
+//!
+//! Schema-level validation works by using one of the below sub-attributes inside the `#[config]`
+//! attribute:
+//!
 //! - `range(min = 0, max = 1024)` - Restrict the value of an integer field to the given range.
 //! - `length(min = 0, max = 256)` - Restrict the length of a string or array field to the given
 //!   range.
 //! - `length(exact = 10)` - Require a string or array field to have the given length exactly.
 //! - `pattern(r"^\d+$")` - Require a string field to match the given regular expression.
+//!
+//! Schema-level validation is also reflected in the generated JSON schema.
+//!
+//! Custom validation works by specifying a validation function in the `#[config(validate)]`
+//! attribute:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::ErrorCollector;
+//!
+//! #[configuration]
+//! struct Config {
+//!     #[config(validate = validate_div_by_3)]
+//!     magic_number: usize,
+//! }
+//!
+//! fn validate_div_by_3(magic_number: &usize, mut errors: ErrorCollector<'_>) {
+//!     if !magic_number.is_multiple_of(3) {
+//!         errors.report_simple("magic number must be divisible by 3");
+//!     }
+//! }
+//! ```
+//!
+//! Custom validation is not reflected in the JSON schema. Generally, schema-level validation
+//! should be preferred. However, custom validation supports rich diagnostics using
+//! [`ErrorCollector::report`], so it can still be a good choice if schema-level validation gives poor
+//! errors.
+//!
+//! Custom validation can be disabled using the `#[config(skip_validate)]` attribute. This
+//! can be necessary when using external types that do not implement `Validate`:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//!
+//! #[configuration]
+//! struct Config {
+//!     #[config(skip_validate, default = tinystr::TinyAsciiStr::try_from_utf8(b"unnamed").unwrap())]
+//!     #[schemars(with = "String")]
+//!     name: tinystr::TinyAsciiStr<16>,
+//! }
+//! ```
 //!
 //! # Expansion
 //!
@@ -230,6 +312,7 @@ use std::sync::Arc;
 
 use jsonschema::paths::LazyLocation;
 use jsonschema::paths::Location;
+use miette::Diagnostic;
 use miette::SourceSpan;
 use saphyr::LoadableYamlNode as _;
 use saphyr::MarkedYamlOwned;
@@ -242,18 +325,22 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+mod validate;
 
 pub use apollo_configuration_macros::configuration;
+pub use errors::*;
+pub use overridable::Overridable;
+pub use validate::ErrorCollector;
+pub use validate::Validate;
+pub use validate::validate;
 
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
 /// documentation.
-pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> {}
+pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> + Validate {}
 
 impl<T> Configuration for Box<T> where T: Configuration {}
-// how to do this?
+// XXX(@goto-bus-stop): make sure we can do this?
 // impl <T> Configuration for Arc<T> where T: Configuration {}
-
-pub use overridable::Overridable;
 
 /// Return a JSON schema for the given configuration structure.
 ///
@@ -340,8 +427,6 @@ fn yaml_to_json<'a, 'b>(
         ),
     })
 }
-
-pub use errors::*;
 
 struct YamlLocationData {
     source_code: Option<Arc<str>>,
@@ -431,14 +516,16 @@ pub fn parse_yaml<T: Configuration>(
     let errors = jsonschema::validator_for(&schema)
         .expect("schema is known to be valid")
         .iter_errors(&instance)
-        .map(|err| errors::ValidationError {
-            // TODO(@goto-bus-stop): We can transform these errors to be more useful;
-            // in particular for `anyOf` constraints, we can pick the most suitable error to
-            // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
-            label: location_data
-                .resolve_instance_span(err.instance_path())
-                .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
-            message: err.to_string(),
+        .map(|err| {
+            Box::new(errors::ValidationError {
+                // TODO(@goto-bus-stop): We can transform these errors to be more useful;
+                // in particular for `anyOf` constraints, we can pick the most suitable error to
+                // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
+                label: location_data
+                    .resolve_instance_span(err.instance_path())
+                    .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
+                message: err.to_string(),
+            }) as Box<dyn Diagnostic + Send + Sync + 'static>
         })
         .collect::<Vec<_>>();
     if !errors.is_empty() {
@@ -447,7 +534,20 @@ pub fn parse_yaml<T: Configuration>(
             errors,
         }));
     }
-    Ok(serde_json::from_value(instance)?)
+
+    // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
+    let instance: T = serde_json::from_value(instance)?;
+
+    let mut errors = vec![];
+    instance.validate(ErrorCollector::new(&location_data, &mut errors));
+    if !errors.is_empty() {
+        return Err(ConfigError::ValidationError(ValidationErrors {
+            source_code: location_data.source_code.clone(),
+            errors,
+        }));
+    }
+
+    Ok(instance)
 }
 
 #[cfg(test)]
@@ -468,11 +568,11 @@ mod tests {
 
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(1)),
-            Some(miette::SourceSpan::new(0.into(), 0)), // FIXME This is wrong obviously
+            Some(miette::SourceSpan::new(71.into(), 20)),
         );
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(1).join("b")),
-            Some(miette::SourceSpan::new(0.into(), 0)), // FIXME This is wrong obviously
+            Some(miette::SourceSpan::new(74.into(), 7)),
         );
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(0).join("a").join("c")),
