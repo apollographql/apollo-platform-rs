@@ -20,12 +20,14 @@ impl ::apollo_configuration::Validate for Endpoint {
     fn validate(&self, mut errors: ::apollo_configuration::Validator<'_>) {
         match self {
             Self::Http { url, timeout } => {
-                url.validate(errors.nest("http"));
-                timeout.validate(errors.nest("http"));
+                let mut errors = errors.nest("http");
+                url.validate(errors.nest("url"));
+                timeout.validate(errors.nest("timeout"));
             }
             Self::Grpc { host, port } => {
-                host.validate(errors.nest("grpc"));
-                port.validate(errors.nest("grpc"));
+                let mut errors = errors.nest("grpc");
+                host.validate(errors.nest("host"));
+                port.validate(errors.nest("port"));
             }
         }
     }
