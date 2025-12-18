@@ -41,7 +41,7 @@ Check the comments for:
 Check the rust docs for:
 1. Documentation that is too verbose
 2. Lists files or functions or structs.
-3. Architectural internal details or implementation stages - these do NOT belong in `//!` module docs. Users don't care how the code works internally.
+3. Architectural internal details or implementation stages - these do NOT belong in module-level docs. Users don't care how the code works internally.
 4. Missing or incorrect examples.
 
 Rust documentation must be user-focused, enabling them to use the library, not understand the architecture.
