@@ -105,10 +105,15 @@ impl ::apollo_errors::Error for ErrorWithUrl {
         let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
         match self {
             Self::ConnectionFailed => {
+                let mut data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : diagnostic_code }
+                );
+                if let ::apollo_errors::private::serde_json::Value::Object(
+                    ref mut map,
+                ) = data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : {
-                        "diagnostic_code" : diagnostic_code } }
+                        { "code" : - 32000i32, "message" : message, "data" : data }
                     ),
                 )
             }

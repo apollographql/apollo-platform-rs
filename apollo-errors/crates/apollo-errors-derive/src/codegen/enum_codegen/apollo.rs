@@ -340,34 +340,22 @@ fn generate_to_jsonrpc_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
         let extension_fields = generate_extension_field_values(variant);
         let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
 
-        if extension_fields.is_empty() {
-            quote! {
+        quote! {
+            {
+                let mut data = #serde_json_crate::json!({
+                    "diagnostic_code": diagnostic_code
+                });
+                if let #serde_json_crate::Value::Object(ref mut map) = data {
+                    #(
+                        let (key, value) = #extension_fields;
+                        map.insert(key.to_string(), value);
+                    )*
+                }
                 ::std::result::Result::Ok(#serde_json_crate::json!({
                     "code": #jsonrpc_code,
                     "message": message,
-                    "data": {
-                        "diagnostic_code": diagnostic_code
-                    }
+                    "data": data
                 }))
-            }
-        } else {
-            quote! {
-                {
-                    let mut data = #serde_json_crate::json!({
-                        "diagnostic_code": diagnostic_code
-                    });
-                    if let #serde_json_crate::Value::Object(ref mut map) = data {
-                        #(
-                            let (key, value) = #extension_fields;
-                            map.insert(key.to_string(), value);
-                        )*
-                    }
-                    ::std::result::Result::Ok(#serde_json_crate::json!({
-                        "code": #jsonrpc_code,
-                        "message": message,
-                        "data": data
-                    }))
-                }
             }
         }
     });
