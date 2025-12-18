@@ -150,6 +150,8 @@ let jsonrpc_response = error.to_jsonrpc();
 
 ### Generated Format
 
+The return value is a JSON object that you can embed inside a JSON-RPC response's `error` property.
+
 ```json
 {
   "code": -32602,
