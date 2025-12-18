@@ -1,4 +1,20 @@
-Self-review the changes in this branch compared to main. Here is your plan that you must follow, use the **TodoWrite** tool to track progress:
+Self-review the changes in this branch compared to main.
+
+**FIRST**, before doing anything else, create a todo list using **TodoWrite** with ONE item for each review category below:
+1. Git history review (commit size, refactoring separation)
+2. Code quality review (idiomatic rust, factoring, modules)
+3. Test review (value, duplication, coverage, structure)
+4. Security review
+5. API surface review (visibility, semver)
+6. Comments review (typos, usefulness)
+7. Rust docs review (user-focused, examples)
+8. Book docs review (if applicable)
+9. Changeset review (if applicable)
+10. Stale references check (for any removals)
+11. Test placement review (after refactoring)
+12. Code placement review (cfg(test) helpers)
+
+Work through each todo item one at a time, marking it in_progress when you start and completed when done. Here are the details for each category:
 
 Check the git history for:
 1. Commits that are too large to review and that should be broken up into smaller commits.
