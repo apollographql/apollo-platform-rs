@@ -155,9 +155,9 @@ The return value is a JSON object that you can embed inside a JSON-RPC response'
 ```json
 {
   "code": -32602,
-  "message": "Invalid params",
+  "message": "Invalid listen address",
   "data": {
-    "diagnostic_code": "jsonrpc::invalid_params",
+    "diagnostic_code": "server::invalid_listen_address",
     "paramName": "address"
   }
 }
