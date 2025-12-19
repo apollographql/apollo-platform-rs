@@ -181,9 +181,7 @@ pub(crate) enum CorsConfigError {
         #[label("origin must not have a trailing slash")]
         label: miette::SourceSpan,
     },
-    #[error(
-        "Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist"
-    )]
+    #[error("Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist")]
     #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithWildcard {
         #[label("Access-Control-Allow-Credentials enabled here")]
