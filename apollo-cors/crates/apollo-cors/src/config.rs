@@ -18,6 +18,13 @@ pub struct PolicyConfig {
     pub allow_origins: ListOrAny<Origin>,
 
     /// Regex patterns to match origins against.
+    ///
+    /// The special Origin value `null` is excluded from `match_origins`, so it can never be
+    /// matched. This value should normally not be used, [per MDN][origin-null]. If you do
+    /// want to allow `null`, make sure you know what you're doing, and specify it in the
+    /// `allow_origins` configuration as `allow_origins: ["null"]`.
+    ///
+    /// [origin-null]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin#null
     #[serde(with = "serde_regex")]
     #[schemars(with = "Vec<String>")]
     #[config(skip_validate)]

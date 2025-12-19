@@ -204,19 +204,20 @@ impl<S> CorsService<S> {
     ) -> Option<&'a PolicyConfig> {
         let origin_str = origin.as_ref()?.to_str().ok()?;
 
-        // Security guard: null origins are only allowed when allow_any_origin is true
-        // if origin_str == "null" && !config.allow_any_origin {
-        //     return None;
-        // }
-
         for policy in &config.policies {
             if policy.allow_origins.matches(origin_str) {
                 return Some(policy);
             }
 
-            for regex in policy.match_origins.iter() {
-                if regex.is_match(origin_str) {
-                    return Some(policy);
+            // "null" is a very special value that normally should not be used:
+            // https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin#null
+            // We exclude it from regex matches so users don't accidentally allow "null" origins;
+            // it can still be allowed explicitly with `allow_origins: ["null"]`.
+            if origin_str != "null" {
+                for regex in policy.match_origins.iter() {
+                    if regex.is_match(origin_str) {
+                        return Some(policy);
+                    }
                 }
             }
         }
