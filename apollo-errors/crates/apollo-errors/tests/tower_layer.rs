@@ -10,7 +10,7 @@ use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithStatus};
+use common::{ErrorWithFields, ErrorWithStatus, JsonRpcError};
 use http::{Request, Response, StatusCode, header};
 use http_body::Body;
 use http_body_util::{Full, combinators::UnsyncBoxBody};
@@ -409,4 +409,113 @@ async fn test_size_hint_preserved_for_error_response() {
         size_hint.exact().is_some(),
         "size_hint should report exact size for error response body"
     );
+}
+
+#[tokio::test]
+async fn test_jsonrpc_rendering() {
+    let layer = ErrorLayer::new();
+    let service = RealErrorService {
+        error: ErrorWithFields::InvalidPort {
+            port: 9000,
+            config_file: "/etc/app.conf".to_string(),
+        },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json-rpc")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json-rpc"
+    );
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    // JSON-RPC 2.0 response envelope with error object
+    // Uses default code -32000 when no #[jsonrpc_code] is specified
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "config_file": "/etc/app.conf",
+          "diagnostic_code": "config::invalid_port",
+          "port": 9000
+        },
+        "message": "Invalid port"
+      },
+      "id": null,
+      "jsonrpc": "2.0"
+    }
+    "#);
+}
+
+// Service that returns JsonRpcError with custom JSON-RPC codes
+#[derive(Clone)]
+struct JsonRpcErrorService {
+    error: JsonRpcError,
+}
+
+impl Service<Request<()>> for JsonRpcErrorService {
+    type Response = Response<TestBody>;
+    type Error = JsonRpcError;
+    type Future = Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _req: Request<()>) -> Self::Future {
+        std::future::ready(Err(self.error.clone()))
+    }
+}
+
+#[tokio::test]
+async fn test_jsonrpc_with_custom_code() {
+    let layer = ErrorLayer::new();
+    let service = JsonRpcErrorService {
+        error: JsonRpcError::MethodNotFound {
+            method: "eth_call".to_string(),
+        },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json-rpc")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json-rpc"
+    );
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    // JSON-RPC 2.0 response envelope with custom code -32601 (Method not found)
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "error": {
+        "code": -32601,
+        "data": {
+          "diagnostic_code": "jsonrpc::method_not_found",
+          "method": "eth_call"
+        },
+        "message": "Method not found: eth_call"
+      },
+      "id": null,
+      "jsonrpc": "2.0"
+    }
+    "#);
 }
