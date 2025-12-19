@@ -128,8 +128,8 @@ fn additional_properties_not_allowed() {
       × Additional properties are not allowed ('unknown' was unexpected)
        ╭────
      1 │ { enabled: true, cache_size: 10, unknown: should_error }
-       · ───────────────────────────┬───────────────────────────
-       ·                            ╰── Additional properties are not allowed ('unknown' was unexpected)
+       ·                                  ───┬───
+       ·                                     ╰── Additional properties are not allowed ('unknown' was unexpected)
        ╰────
     ");
 }

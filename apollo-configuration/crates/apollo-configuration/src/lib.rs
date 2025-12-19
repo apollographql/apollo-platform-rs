@@ -310,6 +310,7 @@
 //!
 use std::sync::Arc;
 
+use jsonschema::error::ValidationErrorKind;
 use jsonschema::paths::LazyLocation;
 use jsonschema::paths::Location;
 use miette::Diagnostic;
@@ -453,6 +454,11 @@ impl YamlLocationData {
 
     /// Create a [`miette::SourceSpan`] for the YAML element pointed to by the given JSON pointer.
     fn resolve_instance_span(&self, location: &Location) -> Option<miette::SourceSpan> {
+        Some(to_miette_span(self.resolve_element(location)?.span))
+    }
+
+    /// Navigate to the YAML element at the given location.
+    fn resolve_element(&self, location: &Location) -> Option<&MarkedYamlOwned> {
         let mut element = &self.marked_yaml;
         for segment in location.iter() {
             match segment {
@@ -464,8 +470,22 @@ impl YamlLocationData {
                 }
             }
         }
+        Some(element)
+    }
 
-        Some(to_miette_span(element.span))
+    /// Create a [`miette::SourceSpan`] for a mapping key at the given location.
+    ///
+    /// This is useful for errors about unexpected properties, where we want to highlight
+    /// the key name rather than the value.
+    fn resolve_key_span(&self, location: &Location, key: &str) -> Option<miette::SourceSpan> {
+        let element = self.resolve_element(location)?;
+        let mapping = element.data.as_mapping()?;
+        for (k, _v) in mapping {
+            if k.data.as_str() == Some(key) {
+                return Some(to_miette_span(k.span));
+            }
+        }
+        None
     }
 }
 
@@ -498,6 +518,35 @@ impl ParseYamlOptions {
     }
 }
 
+/// Resolve the source span for a validation error.
+///
+/// For most errors, this returns the span of the value that failed validation.
+/// For `AdditionalProperties` errors, this returns the span of the unexpected key name,
+/// which provides better error highlighting.
+fn resolve_error_span(
+    location_data: &YamlLocationData,
+    err: &jsonschema::ValidationError<'_>,
+) -> SourceSpan {
+    let fallback = || SourceSpan::new(0.into(), 0);
+
+    // For AdditionalProperties errors, highlight the unexpected key name
+    if let ValidationErrorKind::AdditionalProperties { unexpected } = err.kind()
+        && let Some(first_unexpected) = unexpected.first()
+        && let Some(span) = location_data.resolve_key_span(err.instance_path(), first_unexpected)
+    {
+        return span;
+    }
+
+    // TODO(@goto-bus-stop): We can further special case;
+    // in particular for `anyOf` constraints, we can pick the most suitable error to
+    // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
+
+    // Default: highlight the value at the instance path
+    location_data
+        .resolve_instance_span(err.instance_path())
+        .unwrap_or_else(fallback)
+}
+
 pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
@@ -518,12 +567,7 @@ pub fn parse_yaml<T: Configuration>(
         .iter_errors(&instance)
         .map(|err| {
             Box::new(errors::ValidationError {
-                // TODO(@goto-bus-stop): We can transform these errors to be more useful;
-                // in particular for `anyOf` constraints, we can pick the most suitable error to
-                // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
-                label: location_data
-                    .resolve_instance_span(err.instance_path())
-                    .unwrap_or(miette::SourceSpan::new(0.into(), 0)),
+                label: resolve_error_span(&location_data, &err),
                 message: err.to_string(),
             }) as Box<dyn Diagnostic + Send + Sync + 'static>
         })
