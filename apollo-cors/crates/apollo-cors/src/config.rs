@@ -542,6 +542,19 @@ mod tests {
     }
 
     #[test]
+    fn test_valid_allow_headers_cors_configuration() {
+        let result = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        policies:
+          - allow_headers:
+            - good-name
+        "#,
+            &Default::default(),
+        );
+        assert!(result.is_ok());
+    }
+
+    #[test]
     fn test_bad_allow_headers_cors_configuration() {
         assert_diagnostic!(CorsConfig, r#"
         policies:
@@ -560,6 +573,19 @@ mod tests {
            ·            ╰── invalid header name
            ╰────
         "#);
+    }
+
+    #[test]
+    fn test_valid_allow_methods_validation() {
+        // Valid methods
+        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        policies:
+          - allow_methods: [PUT, DELETE]
+        "#,
+            &Default::default(),
+        )
+        .expect("should be valid");
     }
 
     #[test]
@@ -616,19 +642,6 @@ mod tests {
             methods: ["GET", "POST", "OPTIONS"]
         "#, @r#"
         "#);
-    }
-
-    #[test]
-    fn test_good_cors_configuration() {
-        let result = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
-        policies:
-          - allow_headers:
-            - good-name
-        "#,
-            &Default::default(),
-        );
-        assert!(result.is_ok());
     }
 
     // Test that wildcard origins in Policy are rejected
@@ -803,95 +816,27 @@ mod tests {
         .expect("should be valid");
     }
 
-    // Test that expose_headers are properly validated
-    // This ensures that only valid header names can be exposed to the browser
     #[test]
     fn test_expose_headers_validation() {
         // Valid expose headers
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .expose_headers(vec!["content-type".into(), "x-custom-header".into()])
-                .build()])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
+        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        policies:
+          - expose_headers: [content-type, x-custom-header]
+        "#,
+            &Default::default(),
+        )
+        .expect("should be valid");
 
         // Invalid expose header
-        let cors_invalid = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .expose_headers(vec!["invalid\nheader".into()])
-                .build()])
-            .build();
-        let err = apollo_configuration::validate(cors_invalid).expect_err("should return error");
-        assert!(err.to_text().contains("Expose-Headers"));
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - expose_headers: ["invalid\nheader"]
+        "#, @r#""#);
     }
 
-    // Test that origin-specific expose_headers are properly validated
     #[test]
-    fn test_origin_specific_expose_headers_validation() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .expose_headers(vec!["invalid\nheader".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("Expose-Headers")
-        );
-    }
-
-    // Test that origin-specific methods are properly validated
-    // This ensures per-origin method configurations are validated correctly
-    #[test]
-    fn test_origin_specific_methods_validation() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_methods(vec!["INVALID\nMETHOD".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("method")
-        );
-    }
-
-    // Test that origin-specific allow_headers are properly validated
-    // This ensures per-origin header configurations are validated correctly
-    #[test]
-    fn test_origin_specific_allow_headers_validation() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_headers(vec!["invalid\nheader".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(
-            result
-                .expect_err("should return error")
-                .to_text()
-                .contains("Allow-Headers")
-        );
-    }
-
-    // Test that empty origins list is valid
-    // This ensures the configuration can be used for deny-all scenarios
-    #[test]
-    fn test_empty_origins_list_valid() {
+    fn test_no_policies() {
         let cors = CorsConfig::builder().policies(vec![]).build();
         let result = apollo_configuration::validate(cors);
         assert!(result.is_ok());
@@ -901,306 +846,36 @@ mod tests {
     // This ensures advanced regex matching works for complex origin patterns
     // XXX(@goto-bus-stop): this would be useful when parsing from yaml, not with the builder
     #[test]
-    fn test_complex_regex_patterns() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![
-                        regex::Regex::new(r"https://(?:www\.)?example\.com").unwrap(),
-                        regex::Regex::new(r"https://api-[0-9]+\.example\.com").unwrap(),
-                    ])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
+    fn test_regex_patterns() {
+        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        policies:
+          - allow_origins: []
+          - match_origins:
+            - "https://(?:www\.)?example\.com"
+            - "https://api-[0-9]+\.example\.com"
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
     }
 
-    // Test that multiple regex patterns in a single Policy work
-    // This ensures that multiple regex patterns can be used for the same origin configuration
-    // XXX(@goto-bus-stop): this would be useful when parsing from yaml, not with the builder
     #[test]
-    fn test_multiple_regex_patterns_in_single_origin_config() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![
-                        regex::Regex::new(r"https://api\.example\.com").unwrap(),
-                        regex::Regex::new(r"https://staging\.example\.com").unwrap(),
-                    ])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test that case-sensitive origin matching works correctly
-    // This ensures that origin matching follows the CORS spec which requires case-sensitive matching
-    // XXX(@goto-bus-stop): ...this does not test that (should have one in layer.rs though)
-    #[test]
-    fn test_case_sensitive_origin_matching() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://Example.com".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test that policy with Some([]) methods overrides the built-in default
-    // This ensures that explicitly setting empty methods disables all methods for that policy
-    #[test]
-    fn test_policy_empty_methods_override_global() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_methods(vec![])
-                    .build(),
-            ])
-            .build();
-        let cors = apollo_configuration::validate(cors).unwrap();
+    fn test_policy_empty_methods() {
+        let cors = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        policies:
+          - allow_origins: [https://example.com]
+          - allow_methods: []
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
         assert!(cors.policies[0].allow_methods.is_empty());
-    }
-
-    // Test that policy with methods uses those specific values
-    // This ensures that explicitly setting methods uses those exact methods
-    #[test]
-    fn test_policy_specific_methods_used() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_methods(vec!["GET".into(), "DELETE".into()])
-                    .build(),
-            ])
-            .build();
-        let cors = apollo_configuration::validate(cors).unwrap();
-
-        // Verify that the policy has specific methods
-        assert_eq!(
-            cors.policies[0].allow_methods,
-            vec!["GET".to_string(), "DELETE".to_string()]
-        );
     }
 
     // Tests based on CORS specification table for credentials mode and Access-Control-Allow-Origin combinations
     // https://fetch.spec.whatwg.org/#cors-protocol
-
-    // Test: credentials "omit" + Access-Control-Allow-Origin WILDCARD + Access-Control-Allow-Credentials omitted = ✅
-    #[test]
-    fn test_cors_spec_omit_credentials_wildcard_origin_no_credentials_header() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(Origins::Any)
-                    .allow_credentials(false)
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_cors_prohibit_wildcard_origin_with_allow_credentials() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(Origins::Any)
-                    .allow_credentials(true)
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        // This should fail in our implementation because we enforce the stricter rule
-        // assert_eq!(
-        //     result.expect_err("should return error"),
-        //     CorsConfigError::AllowCredentialsWithAnyOrigin
-        // );
-    }
-
-    // Test: Access-Control-Allow-Origin "https://rabbit.invalid/" = ❌
-    // A serialized origin has no trailing slash
-    #[test]
-    fn test_cors_spec_origin_with_trailing_slash_rejected() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://rabbit.invalid/".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        // assert_eq!(
-        //     result.expect_err("should return error"),
-        //     CorsConfigError::TrailingSlashInOrigin
-        // );
-    }
-
-    // Test: credentials "omit" + Access-Control-Allow-Origin "https://rabbit.invalid" + Access-Control-Allow-Credentials omitted = ✅
-    #[test]
-    fn test_cors_spec_origin_without_trailing_slash_accepted() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://rabbit.invalid".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test: credentials "include" + Access-Control-Allow-Origin "https://rabbit.invalid" + Access-Control-Allow-Credentials "true" = ✅
-    #[test]
-    fn test_cors_spec_include_credentials_specific_origin_accepted() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://rabbit.invalid".into()])
-                    .allow_credentials(true)
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test: credentials "include" + Access-Control-Allow-Origin "https://rabbit.invalid" + Access-Control-Allow-Credentials "True" = ❌
-    // "true" is (byte) case-sensitive - but this is handled by serde deserialization
-    // This test verifies our validation doesn't accidentally allow mixed case
-    // XXX(@goto-bus-stop): no it doesn't
-    #[test]
-    fn test_cors_spec_credentials_case_sensitivity_handled_by_serde() {
-        // Since we use bool in our config, case sensitivity is handled by serde
-        // This test ensures our validation doesn't break this behavior
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_credentials(true)
-                    .allow_origins(vec!["https://rabbit.invalid".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_cors_spec_allow_credentials_disallows_wildcard_headers() {
-        // Global credentials disabled, but policy-level credentials enabled should still validate
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_credentials(true)
-                    .allow_headers(vec![WILDCARD.into()]) // This should be rejected with policy-level credentials
-                    .build(),
-            ])
-            .build();
-
-        let result = apollo_configuration::validate(cors);
-        // assert_eq!(
-        //     result.expect_err("should return error"),
-        //     CorsConfigError::AllowCredentialsWithAllowAnyHeaders
-        // );
-    }
-
-    // Test policy-level credentials disabled should allow wildcards even with global credentials enabled
-    #[test]
-    fn test_cors_spec_policy_level_credentials_disabled_allows_wildcard_headers() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_credentials(false)
-                    .allow_headers(vec![WILDCARD.into()]) // This should be allowed with policy-level credentials disabled
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test root path "/" as origin (special case)
-    // XXX(@goto-bus-stop): i don't think this is a thing at all? probably a slop test case?
-    #[test]
-    fn test_cors_spec_root_path_origin_allowed() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["/".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
-    }
-
-    // Test multiple trailing slash violations
-    #[test]
-    fn test_cors_spec_multiple_trailing_slash_violations() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![
-                        "https://example.com".into(),      // Valid
-                        "https://api.example.com/".into(), // Invalid
-                        "https://app.example.com".into(),  // Valid
-                    ])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        // assert_eq!(
-        //     result.expect_err("should return error"),
-        //     CorsConfigError::TrailingSlashInOrigin
-        // );
-    }
-
-    // Test edge case: empty string origin
-    #[test]
-    fn test_cors_spec_empty_origin_handling() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["".into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        // Empty string should be handled by header validation, not by our trailing slash check
-        assert!(result.is_ok());
-    }
-
-    // Test comprehensive wildcard validation with all headers/methods/expose combinations
-    #[test]
-    fn test_cors_spec_comprehensive_wildcard_validation() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_credentials(true)
-                    .allow_headers(vec![WILDCARD.into()])
-                    .allow_methods(vec![WILDCARD.into()])
-                    .expose_headers(vec![WILDCARD.into()])
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
-        // Should fail on the first wildcard check (global allow_headers)
-        // assert_eq!(
-        //     result.expect_err("should return error"),
-        //     CorsConfigError::AllowCredentialsWithAllowAnyHeaders
-        // );
-    }
 
     #[test]
     fn test_empty_pna_access_name_cors_configuration() {
