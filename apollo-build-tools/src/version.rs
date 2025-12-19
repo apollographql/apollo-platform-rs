@@ -157,6 +157,9 @@ fn repin_dep_in_table(deps: &mut toml_edit::Table, dep_name: &str, new_tag: &str
     {
         // Only repin if this is a path dependency (workspace internal)
         if table.contains_key("path") {
+            // Remove path - Cargo doesn't allow both path and git
+            table.remove("path");
+
             // Add/update git URL
             let mut git_value = toml_edit::Value::from(repo_url.to_string());
             git_value.decor_mut().set_suffix("");
