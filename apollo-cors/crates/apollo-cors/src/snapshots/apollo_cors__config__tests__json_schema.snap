@@ -27,7 +27,7 @@ expression: "apollo_configuration::export_json_schema::<CorsConfig>()"
         },
         "allow_headers": {
           "default": [],
-          "description": "The headers to allow.\n\nIf this value is not set, the server will mirror the client's `Access-Control-Request-Headers`.\n\nUse the wildcard value \"*\" to allow all headers. Note due to YAML syntax restrictions, you\nmust quote the value.",
+          "description": "The request headers to allow.\n\nUse the wildcard value \"*\" to allow all headers. Note due to YAML syntax restrictions, you\nmust quote the value.",
           "oneOf": [
             {
               "const": "*"

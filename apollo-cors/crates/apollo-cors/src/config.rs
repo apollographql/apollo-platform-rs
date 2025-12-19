@@ -40,9 +40,7 @@ pub struct PolicyConfig {
     #[config(default = default_cors_methods())]
     pub allow_methods: ListOrAny<Method>,
 
-    /// The headers to allow.
-    ///
-    /// If this value is not set, the server will mirror the client's `Access-Control-Request-Headers`.
+    /// The request headers to allow.
     ///
     /// Use the wildcard value "*" to allow all headers. Note due to YAML syntax restrictions, you
     /// must quote the value.

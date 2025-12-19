@@ -156,7 +156,6 @@ where
         let request_origin = req.headers().get(ORIGIN).cloned();
         let is_preflight = req.method() == http::Method::OPTIONS;
         let config = Arc::clone(&self.config);
-        let request_headers = req.headers().get(ACCESS_CONTROL_REQUEST_HEADERS).cloned();
 
         // Intercept OPTIONS requests and return preflight response directly
         if is_preflight {
@@ -167,13 +166,7 @@ where
             // Find matching origin configuration
             if let Some(policy) = Self::find_matching_policy(&config, &request_origin) {
                 // Add CORS headers for preflight
-                Self::add_cors_headers(
-                    &mut response,
-                    policy,
-                    &request_origin,
-                    true,
-                    request_headers,
-                );
+                Self::add_cors_headers(&mut response, policy, &request_origin, true);
             }
             return Box::pin(async move { Ok(response) });
         }
@@ -184,13 +177,7 @@ where
             // Find matching origin configuration
             if let Some(policy) = Self::find_matching_policy(&config, &request_origin) {
                 // Add CORS headers for non-preflight
-                Self::add_cors_headers(
-                    &mut response,
-                    policy,
-                    &request_origin,
-                    false,
-                    request_headers,
-                );
+                Self::add_cors_headers(&mut response, policy, &request_origin, false);
             }
             Ok(response)
         })
@@ -232,7 +219,6 @@ impl<S> CorsService<S> {
         policy: &PolicyConfig,
         request_origin: &Option<http::HeaderValue>,
         is_preflight: bool,
-        request_headers: Option<http::HeaderValue>,
     ) {
         // Set Access-Control-Allow-Origin
         if let Some(origin) = request_origin {
@@ -257,27 +243,13 @@ impl<S> CorsService<S> {
         }
 
         // Set Access-Control-Allow-Headers (only for preflight requests)
-        if is_preflight {
-            if !policy.allow_headers.is_empty() {
-                // Join the headers with commas for a single header value
-                let header_value = policy.allow_headers.to_string();
-                response.headers_mut().insert(
-                    ACCESS_CONTROL_ALLOW_HEADERS,
-                    http::HeaderValue::from_str(&header_value)
-                        .unwrap_or_else(|_| http::HeaderValue::from_static("")),
-                );
-            } else {
-                // If no headers are configured, mirror the client's Access-Control-Request-Headers
-                if let Some(request_headers) = request_headers
-                    && let Ok(headers_str) = request_headers.to_str()
-                {
-                    response.headers_mut().insert(
-                        ACCESS_CONTROL_ALLOW_HEADERS,
-                        http::HeaderValue::from_str(headers_str)
-                            .unwrap_or_else(|_| http::HeaderValue::from_static("")),
-                    );
-                }
-            }
+        if is_preflight && !policy.allow_headers.is_empty() {
+            let header_value = policy.allow_headers.to_string();
+            response.headers_mut().insert(
+                ACCESS_CONTROL_ALLOW_HEADERS,
+                http::HeaderValue::from_str(&header_value)
+                    .unwrap_or_else(|_| http::HeaderValue::from_static("")),
+            );
         }
 
         // Set Access-Control-Expose-Headers (only for non-preflight requests)
@@ -508,9 +480,8 @@ mod tests {
         handle_task.await.unwrap();
     }
 
-    // XXX(@goto-bus-stop): isn't this like super ultra wrong?
     #[tokio::test]
-    async fn test_mirror_request_headers_preflight() {
+    async fn test_no_allow_headers_preflight() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
         let handle_task = tokio::spawn(async move {
@@ -537,8 +508,11 @@ mod tests {
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
-        let allow_headers = headers.get(ACCESS_CONTROL_ALLOW_HEADERS).unwrap();
-        assert_eq!(allow_headers, "x-foo, x-bar");
+        assert_eq!(
+            headers.get(ACCESS_CONTROL_ALLOW_HEADERS),
+            None,
+            "should not allow any headers"
+        );
 
         handle_task.await.unwrap();
     }
