@@ -4,9 +4,14 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for ErrorWithFields {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         match self {
-            Self::InvalidPort { port, config_file } => write!(f, "Invalid port"),
+            Self::InvalidPort { port, config_file } => {
+                write!(__apollo_formatter, "Invalid port")
+            }
         }
     }
 }
@@ -28,27 +33,28 @@ impl ::apollo_errors::Error for ErrorWithFields {
     > {
         match self {
             Self::InvalidPort { port, config_file } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let mut obj = ::apollo_errors::private::serde_json::json!(
-                    { "error" : code, "message" : "Invalid port" }
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let mut __apollo_obj = ::apollo_errors::private::serde_json::json!(
+                    { "error" : __apollo_code, "message" : __apollo_message }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = obj {
-                    let (key, value) = (
+                    ref mut __apollo_map,
+                ) = __apollo_obj {
+                    let (__apollo_key, __apollo_value) = (
                         "port",
                         ::apollo_errors::private::serde_json::to_value(port)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    let (__apollo_key, __apollo_value) = (
                         "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
-                ::std::result::Result::Ok(obj)
+                ::std::result::Result::Ok(__apollo_obj)
             }
         }
     }
@@ -65,8 +71,9 @@ impl ::apollo_errors::Error for ErrorWithFields {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::InvalidPort { port, config_file } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -74,16 +81,16 @@ impl ::apollo_errors::Error for ErrorWithFields {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = {
-                    let mut fields = Vec::new();
-                    fields
+                let __apollo_extensions_html = {
+                    let mut __apollo_fields = Vec::new();
+                    __apollo_fields
                         .push(
                             format!(
                                 "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                                 "port", ::apollo_errors::private::HtmlEscaped(port)
                             ),
                         );
-                    fields
+                    __apollo_fields
                         .push(
                             format!(
                                 "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
@@ -92,15 +99,15 @@ impl ::apollo_errors::Error for ErrorWithFields {
                             ),
                         );
                     format!(
-                        "\n<div class=\"error-extensions\">\n{}\n</div>", fields
+                        "\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields
                         .join("\n")
                     )
                 };
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("Invalid port"), help_html,
-                    extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
         }
@@ -113,29 +120,31 @@ impl ::apollo_errors::Error for ErrorWithFields {
     > {
         match self {
             Self::InvalidPort { port, config_file } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let mut extensions = ::apollo_errors::private::serde_json::json!(
-                    { "code" : code }
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let mut __apollo_extensions = ::apollo_errors::private::serde_json::json!(
+                    { "code" : __apollo_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = extensions {
-                    let (key, value) = (
+                    ref mut __apollo_map,
+                ) = __apollo_extensions {
+                    let (__apollo_key, __apollo_value) = (
                         "port",
                         ::apollo_errors::private::serde_json::to_value(port)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    let (__apollo_key, __apollo_value) = (
                         "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "Invalid port", "extensions" : extensions }
+                        { "message" : __apollo_message, "extensions" :
+                        __apollo_extensions }
                     ),
                 )
             }
@@ -144,8 +153,9 @@ impl ::apollo_errors::Error for ErrorWithFields {
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::InvalidPort { port, config_file } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "Invalid port")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
         }
     }
@@ -160,32 +170,33 @@ impl ::apollo_errors::Error for ErrorWithFields {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let message = ::std::string::ToString::to_string(self);
-        let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
         match self {
             Self::InvalidPort { port, config_file } => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {
-                    let (key, value) = (
+                    ref mut __apollo_map,
+                ) = __apollo_data {
+                    let (__apollo_key, __apollo_value) = (
                         "port",
                         ::apollo_errors::private::serde_json::to_value(port)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    let (__apollo_key, __apollo_value) = (
                         "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }

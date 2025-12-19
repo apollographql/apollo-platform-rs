@@ -29,3 +29,16 @@ fn test_error_with_fields_text() {
     let text = error.to_text();
     assert_snapshot!(text, @"[config::invalid_port] Invalid port");
 }
+
+#[test]
+fn test_text_with_interpolated_message() {
+    use common::ConfigStructError;
+
+    let error = ConfigStructError {
+        port: 8080,
+        config_path: "/etc/config.toml".to_string(),
+    };
+    let text = error.to_text();
+    // Verify the message contains the interpolated port value
+    assert_snapshot!(text, @"[structs::config_error] Configuration error: invalid port 8080");
+}

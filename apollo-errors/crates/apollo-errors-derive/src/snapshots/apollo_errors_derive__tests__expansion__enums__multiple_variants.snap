@@ -4,11 +4,16 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for MultiError {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         match self {
-            Self::First => write!(f, "First error"),
-            Self::Second { value } => write!(f, "Second error with field"),
-            Self::Third => write!(f, "Third error"),
+            Self::First => write!(__apollo_formatter, "First error"),
+            Self::Second { value } => {
+                write!(__apollo_formatter, "Second error with field")
+            }
+            Self::Third => write!(__apollo_formatter, "Third error"),
         }
     }
 }
@@ -32,35 +37,38 @@ impl ::apollo_errors::Error for MultiError {
     > {
         match self {
             Self::First => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "error" : code, "message" : "First error" }
+                        { "error" : __apollo_code, "message" : __apollo_message }
                     ),
                 )
             }
             Self::Second { value } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let mut obj = ::apollo_errors::private::serde_json::json!(
-                    { "error" : code, "message" : "Second error with field" }
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let mut __apollo_obj = ::apollo_errors::private::serde_json::json!(
+                    { "error" : __apollo_code, "message" : __apollo_message }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = obj {
-                    let (key, value) = (
+                    ref mut __apollo_map,
+                ) = __apollo_obj {
+                    let (__apollo_key, __apollo_value) = (
                         "value",
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
-                ::std::result::Result::Ok(obj)
+                ::std::result::Result::Ok(__apollo_obj)
             }
             Self::Third => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "error" : code, "message" : "Third error" }
+                        { "error" : __apollo_code, "message" : __apollo_message }
                     ),
                 )
             }
@@ -81,8 +89,9 @@ impl ::apollo_errors::Error for MultiError {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::First => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -90,17 +99,18 @@ impl ::apollo_errors::Error for MultiError {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = ::std::string::String::new();
+                let __apollo_extensions_html = ::std::string::String::new();
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("First error"), help_html,
-                    extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
             Self::Second { value } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -108,9 +118,9 @@ impl ::apollo_errors::Error for MultiError {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = {
-                    let mut fields = Vec::new();
-                    fields
+                let __apollo_extensions_html = {
+                    let mut __apollo_fields = Vec::new();
+                    __apollo_fields
                         .push(
                             format!(
                                 "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
@@ -118,20 +128,21 @@ impl ::apollo_errors::Error for MultiError {
                             ),
                         );
                     format!(
-                        "\n<div class=\"error-extensions\">\n{}\n</div>", fields
+                        "\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields
                         .join("\n")
                     )
                 };
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("Second error with field"),
-                    help_html, extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
             Self::Third => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -139,12 +150,12 @@ impl ::apollo_errors::Error for MultiError {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = ::std::string::String::new();
+                let __apollo_extensions_html = ::std::string::String::new();
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("Third error"), help_html,
-                    extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
         }
@@ -157,40 +168,45 @@ impl ::apollo_errors::Error for MultiError {
     > {
         match self {
             Self::First => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "First error", "extensions" : { "code" : code } }
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
                     ),
                 )
             }
             Self::Second { value } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let mut extensions = ::apollo_errors::private::serde_json::json!(
-                    { "code" : code }
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let mut __apollo_extensions = ::apollo_errors::private::serde_json::json!(
+                    { "code" : __apollo_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = extensions {
-                    let (key, value) = (
+                    ref mut __apollo_map,
+                ) = __apollo_extensions {
+                    let (__apollo_key, __apollo_value) = (
                         "value",
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "Second error with field", "extensions" :
-                        extensions }
+                        { "message" : __apollo_message, "extensions" :
+                        __apollo_extensions }
                     ),
                 )
             }
             Self::Third => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "Third error", "extensions" : { "code" : code } }
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
                     ),
                 )
             }
@@ -199,16 +215,19 @@ impl ::apollo_errors::Error for MultiError {
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::First => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "First error")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
             Self::Second { value } => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "Second error with field")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
             Self::Third => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "Third error")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
         }
     }
@@ -225,52 +244,55 @@ impl ::apollo_errors::Error for MultiError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let message = ::std::string::ToString::to_string(self);
-        let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
         match self {
             Self::First => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {}
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }
             Self::Second { value } => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {
-                    let (key, value) = (
+                    ref mut __apollo_map,
+                ) = __apollo_data {
+                    let (__apollo_key, __apollo_value) = (
                         "value",
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }
             Self::Third => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {}
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }

@@ -4,11 +4,14 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for ErrorWithHttpStatus {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         match self {
-            Self::NotFound => write!(f, "Resource not found"),
-            Self::Unauthorized => write!(f, "Unauthorized access"),
-            Self::InternalError => write!(f, "Internal server error"),
+            Self::NotFound => write!(__apollo_formatter, "Resource not found"),
+            Self::Unauthorized => write!(__apollo_formatter, "Unauthorized access"),
+            Self::InternalError => write!(__apollo_formatter, "Internal server error"),
         }
     }
 }
@@ -32,26 +35,29 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
     > {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "error" : code, "message" : "Resource not found" }
+                        { "error" : __apollo_code, "message" : __apollo_message }
                     ),
                 )
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "error" : code, "message" : "Unauthorized access" }
+                        { "error" : __apollo_code, "message" : __apollo_message }
                     ),
                 )
             }
             Self::InternalError => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "error" : code, "message" : "Internal server error" }
+                        { "error" : __apollo_code, "message" : __apollo_message }
                     ),
                 )
             }
@@ -67,8 +73,9 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -76,17 +83,18 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = ::std::string::String::new();
+                let __apollo_extensions_html = ::std::string::String::new();
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("Resource not found"),
-                    help_html, extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -94,17 +102,18 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = ::std::string::String::new();
+                let __apollo_extensions_html = ::std::string::String::new();
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("Unauthorized access"),
-                    help_html, extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
             Self::InternalError => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -112,12 +121,12 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = ::std::string::String::new();
+                let __apollo_extensions_html = ::std::string::String::new();
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("Internal server error"),
-                    help_html, extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
         }
@@ -130,29 +139,32 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
     > {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "Resource not found", "extensions" : { "code" :
-                        code } }
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
                     ),
                 )
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "Unauthorized access", "extensions" : { "code" :
-                        code } }
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
                     ),
                 )
             }
             Self::InternalError => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "Internal server error", "extensions" : { "code" :
-                        code } }
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
                     ),
                 )
             }
@@ -161,16 +173,19 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::NotFound => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "Resource not found")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
             Self::Unauthorized => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "Unauthorized access")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
             Self::InternalError => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "Internal server error")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
         }
     }
@@ -187,45 +202,48 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let message = ::std::string::ToString::to_string(self);
-        let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
         match self {
             Self::NotFound => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {}
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }
             Self::Unauthorized => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {}
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }
             Self::InternalError => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {}
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }

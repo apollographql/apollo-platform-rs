@@ -4,9 +4,12 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for ErrorWithHelp {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         match self {
-            Self::InvalidConfig => write!(f, "Invalid configuration"),
+            Self::InvalidConfig => write!(__apollo_formatter, "Invalid configuration"),
         }
     }
 }
@@ -28,10 +31,11 @@ impl ::apollo_errors::Error for ErrorWithHelp {
     > {
         match self {
             Self::InvalidConfig => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "error" : code, "message" : "Invalid configuration" }
+                        { "error" : __apollo_code, "message" : __apollo_message }
                     ),
                 )
             }
@@ -45,8 +49,9 @@ impl ::apollo_errors::Error for ErrorWithHelp {
     fn to_html(&self) -> ::std::string::String {
         match self {
             Self::InvalidConfig => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                let help_html = ::apollo_errors::private::diagnostic_help(self)
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
                         format!(
                             "<p class=\"error-help\">{}</p>",
@@ -54,12 +59,12 @@ impl ::apollo_errors::Error for ErrorWithHelp {
                         )
                     })
                     .unwrap_or_default();
-                let extensions_html = ::std::string::String::new();
+                let __apollo_extensions_html = ::std::string::String::new();
                 format!(
                     "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-                    ::apollo_errors::private::HtmlEscaped(code),
-                    ::apollo_errors::private::HtmlEscaped("Invalid configuration"),
-                    help_html, extensions_html
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
                 )
             }
         }
@@ -72,11 +77,12 @@ impl ::apollo_errors::Error for ErrorWithHelp {
     > {
         match self {
             Self::InvalidConfig => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "message" : "Invalid configuration", "extensions" : { "code" :
-                        code } }
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
                     ),
                 )
             }
@@ -85,8 +91,9 @@ impl ::apollo_errors::Error for ErrorWithHelp {
     fn to_text(&self) -> ::std::string::String {
         match self {
             Self::InvalidConfig => {
-                let code = ::apollo_errors::private::diagnostic_code(self);
-                format!("[{}] {}", code, "Invalid configuration")
+                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
             }
         }
     }
@@ -101,19 +108,20 @@ impl ::apollo_errors::Error for ErrorWithHelp {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let message = ::std::string::ToString::to_string(self);
-        let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
         match self {
             Self::InvalidConfig => {
-                let mut data = ::apollo_errors::private::serde_json::json!(
-                    { "diagnostic_code" : diagnostic_code }
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
-                ) = data {}
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
-                        { "code" : - 32000i32, "message" : message, "data" : data }
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
                     ),
                 )
             }

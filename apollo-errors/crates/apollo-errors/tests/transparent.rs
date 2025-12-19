@@ -61,7 +61,7 @@ fn test_transparent_json_with_extension_fields() {
     assert_json_snapshot!(json, @r#"
     {
       "error": "network::timeout",
-      "message": "Network timeout after {timeout_ms}ms",
+      "message": "Network timeout after 5000ms",
       "timeout_ms": 5000
     }
     "#);
@@ -96,7 +96,7 @@ fn test_transparent_graphql_with_extension_fields() {
         "code": "network::timeout",
         "timeout_ms": 3000
       },
-      "message": "Network timeout after {timeout_ms}ms"
+      "message": "Network timeout after 3000ms"
     }
     "#);
 }
@@ -245,7 +245,7 @@ fn test_transparent_to_struct_with_fields_json() {
     {
       "config_path": "/etc/app.toml",
       "error": "structs::config_error",
-      "message": "Configuration error: invalid port {port}",
+      "message": "Configuration error: invalid port 8080",
       "port": 8080
     }
     "#);
@@ -265,7 +265,7 @@ fn test_transparent_to_struct_graphql() {
         "config_path": "/config.json",
         "port": 443
       },
-      "message": "Configuration error: invalid port {port}"
+      "message": "Configuration error: invalid port 443"
     }
     "#);
 }
