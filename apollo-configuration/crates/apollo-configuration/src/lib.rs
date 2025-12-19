@@ -523,7 +523,7 @@ impl ParseYamlOptions {
 /// For most errors, this returns the span of the value that failed validation.
 /// For `AdditionalProperties` errors, this returns the span of the unexpected key name,
 /// which provides better error highlighting.
-fn resolve_error_span(
+fn resolve_schema_error_span(
     location_data: &YamlLocationData,
     err: &jsonschema::ValidationError<'_>,
 ) -> SourceSpan {
@@ -567,7 +567,7 @@ pub fn parse_yaml<T: Configuration>(
         .iter_errors(&instance)
         .map(|err| {
             Box::new(errors::ValidationError {
-                label: resolve_error_span(&location_data, &err),
+                label: resolve_schema_error_span(&location_data, &err),
                 message: err.to_string(),
             }) as Box<dyn Diagnostic + Send + Sync + 'static>
         })
