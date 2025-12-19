@@ -7,7 +7,7 @@
 //! # Features
 //!
 //! - **Content Negotiation**: Automatically selects the best error format based on the `Accept` header
-//! - **Multiple Formats**: Supports JSON, GraphQL, HTML, and plain text error responses
+//! - **Multiple Formats**: Supports JSON, GraphQL, JSON-RPC, HTML, and plain text error responses
 //! - **Quality Values**: Respects `q` values in Accept headers for format prioritization
 //! - **Wildcard Matching**: Handles `*/*`, `text/*`, and `application/*` Accept patterns
 //! - **Customizable**: Configure custom media type mappings and fallback renderers
@@ -38,6 +38,7 @@
 //! | `application/json` | JSON | `application/json` |
 //! | `text/html` | HTML | `text/html` |
 //! | `application/graphql-response+json` | GraphQL | `application/graphql-response+json` |
+//! | `application/json-rpc` | JSON-RPC | `application/json-rpc` |
 //! | `text/plain` | Plain text | `text/plain` |
 //! | `*/*` or missing | JSON (default) | `application/json` |
 //!

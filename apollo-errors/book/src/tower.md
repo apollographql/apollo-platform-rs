@@ -54,6 +54,7 @@ Default mappings:
 |---------------|----------|--------------|
 | `application/json` | JSON | `application/json` |
 | `application/graphql-response+json` | GraphQL | `application/graphql-response+json` |
+| `application/json-rpc` | JsonRpc | `application/json-rpc` |
 | `text/html` | HTML | `text/html` |
 | `text/plain` | Text | `text/plain` |
 | Not specified or `*/*` | JSON (default) | `application/json` |
@@ -81,15 +82,27 @@ let layer = ErrorLayer::with_config(config);
 
 ## Response Format
 
-The layer wraps errors in GraphQL-style response envelopes when using the GraphQL renderer:
+Each renderer produces a different response structure. Given this error:
+
+```rust
+#[derive(Debug, Error, Diagnostic)]
+#[error("Invalid port: {port}")]
+#[diagnostic(code(config::invalid_port))]
+pub struct InvalidPortError {
+    #[extension]
+    pub port: u16,
+}
+
+let error = InvalidPortError { port: 8080 };
+```
 
 **GraphQL renderer:**
 ```json
 {
   "errors": [{
-    "message": "Invalid port",
+    "message": "Invalid port: 8080",
     "extensions": {
-      "code": "CONFIG_INVALID_PORT",
+      "code": "config::invalid_port",
       "port": 8080
     }
   }]
@@ -99,10 +112,44 @@ The layer wraps errors in GraphQL-style response envelopes when using the GraphQ
 **JSON renderer:**
 ```json
 {
-  "error": "CONFIG_INVALID_PORT",
-  "message": "Invalid port",
+  "error": "config::invalid_port",
+  "message": "Invalid port: 8080",
   "port": 8080
 }
+```
+
+**JSON-RPC renderer:**
+```json
+{
+  "jsonrpc": "2.0",
+  "error": {
+    "code": -32000,
+    "message": "Invalid port: 8080",
+    "data": {
+      "diagnostic_code": "config::invalid_port",
+      "port": 8080
+    }
+  },
+  "id": null
+}
+```
+
+The `id` field is `null` since the request ID is not available at the HTTP layer.
+
+**Text renderer:**
+```text
+[config::invalid_port] Invalid port: 8080
+```
+
+**HTML renderer:**
+```html
+<div class="error">
+<h3 class="error-code">config::invalid_port</h3>
+<p class="error-message">Invalid port: 8080</p>
+<div class="error-extensions">
+<div class="error-field"><span class="field-name">port:</span> <span class="field-value">8080</span></div>
+</div>
+</div>
 ```
 
 ## HTTP Status Codes

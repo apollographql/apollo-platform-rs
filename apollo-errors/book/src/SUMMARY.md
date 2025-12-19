@@ -8,7 +8,3 @@
 - [Output Formats](./formats.md)
 - [Tower Layer](./tower.md)
 - [Registration & Introspection](./registration.md)
-
-# Reference
-
-- [Macro Implementation](./macro.md)
