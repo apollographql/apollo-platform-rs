@@ -17,6 +17,7 @@ mod error;
 use std::{net::SocketAddr, path::Path};
 
 use apollo_configuration::{ParseYamlOptions, configuration, parse_yaml};
+use apollo_cors::CorsConfig;
 use miette::{Context, IntoDiagnostic, Result};
 
 use error::ConfigError;
@@ -27,6 +28,7 @@ pub struct Config {
     pub listen: ListenConfig,
     pub health: HealthConfig,
     pub mcp: McpConfig,
+    pub cors: CorsConfig,
     pub rate_limit: RateLimitConfig,
 }
 

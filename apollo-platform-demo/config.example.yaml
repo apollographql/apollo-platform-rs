@@ -7,3 +7,9 @@ health:
 
 mcp:
   path: "/mcp"
+
+cors:
+  - allow_origins:
+    - https://studio.apollographql.com
+    expose_headers:
+    - Mcp-Session-Id

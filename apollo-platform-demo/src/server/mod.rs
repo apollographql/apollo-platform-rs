@@ -82,13 +82,14 @@ fn build_app(config: &Config) -> Result<Router> {
     );
 
     let middleware = ServiceBuilder::new()
-        .layer(apollo_errors::tower_http::ErrorLayer::new())
         .set_x_request_id(MakeRequestUuid)
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
+        .layer(apollo_cors::CorsLayer::new(config.cors.clone()))
+        .layer(apollo_errors::tower_http::ErrorLayer::new())
         .propagate_x_request_id()
         .layer(rate_limit::RateLimitLayer::new(&config.rate_limit));
 

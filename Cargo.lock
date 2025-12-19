@@ -429,6 +429,7 @@ name = "apollo-platform-demo"
 version = "0.1.0"
 dependencies = [
  "apollo-configuration",
+ "apollo-cors",
  "apollo-errors",
  "axum 0.8.7",
  "bytes",
