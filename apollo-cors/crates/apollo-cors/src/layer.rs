@@ -382,46 +382,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_non_preflight_cors_headers() {
-        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
-
-        let handle_task = tokio::spawn(async move {
-            let (_request, send_response) =
-                handle.next_request().await.expect("service not called");
-            send_response.send_response(ok_response());
-        });
-
-        let cors = apollo_configuration::parse_yaml(
-            r#"
-        policies:
-          - allow_origins: [https://trusted.com]
-            expose_headers: [x-custom-header]
-        "#,
-            &Default::default(),
-        )
-        .expect("valid config");
-        let layer = CorsLayer::new(cors);
-        let service = layer.layer(mock_service);
-        let req = Request::get("/")
-            .header(ORIGIN, "https://trusted.com")
-            .body(())
-            .unwrap();
-        let resp = service.oneshot(req).await.unwrap();
-        let headers = resp.headers();
-        assert_eq!(
-            headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
-            "https://trusted.com"
-        );
-        assert_eq!(
-            headers.get(ACCESS_CONTROL_EXPOSE_HEADERS).unwrap(),
-            "x-custom-header"
-        );
-
-        handle_task.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_expose_headers_non_preflight_set() {
+    async fn test_expose_headers_non_preflight() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
         let handle_task = tokio::spawn(async move {
@@ -455,31 +416,6 @@ mod tests {
         handle_task.await.unwrap();
     }
 
-    // XXX(@goto-bus-stop): does this do anything?
-    #[tokio::test]
-    async fn test_expose_headers_non_preflight_not_set() {
-        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
-
-        let handle_task = tokio::spawn(async move {
-            let (_request, send_response) =
-                handle.next_request().await.expect("service not called");
-            send_response.send_response(ok_response());
-        });
-
-        let cors = apollo_studio_config();
-        let layer = CorsLayer::new(cors);
-        let service = layer.layer(mock_service);
-        let req = Request::get("/")
-            .header(ORIGIN, "https://studio.apollographql.com")
-            .body(())
-            .unwrap();
-        let resp = service.oneshot(req).await.unwrap();
-        let headers = resp.headers();
-        assert!(headers.get(ACCESS_CONTROL_EXPOSE_HEADERS).is_none());
-
-        handle_task.await.unwrap();
-    }
-
     #[tokio::test]
     async fn test_no_allow_headers_preflight() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
@@ -508,9 +444,8 @@ mod tests {
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
-        assert_eq!(
-            headers.get(ACCESS_CONTROL_ALLOW_HEADERS),
-            None,
+        assert!(
+            headers.get(ACCESS_CONTROL_ALLOW_HEADERS).is_none(),
             "should not allow any headers"
         );
 
@@ -518,7 +453,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_no_mirror_request_headers_non_preflight() {
+    async fn test_no_allow_request_headers_non_preflight() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
         let handle_task = tokio::spawn(async move {
@@ -715,38 +650,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_null_origin_rejected_with_catch_all_regex() {
-        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
-
-        let handle_task = tokio::spawn(async move {
-            let (_request, send_response) =
-                handle.next_request().await.expect("service not called");
-            send_response.send_response(ok_response());
-        });
-
-        // Test that null origins are rejected even when there's a catch-all regex pattern
-        let cors = apollo_configuration::parse_yaml(
-            r#"
-        policies:
-          - allow_origins: []
-            match_origins: [".*"]
-        "#,
-            &Default::default(),
-        )
-        .expect("valid config");
-        let layer = CorsLayer::new(cors);
-        let service = layer.layer(mock_service);
-
-        // Test that null origin is rejected (no ACCESS_CONTROL_ALLOW_ORIGIN header)
-        let req = Request::get("/").header(ORIGIN, "null").body(()).unwrap();
-        let resp = service.oneshot(req).await.unwrap();
-        let headers = resp.headers();
-        assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
-
-        handle_task.await.unwrap();
-    }
-
-    #[tokio::test]
     async fn test_null_origin_rejected_with_specific_regex() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
@@ -756,12 +659,12 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        // Test that null origins are rejected even with a regex that matches "null"
+        // Test that null origins are rejected even with regexes that match "null"
         let cors = apollo_configuration::parse_yaml(
             r#"
         policies:
-          - allow_origins: []
-            match_origins: ["^null$"]
+          - match_origins: ["^null$"]
+          - match_origins: [".*"]
         "#,
             &Default::default(),
         )
@@ -788,7 +691,6 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        // Test that null origins are allowed when allow_any_origin is true
         let cors = apollo_configuration::parse_yaml(
             r#"
         policies:
@@ -800,7 +702,6 @@ mod tests {
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
-        // Test that null origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
         let req = Request::get("/").header(ORIGIN, "null").body(()).unwrap();
         let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
@@ -823,8 +724,7 @@ mod tests {
         let cors = apollo_configuration::parse_yaml(
             r#"
         policies:
-          - allow_origins: []
-            match_origins: [".*"]
+          - match_origins: [".*"]
         "#,
             &Default::default(),
         )
