@@ -4,10 +4,13 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for ErrorWithTransparent {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         match self {
-            Self::Regular => write!(f, "Regular error"),
-            Self::Inner(inner) => ::std::fmt::Display::fmt(inner, f),
+            Self::Regular => write!(__apollo_formatter, "Regular error"),
+            Self::Inner(inner) => ::std::fmt::Display::fmt(inner, __apollo_formatter),
         }
     }
 }

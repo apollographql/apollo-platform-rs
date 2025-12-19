@@ -4,8 +4,11 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for SimpleStructError {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        write!(f, "Something went wrong")
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
+        write!(__apollo_formatter, "Something went wrong")
     }
 }
 #[automatically_derived]

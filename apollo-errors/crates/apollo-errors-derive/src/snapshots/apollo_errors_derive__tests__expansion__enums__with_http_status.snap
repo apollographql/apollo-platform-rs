@@ -4,11 +4,14 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for ErrorWithHttpStatus {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         match self {
-            Self::NotFound => write!(f, "Resource not found"),
-            Self::Unauthorized => write!(f, "Unauthorized access"),
-            Self::InternalError => write!(f, "Internal server error"),
+            Self::NotFound => write!(__apollo_formatter, "Resource not found"),
+            Self::Unauthorized => write!(__apollo_formatter, "Unauthorized access"),
+            Self::InternalError => write!(__apollo_formatter, "Internal server error"),
         }
     }
 }

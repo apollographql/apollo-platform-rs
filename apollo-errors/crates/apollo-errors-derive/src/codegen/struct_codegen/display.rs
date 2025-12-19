@@ -24,9 +24,9 @@ pub fn generate_display_impl(ir: &StructDefinition) -> TokenStream {
     quote! {
         #[automatically_derived]
         impl #impl_generics ::std::fmt::Display for #name #ty_generics #where_clause {
-            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            fn fmt(&self, __apollo_formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
                 #(#field_bindings)*
-                write!(f, #message)
+                write!(__apollo_formatter, #message)
             }
         }
     }

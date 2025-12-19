@@ -4,9 +4,12 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for ErrorWithSource {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         match self {
-            Self::IoError { source } => write!(f, "IO error occurred"),
+            Self::IoError { source } => write!(__apollo_formatter, "IO error occurred"),
         }
     }
 }

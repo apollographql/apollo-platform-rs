@@ -4,9 +4,12 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for MissingFieldError {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         let field_name = &self.field_name;
-        write!(f, "Missing required field")
+        write!(__apollo_formatter, "Missing required field")
     }
 }
 #[automatically_derived]
