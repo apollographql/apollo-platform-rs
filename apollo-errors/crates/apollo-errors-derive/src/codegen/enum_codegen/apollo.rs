@@ -140,10 +140,10 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
                         "error": __apollo_code,
                         "message": __apollo_message
                     });
-                    if let #serde_json_crate::Value::Object(ref mut map) = __apollo_obj {
+                    if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_obj {
                         #(
-                            let (key, value) = #field_values;
-                            map.insert(key.to_string(), value);
+                            let (__apollo_key, __apollo_value) = #field_values;
+                            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                         )*
                     }
                     ::std::result::Result::Ok(__apollo_obj)
@@ -226,10 +226,10 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
                     let mut __apollo_extensions = #serde_json_crate::json!({
                         "code": __apollo_code
                     });
-                    if let #serde_json_crate::Value::Object(ref mut map) = __apollo_extensions {
+                    if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_extensions {
                         #(
-                            let (key, value) = #extension_fields;
-                            map.insert(key.to_string(), value);
+                            let (__apollo_key, __apollo_value) = #extension_fields;
+                            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                         )*
                     }
                     ::std::result::Result::Ok(#serde_json_crate::json!({
@@ -345,10 +345,10 @@ fn generate_to_jsonrpc_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
                 let mut __apollo_data = #serde_json_crate::json!({
                     "diagnostic_code": __apollo_diagnostic_code
                 });
-                if let #serde_json_crate::Value::Object(ref mut map) = __apollo_data {
+                if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_data {
                     #(
-                        let (key, value) = #extension_fields;
-                        map.insert(key.to_string(), value);
+                        let (__apollo_key, __apollo_value) = #extension_fields;
+                        __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                     )*
                 }
                 ::std::result::Result::Ok(#serde_json_crate::json!({

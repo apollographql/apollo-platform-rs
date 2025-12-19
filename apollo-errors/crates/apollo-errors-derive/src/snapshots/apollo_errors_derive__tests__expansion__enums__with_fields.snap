@@ -34,20 +34,20 @@ impl ::apollo_errors::Error for ErrorWithFields {
                     { "error" : __apollo_code, "message" : __apollo_message }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_obj {
-                    let (key, value) = (
+                    let (__apollo_key, __apollo_value) = (
                         "port",
                         ::apollo_errors::private::serde_json::to_value(port)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    let (__apollo_key, __apollo_value) = (
                         "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(__apollo_obj)
             }
@@ -121,20 +121,20 @@ impl ::apollo_errors::Error for ErrorWithFields {
                     { "code" : __apollo_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_extensions {
-                    let (key, value) = (
+                    let (__apollo_key, __apollo_value) = (
                         "port",
                         ::apollo_errors::private::serde_json::to_value(port)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    let (__apollo_key, __apollo_value) = (
                         "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -173,20 +173,20 @@ impl ::apollo_errors::Error for ErrorWithFields {
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_data {
-                    let (key, value) = (
+                    let (__apollo_key, __apollo_value) = (
                         "port",
                         ::apollo_errors::private::serde_json::to_value(port)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
-                    let (key, value) = (
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    let (__apollo_key, __apollo_value) = (
                         "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(

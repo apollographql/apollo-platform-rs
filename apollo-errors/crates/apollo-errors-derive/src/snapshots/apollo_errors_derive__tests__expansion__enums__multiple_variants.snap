@@ -47,14 +47,14 @@ impl ::apollo_errors::Error for MultiError {
                     { "error" : __apollo_code, "message" : __apollo_message }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_obj {
-                    let (key, value) = (
+                    let (__apollo_key, __apollo_value) = (
                         "value",
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(__apollo_obj)
             }
@@ -179,14 +179,14 @@ impl ::apollo_errors::Error for MultiError {
                     { "code" : __apollo_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_extensions {
-                    let (key, value) = (
+                    let (__apollo_key, __apollo_value) = (
                         "value",
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -247,7 +247,7 @@ impl ::apollo_errors::Error for MultiError {
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -261,14 +261,14 @@ impl ::apollo_errors::Error for MultiError {
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_data {
-                    let (key, value) = (
+                    let (__apollo_key, __apollo_value) = (
                         "value",
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
-                    map.insert(key.to_string(), value);
+                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
                 }
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -282,7 +282,7 @@ impl ::apollo_errors::Error for MultiError {
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(

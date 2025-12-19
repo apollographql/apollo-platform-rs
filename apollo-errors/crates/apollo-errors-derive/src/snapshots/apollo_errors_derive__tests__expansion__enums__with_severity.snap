@@ -113,7 +113,7 @@ impl ::apollo_errors::Error for ErrorWithSeverity {
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
                 if let ::apollo_errors::private::serde_json::Value::Object(
-                    ref mut map,
+                    ref mut __apollo_map,
                 ) = __apollo_data {}
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
