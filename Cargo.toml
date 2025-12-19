@@ -24,7 +24,6 @@ license = "MIT OR Apache-2.0"
 # HTTP types
 http = "1.0"
 http-body = "1.0"
-http-body-util = "0.1"
 bytes = "1.0"
 
 # HTTP client
@@ -67,10 +66,8 @@ jsonwebtoken = "9"
 
 # OpenTelemetry
 opentelemetry = "0.27"
-opentelemetry_sdk = "0.27"
 tracing = "0.1"
 tracing-opentelemetry = "0.28"
-tracing-subscriber = "0.3"
 
 # WASM
 wasmtime = "36"
@@ -100,11 +97,6 @@ simd-json = "0.14"
 
 # Internal crates - apollo-cache
 apollo-cache = { path = "apollo-cache/crates/apollo-cache" }
-apollo-cache-memory = { path = "apollo-cache/crates/apollo-cache-memory" }
-apollo-cache-redis = { path = "apollo-cache/crates/apollo-cache-redis" }
-
-# Internal crates - apollo-clients
-apollo-clients = { path = "apollo-clients/crates/apollo-clients" }
 apollo-client-http = { path = "apollo-clients/crates/apollo-client-http" }
 apollo-client-redis = { path = "apollo-clients/crates/apollo-client-redis" }
 apollo-client-sql = { path = "apollo-clients/crates/apollo-client-sql" }
@@ -115,4 +107,3 @@ apollo-client-sockets = { path = "apollo-clients/crates/apollo-client-sockets" }
 
 # Internal crates - apollo-errors
 apollo-errors = { path = "apollo-errors/crates/apollo-errors" }
-apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" }

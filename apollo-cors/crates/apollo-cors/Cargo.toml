@@ -15,7 +15,6 @@ serde = { workspace = true }
 regex = "1.12.2"
 humantime-serde = "1.1.1"
 serde_regex = "1.1.0"
-bon = "3.8.1"
 schemars.workspace = true
 
 [dev-dependencies]

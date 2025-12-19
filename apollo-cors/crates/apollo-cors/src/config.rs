@@ -75,22 +75,18 @@ use crate::types::Origin;
 
 /// Configuration for a specific set of origins
 #[configuration(validate = validate_policy)]
-#[derive(bon::Builder)]
 pub struct PolicyConfig {
     /// The origins to allow requests from.
-    #[builder(into, default)]
     pub allow_origins: ListOrAny<Origin>,
 
     /// Regex patterns to match origins against.
     #[serde(with = "serde_regex")]
     #[schemars(with = "Vec<String>")]
-    #[builder(default)]
     #[config(skip_validate)]
     pub match_origins: Vec<Regex>,
 
     /// Allowed request methods for these origins. By default, GET, POST, and OPTIONS are allowed.
     #[config(default = default_cors_methods())]
-    #[builder(default = default_cors_methods())]
     pub allow_methods: ListOrAny<Method>,
 
     /// The headers to allow.
@@ -107,12 +103,10 @@ pub struct PolicyConfig {
     // - accept `x-apollo-operation-name` AND / OR `apollo-require-preflight`
     // - defined `csrf` required headers in your yml configuration, as shown in the
     //   `examples/cors-and-csrf/custom-headers.router.yaml` files.
-    #[builder(default)]
     pub allow_headers: ListOrAny<HeaderName>,
 
     /// Which response headers should be made available to scripts running in the browser
     /// in response to a cross-origin request.
-    #[builder(default)]
     pub expose_headers: ListOrAny<HeaderName>,
 
     /// Specify the duration that the browser can cache the response for a preflight request as
@@ -124,7 +118,6 @@ pub struct PolicyConfig {
     pub max_age: Option<Duration>,
 
     /// Set to true to add the `Access-Control-Allow-Credentials` header for these origins
-    #[builder(default)]
     pub allow_credentials: bool,
 
     /// When `Some`, the `Access-Control-Allow-Private-Network` header will be added as well as the
@@ -133,7 +126,6 @@ pub struct PolicyConfig {
 }
 
 #[configuration]
-#[derive(bon::Builder)]
 pub struct PrivateNetworkAccessPolicyConfig {
     /// When specified, the `Private-Network-Access-ID` header will be added with the given ID.
     /// The ID must be a 48-bit value presented as 6 hexadecimal bytes separated by colons, e.g.
@@ -141,14 +133,12 @@ pub struct PrivateNetworkAccessPolicyConfig {
     #[config(pattern(
         "^[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}$"
     ))]
-    #[builder(into)]
     pub access_id: Option<String>,
 
     /// When `Some`, the `Private-Network-Access-Name` header will be added with the given name.
     /// The name can be at most 248 UTF-8 code units and match a RegEx equivalent to the ECMAScript
     /// RegEx `/^[a-z0-9_-.]+$/.`
     #[config(pattern("^[a-z0-9_.-]+$"), length(min = 1, max = 248))]
-    #[builder(into)]
     pub access_name: Option<String>,
 }
 
@@ -194,7 +184,6 @@ fn default_cors_methods() -> ListOrAny<Method> {
 
 /// Cross origin request configuration.
 #[configuration]
-#[derive(bon::Builder)]
 pub struct CorsConfig {
     /// CORS configurations for different origins. Policies are matched against request origins
     /// in order, first looking for an exact match, then for regex matches.
@@ -208,7 +197,6 @@ pub struct CorsConfig {
     ///   - ... # your own policies
     /// ```
     #[config(default = default_policies())]
-    #[builder(into, default = default_policies())]
     pub policies: Vec<PolicyConfig>,
 }
 
@@ -701,14 +689,18 @@ mod tests {
 
     #[test]
     fn test_no_policies() {
-        let cors = CorsConfig::builder().policies(vec![]).build();
-        let result = apollo_configuration::validate(cors);
-        assert!(result.is_ok());
+        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
+            r#"
+        # Means CORS is disallowed entirely.
+        policies: []
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
     }
 
     // Test that complex regex patterns are handled correctly
     // This ensures advanced regex matching works for complex origin patterns
-    // XXX(@goto-bus-stop): this would be useful when parsing from yaml, not with the builder
     #[test]
     fn test_regex_patterns() {
         let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
