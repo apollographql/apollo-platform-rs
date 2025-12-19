@@ -101,6 +101,19 @@ where
     }
 }
 
+impl<B> Default for ErrorBody<B>
+where
+    B: Default,
+{
+    fn default() -> Self {
+        Self {
+            inner: ErrorBodyInner::Rendered {
+                inner: Default::default(),
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use crate::tower_http::ErrorBody;
