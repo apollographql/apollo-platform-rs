@@ -128,7 +128,7 @@ fn convert_deps_table(
 ///
 /// This is used for "repin" actions where a crate is NOT being released
 /// but its dependency on a released crate needs to be pinned to the new tag.
-/// Unlike `convert_path_to_release_deps`, this keeps the path and just adds/updates the tag.
+/// Removes the path and replaces it with git+tag (Cargo doesn't allow both).
 pub(crate) fn repin_dependency(
     cargo_toml_path: &Path,
     dep_name: &str,
