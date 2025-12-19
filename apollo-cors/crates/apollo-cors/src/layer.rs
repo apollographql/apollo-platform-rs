@@ -16,7 +16,6 @@ use http::header::ACCESS_CONTROL_ALLOW_METHODS;
 use http::header::ACCESS_CONTROL_ALLOW_ORIGIN;
 use http::header::ACCESS_CONTROL_EXPOSE_HEADERS;
 use http::header::ACCESS_CONTROL_MAX_AGE;
-use http::header::ACCESS_CONTROL_REQUEST_HEADERS;
 use http::header::ORIGIN;
 use http::header::VARY;
 use tower::Layer;
@@ -312,12 +311,6 @@ impl<S> CorsService<S> {
 
         // Set Vary header - append to existing values instead of overwriting
         Self::append_vary_header(response, ORIGIN);
-
-        // For preflight requests, also vary on Access-Control-Request-Headers
-        // since the presence/content of this header affects the response
-        if is_preflight {
-            Self::append_vary_header(response, ACCESS_CONTROL_REQUEST_HEADERS);
-        }
     }
 
     /// Append a value to the Vary header, preserving existing values
@@ -356,6 +349,7 @@ mod tests {
     use http::StatusCode;
     use http::header::ACCESS_CONTROL_ALLOW_ORIGIN;
     use http::header::ACCESS_CONTROL_EXPOSE_HEADERS;
+    use http::header::ACCESS_CONTROL_REQUEST_HEADERS;
     use http::header::ORIGIN;
     use tower::ServiceExt as _;
     use tower_test::mock;
@@ -1062,7 +1056,6 @@ mod tests {
         let headers = resp.headers();
         let vary_header = headers.get(VARY).unwrap().to_str().unwrap();
         assert!(vary_header.contains("origin"));
-        assert!(vary_header.contains("access-control-request-headers"));
 
         handle_task.await.unwrap();
     }
@@ -1151,7 +1144,7 @@ mod tests {
         let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         let vary_header = headers.get(VARY).unwrap().to_str().unwrap();
-        assert_eq!(vary_header, "origin, access-control-request-headers");
+        assert_eq!(vary_header, "origin");
 
         handle_task.await.unwrap();
     }
