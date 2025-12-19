@@ -23,9 +23,10 @@ impl ::apollo_errors::Error for NotFoundError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
         let mut obj = ::apollo_errors::private::serde_json::json!(
-            { "error" : code, "message" : "Not found" }
+            { "error" : __apollo_code, "message" : __apollo_message }
         );
         if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = obj {
             let (key, value) = (
@@ -44,8 +45,9 @@ impl ::apollo_errors::Error for NotFoundError {
         )
     }
     fn to_html(&self) -> ::std::string::String {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        let help_html = ::apollo_errors::private::diagnostic_help(self)
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
             .map(|h| {
                 format!(
                     "<p class=\"error-help\">{}</p>",
@@ -53,9 +55,9 @@ impl ::apollo_errors::Error for NotFoundError {
                 )
             })
             .unwrap_or_default();
-        let extensions_html = {
-            let mut fields = Vec::new();
-            fields
+        let __apollo_extensions_html = {
+            let mut __apollo_fields = Vec::new();
+            __apollo_fields
                 .push(
                     format!(
                         "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
@@ -63,13 +65,16 @@ impl ::apollo_errors::Error for NotFoundError {
                         .resource)
                     ),
                 );
-            format!("\n<div class=\"error-extensions\">\n{}\n</div>", fields.join("\n"))
+            format!(
+                "\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields
+                .join("\n")
+            )
         };
         format!(
             "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-            ::apollo_errors::private::HtmlEscaped(code),
-            ::apollo_errors::private::HtmlEscaped("Not found"), help_html,
-            extensions_html
+            ::apollo_errors::private::HtmlEscaped(__apollo_code),
+            ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+            __apollo_help_html, __apollo_extensions_html
         )
     }
     fn to_graphql(
@@ -78,11 +83,12 @@ impl ::apollo_errors::Error for NotFoundError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        let mut extensions = ::apollo_errors::private::serde_json::json!(
-            { "code" : code }
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let mut __apollo_extensions = ::apollo_errors::private::serde_json::json!(
+            { "code" : __apollo_code }
         );
-        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = extensions {
+        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = __apollo_extensions {
             let (key, value) = (
                 "resource",
                 ::apollo_errors::private::serde_json::to_value(&self.resource)
@@ -92,13 +98,14 @@ impl ::apollo_errors::Error for NotFoundError {
         }
         ::std::result::Result::Ok(
             ::apollo_errors::private::serde_json::json!(
-                { "message" : "Not found", "extensions" : extensions }
+                { "message" : __apollo_message, "extensions" : __apollo_extensions }
             ),
         )
     }
     fn to_text(&self) -> ::std::string::String {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        format!("[{}] {}", code, "Not found")
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        format!("[{}] {}", __apollo_code, __apollo_message)
     }
     fn http_status(&self) -> u16 {
         404u16
@@ -109,12 +116,12 @@ impl ::apollo_errors::Error for NotFoundError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
-        let message = ::std::string::ToString::to_string(self);
-        let mut data = ::apollo_errors::private::serde_json::json!(
-            { "diagnostic_code" : diagnostic_code }
+        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+            { "diagnostic_code" : __apollo_diagnostic_code }
         );
-        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = data {
+        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = __apollo_data {
             let (key, value) = (
                 "resource",
                 ::apollo_errors::private::serde_json::to_value(&self.resource)
@@ -124,7 +131,8 @@ impl ::apollo_errors::Error for NotFoundError {
         }
         ::std::result::Result::Ok(
             ::apollo_errors::private::serde_json::json!(
-                { "code" : - 32000i32, "message" : message, "data" : data }
+                { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                __apollo_data }
             ),
         )
     }

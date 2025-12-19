@@ -111,3 +111,20 @@ fn test_html_escapes_ampersand_and_quotes() {
     assert!(html.contains("path with &amp; and &quot;quotes&quot;"));
     assert!(!html.contains("path with & and"));
 }
+
+#[test]
+fn test_html_with_interpolated_message() {
+    use common::ConfigStructError;
+
+    let error = ConfigStructError {
+        port: 8080,
+        config_path: "/etc/config.toml".to_string(),
+    };
+    let html = error.to_html();
+    // Verify the message contains the interpolated port value
+    assert!(
+        html.contains("Configuration error: invalid port 8080"),
+        "HTML message should contain interpolated port value, got: {}",
+        html
+    );
+}
