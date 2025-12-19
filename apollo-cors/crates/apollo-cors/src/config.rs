@@ -130,16 +130,48 @@ pub struct PrivateNetworkAccessPolicyConfig {
     /// When specified, the `Private-Network-Access-ID` header will be added with the given ID.
     /// The ID must be a 48-bit value presented as 6 hexadecimal bytes separated by colons, e.g.
     /// `01:23:45:67:89:0A`.
-    #[config(pattern(
-        "^[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}$"
-    ))]
+    #[config(validate = validate_pna_id)]
     pub access_id: Option<String>,
 
     /// When `Some`, the `Private-Network-Access-Name` header will be added with the given name.
     /// The name can be at most 248 UTF-8 code units and match a RegEx equivalent to the ECMAScript
     /// RegEx `/^[a-z0-9_-.]+$/.`
-    #[config(pattern("^[a-z0-9_.-]+$"), length(min = 1, max = 248))]
+    #[config(validate = validate_pna_name)]
     pub access_name: Option<String>,
+}
+
+fn validate_pna_id(opt: &Option<String>, mut errors: ErrorCollector<'_>) {
+    let Some(access_id) = opt else { return };
+    if access_id.len() != 17
+        || access_id
+            .split(':')
+            .any(|s| s.len() != 2 || s.chars().any(|c| !c.is_ascii_hexdigit()))
+    {
+        let span = errors.span();
+        errors.report(CorsConfigError::InvalidPrivateNetworkAccessId { label: span });
+    }
+}
+
+fn validate_pna_name(opt: &Option<String>, mut errors: ErrorCollector<'_>) {
+    let Some(access_name) = opt else { return };
+    if access_name.is_empty() {
+        let span = errors.span();
+        errors.report(CorsConfigError::EmptyPrivateNetworkAccessName { label: span });
+    }
+    // NOTE: Simply checking the number of bytes in the string will suffice
+    // (rather than chars) since all chars in the name are only a byte wide.
+    else if access_name.len() > 248 {
+        let span = errors.span();
+        errors.report(CorsConfigError::LengthyPrivateNetworkAccessName { label: span });
+    }
+    // The access name needs to make the EMCAscript ReGex: `/^[a-z0-9_-.]+$/.`
+    else if access_name
+        .chars()
+        .any(|c| !matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.'))
+    {
+        let span = errors.span();
+        errors.report(CorsConfigError::InvalidPrivateNetworkAccessName { label: span });
+    }
 }
 
 fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
@@ -255,26 +287,32 @@ pub enum CorsConfigError {
         #[label("wildcard value not allowed")]
         label: miette::SourceSpan,
     },
-    #[error(
-        "Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
-    )]
+    #[error("`Private-Network-Access-Name` header value must not be empty.")]
     #[diagnostic(code(cors::config::pna_name))]
-    EmptyPrivateNetworkAccessName,
-    #[error(
-        "Invalid CORS configuration: `Private-Network-Access-Name` header value must be no longer than 248 characters."
-    )]
+    EmptyPrivateNetworkAccessName {
+        #[label("must not be empty")]
+        label: miette::SourceSpan,
+    },
+    #[error("`Private-Network-Access-Name` header value must be no longer than 248 characters.")]
     #[diagnostic(code(cors::config::pna_name))]
-    LengthyPrivateNetworkAccessName,
-    #[error(
-        "Invalid CORS configuration: `Private-Network-Access-Name` header value can only contain the characters a-z0-9_-."
-    )]
+    LengthyPrivateNetworkAccessName {
+        #[label("name is too long")]
+        label: miette::SourceSpan,
+    },
+    #[error("`Private-Network-Access-Name` header value can only contain the characters a-z0-9_-.")]
     #[diagnostic(code(cors::config::pna_name))]
-    InvalidPrivateNetworkAccessName,
+    InvalidPrivateNetworkAccessName {
+        #[label("invalid access name")]
+        label: miette::SourceSpan,
+    },
     #[error(
-        "Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
+        "`Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
     )]
     #[diagnostic(code(cors::config::pna_id))]
-    InvalidPrivateNetworkAccessId,
+    InvalidPrivateNetworkAccessId {
+        #[label("invalid access name")]
+        label: miette::SourceSpan,
+    },
 }
 
 #[cfg(test)]
@@ -742,14 +780,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::pna_name
 
-          × {"access_name":""} is not valid under any of the schemas listed in the 'anyOf' keyword
-           ╭─[3:5]
+          × `Private-Network-Access-Name` header value must not be empty.
+           ╭─[3:18]
          2 │ - private_network_access:
          3 │     access_name: ""
-           ·     ────────┬───────
-           ·             ╰── {"access_name":""} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ·                  ─┬
+           ·                   ╰── must not be empty
            ╰────
         "#);
     }
@@ -763,14 +801,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::pna_name
 
-          × {"access_name":"Bad name"} is not valid under any of the schemas listed in the 'anyOf' keyword
-           ╭─[3:5]
+          × `Private-Network-Access-Name` header value can only contain the characters a-z0-9_-.
+           ╭─[3:18]
          2 │ - private_network_access:
          3 │     access_name: "Bad name" # spaces not allowed
-           ·     ──────────────────────┬──────────────────────
-           ·                           ╰── {"access_name":"Bad name"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ·                  ───────────────┬───────────────
+           ·                                 ╰── invalid access name
            ╰────
         "#);
     }
@@ -785,15 +823,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::pna_name
 
-          × {"access_name":"long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long
-          │ _name_long_name_long_name_"} is not valid under any of the schemas listed in the 'anyOf' keyword
-           ╭─[4:5]
+          × `Private-Network-Access-Name` header value must be no longer than 248 characters.
+           ╭─[4:18]
          3 │     # 250 characters: max is 248
          4 │     access_name: "long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_"
-           ·     ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-           ·                                                                                                                                          ╰── {"access_name":"long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ·                  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+           ·                                                                                                                                                ╰── name is too long
            ╰────
         "#);
     }
@@ -807,14 +844,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::pna_id
 
-          × {"access_id":"01:23:45:56:78"} is not valid under any of the schemas listed in the 'anyOf' keyword
-           ╭─[3:5]
+          × `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons
+           ╭─[3:16]
          2 │ - private_network_access:
          3 │     access_id: "01:23:45:56:78"
-           ·     ──────────────┬─────────────
-           ·                   ╰── {"access_id":"01:23:45:56:78"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ·                ────────┬───────
+           ·                        ╰── invalid access name
            ╰────
         "#);
     }
@@ -828,14 +865,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::pna_id
 
-          × {"access_id":"0:1:2:3:4:5:5:6:7"} is not valid under any of the schemas listed in the 'anyOf' keyword
-           ╭─[3:5]
+          × `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons
+           ╭─[3:16]
          2 │ - private_network_access:
          3 │     access_id: "0:1:2:3:4:5:5:6:7"
-           ·     ───────────────┬───────────────
-           ·                    ╰── {"access_id":"0:1:2:3:4:5:5:6:7"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ·                ─────────┬─────────
+           ·                         ╰── invalid access name
            ╰────
         "#);
     }
@@ -850,14 +887,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::pna_id
 
-          × {"access_id":"O1:23:45:56:78:9A"} is not valid under any of the schemas listed in the 'anyOf' keyword
-           ╭─[4:5]
+          × `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons
+           ╭─[4:16]
          3 │     # O is not hexadecimal
          4 │     access_id: "O1:23:45:56:78:9A"
-           ·     ───────────────┬───────────────
-           ·                    ╰── {"access_id":"O1:23:45:56:78:9A"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ·                ─────────┬─────────
+           ·                         ╰── invalid access name
            ╰────
         "#);
     }
