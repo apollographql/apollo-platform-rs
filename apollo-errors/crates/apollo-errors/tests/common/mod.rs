@@ -139,3 +139,33 @@ pub enum TransparentToStructError {
     #[diagnostic(transparent)]
     Simple(SimpleStructError),
 }
+
+/// Error with custom JSON-RPC codes
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[allow(dead_code)]
+pub enum JsonRpcError {
+    #[error("Method not found: {method}")]
+    #[diagnostic(code(jsonrpc::method_not_found))]
+    #[jsonrpc_code(-32601)]
+    MethodNotFound {
+        #[extension]
+        method: String,
+    },
+
+    #[error("No code specified, uses default")]
+    #[diagnostic(code(jsonrpc::default_code))]
+    DefaultCode,
+}
+
+/// Struct error with JSON-RPC code
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[error("RPC validation failed for field {field}")]
+#[diagnostic(code(rpc::validation_error))]
+#[jsonrpc_code(-32602)]
+pub struct RpcValidationError {
+    #[extension]
+    pub field: String,
+
+    #[extension]
+    pub reason: String,
+}

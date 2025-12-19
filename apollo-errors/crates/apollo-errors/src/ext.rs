@@ -1,7 +1,8 @@
 //! ErrorExt extension trait for dynamic error formatting
 
 use crate::registry::{
-    http_status, render_debug, render_graphql, render_html, render_json, render_text,
+    http_status, render_debug, render_graphql, render_html, render_json, render_jsonrpc,
+    render_text,
 };
 
 /// Create a fallback JSON error for unregistered errors
@@ -32,6 +33,17 @@ fn fallback_graphql(message: impl std::fmt::Display) -> serde_json::Value {
 /// Create a fallback text error for unregistered errors
 fn fallback_text(message: impl std::fmt::Display) -> String {
     format!("[UNKNOWN_ERROR] {message}")
+}
+
+/// Create a fallback JSON-RPC error for unregistered errors
+fn fallback_jsonrpc(message: impl std::fmt::Display) -> serde_json::Value {
+    serde_json::json!({
+        "code": crate::private::DEFAULT_JSONRPC_CODE,
+        "message": message.to_string(),
+        "data": {
+            "diagnostic_code": "UNKNOWN_ERROR"
+        }
+    })
 }
 
 /// Extension trait for formatting any error type
@@ -76,6 +88,13 @@ pub trait ErrorExt {
 
     /// Get the HTTP status code for this error
     fn http_status(&self) -> u16;
+
+    /// Render this error as JSON-RPC 2.0 error format
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field fails to serialize to JSON
+    fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
 }
 
 /// Blanket implementation for any concrete error type
@@ -102,6 +121,10 @@ impl<E: std::error::Error + 'static> ErrorExt for E {
 
     fn http_status(&self) -> u16 {
         http_status(self).unwrap_or(500)
+    }
+
+    fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
+        render_jsonrpc(self).unwrap_or_else(|| Ok(fallback_jsonrpc(self)))
     }
 }
 
@@ -160,6 +183,13 @@ pub trait HeapErrorExt {
 
     /// Get the HTTP status code for this heap-allocated error
     fn http_status(&self) -> u16;
+
+    /// Render this heap-allocated error as JSON-RPC 2.0 error format
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field fails to serialize to JSON
+    fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
 }
 
 /// Implementation for Box<dyn Error + Send + Sync>
@@ -245,6 +275,19 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
 
         http_status(error_ref).unwrap_or(500)
     }
+
+    fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::to_jsonrpc(nested_arc);
+        }
+
+        render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
+    }
 }
 
 /// Implementation for Arc<dyn Error + Send + Sync>
@@ -281,5 +324,10 @@ impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
     fn http_status(&self) -> u16 {
         let error_ref: &dyn std::error::Error = self.as_ref();
         http_status(error_ref).unwrap_or(500)
+    }
+
+    fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
     }
 }
