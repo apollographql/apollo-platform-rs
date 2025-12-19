@@ -1,0 +1,157 @@
+---
+source: apollo-cors/crates/apollo-cors/src/config.rs
+expression: "apollo_configuration::export_json_schema::<CorsConfig>()"
+---
+{
+  "$defs": {
+    "HeaderName": {
+      "description": "An HTTP header name configuration value.",
+      "type": "string"
+    },
+    "Method": {
+      "description": "An HTTP method configuration value.",
+      "type": "string"
+    },
+    "Origin": {
+      "description": "An Origin configuration value.\n\nAn HTTP origin is a schema + hostname + port. Origins must not have a trailing slash, which is\npart of the path.",
+      "type": "string"
+    },
+    "PolicyConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for a specific set of origins.",
+      "properties": {
+        "allow_credentials": {
+          "default": false,
+          "description": "Set to true to add the `Access-Control-Allow-Credentials` header for these origins",
+          "type": "boolean"
+        },
+        "allow_headers": {
+          "default": [],
+          "description": "The request headers to allow.\n\nUse the wildcard value \"*\" to allow all headers. Note due to YAML syntax restrictions, you\nmust quote the value.",
+          "oneOf": [
+            {
+              "const": "*"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/HeaderName"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "allow_methods": {
+          "default": [
+            "GET",
+            "POST",
+            "OPTIONS"
+          ],
+          "description": "Allowed request methods for these origins. By default, GET, POST, and OPTIONS are allowed.\n\nUse the wildcard value \"*\" to allow all methods. Note due to YAML syntax restrictions, you\nmust quote the value.",
+          "oneOf": [
+            {
+              "const": "*"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/Method"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "allow_origins": {
+          "default": [],
+          "description": "The origins to allow requests from.\n\nUse the wildcard value \"*\" to allow all origins. Note due to YAML syntax restrictions, you\nmust quote the value.",
+          "oneOf": [
+            {
+              "const": "*"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/Origin"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "expose_headers": {
+          "default": [],
+          "description": "Which response headers should be made available to scripts running in the browser\nin response to a cross-origin request.\n\nUse the wildcard value \"*\" to expose all headers. Note due to YAML syntax restrictions, you\nmust quote the value.",
+          "oneOf": [
+            {
+              "const": "*"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/HeaderName"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "match_origins": {
+          "default": [],
+          "description": "Regex patterns to match origins against.\n\nThe special Origin value `null` is excluded from `match_origins`, so it can never be\nmatched. This value should normally not be used, [per MDN][origin-null]. If you do\nwant to allow `null`, make sure you know what you're doing, and specify it in the\n`allow_origins` configuration as `allow_origins: [\"null\"]`.\n\n[origin-null]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin#null",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_age": {
+          "default": null,
+          "description": "Specify the duration that the browser can cache the response for a preflight request as\nidentified by the resource, the HTTP method, and the origin. If not set, every single\ncross-origin request will require a preflight request.",
+          "type": "string"
+        },
+        "private_network_access": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrivateNetworkAccessPolicyConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When `Some`, the `Access-Control-Allow-Private-Network` header will be added as well as the\nrespective headers contained within the policy."
+        }
+      },
+      "type": "object"
+    },
+    "PrivateNetworkAccessPolicyConfig": {
+      "additionalProperties": false,
+      "description": "Configuration to allow cross-origin access to a service running on a private network.",
+      "properties": {
+        "access_id": {
+          "default": null,
+          "description": "When specified, the `Private-Network-Access-ID` header will be added with the given ID.\nThe ID must be a 48-bit value presented as 6 hexadecimal bytes separated by colons, e.g.\n`01:23:45:67:89:0A`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "access_name": {
+          "default": null,
+          "description": "When `Some`, the `Private-Network-Access-Name` header will be added with the given name.\nThe name can be at most 248 UTF-8 code units and match a RegEx equivalent to the ECMAScript\nRegEx `/^[a-z0-9_-.]+$/.`",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cross origin request configuration.",
+  "properties": {
+    "policies": {
+      "description": "CORS configurations for different origins. Policies are matched against request origins\nin order, first looking for an exact match, then for regex matches.\n\nBy default, no policies are configured, and thus _no_ cross-origin requests are allowed.",
+      "items": {
+        "$ref": "#/$defs/PolicyConfig"
+      },
+      "type": "array"
+    }
+  },
+  "title": "CorsConfig",
+  "type": "object"
+}
