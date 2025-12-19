@@ -128,7 +128,8 @@ impl<S> Layer<S> for CorsLayer {
     }
 }
 
-/// Our custom CORS service that handles per-origin configuration
+/// A tower [`Service`] that applies CORS rules before the inner service, and short-circuits
+/// preflight requests. See [`CorsLayer`].
 #[derive(Clone, Debug)]
 pub struct CorsService<S> {
     inner: S,
