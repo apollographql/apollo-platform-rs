@@ -39,6 +39,36 @@ const PRIVATE_NETWORK_ACCESS_ID: HeaderName = HeaderName::from_static("private-n
 /// Browsers have strict cross-origin security by default, and supporting CORS only selectively
 /// *lifts* that security.
 ///
+/// # Configuration
+///
+/// To configure the CORS component in your application, add the [`CorsConfig`] structure into your
+/// configuration structure, and parse it using [`apollo_configuration::parse_yaml`].
+///
+/// The default CORS configuration allows _no_ cross-origin requests. For Apollo products, we
+/// usually want to allow `https://studio.apollographql.com` access by default. To do this, you can
+/// write something like:
+///
+/// ```rust
+/// use apollo_configuration::configuration;
+/// use apollo_cors::CorsConfig;
+/// use apollo_cors::PolicyConfig;
+/// use apollo_cors::Origin;
+///
+/// #[configuration]
+/// struct Config {
+///     #[config(default = apollo_cors_config())]
+///     cors: CorsConfig,
+/// }
+/// fn apollo_cors_config() -> CorsConfig {
+///     CorsConfig {
+///         policies: vec![PolicyConfig {
+///             allow_origins: vec![Origin::from("https://studio.apollographql.com")].into(),
+///             ..Default::default()
+///         }]
+///     }
+/// }
+/// ```
+///
 /// # Layer placement
 /// CORS should be very early on in your tower layer stack. There are two reasons for this:
 /// - The CORS layer short-circuits on `OPTIONS` requests, and this should happen *before* things
@@ -358,6 +388,17 @@ mod tests {
 
     use super::*;
     use crate::config::CorsConfig;
+    use crate::config::PolicyConfig;
+    use crate::types::Origin;
+
+    fn apollo_studio_config() -> CorsConfig {
+        CorsConfig {
+            policies: vec![PolicyConfig {
+                allow_origins: vec![Origin::from("https://studio.apollographql.com")].into(),
+                ..Default::default()
+            }],
+        }
+    }
 
     fn ok_response() -> Response<&'static str> {
         Response::builder()
@@ -451,7 +492,7 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -1002,7 +1043,7 @@ mod tests {
         });
 
         // Test that Vary header is properly set to "Origin" for CORS requests
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1033,7 +1074,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1067,7 +1108,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1102,7 +1143,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1132,7 +1173,7 @@ mod tests {
         });
 
         // Test that preflight requests include both Origin and Access-Control-Request-Headers in Vary
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1161,7 +1202,7 @@ mod tests {
         });
 
         // Test that non-preflight requests only include Origin in Vary (not Access-Control-Request-Headers)
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1195,7 +1236,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1223,7 +1264,7 @@ mod tests {
 
         // Test that preflight requests only contain CORS-related Vary headers
         // (no headers from underlying service since it's never called)
-        let cors = CorsConfig::default();
+        let cors = apollo_studio_config();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 

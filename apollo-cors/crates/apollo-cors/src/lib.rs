@@ -16,3 +16,7 @@ mod types;
 pub use config::CorsConfig;
 pub use layer::CorsLayer;
 pub use layer::CorsService;
+pub use types::HeaderName;
+pub use types::ListOrAny;
+pub use types::Method;
+pub use types::Origin;

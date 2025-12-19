@@ -158,23 +158,8 @@ pub struct CorsConfig {
     /// CORS configurations for different origins. Policies are matched against request origins
     /// in order, first looking for an exact match, then for regex matches.
     ///
-    /// If left empty, one policy is configured: one required for Apollo Studio.
-    /// If you specify any custom policies and are a user of Apollo Studio, you must explicitly add a policy for it:
-    ///
-    /// ```yaml
-    /// policies:
-    ///   - origins: [https://studio.apollographql.com]
-    ///   - ... # your own policies
-    /// ```
-    #[config(default = default_policies())]
+    /// By default, no policies are configured, and thus _no_ cross-origin requests are allowed.
     pub policies: Vec<PolicyConfig>,
-}
-
-fn default_policies() -> Vec<PolicyConfig> {
-    vec![PolicyConfig {
-        allow_origins: vec!["https://studio.apollographql.com".into()].into(),
-        ..Default::default()
-    }]
 }
 
 #[derive(Debug, apollo_errors::Error, miette::Diagnostic, PartialEq, Eq)]
