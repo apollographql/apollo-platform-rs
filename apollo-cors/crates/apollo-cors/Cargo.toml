@@ -7,7 +7,7 @@ description = "Cross-Origin Resource Sharing (CORS) for Apollo platform"
 
 [dependencies]
 apollo-configuration = { path = "../../../apollo-configuration/crates/apollo-configuration" }
-apollo-errors = { path = "../../../apollo-errors/crates/apollo-errors" }
+apollo-errors = { git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors@0.1.0"}
 http = { workspace = true }
 http-body = { workspace = true }
 tower = { workspace = true }
