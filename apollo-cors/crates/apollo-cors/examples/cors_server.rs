@@ -25,7 +25,11 @@ async fn main() -> anyhow::Result<()> {
         r#"
         server:
             listen: 0.0.0.0:3001
-        cors: {}
+        cors:
+          policies:
+            - allow_origins: [https://www.cors-app.com]
+              allow_credentials: true
+              allow_headers: [x-apollo-preflight]
     "#,
         &Default::default(),
     )?;
