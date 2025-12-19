@@ -1,66 +1,4 @@
-//! Cross Origin Resource Sharing (CORS configuration)
-//!
-//! This module provides configuration structures for CORS (Cross-Origin Resource Sharing) settings.
-//!
-//! # Default Behavior
-//!
-//! When the `policies` field is omitted from the CORS config, the router uses a default policy:
-//! - **Origins:** `["https://studio.apollographql.com"]`
-//! - **Methods:** `["GET", "POST", "OPTIONS"]`
-//! - **Allow credentials:** `false`
-//! - **Allow any origin:** `false`
-//!
-//! # Policy Configuration
-//!
-//! When specifying individual policies within the `policies` array:
-//! - **Origins:** Defaults to `["https://studio.apollographql.com"]` when no policies are specified at all.
-//!   If you specify any policies, you must explicitly set origins for each policy.
-//! - **Match origins:** Defaults to an empty list (no regex matching) unless explicitly set
-//! - **Allow credentials:** Has three possible states:
-//!   - not specified: Use the global default allow_credentials
-//!   - `true`: Enable credentials for this policy
-//!   - `false`: Disable credentials for this policy
-//! - **Allow headers:** Inherits global headers if empty, otherwise uses policy-specific headers
-//! - **Expose headers:** Inherits global headers if empty, otherwise uses policy-specific headers
-//! - **Methods:** Has three possible states:
-//!   - not specified: Use the global default methods
-//!   - `[]` (empty array): No methods allowed for this policy
-//!   - `[values]` (with values): Use these specific methods
-//! - **Max age:** Has three possible states:
-//!   - not specified: Use the global default max_age
-//!   - `"0s"` or other duration: Set specific max age for this policy
-//!
-//! # Origin Matching
-//!
-//! The router matches request origins against policies in order:
-//! 1. **Exact match**: First checks if the origin exactly matches any origin in the policy's `origins` list
-//! 2. **Regex match**: If no exact match is found, checks if the origin matches any pattern in the policy's `match_origins` list
-//! 3. **No match**: If no policy matches, the request is rejected (no CORS headers are set)
-//! # Examples
-//!
-//! ```yaml
-//! # Use global default (Apollo Studio only)
-//! cors: {}
-//!
-//! # Disable all CORS
-//! cors:
-//!   policies: []
-//!
-//! # Global methods with policy-specific overrides
-//! cors:
-//!   methods: [POST]  # Global default
-//!   policies:
-//!     - origins: [https://app1.com]
-//!       # methods not specified - uses global default [POST]
-//!     - origins: [https://app2.com]
-//!       methods: []  # Explicitly disable all methods
-//!     - origins: [https://app3.com]
-//!       methods: [GET, DELETE]  # Use specific methods
-//!     - origins: [https://api.example.com]
-//!       match_origins: ["^https://.*\\.example\\.com$"]  # Regex pattern for subdomains
-//!       allow_headers: [content-type, authorization]
-//!       # Uses global methods [POST]
-//! ```
+//! Provides origin-based configuration for CORS.
 
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
@@ -73,7 +11,7 @@ use crate::types::ListOrAny;
 use crate::types::Method;
 use crate::types::Origin;
 
-/// Configuration for a specific set of origins
+/// Configuration for a specific set of origins.
 #[configuration(validate = validate_policy)]
 pub struct PolicyConfig {
     /// The origins to allow requests from.

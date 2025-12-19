@@ -9,6 +9,10 @@ use std::fmt::Display;
 use std::marker::PhantomData;
 use std::str::FromStr as _;
 
+/// An Origin configuration value.
+///
+/// An HTTP origin is a schema + hostname + port. Origins must not have a trailing slash, which is
+/// part of the path.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Origin(String);
 
@@ -50,6 +54,7 @@ impl From<&str> for Origin {
     }
 }
 
+/// An HTTP method configuration value.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Method(String);
 
@@ -86,6 +91,7 @@ impl From<&str> for Method {
     }
 }
 
+/// An HTTP header name configuration value.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct HeaderName(String);
 
@@ -124,6 +130,8 @@ impl From<&str> for HeaderName {
 
 const WILDCARD: &str = "*";
 
+/// A value that can be either a wildcard "*", or an allowlist of values, as used by multiple CORS
+/// headers.
 #[derive(Debug, Clone)]
 pub enum ListOrAny<T> {
     /// Use the wildcard value.
