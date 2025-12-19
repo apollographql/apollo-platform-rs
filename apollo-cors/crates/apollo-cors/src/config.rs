@@ -15,6 +15,9 @@ use crate::types::Origin;
 #[configuration(validate = validate_policy)]
 pub struct PolicyConfig {
     /// The origins to allow requests from.
+    ///
+    /// Use the wildcard value "*" to allow all origins. Note due to YAML syntax restrictions, you
+    /// must quote the value.
     pub allow_origins: ListOrAny<Origin>,
 
     /// Regex patterns to match origins against.
@@ -31,12 +34,18 @@ pub struct PolicyConfig {
     pub match_origins: Vec<Regex>,
 
     /// Allowed request methods for these origins. By default, GET, POST, and OPTIONS are allowed.
+    ///
+    /// Use the wildcard value "*" to allow all methods. Note due to YAML syntax restrictions, you
+    /// must quote the value.
     #[config(default = default_cors_methods())]
     pub allow_methods: ListOrAny<Method>,
 
     /// The headers to allow.
     ///
     /// If this value is not set, the server will mirror the client's `Access-Control-Request-Headers`.
+    ///
+    /// Use the wildcard value "*" to allow all headers. Note due to YAML syntax restrictions, you
+    /// must quote the value.
     // XXX(@goto-bus-stop): The above default seems too permissive -- let's make sure we think through
     // the implications of that
     // XXX(@goto-bus-stop): Router has this additional documentation.
@@ -52,6 +61,9 @@ pub struct PolicyConfig {
 
     /// Which response headers should be made available to scripts running in the browser
     /// in response to a cross-origin request.
+    ///
+    /// Use the wildcard value "*" to expose all headers. Note due to YAML syntax restrictions, you
+    /// must quote the value.
     pub expose_headers: ListOrAny<HeaderName>,
 
     /// Specify the duration that the browser can cache the response for a preflight request as
@@ -274,6 +286,11 @@ mod tests {
             let err = parse_with_diagnostic::<$ty>(indoc::indoc!($input)).expect_err("should not parse");
             insta::assert_snapshot!(err, @$result);
         }
+    }
+
+    #[test]
+    fn test_json_schema() {
+        insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<CorsConfig>());
     }
 
     #[test]
