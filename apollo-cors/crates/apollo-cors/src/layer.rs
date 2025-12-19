@@ -83,14 +83,14 @@ const PRIVATE_NETWORK_ACCESS_ID: HeaderName = HeaderName::from_static("private-n
 /// - As much as possible, you should place CORS before any layer that can return an error response,
 ///   so that allowed browser clients can handle the errors appropriately.
 ///
-/// ```rust,ignore
+/// ```rust
 /// use tower::ServiceBuilder;
 /// use apollo_cors::CorsConfig;
 /// use apollo_cors::CorsLayer;
 ///
 /// let config = apollo_configuration::parse_yaml::<CorsConfig>(r#"
 ///   policies:
-///    - origins: [https://studio.apollographql.com]
+///    - allow_origins: [https://studio.apollographql.com]
 /// "#, &Default::default()).expect("valid configuration");
 ///
 /// let service = tower::service_fn(|req: http::Request<()>| {
