@@ -7,16 +7,15 @@ use common::ErrorWithFields;
 use insta::assert_json_snapshot;
 
 #[test]
-fn test_camel_case_conversion() {
+fn test_extension_fields_json() {
     let error = ErrorWithFields::InvalidPort {
         port: 3000,
         config_file: "/app/config.json".to_string(),
     };
     let json = error.to_json().unwrap();
-    // config_file should become configFile
     assert_json_snapshot!(json, @r#"
     {
-      "configFile": "/app/config.json",
+      "config_file": "/app/config.json",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 3000
@@ -35,7 +34,7 @@ fn test_multiple_fields_graphql() {
     {
       "extensions": {
         "code": "config::invalid_port",
-        "configFile": "/etc/ssl/config.yaml",
+        "config_file": "/etc/ssl/config.yaml",
         "port": 443
       },
       "message": "Invalid port"
@@ -53,7 +52,7 @@ fn test_single_field() {
     {
       "extensions": {
         "code": "config::missing",
-        "expectedPath": "/var/lib/app/settings.toml"
+        "expected_path": "/var/lib/app/settings.toml"
       },
       "message": "Missing configuration"
     }
@@ -70,7 +69,7 @@ fn test_numeric_field() {
     // Verify numeric fields are serialized as numbers, not strings
     assert_json_snapshot!(json, @r#"
     {
-      "configFile": "",
+      "config_file": "",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 65535

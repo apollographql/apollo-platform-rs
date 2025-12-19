@@ -29,7 +29,7 @@ impl ::apollo_errors::Error for MissingFieldError {
         );
         if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = obj {
             let (key, value) = (
-                "fieldName",
+                "field_name",
                 ::apollo_errors::private::serde_json::to_value(&self.field_name)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
@@ -59,7 +59,7 @@ impl ::apollo_errors::Error for MissingFieldError {
                 .push(
                     format!(
                         "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                        "fieldName", ::apollo_errors::private::HtmlEscaped(& self
+                        "field_name", ::apollo_errors::private::HtmlEscaped(& self
                         .field_name)
                     ),
                 );
@@ -84,7 +84,7 @@ impl ::apollo_errors::Error for MissingFieldError {
         );
         if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = extensions {
             let (key, value) = (
-                "fieldName",
+                "field_name",
                 ::apollo_errors::private::serde_json::to_value(&self.field_name)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
@@ -116,7 +116,7 @@ impl ::apollo_errors::Error for MissingFieldError {
         );
         if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = data {
             let (key, value) = (
-                "fieldName",
+                "field_name",
                 ::apollo_errors::private::serde_json::to_value(&self.field_name)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
@@ -132,7 +132,7 @@ impl ::apollo_errors::Error for MissingFieldError {
 static _APOLLO_ERROR_MISSINGFIELDERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] = &[
     ::apollo_errors::private::FieldMetadata {
         rust_name: "field_name",
-        output_name: "fieldName",
+        output_name: "field_name",
         ty: "String",
         is_extension: true,
     },

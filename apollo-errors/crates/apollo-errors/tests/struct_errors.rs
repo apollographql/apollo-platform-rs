@@ -50,7 +50,7 @@ fn test_struct_with_fields_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r###"
     {
-      "configPath": "/etc/config.toml",
+      "config_path": "/etc/config.toml",
       "error": "structs::config_error",
       "message": "Configuration error: invalid port {port}",
       "port": 8080
@@ -87,7 +87,7 @@ fn test_struct_with_fields_graphql() {
     {
       "extensions": {
         "code": "structs::config_error",
-        "configPath": "/etc/config.toml",
+        "config_path": "/etc/config.toml",
         "port": 8080
       },
       "message": "Configuration error: invalid port {port}"

@@ -42,7 +42,7 @@ impl ::apollo_errors::Error for ErrorWithFields {
                     );
                     map.insert(key.to_string(), value);
                     let (key, value) = (
-                        "configFile",
+                        "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
@@ -87,7 +87,7 @@ impl ::apollo_errors::Error for ErrorWithFields {
                         .push(
                             format!(
                                 "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                                "configFile",
+                                "config_file",
                                 ::apollo_errors::private::HtmlEscaped(config_file)
                             ),
                         );
@@ -127,7 +127,7 @@ impl ::apollo_errors::Error for ErrorWithFields {
                     );
                     map.insert(key.to_string(), value);
                     let (key, value) = (
-                        "configFile",
+                        "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
@@ -177,7 +177,7 @@ impl ::apollo_errors::Error for ErrorWithFields {
                     );
                     map.insert(key.to_string(), value);
                     let (key, value) = (
-                        "configFile",
+                        "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );
@@ -201,7 +201,7 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT: &[::apollo_errors::priv
     },
     ::apollo_errors::private::FieldMetadata {
         rust_name: "config_file",
-        output_name: "configFile",
+        output_name: "config_file",
         ty: "String",
         is_extension: true,
     },

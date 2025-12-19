@@ -53,13 +53,6 @@ Fields marked with `#[extension]` appear in all error output formats.
 port: u16,
 ```
 
-**Field name override:**
-```rust
-/// Custom field
-#[extension("custom_name")]
-field_name: String,  // Output as "customName" (snake_case -> camelCase)
-```
-
 **Source errors (excluded from output):**
 ```rust
 #[source]
@@ -67,8 +60,7 @@ cause: std::io::Error,  // Available in error chain, not in extensions
 ```
 
 **Field naming:**
-- Automatic: `config_file` -> `configFile` (snake_case -> camelCase)
-- Override: `#[extension("custom_name")]` -> `customName` (must be snake_case)
+- Field names are preserved as-is in output (e.g., `config_file` stays `config_file`)
 - Documentation: Use Rust doc comments (`///`) above extension fields
 
 ## Error Codes

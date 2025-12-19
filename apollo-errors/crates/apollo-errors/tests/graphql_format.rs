@@ -45,7 +45,7 @@ fn test_error_with_fields_graphql() {
     {
       "extensions": {
         "code": "config::invalid_port",
-        "configFile": "/etc/config.toml",
+        "config_file": "/etc/config.toml",
         "port": 8080
       },
       "message": "Invalid port"
@@ -63,7 +63,7 @@ fn test_error_with_single_field_graphql() {
     {
       "extensions": {
         "code": "config::missing",
-        "expectedPath": "/app/config.yaml"
+        "expected_path": "/app/config.yaml"
       },
       "message": "Missing configuration"
     }
