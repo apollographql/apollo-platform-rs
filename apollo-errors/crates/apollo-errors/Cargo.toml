@@ -31,7 +31,7 @@ http-body = "1.0"
 http-body-util = "0.1"
 bytes = "1.0"
 tower = { version = "0.5", features = ["util"] }
-tower-test = "0.4"
+tower-test = { workspace = true }
 
 [features]
 default = []
