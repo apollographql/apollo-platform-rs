@@ -6,6 +6,7 @@ use quote::quote;
 use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, VariantDefinition};
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
+use crate::codegen::helpers::DEFAULT_JSONRPC_CODE;
 
 /// Generate code to serialize a field value
 fn generate_field_value(field: &FieldDefinition) -> TokenStream {
@@ -43,6 +44,7 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
     let to_html_arms = generate_to_html_arms(&ir.variants);
     let to_graphql_arms = generate_to_graphql_arms(&ir.variants);
     let to_text_arms = generate_to_text_arms(&ir.variants);
+    let to_jsonrpc_arms = generate_to_jsonrpc_arms(&ir.variants);
 
     // Generate http_status() method for regular variants
     let http_status_regular_arms =
@@ -95,6 +97,14 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
                 match self {
                     #(#http_status_regular_arms)*
                     #(#http_status_transparent_arms)*
+                }
+            }
+
+            fn to_jsonrpc(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+                let message = ::std::string::ToString::to_string(self);
+                let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+                match self {
+                    #(#to_jsonrpc_arms)*
                 }
             }
         }
@@ -318,4 +328,41 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
             }
         }
     }
+}
+
+/// Generate match arms for to_jsonrpc method (returns serde_json::Value)
+fn generate_to_jsonrpc_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
+    // References to external crates
+    let private = quote!(::apollo_errors::private);
+    let serde_json_crate = quote!(#private::serde_json);
+
+    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
+        let extension_fields = generate_extension_field_values(variant);
+        let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
+
+        quote! {
+            {
+                let mut data = #serde_json_crate::json!({
+                    "diagnostic_code": diagnostic_code
+                });
+                if let #serde_json_crate::Value::Object(ref mut map) = data {
+                    #(
+                        let (key, value) = #extension_fields;
+                        map.insert(key.to_string(), value);
+                    )*
+                }
+                ::std::result::Result::Ok(#serde_json_crate::json!({
+                    "code": #jsonrpc_code,
+                    "message": message,
+                    "data": data
+                }))
+            }
+        }
+    });
+
+    let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
+        quote! { ::apollo_errors::Error::to_jsonrpc(inner) }
+    });
+
+    regular_arms.into_iter().chain(transparent_arms).collect()
 }

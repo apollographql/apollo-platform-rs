@@ -145,6 +145,48 @@ fn test_arc_error_to_text() {
 }
 
 #[test]
+fn test_box_error_to_jsonrpc() {
+    let error: BoxError = Box::new(ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    });
+
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    insta::assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "configFile": "/etc/config.toml",
+        "diagnostic_code": "config::invalid_port",
+        "port": 8080
+      },
+      "message": "Invalid port"
+    }
+    "#);
+}
+
+#[test]
+fn test_arc_error_to_jsonrpc() {
+    let error: Arc<dyn std::error::Error + Send + Sync> = Arc::new(ErrorWithFields::InvalidPort {
+        port: 9000,
+        config_file: "/app/server.toml".to_string(),
+    });
+
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    insta::assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "configFile": "/app/server.toml",
+        "diagnostic_code": "config::invalid_port",
+        "port": 9000
+      },
+      "message": "Invalid port"
+    }
+    "#);
+}
+
+#[test]
 fn test_box_with_nested_arc() {
     let arc_error: Arc<dyn std::error::Error + Send + Sync> =
         Arc::new(ErrorWithFields::InvalidPort {
@@ -220,4 +262,15 @@ fn test_unregistered_error_fallback() {
 
     let text = error.to_text();
     insta::assert_snapshot!(text, @"[UNKNOWN_ERROR] This error is not registered");
+
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    insta::assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "diagnostic_code": "UNKNOWN_ERROR"
+      },
+      "message": "This error is not registered"
+    }
+    "#);
 }

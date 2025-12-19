@@ -7,6 +7,7 @@ use crate::ir::StructDefinition;
 use super::diagnostic::parse_diagnostic_attrs;
 use super::field::parse_field;
 use super::http_status::parse_http_status;
+use super::jsonrpc_code::parse_jsonrpc_code;
 
 /// Parse a struct into a StructDefinition
 pub(crate) fn parse_struct(
@@ -33,6 +34,9 @@ pub(crate) fn parse_struct(
 
     // Parse #[http_status(...)] attribute
     let http_status = parse_http_status(attrs)?;
+
+    // Parse #[jsonrpc_code(...)] attribute
+    let jsonrpc_code = parse_jsonrpc_code(attrs)?;
 
     // Parse fields
     let fields = match data_struct.fields {
@@ -68,6 +72,7 @@ pub(crate) fn parse_struct(
         url,
         severity,
         http_status,
+        jsonrpc_code,
         fields,
     })
 }

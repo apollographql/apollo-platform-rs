@@ -106,6 +106,31 @@ impl ::apollo_errors::Error for ErrorWithTransparent {
             Self::Inner(inner) => ::apollo_errors::Error::http_status(inner),
         }
     }
+    fn to_jsonrpc(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        let message = ::std::string::ToString::to_string(self);
+        let diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        match self {
+            Self::Regular => {
+                let mut data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : diagnostic_code }
+                );
+                if let ::apollo_errors::private::serde_json::Value::Object(
+                    ref mut map,
+                ) = data {}
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "code" : - 32000i32, "message" : message, "data" : data }
+                    ),
+                )
+            }
+            Self::Inner(inner) => ::apollo_errors::Error::to_jsonrpc(inner),
+        }
+    }
 }
 static _APOLLO_ERROR_ERRORWITHTRANSPARENT_FIELDS_REGULAR: &[::apollo_errors::private::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHTRANSPARENT_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
@@ -114,6 +139,7 @@ static _APOLLO_ERROR_ERRORWITHTRANSPARENT_VARIANTS: &[::apollo_errors::private::
         message: "Regular error",
         code: "errors::regular",
         http_status: 500u16,
+        jsonrpc_code: -32000i32,
         help: None,
         url: None,
         severity: None,
@@ -252,6 +278,30 @@ fn _apollo_error_errorwithtransparent_http_status(
     }
     None
 }
+fn _apollo_error_errorwithtransparent_render_jsonrpc(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
+    {
+        return Some(::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -267,4 +317,5 @@ static _APOLLO_ERROR_ERRORWITHTRANSPARENT_REGISTRY_ENTRY: ::apollo_errors::priva
     render_graphql: _apollo_error_errorwithtransparent_render_graphql,
     render_text: _apollo_error_errorwithtransparent_render_text,
     http_status: _apollo_error_errorwithtransparent_http_status,
+    render_jsonrpc: _apollo_error_errorwithtransparent_render_jsonrpc,
 };
