@@ -14,11 +14,10 @@ use std::collections::HashSet;
 ///
 /// The algorithm:
 /// 1. Start with the primary crate
-/// 2. Find all crates with unpinned dependencies that lead to the primary
-/// 3. Recursively include crates with unpinned deps to release set members
-/// 4. Sort in topological order (dependencies before dependents)
-/// 5. Calculate version bumps for each crate
-/// 6. Identify crates that need re-pinning but aren't being released
+/// 2. Include any unpinned dependencies (transitively)
+/// 3. Sort in topological order (dependencies before dependents)
+/// 4. Calculate version bumps for each crate
+/// 5. Identify dependents that need re-pinning (but won't be released)
 pub fn create_release_plan(workspace: &Workspace, primary_crate: &str) -> Result<ReleasePlan> {
     create_release_plan_impl(workspace, primary_crate, true)
 }
@@ -107,36 +106,20 @@ fn create_release_plan_impl(
 }
 
 /// Build the set of crates that need to be released
+///
+/// Only includes:
+/// 1. The primary crate
+/// 2. Unpinned dependencies of the primary crate (transitively)
+///
+/// Dependents (crates that depend on the primary) are NOT included,
+/// even if they have unpinned deps. They will be handled via re-pin actions.
 fn build_release_set(workspace: &Workspace, primary_crate: &str) -> Result<HashSet<String>> {
     let mut release_set = HashSet::new();
 
     // Add primary crate
     release_set.insert(primary_crate.to_string());
 
-    // Fixed-point iteration: keep adding crates with unpinned deps until stable
-    let mut changed = true;
-    while changed {
-        changed = false;
-
-        for (name, crate_info) in &workspace.crates {
-            if release_set.contains(name) {
-                continue;
-            }
-
-            // Check if this crate has an unpinned dep to any crate in the release set
-            let has_unpinned_dep_to_release = crate_info
-                .internal_deps
-                .iter()
-                .any(|(dep_name, state)| state.is_unpinned() && release_set.contains(dep_name));
-
-            if has_unpinned_dep_to_release {
-                release_set.insert(name.clone());
-                changed = true;
-            }
-        }
-    }
-
-    // Also include dependencies of the primary crate that have unpinned deps
+    // Include unpinned dependencies of the primary crate (transitively)
     // This handles the case where we need to release deps first
     add_unpinned_dependencies(workspace, primary_crate, &mut release_set);
 
@@ -305,64 +288,69 @@ mod tests {
     }
 
     #[test]
-    fn test_unpinned_dep_included() {
+    fn test_unpinned_dependent_not_released() {
         let workspace = fixtures::two_crates_unpinned();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Both release: crate-a first (dep), then crate-b (has unpinned dep)
-        assert_eq!(plan.releases.len(), 2);
+        // Only crate-a releases; crate-b has unpinned dep but is not released
+        assert_eq!(plan.releases.len(), 1);
         assert_eq!(plan.releases[0].name, "crate-a");
-        assert_eq!(plan.releases[1].name, "crate-b");
+
+        // crate-b should have a repin action instead
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
+        assert_eq!(plan.repin_only[0].dependency, "crate-a");
     }
 
     #[test]
-    fn test_unpinned_no_changes_still_releases() {
+    fn test_unpinned_dependent_gets_repin() {
         let workspace = fixtures::two_crates_unpinned_no_b_changes();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Both release: B has unpinned dep to A, so must release too
-        assert_eq!(plan.releases.len(), 2);
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
 
-        // B's reason should be dependency update
-        let b_release = plan.releases.iter().find(|r| r.name == "crate-b").unwrap();
-        assert!(matches!(
-            b_release.reason,
-            ReleaseReason::UnpinnedDependency { .. }
-        ));
-        // B gets a patch bump for dependency update
-        assert_eq!(b_release.bump_type, BumpLevel::Patch);
+        // crate-b should have a repin action
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
     }
 
     #[test]
-    fn test_transitive_unpinned() {
+    fn test_transitive_dependents_get_repin() {
         let workspace = fixtures::three_crates_transitive();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // All three release in order: A -> B -> C
-        assert_eq!(plan.releases.len(), 3);
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
         assert_eq!(plan.releases[0].name, "crate-a");
-        assert_eq!(plan.releases[1].name, "crate-b");
-        assert_eq!(plan.releases[2].name, "crate-c");
+
+        // crate-b depends on crate-a (unpinned), so gets repin
+        // crate-c depends on crate-b (unpinned), but crate-b is not being released
+        // so crate-c doesn't need repin for this release
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
     }
 
     #[test]
-    fn test_diamond_dependency() {
+    fn test_diamond_dependency_only_primary_releases() {
         let workspace = fixtures::diamond_dependency();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // All four release: A first, then B and C, then D
-        assert_eq!(plan.releases.len(), 4);
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
         assert_eq!(plan.releases[0].name, "crate-a");
-        // B and C can be in any order (both depend only on A)
-        let middle: HashSet<_> = vec![
-            plan.releases[1].name.as_str(),
-            plan.releases[2].name.as_str(),
-        ]
-        .into_iter()
-        .collect();
-        assert!(middle.contains("crate-b"));
-        assert!(middle.contains("crate-c"));
-        assert_eq!(plan.releases[3].name, "crate-d");
+
+        // B and C depend on A (unpinned), so they get repin actions
+        // D depends on B and C, but B and C are not being released
+        let repin_crates: HashSet<_> = plan
+            .repin_only
+            .iter()
+            .map(|r| r.crate_name.as_str())
+            .collect();
+        assert!(repin_crates.contains("crate-b"));
+        assert!(repin_crates.contains("crate-c"));
+        assert!(!repin_crates.contains("crate-d")); // D's deps aren't being released
     }
 
     #[test]
@@ -379,29 +367,30 @@ mod tests {
         let workspace = fixtures::mixed_dependencies();
         let plan = create_release_plan(&workspace, "core").unwrap();
 
-        // core and app release (app has unpinned dep to core)
-        // utils is not included (app's dep to utils is pinned)
-        assert_eq!(plan.releases.len(), 2);
-        let names: HashSet<_> = plan.releases.iter().map(|r| r.name.as_str()).collect();
-        assert!(names.contains("core"));
-        assert!(names.contains("app"));
-        assert!(!names.contains("utils"));
+        // Only core releases
+        // app has unpinned dep to core, so gets a repin action
+        // utils is not affected (app's dep to utils is pinned)
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "core");
+
+        // app should have a repin action for core
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "app");
+        assert_eq!(plan.repin_only[0].dependency, "core");
     }
 
     #[test]
-    fn test_repin_only_for_non_released_crate() {
-        // Create a workspace where:
-        // - crate-a has changes and will be released
-        // - crate-b has unpinned dep to crate-a but no changes (will release due to unpinned dep)
-        // - crate-c has unpinned dep to crate-a but is pinned to something else
-        // Actually, let's test a simpler case:
-        // If all crates with unpinned deps release, there's nothing in repin_only
-
+    fn test_repin_actions_for_dependents() {
+        // When releasing a crate, dependents with unpinned deps get repin actions
         let workspace = fixtures::two_crates_unpinned();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Both release, so no repin_only needed
-        assert!(plan.repin_only.is_empty());
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
+
+        // crate-b has unpinned dep to crate-a, so gets a repin action
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
     }
 
     #[test]

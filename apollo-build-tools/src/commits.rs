@@ -250,11 +250,13 @@ impl CommitValidator {
     ) -> Result<Vec<ConventionalCommit>> {
         let base = since_tag.unwrap_or("HEAD~100"); // Default to last 100 commits if no tag
 
-        // Get commits with file changes
+        // Use COMMIT_START as delimiter. Git outputs: FORMAT + FILES for each commit.
+        // Format: ---COMMIT_START---\nHASH\nBODY---FILES_START---\nFILES
+        // We split on COMMIT_START to get each commit block
         let mut output = Command::new("git")
             .args([
                 "log",
-                "--format=%H%n%B%n---FILES_START---",
+                "--format=---COMMIT_START---%n%H%n%B---FILES_START---",
                 "--name-only",
                 &format!("{base}..HEAD"),
             ])
@@ -267,7 +269,7 @@ impl CommitValidator {
             output = Command::new("git")
                 .args([
                     "log",
-                    "--format=%H%n%B%n---FILES_START---",
+                    "--format=---COMMIT_START---%n%H%n%B---FILES_START---",
                     "--name-only",
                     "-100",
                 ])
@@ -286,61 +288,45 @@ impl CommitValidator {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let mut commits = Vec::new();
 
-        // Split by commit (each commit starts with a hash on its own line)
-        // Format: HASH\nMESSAGE\n---FILES_START---\nFILE1\nFILE2\n\nHASH\n...
-        let commit_blocks: Vec<&str> = stdout.split("\n\n").collect();
-
-        let mut i = 0;
-        while i < commit_blocks.len() {
-            let block = commit_blocks[i].trim();
-            if block.is_empty() {
-                i += 1;
+        // Split by the unique commit delimiter
+        for commit_block in stdout.split("---COMMIT_START---") {
+            let commit_block = commit_block.trim();
+            if commit_block.is_empty() {
                 continue;
             }
 
-            // Check if this block starts with a hash (40 hex chars)
-            let first_line = block.lines().next().unwrap_or("");
-            if first_line.len() >= 40 && first_line.chars().all(|c| c.is_ascii_hexdigit()) {
-                let hash = first_line;
+            // Split into message part and files part
+            let parts: Vec<&str> = commit_block.splitn(2, "---FILES_START---").collect();
+            let message_part = parts[0].trim();
+            let files_part = parts.get(1).map(|s| s.trim()).unwrap_or("");
 
-                // Parse the rest of the block
-                let lines: Vec<&str> = block.lines().skip(1).collect();
+            // First line is the hash
+            let mut lines = message_part.lines();
+            let hash = match lines.next() {
+                Some(h) if h.len() >= 40 && h.chars().all(|c| c.is_ascii_hexdigit()) => h,
+                _ => continue, // Skip if no valid hash
+            };
 
-                // Find where FILES_START marker is
-                let files_start_idx = lines.iter().position(|l| *l == "---FILES_START---");
-
-                let (message_lines, file_lines) = if let Some(idx) = files_start_idx {
-                    let (msg, files) = lines.split_at(idx);
-                    (
-                        msg.to_vec(),
-                        files.iter().skip(1).copied().collect::<Vec<_>>(),
-                    )
-                } else {
-                    (lines.clone(), Vec::new())
-                };
-
-                let message = message_lines.join("\n").trim().to_string();
-
-                // Collect file names (non-empty lines after FILES_START)
-                let changed_files: Vec<String> = file_lines
-                    .into_iter()
-                    .filter(|l| !l.is_empty() && *l != "---FILES_START---")
-                    .map(String::from)
-                    .collect();
-
-                if !message.is_empty() {
-                    // Try to parse as conventional commit
-                    if let Ok(commit) = self.parser.parse_with_files(hash, &message, changed_files)
-                    {
-                        // Check if commit affects this crate
-                        if commit.affects_crate(crate_name, crate_path) {
-                            commits.push(commit);
-                        }
-                    }
-                }
+            // Rest is the commit message
+            let message: String = lines.collect::<Vec<_>>().join("\n").trim().to_string();
+            if message.is_empty() {
+                continue;
             }
 
-            i += 1;
+            // Parse file names (non-empty lines)
+            let changed_files: Vec<String> = files_part
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect();
+
+            // Try to parse as conventional commit
+            if let Ok(commit) = self.parser.parse_with_files(hash, &message, changed_files) {
+                // Check if commit affects this crate
+                if commit.affects_crate(crate_name, crate_path) {
+                    commits.push(commit);
+                }
+            }
         }
 
         Ok(commits)
