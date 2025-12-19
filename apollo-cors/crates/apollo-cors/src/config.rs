@@ -900,127 +900,130 @@ mod tests {
 
     #[test]
     fn test_empty_pna_access_name_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_name("")
-                            .build(),
-                    )
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+        - private_network_access:
+            access_name: ""
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            "[cors::config::pna_name] Invalid CORS configuration: `Private-Network-Access-Name` header value must not be empty."
-        );
+        Error: apollo::configuration::validation
+
+          × {"access_name":""} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╭─[3:5]
+         2 │ - private_network_access:
+         3 │     access_name: ""
+           ·     ────────┬───────
+           ·             ╰── {"access_name":""} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_bad_pna_access_name_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_name("Bad name")
-                            .build(),
-                    )
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+        - private_network_access:
+            access_name: "Bad name" # spaces not allowed
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            "[cors::config::pna_name] Invalid CORS configuration: `Private-Network-Access-Name` header value can only contain the characters a-z0-9_-."
-        );
+        Error: apollo::configuration::validation
+
+          × {"access_name":"Bad name"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╭─[3:5]
+         2 │ - private_network_access:
+         3 │     access_name: "Bad name" # spaces not allowed
+           ·     ──────────────────────┬──────────────────────
+           ·                           ╰── {"access_name":"Bad name"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_long_pna_access_name_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_name("long_name".repeat(28))
-                            .build(),
-                    )
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+        - private_network_access:
+            # 250 characters: max is 248
+            access_name: "long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_"
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            "[cors::config::pna_name] Invalid CORS configuration: `Private-Network-Access-Name` header value must be no longer than 248 characters."
-        );
+        Error: apollo::configuration::validation
+
+          × {"access_name":"long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long
+          │ _name_long_name_long_name_"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╭─[4:5]
+         3 │     # 250 characters: max is 248
+         4 │     access_name: "long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_"
+           ·     ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+           ·                                                                                                                                          ╰── {"access_name":"long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_short_pna_access_id_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_id("01:23:45:56:78")
-                            .build(),
-                    )
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+        - private_network_access:
+            access_id: "01:23:45:56:78"
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            "[cors::config::pna_id] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
-        );
+        Error: apollo::configuration::validation
+
+          × {"access_id":"01:23:45:56:78"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╭─[3:5]
+         2 │ - private_network_access:
+         3 │     access_id: "01:23:45:56:78"
+           ·     ──────────────┬─────────────
+           ·                   ╰── {"access_id":"01:23:45:56:78"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_bad_pna_access_id_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_id("0:1:2:3:4:5:5:6:7")
-                            .build(),
-                    )
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+        - private_network_access:
+            access_id: "0:1:2:3:4:5:5:6:7"
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            "[cors::config::pna_id] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
-        );
+        Error: apollo::configuration::validation
+
+          × {"access_id":"0:1:2:3:4:5:5:6:7"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╭─[3:5]
+         2 │ - private_network_access:
+         3 │     access_id: "0:1:2:3:4:5:5:6:7"
+           ·     ───────────────┬───────────────
+           ·                    ╰── {"access_id":"0:1:2:3:4:5:5:6:7"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╰────
+        "#);
     }
 
     #[test]
     fn test_non_hex_pna_access_id_cors_configuration() {
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_id("O1:23:45:56:78:9A")
-                            .build(),
-                    )
-                    .build(),
-            ])
-            .build();
-        let result = apollo_configuration::validate(cors);
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+        - private_network_access:
+            # O is not hexadecimal
+            access_id: "O1:23:45:56:78:9A"
+        "#, @r#"
+          × schema validation error
 
-        assert_eq!(
-            result.expect_err("should return error").to_text(),
-            "[cors::config::pna_id] Invalid CORS configuration: `Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
-        );
+        Error: apollo::configuration::validation
+
+          × {"access_id":"O1:23:45:56:78:9A"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╭─[4:5]
+         3 │     # O is not hexadecimal
+         4 │     access_id: "O1:23:45:56:78:9A"
+           ·     ───────────────┬───────────────
+           ·                    ╰── {"access_id":"O1:23:45:56:78:9A"} is not valid under any of the schemas listed in the 'anyOf' keyword
+           ╰────
+        "#);
     }
 }
