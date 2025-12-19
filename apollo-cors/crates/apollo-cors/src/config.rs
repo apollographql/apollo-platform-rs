@@ -62,8 +62,8 @@
 //!       # Uses global methods [POST]
 //! ```
 
+use apollo_configuration::ErrorCollector;
 use apollo_configuration::Validate;
-use apollo_configuration::Validator;
 use apollo_configuration::configuration;
 use apollo_errors::miette;
 use regex::Regex;
@@ -133,7 +133,7 @@ impl<'de> serde::Deserialize<'de> for Origins {
 }
 
 impl Validate for Origins {
-    fn validate(&mut self, mut errors: Validator<'_>) {
+    fn validate(&self, mut errors: ErrorCollector<'_>) {
         let Origins::Allowlist(origins) = self else {
             return;
         };
@@ -280,16 +280,16 @@ pub struct PolicyConfig {
     pub private_network_access: Option<PrivateNetworkAccessPolicyConfig>,
 }
 
-fn validate_header_list(list: &mut [String], mut errors: Validator<'_>) {
-    for (index, element) in list.iter_mut().enumerate() {
+fn validate_header_list(list: &[String], mut errors: ErrorCollector<'_>) {
+    for (index, element) in list.iter().enumerate() {
         if http::HeaderName::from_str(element.as_str()).is_err() {
             errors.nest(index).report_simple("invalid header name");
         }
     }
 }
 
-fn validate_method_list(list: &mut [String], mut errors: Validator<'_>) {
-    for (index, element) in list.iter_mut().enumerate() {
+fn validate_method_list(list: &[String], mut errors: ErrorCollector<'_>) {
+    for (index, element) in list.iter().enumerate() {
         if http::Method::from_str(element.as_str()).is_err() {
             errors.nest(index).report_simple("invalid method name");
         }
@@ -316,7 +316,7 @@ pub struct PrivateNetworkAccessPolicyConfig {
     pub access_name: Option<String>,
 }
 
-fn validate_policy(policy: &mut PolicyConfig, mut errors: Validator<'_>) {
+fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
     if policy.allow_credentials {
         if policy.allow_origins.is_any() {
             let error = CorsConfigError::AllowCredentialsWithWildcard {
@@ -632,16 +632,25 @@ mod tests {
 
     #[test]
     fn test_bad_match_origins_cors_configuration() {
+        // TODO(@goto-bus-stop): Point to the actual string,
+        // this currently does not happen because it is a `serde` deserialization error and not a
+        // validation error.
         assert_diagnostic!(CorsConfig, r#"
         policies:
-          - origins: ["https://studio.apollographql.com"]
+          - allow_origins: ["https://studio.apollographql.com"]
+            match_origins: ["["]
             allow_credentials: false
             allow_headers: []
             expose_headers: []
-            match_origins: ["["]
-            methods: ["GET", "POST", "OPTIONS"]
-        "#, @r#"
-        "#);
+            allow_methods: ["GET", "POST", "OPTIONS"]
+        "#, @r"
+        apollo::configuration::parse
+
+          × regex parse error:
+          │     [
+          │     ^
+          │ error: unclosed character class
+        ");
     }
 
     // Test that wildcard origins in Policy are rejected
@@ -832,7 +841,19 @@ mod tests {
         assert_diagnostic!(CorsConfig, r#"
         policies:
           - expose_headers: ["invalid\nheader"]
-        "#, @r#""#);
+        "#, @r#"
+          × schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header name
+           ╭─[2:22]
+         1 │ policies:
+         2 │   - expose_headers: ["invalid\nheader"]
+           ·                      ────────┬────────
+           ·                              ╰── invalid header name
+           ╰────
+        "#);
     }
 
     #[test]
