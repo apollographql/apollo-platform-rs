@@ -124,6 +124,52 @@ fn convert_deps_table(
     }
 }
 
+/// Update a dependency to pin it to a specific git tag
+///
+/// This is used for "repin" actions where a crate is NOT being released
+/// but its dependency on a released crate needs to be pinned to the new tag.
+/// Unlike `convert_path_to_release_deps`, this keeps the path and just adds/updates the tag.
+pub(crate) fn repin_dependency(
+    cargo_toml_path: &Path,
+    dep_name: &str,
+    new_tag: &str,
+    repo_url: &str,
+) -> Result<()> {
+    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
+    let mut doc = content
+        .parse::<toml_edit::DocumentMut>()
+        .into_diagnostic()?;
+
+    // Update dependency in all dependency tables
+    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
+            repin_dep_in_table(deps, dep_name, new_tag, repo_url);
+        }
+    }
+
+    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
+    Ok(())
+}
+
+fn repin_dep_in_table(deps: &mut toml_edit::Table, dep_name: &str, new_tag: &str, repo_url: &str) {
+    if let Some(dep) = deps.get_mut(dep_name)
+        && let Some(table) = dep.as_table_like_mut()
+    {
+        // Only repin if this is a path dependency (workspace internal)
+        if table.contains_key("path") {
+            // Add/update git URL
+            let mut git_value = toml_edit::Value::from(repo_url.to_string());
+            git_value.decor_mut().set_suffix("");
+            table.insert("git", toml_edit::Item::Value(git_value));
+
+            // Add/update tag
+            let mut tag_value = toml_edit::Value::from(new_tag.to_string());
+            tag_value.decor_mut().set_suffix("");
+            table.insert("tag", toml_edit::Item::Value(tag_value));
+        }
+    }
+}
+
 /// Calculate the next version based on current version and bump level
 pub(crate) fn bump_version(current: &Version, level: BumpLevel) -> Version {
     match level {
