@@ -330,10 +330,11 @@ impl<S> CorsService<S> {
                     headers.insert(VARY, new_header_value);
                 }
             } else {
-                // let lossy_str = String::from_utf8_lossy(existing_vary.as_bytes());
-                // tracing::error!(
-                //     "could not append Vary header, because the existing value is not UTF-8: {lossy_str}"
-                // );
+                // This can only happen if the upstream service responded with an invalid value in
+                // the header, so we can log it as an error
+                log::error!(
+                    "could not append to Vary header, because the existing value is not UTF-8"
+                );
             }
         } else {
             // No existing Vary header, set it to the new value

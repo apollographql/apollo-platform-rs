@@ -12,10 +12,11 @@ http = { workspace = true }
 http-body = { workspace = true }
 tower = { workspace = true }
 serde = { workspace = true }
+schemars = { workspace = true }
+log = { workspace = true }
 regex = "1.12.2"
 humantime-serde = "1.1.1"
 serde_regex = "1.1.0"
-schemars.workspace = true
 
 [dev-dependencies]
 anyhow = { workspace = true }
