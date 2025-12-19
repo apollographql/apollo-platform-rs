@@ -172,7 +172,7 @@ pub struct CorsConfig {
 
 #[derive(Debug, apollo_errors::Error, miette::Diagnostic, PartialEq, Eq)]
 pub(crate) enum CorsConfigError {
-    #[error("Invalid CORS configuration: invalid origin")]
+    #[error("invalid origin")]
     #[diagnostic(
         code(cors::config::trailing_slash),
         help("a serialized origin has no trailing slash")
@@ -182,7 +182,7 @@ pub(crate) enum CorsConfigError {
         label: miette::SourceSpan,
     },
     #[error(
-        "Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist"
+        "Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist"
     )]
     #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithWildcard {
@@ -209,7 +209,7 @@ pub(crate) enum CorsConfigError {
         #[label("not a valid header name")]
         label: miette::SourceSpan,
     },
-    #[error(r#"Invalid CORS configuration: wildcard "*" value not allowed in a list"#)]
+    #[error(r#"wildcard "*" value not allowed in a list"#)]
     #[diagnostic(
         code(cors::config::wildcard),
         help(r#"replace the list by the single string value "*""#)
@@ -259,7 +259,9 @@ mod tests {
             impl std::fmt::Display for F<'_> {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     miette::MietteHandlerOpts::new()
+                        .terminal_links(false)
                         .color(false)
+                        .width(160)
                         .build()
                         .debug(self.0, f)
                 }
@@ -315,7 +317,7 @@ mod tests {
 
         Error: cors::config::wildcard
 
-          × Invalid CORS configuration: wildcard "*" value not allowed in a list
+          × wildcard "*" value not allowed in a list
            ╭─[2:5]
          1 │ allow_origins:
          2 │   - "*"
@@ -333,7 +335,7 @@ mod tests {
 
         Error: cors::config::trailing_slash
 
-          × Invalid CORS configuration: invalid origin
+          × invalid origin
            ╭─[2:5]
          1 │ allow_origins:
          2 │   - https://studio.apollographql.com/
@@ -468,7 +470,7 @@ mod tests {
 
         Error: cors::config::wildcard
 
-          × Invalid CORS configuration: wildcard "*" value not allowed in a list
+          × wildcard "*" value not allowed in a list
            ╭─[3:7]
          2 │   - allow_origins:
          3 │     - "*"
@@ -492,7 +494,7 @@ mod tests {
 
         Error: cors::config::illegal_allow_credentials
 
-          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+          × Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
            ╭─[2:20]
          1 │ policies:
          2 │   - allow_origins: "*"
@@ -518,7 +520,7 @@ mod tests {
 
         Error: cors::config::illegal_allow_credentials
 
-          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+          × Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
            ╭─[2:20]
          1 │ policies:
          2 │   - allow_headers: "*"
@@ -544,7 +546,7 @@ mod tests {
 
         Error: cors::config::illegal_allow_credentials
 
-          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+          × Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
            ╭─[2:20]
          1 │ policies:
          2 │   - allow_methods: "*"
@@ -570,7 +572,7 @@ mod tests {
 
         Error: cors::config::illegal_allow_credentials
 
-          × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
+          × Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
            ╭─[2:21]
          1 │ policies:
          2 │   - expose_headers: "*"
