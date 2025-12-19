@@ -70,6 +70,7 @@ pub struct PolicyConfig {
     pub private_network_access: Option<PrivateNetworkAccessPolicyConfig>,
 }
 
+/// Configuration to allow cross-origin access to a service running on a private network.
 #[configuration]
 pub struct PrivateNetworkAccessPolicyConfig {
     /// When specified, the `Private-Network-Access-ID` header will be added with the given ID.
@@ -170,7 +171,7 @@ pub struct CorsConfig {
 }
 
 #[derive(Debug, apollo_errors::Error, miette::Diagnostic, PartialEq, Eq)]
-pub enum CorsConfigError {
+pub(crate) enum CorsConfigError {
     #[error("Invalid CORS configuration: invalid origin")]
     #[diagnostic(
         code(cors::config::trailing_slash),
@@ -690,7 +691,7 @@ mod tests {
             r#"
         policies:
           - allow_origins: [https://example.com]
-          - allow_methods: []
+            allow_methods: []
         "#,
             &Default::default(),
         )
