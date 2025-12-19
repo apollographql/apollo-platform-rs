@@ -10,7 +10,7 @@ use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithStatus};
+use common::{ErrorWithFields, ErrorWithStatus, JsonRpcError};
 use http::{Request, Response, StatusCode, header};
 use http_body::Body;
 use http_body_util::{Full, combinators::UnsyncBoxBody};
@@ -81,7 +81,7 @@ async fn test_real_error_with_fields_json() {
 
     insta::assert_json_snapshot!(json, @r###"
     {
-      "configFile": "/etc/config.toml",
+      "config_file": "/etc/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
@@ -117,7 +117,7 @@ async fn test_real_error_with_fields_graphql() {
         {
           "extensions": {
             "code": "config::missing",
-            "expectedPath": "/app/config.yaml"
+            "expected_path": "/app/config.yaml"
           },
           "message": "Missing configuration"
         }
@@ -219,17 +219,17 @@ async fn test_html_rendering() {
     let body = collect_body(response.into_body()).await;
     let html = String::from_utf8(body).unwrap();
 
-    insta::assert_snapshot!(html, @r###"
+    insta::assert_snapshot!(html, @r#"
     <div class="error">
     <h3 class="error-code">config::invalid_port</h3>
     <p class="error-message">Invalid port</p>
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">9000</span></div>
-    <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/etc/app.conf</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/etc/app.conf</span></div>
     </div>
     </div>
-    "###);
+    "#);
 }
 
 #[tokio::test]
@@ -290,20 +290,20 @@ async fn test_graphql_legacy_content_type() {
     let body = collect_body(response.into_body()).await;
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
-    insta::assert_json_snapshot!(json, @r###"
+    insta::assert_json_snapshot!(json, @r#"
     {
       "errors": [
         {
           "extensions": {
             "code": "config::invalid_port",
-            "configFile": "/etc/config.toml",
+            "config_file": "/etc/config.toml",
             "port": 8080
           },
           "message": "Invalid port"
         }
       ]
     }
-    "###);
+    "#);
 }
 
 #[tokio::test]
@@ -409,4 +409,113 @@ async fn test_size_hint_preserved_for_error_response() {
         size_hint.exact().is_some(),
         "size_hint should report exact size for error response body"
     );
+}
+
+#[tokio::test]
+async fn test_jsonrpc_rendering() {
+    let layer = ErrorLayer::new();
+    let service = RealErrorService {
+        error: ErrorWithFields::InvalidPort {
+            port: 9000,
+            config_file: "/etc/app.conf".to_string(),
+        },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json-rpc")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json-rpc"
+    );
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    // JSON-RPC 2.0 response envelope with error object
+    // Uses default code -32000 when no #[jsonrpc_code] is specified
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "config_file": "/etc/app.conf",
+          "diagnostic_code": "config::invalid_port",
+          "port": 9000
+        },
+        "message": "Invalid port"
+      },
+      "id": null,
+      "jsonrpc": "2.0"
+    }
+    "#);
+}
+
+// Service that returns JsonRpcError with custom JSON-RPC codes
+#[derive(Clone)]
+struct JsonRpcErrorService {
+    error: JsonRpcError,
+}
+
+impl Service<Request<()>> for JsonRpcErrorService {
+    type Response = Response<TestBody>;
+    type Error = JsonRpcError;
+    type Future = Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _req: Request<()>) -> Self::Future {
+        std::future::ready(Err(self.error.clone()))
+    }
+}
+
+#[tokio::test]
+async fn test_jsonrpc_with_custom_code() {
+    let layer = ErrorLayer::new();
+    let service = JsonRpcErrorService {
+        error: JsonRpcError::MethodNotFound {
+            method: "eth_call".to_string(),
+        },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json-rpc")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json-rpc"
+    );
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    // JSON-RPC 2.0 response envelope with custom code -32601 (Method not found)
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "error": {
+        "code": -32601,
+        "data": {
+          "diagnostic_code": "jsonrpc::method_not_found",
+          "method": "eth_call"
+        },
+        "message": "Method not found: eth_call"
+      },
+      "id": null,
+      "jsonrpc": "2.0"
+    }
+    "#);
 }

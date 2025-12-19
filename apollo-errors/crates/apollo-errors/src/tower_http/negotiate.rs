@@ -16,6 +16,8 @@ pub(super) enum ContentType {
     GraphQL,
     /// text/plain
     Text,
+    /// application/json-rpc
+    JsonRpc,
 }
 
 impl ContentType {
@@ -26,6 +28,7 @@ impl ContentType {
             ContentType::Html => "text/html",
             ContentType::GraphQL => "application/graphql-response+json",
             ContentType::Text => "text/plain",
+            ContentType::JsonRpc => "application/json-rpc",
         }
     }
 }
@@ -95,6 +98,27 @@ pub enum Renderer {
     ///   field: value
     /// ```
     Text,
+
+    /// JSON-RPC 2.0 format (`application/json-rpc`)
+    ///
+    /// Produces responses in JSON-RPC 2.0 error response format:
+    /// ```json
+    /// {
+    ///   "jsonrpc": "2.0",
+    ///   "error": {
+    ///     "code": -32000,
+    ///     "message": "Error message",
+    ///     "data": {
+    ///       "diagnostic_code": "ERROR_CODE",
+    ///       "field": "value"
+    ///     }
+    ///   },
+    ///   "id": null
+    /// }
+    /// ```
+    ///
+    /// The `id` field is `null` since the request ID is not available at this layer.
+    JsonRpc,
 }
 
 impl Renderer {
@@ -105,6 +129,7 @@ impl Renderer {
             Renderer::Html => ContentType::Html,
             Renderer::GraphQL => ContentType::GraphQL,
             Renderer::Text => ContentType::Text,
+            Renderer::JsonRpc => ContentType::JsonRpc,
         }
     }
 }
@@ -187,6 +212,7 @@ impl MediaType {
 /// - `application/graphql-response+json` → [`Renderer::GraphQL`]
 /// - `application/json+graphql` → [`Renderer::GraphQL`]
 /// - `text/plain` → [`Renderer::Text`]
+/// - `application/json-rpc` → [`Renderer::JsonRpc`]
 /// - No Accept header or no match → [`Renderer::Json`] (fallback)
 ///
 /// # Examples
@@ -252,6 +278,7 @@ impl Default for NegotiationConfig {
                 ),
                 ("application/json+graphql".to_string(), Renderer::GraphQL),
                 ("text/plain".to_string(), Renderer::Text),
+                ("application/json-rpc".to_string(), Renderer::JsonRpc),
             ],
             fallback: Renderer::Json,
         }

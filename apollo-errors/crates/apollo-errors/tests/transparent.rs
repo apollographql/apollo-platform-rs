@@ -61,8 +61,8 @@ fn test_transparent_json_with_extension_fields() {
     assert_json_snapshot!(json, @r#"
     {
       "error": "network::timeout",
-      "message": "Network timeout after {timeout_ms}ms",
-      "timeoutMs": 5000
+      "message": "Network timeout after 5000ms",
+      "timeout_ms": 5000
     }
     "#);
 }
@@ -94,9 +94,44 @@ fn test_transparent_graphql_with_extension_fields() {
     {
       "extensions": {
         "code": "network::timeout",
-        "timeoutMs": 3000
+        "timeout_ms": 3000
       },
-      "message": "Network timeout after {timeout_ms}ms"
+      "message": "Network timeout after 3000ms"
+    }
+    "#);
+}
+
+// ============================================================================
+// JSON-RPC format tests
+// ============================================================================
+
+#[test]
+fn test_transparent_jsonrpc_forwards_to_inner() {
+    let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "diagnostic_code": "db::connection_failed"
+      },
+      "message": "Database connection failed"
+    }
+    "#);
+}
+
+#[test]
+fn test_transparent_jsonrpc_with_extension_fields() {
+    let error = TransparentWrapperError::Inner(InnerError::NetworkTimeout { timeout_ms: 5000 });
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "diagnostic_code": "network::timeout",
+        "timeout_ms": 5000
+      },
+      "message": "Network timeout after 5000ms"
     }
     "#);
 }
@@ -208,9 +243,9 @@ fn test_transparent_to_struct_with_fields_json() {
     let json = error.to_json().unwrap();
     assert_json_snapshot!(json, @r#"
     {
-      "configPath": "/etc/app.toml",
+      "config_path": "/etc/app.toml",
       "error": "structs::config_error",
-      "message": "Configuration error: invalid port {port}",
+      "message": "Configuration error: invalid port 8080",
       "port": 8080
     }
     "#);
@@ -227,10 +262,30 @@ fn test_transparent_to_struct_graphql() {
     {
       "extensions": {
         "code": "structs::config_error",
-        "configPath": "/config.json",
+        "config_path": "/config.json",
         "port": 443
       },
-      "message": "Configuration error: invalid port {port}"
+      "message": "Configuration error: invalid port 443"
+    }
+    "#);
+}
+
+#[test]
+fn test_transparent_to_struct_jsonrpc() {
+    let error = TransparentToStructError::Config(ConfigStructError {
+        port: 443,
+        config_path: "/config.json".to_string(),
+    });
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "config_path": "/config.json",
+        "diagnostic_code": "structs::config_error",
+        "port": 443
+      },
+      "message": "Configuration error: invalid port 443"
     }
     "#);
 }

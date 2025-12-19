@@ -3,6 +3,7 @@
 mod diagnostic;
 mod field;
 mod http_status;
+mod jsonrpc_code;
 mod struct_parse;
 mod variant;
 
@@ -115,7 +116,7 @@ mod tests {
 
         let config_field = &variant.fields[1];
         assert_eq!(config_field.rust_name, "config_file");
-        assert_eq!(config_field.output_name, "configFile");
+        assert_eq!(config_field.output_name, "config_file");
         assert!(config_field.is_extension);
     }
 

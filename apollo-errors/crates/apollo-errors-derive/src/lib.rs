@@ -12,7 +12,7 @@ mod parse;
 
 #[proc_macro_derive(
     Error,
-    attributes(error, diagnostic, extension, http_status, source, from)
+    attributes(error, diagnostic, extension, http_status, jsonrpc_code, source, from)
 )]
 pub fn derive_error(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);

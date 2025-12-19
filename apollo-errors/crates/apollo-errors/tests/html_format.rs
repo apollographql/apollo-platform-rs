@@ -44,7 +44,7 @@ fn test_error_with_single_extension_field_html() {
     <p class="error-message">Missing configuration</p>
 
     <div class="error-extensions">
-    <div class="error-field"><span class="field-name">expectedPath:</span> <span class="field-value">/etc/app/config.yaml</span></div>
+    <div class="error-field"><span class="field-name">expected_path:</span> <span class="field-value">/etc/app/config.yaml</span></div>
     </div>
     </div>
     "###);
@@ -64,7 +64,7 @@ fn test_error_with_multiple_extension_fields_html() {
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">8080</span></div>
-    <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/etc/server.conf</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/etc/server.conf</span></div>
     </div>
     </div>
     "###);
@@ -84,7 +84,7 @@ fn test_error_with_numeric_extension_html() {
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">65535</span></div>
-    <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/app/settings.toml</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/app/settings.toml</span></div>
     </div>
     </div>
     "###);
@@ -110,4 +110,21 @@ fn test_html_escapes_ampersand_and_quotes() {
     let html = error.to_html();
     assert!(html.contains("path with &amp; and &quot;quotes&quot;"));
     assert!(!html.contains("path with & and"));
+}
+
+#[test]
+fn test_html_with_interpolated_message() {
+    use common::ConfigStructError;
+
+    let error = ConfigStructError {
+        port: 8080,
+        config_path: "/etc/config.toml".to_string(),
+    };
+    let html = error.to_html();
+    // Verify the message contains the interpolated port value
+    assert!(
+        html.contains("Configuration error: invalid port 8080"),
+        "HTML message should contain interpolated port value, got: {}",
+        html
+    );
 }

@@ -1,6 +1,5 @@
 //! Field definitions
 
-use heck::ToLowerCamelCase;
 use syn::{Ident, Type};
 
 /// A field within an error variant
@@ -9,7 +8,7 @@ pub(crate) struct FieldDefinition {
     /// The Rust identifier for this field
     pub(crate) rust_name: Ident,
 
-    /// The output name in camelCase (for GraphQL/JSON)
+    /// The output name for serialization (same as rust_name)
     pub(crate) output_name: String,
 
     /// The type of this field (used for metadata generation)
@@ -23,27 +22,4 @@ pub(crate) struct FieldDefinition {
 
     /// Whether this field has `#[from]` (generates From<T> impl, implies #[source])
     pub(crate) is_from: bool,
-}
-
-impl FieldDefinition {
-    /// Convert a Rust snake_case field name to camelCase
-    pub(crate) fn to_camel_case(s: &str) -> String {
-        s.to_lower_camel_case()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_camel_case_conversion() {
-        assert_eq!(FieldDefinition::to_camel_case("snake_case"), "snakeCase");
-        assert_eq!(
-            FieldDefinition::to_camel_case("one_two_three"),
-            "oneTwoThree"
-        );
-        assert_eq!(FieldDefinition::to_camel_case("already"), "already");
-        assert_eq!(FieldDefinition::to_camel_case("a_b_c"), "aBC");
-    }
 }

@@ -4,7 +4,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 use crate::codegen::helpers::{
-    generate_downcast_attempts, generate_field_metadata, quote_option_str,
+    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata, quote_option_str,
 };
 use crate::ir::StructDefinition;
 
@@ -20,6 +20,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let message = &ir.error_message;
     let code = &ir.diagnostic_code;
     let http_status = ir.http_status.unwrap_or(500);
+    let jsonrpc_code = ir.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
 
     // Create unique static names
     let static_prefix = format!("_APOLLO_ERROR_{}", name_str.to_uppercase());
@@ -60,6 +61,10 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         &format!("{}_http_status", static_prefix.to_lowercase()),
         name.span(),
     );
+    let render_jsonrpc_fn = syn::Ident::new(
+        &format!("{}_render_jsonrpc", static_prefix.to_lowercase()),
+        name.span(),
+    );
 
     // Generate downcast bodies
     let json_body = generate_downcast_attempts(name, "to_json");
@@ -68,6 +73,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let graphql_body = generate_downcast_attempts(name, "to_graphql");
     let text_body = generate_downcast_attempts(name, "to_text");
     let http_status_body = generate_downcast_attempts(name, "http_status");
+    let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc");
 
     quote! {
         // Field metadata static
@@ -83,6 +89,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
                     message: #message,
                     code: #code,
                     http_status: #http_status,
+                    jsonrpc_code: #jsonrpc_code,
                     help: #help,
                     url: #url,
                     severity: #severity,
@@ -123,6 +130,10 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #http_status_body
         }
 
+        fn #render_jsonrpc_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
+            #jsonrpc_body
+        }
+
         #[#linkme_crate::distributed_slice(::apollo_errors::private::ERROR_REGISTRY)]
         #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
@@ -137,6 +148,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
                 render_graphql: #render_graphql_fn,
                 render_text: #render_text_fn,
                 http_status: #http_status_fn,
+                render_jsonrpc: #render_jsonrpc_fn,
             };
     }
 }

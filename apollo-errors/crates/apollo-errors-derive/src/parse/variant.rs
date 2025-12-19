@@ -7,6 +7,7 @@ use crate::ir::{RegularVariantDefinition, TransparentVariantDefinition, VariantD
 use super::diagnostic::parse_diagnostic_attrs;
 use super::field::parse_field;
 use super::http_status::parse_http_status;
+use super::jsonrpc_code::parse_jsonrpc_code;
 
 /// Parse a single variant
 pub(crate) fn parse_variant(variant: syn::Variant) -> Result<VariantDefinition> {
@@ -45,6 +46,9 @@ fn parse_regular_variant(variant: syn::Variant) -> Result<VariantDefinition> {
     // Parse #[http_status(...)] attribute
     let http_status = parse_http_status(&variant.attrs)?;
 
+    // Parse #[jsonrpc_code(...)] attribute
+    let jsonrpc_code = parse_jsonrpc_code(&variant.attrs)?;
+
     // Parse fields
     let fields = match variant.fields {
         Fields::Named(fields) => fields
@@ -78,6 +82,7 @@ fn parse_regular_variant(variant: syn::Variant) -> Result<VariantDefinition> {
         url,
         severity,
         http_status,
+        jsonrpc_code,
         fields,
     }))
 }

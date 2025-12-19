@@ -48,14 +48,14 @@ fn test_struct_with_fields_json() {
         config_path: "/etc/config.toml".to_string(),
     };
     let json = error.to_json().unwrap();
-    assert_json_snapshot!(json, @r###"
+    assert_json_snapshot!(json, @r#"
     {
-      "configPath": "/etc/config.toml",
+      "config_path": "/etc/config.toml",
       "error": "structs::config_error",
-      "message": "Configuration error: invalid port {port}",
+      "message": "Configuration error: invalid port 8080",
       "port": 8080
     }
-    "###);
+    "#);
 }
 
 // ============================================================================
@@ -83,16 +83,16 @@ fn test_struct_with_fields_graphql() {
         config_path: "/etc/config.toml".to_string(),
     };
     let graphql = error.to_graphql().unwrap();
-    assert_json_snapshot!(graphql, @r###"
+    assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
         "code": "structs::config_error",
-        "configPath": "/etc/config.toml",
+        "config_path": "/etc/config.toml",
         "port": 8080
       },
-      "message": "Configuration error: invalid port {port}"
+      "message": "Configuration error: invalid port 8080"
     }
-    "###);
+    "#);
 }
 
 // ============================================================================
@@ -135,7 +135,7 @@ fn test_struct_with_fields_text() {
     };
     assert_eq!(
         error.to_text(),
-        "[structs::config_error] Configuration error: invalid port {port}"
+        "[structs::config_error] Configuration error: invalid port 8080"
     );
 }
 

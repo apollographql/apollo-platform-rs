@@ -4,10 +4,13 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         let field = &self.field;
         let line = &self.line;
-        write!(f, "Invalid configuration")
+        write!(__apollo_formatter, "Invalid configuration")
     }
 }
 #[automatically_derived]
@@ -24,25 +27,28 @@ impl ::apollo_errors::Error for ConfigError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        let mut obj = ::apollo_errors::private::serde_json::json!(
-            { "error" : code, "message" : "Invalid configuration" }
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let mut __apollo_obj = ::apollo_errors::private::serde_json::json!(
+            { "error" : __apollo_code, "message" : __apollo_message }
         );
-        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = obj {
-            let (key, value) = (
+        if let ::apollo_errors::private::serde_json::Value::Object(
+            ref mut __apollo_map,
+        ) = __apollo_obj {
+            let (__apollo_key, __apollo_value) = (
                 "field",
                 ::apollo_errors::private::serde_json::to_value(&self.field)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
-            map.insert(key.to_string(), value);
-            let (key, value) = (
+            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            let (__apollo_key, __apollo_value) = (
                 "line",
                 ::apollo_errors::private::serde_json::to_value(&self.line)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
-            map.insert(key.to_string(), value);
+            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
         }
-        ::std::result::Result::Ok(obj)
+        ::std::result::Result::Ok(__apollo_obj)
     }
     fn to_debug(&self) -> ::std::string::String {
         format!(
@@ -51,8 +57,9 @@ impl ::apollo_errors::Error for ConfigError {
         )
     }
     fn to_html(&self) -> ::std::string::String {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        let help_html = ::apollo_errors::private::diagnostic_help(self)
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
             .map(|h| {
                 format!(
                     "<p class=\"error-help\">{}</p>",
@@ -60,29 +67,32 @@ impl ::apollo_errors::Error for ConfigError {
                 )
             })
             .unwrap_or_default();
-        let extensions_html = {
-            let mut fields = Vec::new();
-            fields
+        let __apollo_extensions_html = {
+            let mut __apollo_fields = Vec::new();
+            __apollo_fields
                 .push(
                     format!(
                         "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                         "field", ::apollo_errors::private::HtmlEscaped(& self.field)
                     ),
                 );
-            fields
+            __apollo_fields
                 .push(
                     format!(
                         "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
                         "line", ::apollo_errors::private::HtmlEscaped(& self.line)
                     ),
                 );
-            format!("\n<div class=\"error-extensions\">\n{}\n</div>", fields.join("\n"))
+            format!(
+                "\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields
+                .join("\n")
+            )
         };
         format!(
             "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-            ::apollo_errors::private::HtmlEscaped(code),
-            ::apollo_errors::private::HtmlEscaped("Invalid configuration"), help_html,
-            extensions_html
+            ::apollo_errors::private::HtmlEscaped(__apollo_code),
+            ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+            __apollo_help_html, __apollo_extensions_html
         )
     }
     fn to_graphql(
@@ -91,36 +101,74 @@ impl ::apollo_errors::Error for ConfigError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        let mut extensions = ::apollo_errors::private::serde_json::json!(
-            { "code" : code }
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let mut __apollo_extensions = ::apollo_errors::private::serde_json::json!(
+            { "code" : __apollo_code }
         );
-        if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = extensions {
-            let (key, value) = (
+        if let ::apollo_errors::private::serde_json::Value::Object(
+            ref mut __apollo_map,
+        ) = __apollo_extensions {
+            let (__apollo_key, __apollo_value) = (
                 "field",
                 ::apollo_errors::private::serde_json::to_value(&self.field)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
-            map.insert(key.to_string(), value);
-            let (key, value) = (
+            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            let (__apollo_key, __apollo_value) = (
                 "line",
                 ::apollo_errors::private::serde_json::to_value(&self.line)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
-            map.insert(key.to_string(), value);
+            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
         }
         ::std::result::Result::Ok(
             ::apollo_errors::private::serde_json::json!(
-                { "message" : "Invalid configuration", "extensions" : extensions }
+                { "message" : __apollo_message, "extensions" : __apollo_extensions }
             ),
         )
     }
     fn to_text(&self) -> ::std::string::String {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        format!("[{}] {}", code, "Invalid configuration")
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        format!("[{__apollo_code}] {__apollo_message}")
     }
     fn http_status(&self) -> u16 {
         500u16
+    }
+    fn to_jsonrpc(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+            { "diagnostic_code" : __apollo_diagnostic_code }
+        );
+        if let ::apollo_errors::private::serde_json::Value::Object(
+            ref mut __apollo_map,
+        ) = __apollo_data {
+            let (__apollo_key, __apollo_value) = (
+                "field",
+                ::apollo_errors::private::serde_json::to_value(&self.field)
+                    .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
+            );
+            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            let (__apollo_key, __apollo_value) = (
+                "line",
+                ::apollo_errors::private::serde_json::to_value(&self.line)
+                    .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
+            );
+            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+        }
+        ::std::result::Result::Ok(
+            ::apollo_errors::private::serde_json::json!(
+                { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                __apollo_data }
+            ),
+        )
     }
 }
 static _APOLLO_ERROR_CONFIGERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] = &[
@@ -143,6 +191,7 @@ static _APOLLO_ERROR_CONFIGERROR_VARIANTS: &[::apollo_errors::private::VariantMe
         message: "Invalid configuration",
         code: "config::invalid",
         http_status: 500u16,
+        jsonrpc_code: -32000i32,
         help: None,
         url: None,
         severity: None,
@@ -265,6 +314,28 @@ fn _apollo_error_configerror_http_status(
     }
     None
 }
+fn _apollo_error_configerror_render_jsonrpc(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ConfigError>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ConfigError>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ConfigError>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ConfigError>>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -280,4 +351,5 @@ static _APOLLO_ERROR_CONFIGERROR_REGISTRY_ENTRY: ::apollo_errors::private::Error
     render_graphql: _apollo_error_configerror_render_graphql,
     render_text: _apollo_error_configerror_render_text,
     http_status: _apollo_error_configerror_http_status,
+    render_jsonrpc: _apollo_error_configerror_render_jsonrpc,
 };

@@ -53,13 +53,6 @@ Fields marked with `#[extension]` appear in all error output formats.
 port: u16,
 ```
 
-**Field name override:**
-```rust
-/// Custom field
-#[extension("custom_name")]
-field_name: String,  // Output as "customName" (snake_case -> camelCase)
-```
-
 **Source errors (excluded from output):**
 ```rust
 #[source]
@@ -67,8 +60,7 @@ cause: std::io::Error,  // Available in error chain, not in extensions
 ```
 
 **Field naming:**
-- Automatic: `config_file` -> `configFile` (snake_case -> camelCase)
-- Override: `#[extension("custom_name")]` -> `customName` (must be snake_case)
+- Field names are preserved as-is in output (e.g., `config_file` stays `config_file`)
 - Documentation: Use Rust doc comments (`///`) above extension fields
 
 ## Error Codes
@@ -158,6 +150,45 @@ pub enum ApiError {
 - RATE_LIMIT -> 429 Too Many Requests
 - INTERNAL, EXECUTION -> 500 Internal Server Error
 - NETWORK -> 502 Bad Gateway
+
+## JSON-RPC Error Codes
+
+Override the default JSON-RPC error code (-32000) at the variant level:
+
+```rust
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Error, Diagnostic)]
+pub enum JsonRpcError {
+    #[error("Parse error")]
+    #[diagnostic(code(rpc::parse_error))]
+    #[jsonrpc_code(-32700)]
+    ParseError,
+
+    #[error("Invalid params")]
+    #[diagnostic(code(rpc::invalid_params))]
+    #[jsonrpc_code(-32602)]
+    InvalidParams {
+        #[extension]
+        param_name: String,
+    },
+
+    #[error("Server error")]
+    #[diagnostic(code(rpc::server_error))]
+    ServerError,  // Uses default -32000
+}
+```
+
+**Standard JSON-RPC error codes:**
+- `-32700`: Parse error
+- `-32600`: Invalid Request
+- `-32601`: Method not found
+- `-32602`: Invalid params
+- `-32603`: Internal error
+- `-32000` to `-32099`: Server error (available for application use)
+
+The `#[jsonrpc_code]` attribute works on both enum variants and struct errors.
 
 ## From Attribute
 

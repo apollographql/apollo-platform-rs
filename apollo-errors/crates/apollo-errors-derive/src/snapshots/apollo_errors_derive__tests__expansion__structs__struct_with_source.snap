@@ -4,9 +4,12 @@ expression: pretty_print(output)
 ---
 #[automatically_derived]
 impl ::std::fmt::Display for DbError {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
         let source = &self.source;
-        write!(f, "Database error")
+        write!(__apollo_formatter, "Database error")
     }
 }
 #[automatically_derived]
@@ -23,10 +26,11 @@ impl ::apollo_errors::Error for DbError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
         ::std::result::Result::Ok(
             ::apollo_errors::private::serde_json::json!(
-                { "error" : code, "message" : "Database error" }
+                { "error" : __apollo_code, "message" : __apollo_message }
             ),
         )
     }
@@ -37,8 +41,9 @@ impl ::apollo_errors::Error for DbError {
         )
     }
     fn to_html(&self) -> ::std::string::String {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        let help_html = ::apollo_errors::private::diagnostic_help(self)
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
             .map(|h| {
                 format!(
                     "<p class=\"error-help\">{}</p>",
@@ -46,12 +51,12 @@ impl ::apollo_errors::Error for DbError {
                 )
             })
             .unwrap_or_default();
-        let extensions_html = ::std::string::String::new();
+        let __apollo_extensions_html = ::std::string::String::new();
         format!(
             "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
-            ::apollo_errors::private::HtmlEscaped(code),
-            ::apollo_errors::private::HtmlEscaped("Database error"), help_html,
-            extensions_html
+            ::apollo_errors::private::HtmlEscaped(__apollo_code),
+            ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+            __apollo_help_html, __apollo_extensions_html
         )
     }
     fn to_graphql(
@@ -60,19 +65,37 @@ impl ::apollo_errors::Error for DbError {
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
         ::std::result::Result::Ok(
             ::apollo_errors::private::serde_json::json!(
-                { "message" : "Database error", "extensions" : { "code" : code } }
+                { "message" : __apollo_message, "extensions" : { "code" : __apollo_code }
+                }
             ),
         )
     }
     fn to_text(&self) -> ::std::string::String {
-        let code = ::apollo_errors::private::diagnostic_code(self);
-        format!("[{}] {}", code, "Database error")
+        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        format!("[{__apollo_code}] {__apollo_message}")
     }
     fn http_status(&self) -> u16 {
         500u16
+    }
+    fn to_jsonrpc(
+        &self,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        ::std::result::Result::Ok(
+            ::apollo_errors::private::serde_json::json!(
+                { "code" : - 32000i32, "message" : __apollo_message, "data" : {
+                "diagnostic_code" : __apollo_diagnostic_code } }
+            ),
+        )
     }
 }
 static _APOLLO_ERROR_DBERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] = &[
@@ -89,6 +112,7 @@ static _APOLLO_ERROR_DBERROR_VARIANTS: &[::apollo_errors::private::VariantMetada
         message: "Database error",
         code: "db::error",
         http_status: 500u16,
+        jsonrpc_code: -32000i32,
         help: None,
         url: None,
         severity: None,
@@ -211,6 +235,28 @@ fn _apollo_error_dberror_http_status(
     }
     None
 }
+fn _apollo_error_dberror_render_jsonrpc(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<DbError>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<DbError>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<DbError>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<DbError>>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -226,4 +272,5 @@ static _APOLLO_ERROR_DBERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegi
     render_graphql: _apollo_error_dberror_render_graphql,
     render_text: _apollo_error_dberror_render_text,
     http_status: _apollo_error_dberror_http_status,
+    render_jsonrpc: _apollo_error_dberror_render_jsonrpc,
 };

@@ -395,7 +395,6 @@ name = "apollo-errors-derive"
 version = "0.0.1"
 dependencies = [
  "apollo-errors",
- "heck",
  "insta",
  "prettyplease",
  "proc-macro2",

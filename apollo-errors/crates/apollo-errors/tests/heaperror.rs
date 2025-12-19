@@ -17,7 +17,7 @@ fn test_box_error_to_json() {
     let json = error.to_json().unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
-      "configFile": "/etc/config.toml",
+      "config_file": "/etc/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
@@ -40,7 +40,7 @@ fn test_box_error_to_html() {
 
     <div class="error-extensions">
     <div class="error-field"><span class="field-name">port:</span> <span class="field-value">9000</span></div>
-    <div class="error-field"><span class="field-name">configFile:</span> <span class="field-value">/app/config.conf</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/app/config.conf</span></div>
     </div>
     </div>
     "###);
@@ -57,7 +57,7 @@ fn test_box_error_to_graphql() {
     {
       "extensions": {
         "code": "config::missing",
-        "expectedPath": "/etc/app.yaml"
+        "expected_path": "/etc/app.yaml"
       },
       "message": "Missing configuration"
     }
@@ -85,7 +85,7 @@ fn test_arc_error_to_json() {
     let json = error.to_json().unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
-      "configFile": "/etc/config.toml",
+      "config_file": "/etc/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 8080
@@ -107,7 +107,7 @@ fn test_arc_error_to_html() {
     <p class="error-message">Missing configuration</p>
 
     <div class="error-extensions">
-    <div class="error-field"><span class="field-name">expectedPath:</span> <span class="field-value">/app/config.yaml</span></div>
+    <div class="error-field"><span class="field-name">expected_path:</span> <span class="field-value">/app/config.yaml</span></div>
     </div>
     </div>
     "###);
@@ -125,7 +125,7 @@ fn test_arc_error_to_graphql() {
     {
       "extensions": {
         "code": "config::invalid_port",
-        "configFile": "/etc/server.conf",
+        "config_file": "/etc/server.conf",
         "port": 5000
       },
       "message": "Invalid port"
@@ -145,6 +145,48 @@ fn test_arc_error_to_text() {
 }
 
 #[test]
+fn test_box_error_to_jsonrpc() {
+    let error: BoxError = Box::new(ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    });
+
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    insta::assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "config_file": "/etc/config.toml",
+        "diagnostic_code": "config::invalid_port",
+        "port": 8080
+      },
+      "message": "Invalid port"
+    }
+    "#);
+}
+
+#[test]
+fn test_arc_error_to_jsonrpc() {
+    let error: Arc<dyn std::error::Error + Send + Sync> = Arc::new(ErrorWithFields::InvalidPort {
+        port: 9000,
+        config_file: "/app/server.toml".to_string(),
+    });
+
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    insta::assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "config_file": "/app/server.toml",
+        "diagnostic_code": "config::invalid_port",
+        "port": 9000
+      },
+      "message": "Invalid port"
+    }
+    "#);
+}
+
+#[test]
 fn test_box_with_nested_arc() {
     let arc_error: Arc<dyn std::error::Error + Send + Sync> =
         Arc::new(ErrorWithFields::InvalidPort {
@@ -156,7 +198,7 @@ fn test_box_with_nested_arc() {
     let json = box_error.to_json().unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
-      "configFile": "/nested/config.toml",
+      "config_file": "/nested/config.toml",
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 7000
@@ -220,4 +262,15 @@ fn test_unregistered_error_fallback() {
 
     let text = error.to_text();
     insta::assert_snapshot!(text, @"[UNKNOWN_ERROR] This error is not registered");
+
+    let jsonrpc = error.to_jsonrpc().unwrap();
+    insta::assert_json_snapshot!(jsonrpc, @r#"
+    {
+      "code": -32000,
+      "data": {
+        "diagnostic_code": "UNKNOWN_ERROR"
+      },
+      "message": "This error is not registered"
+    }
+    "#);
 }

@@ -33,6 +33,12 @@ pub type TextRenderFn = fn(&(dyn StdError + 'static)) -> Option<String>;
 /// Function pointer type for getting the HTTP status code from an error
 pub type HttpStatusFn = fn(&(dyn StdError + 'static)) -> Option<u16>;
 
+/// Function pointer type for rendering an error to JSON-RPC format
+/// Returns None if the error is not of the expected type.
+/// Returns Some(Err) if serialization fails.
+pub type JsonRpcRenderFn =
+    fn(&(dyn StdError + 'static)) -> Option<Result<serde_json::Value, serde_json::Error>>;
+
 /// Registry entry for each error type
 pub struct ErrorRegistryEntry {
     /// TypeId of the error type for fast matching
@@ -61,6 +67,9 @@ pub struct ErrorRegistryEntry {
 
     /// Get HTTP status code from error instance
     pub http_status: HttpStatusFn,
+
+    /// Render to JSON-RPC format (serde_json::Value)
+    pub render_jsonrpc: JsonRpcRenderFn,
 }
 
 /// Distributed slice holding all registered errors
@@ -120,6 +129,13 @@ pub(crate) fn render_text(error: &(dyn StdError + 'static)) -> Option<String> {
 /// Get HTTP status code from an error instance
 pub(crate) fn http_status(error: &(dyn StdError + 'static)) -> Option<u16> {
     render_with(error, |entry| entry.http_status)
+}
+
+/// Render an error to JSON-RPC format
+pub(crate) fn render_jsonrpc(
+    error: &(dyn StdError + 'static),
+) -> Option<Result<serde_json::Value, serde_json::Error>> {
+    render_with(error, |entry| entry.render_jsonrpc)
 }
 
 /// Get all registered error registry entries

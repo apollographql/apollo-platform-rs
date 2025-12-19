@@ -9,7 +9,7 @@ pub struct FieldMetadata {
     /// The field name in Rust (snake_case)
     pub rust_name: &'static str,
 
-    /// The output name (camelCase for JSON/GraphQL)
+    /// The output name for serialization
     pub output_name: &'static str,
 
     /// The Rust type as a string
@@ -34,6 +34,9 @@ pub struct RegularVariantMetadata {
 
     /// HTTP status code
     pub http_status: u16,
+
+    /// JSON-RPC error code
+    pub jsonrpc_code: i32,
 
     /// Optional help text
     #[serde(skip_serializing_if = "Option::is_none")]
