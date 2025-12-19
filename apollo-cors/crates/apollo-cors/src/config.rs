@@ -873,8 +873,8 @@ mod tests {
         policies:
           - allow_origins: []
           - match_origins:
-            - "https://(?:www\.)?example\.com"
-            - "https://api-[0-9]+\.example\.com"
+            - "https://(?:www\\.)?example\\.com"
+            - "https://api-[0-9]+\\.example\\.com"
         "#,
             &Default::default(),
         )
