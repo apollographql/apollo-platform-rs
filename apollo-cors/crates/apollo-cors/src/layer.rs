@@ -16,6 +16,7 @@ use http::header::ACCESS_CONTROL_ALLOW_METHODS;
 use http::header::ACCESS_CONTROL_ALLOW_ORIGIN;
 use http::header::ACCESS_CONTROL_EXPOSE_HEADERS;
 use http::header::ACCESS_CONTROL_MAX_AGE;
+use http::header::ACCESS_CONTROL_REQUEST_METHOD;
 use http::header::ORIGIN;
 use http::header::VARY;
 use tower::Layer;
@@ -152,12 +153,12 @@ where
     }
 
     fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
-        let request_origin = req.headers().get(ORIGIN).cloned();
-        let is_preflight = req.method() == http::Method::OPTIONS;
         let config = Arc::clone(&self.config);
 
+        let request_origin = req.headers().get(ORIGIN).cloned();
+
         // Intercept OPTIONS requests and return preflight response directly
-        if is_preflight {
+        if is_preflight_request(&req) {
             let mut response = Response::builder()
                 .status(http::StatusCode::OK)
                 .body(ResBody::default())
@@ -181,6 +182,15 @@ where
             Ok(response)
         })
     }
+}
+
+/// Returns true if the request looks like a CORS preflight request, based on the method and the headers clients are *required* to send by spec.
+///
+/// https://fetch.spec.whatwg.org/#cors-preflight-fetch
+fn is_preflight_request<B>(req: &Request<B>) -> bool {
+    req.method() == http::Method::OPTIONS
+        && req.headers().contains_key(ORIGIN)
+        && req.headers().contains_key(ACCESS_CONTROL_REQUEST_METHOD)
 }
 
 impl<S> CorsService<S> {
@@ -434,6 +444,7 @@ mod tests {
         let service = layer.layer(mock_service);
         let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .header(ACCESS_CONTROL_REQUEST_HEADERS, "x-foo, x-bar")
             .body(())
             .unwrap();
@@ -503,10 +514,9 @@ mod tests {
         .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -545,10 +555,9 @@ mod tests {
         .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -588,10 +597,9 @@ mod tests {
         let service = layer.layer(mock_service);
 
         // Test preflight request from the policy origin
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://example.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -628,10 +636,9 @@ mod tests {
         let service = layer.layer(mock_service);
 
         // Test preflight request from the policy origin
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "https://example.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -728,10 +735,9 @@ mod tests {
         let service = layer.layer(mock_service);
 
         // Test that null origin preflight request is rejected
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "null")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -764,10 +770,9 @@ mod tests {
         let service = layer.layer(mock_service);
 
         // Test that null origin preflight request is allowed
-        let req = Request::builder()
-            .method("OPTIONS")
-            .uri("/")
+        let req = Request::options("/")
             .header(ORIGIN, "null")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -864,6 +869,7 @@ mod tests {
         // Test that any origin is allowed (ACCESS_CONTROL_ALLOW_ORIGIN should be *)
         let req = Request::options("/")
             .header(ORIGIN, "http://example.com/")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -878,9 +884,9 @@ mod tests {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
 
         let handle_task = tokio::spawn(async move {
-            if handle.next_request().await.is_some() {
-                panic!("OPTIONS request should not reach inner service");
-            }
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
         });
 
         let cors = apollo_configuration::parse_yaml(
@@ -1050,6 +1056,7 @@ mod tests {
 
         let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .header(ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
             .body(())
             .unwrap();
@@ -1140,6 +1147,7 @@ mod tests {
 
         let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -1174,6 +1182,7 @@ mod tests {
 
         let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -1210,6 +1219,7 @@ mod tests {
 
         let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
@@ -1249,6 +1259,7 @@ mod tests {
 
         let req = Request::options("/")
             .header(ORIGIN, "https://studio.apollographql.com")
+            .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
