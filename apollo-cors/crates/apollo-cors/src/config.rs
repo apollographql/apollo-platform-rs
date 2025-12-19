@@ -249,7 +249,7 @@ pub(crate) enum CorsConfigError {
     )]
     #[diagnostic(code(cors::config::pna_id))]
     InvalidPrivateNetworkAccessId {
-        #[label("invalid access name")]
+        #[label("invalid access ID")]
         label: miette::SourceSpan,
     },
 }
@@ -797,7 +797,7 @@ mod tests {
          2 │ - private_network_access:
          3 │     access_id: "01:23:45:56:78"
            ·                ────────┬───────
-           ·                        ╰── invalid access name
+           ·                        ╰── invalid access ID
            ╰────
         "#);
     }
@@ -818,7 +818,7 @@ mod tests {
          2 │ - private_network_access:
          3 │     access_id: "0:1:2:3:4:5:5:6:7"
            ·                ─────────┬─────────
-           ·                         ╰── invalid access name
+           ·                         ╰── invalid access ID
            ╰────
         "#);
     }
@@ -840,7 +840,7 @@ mod tests {
          3 │     # O is not hexadecimal
          4 │     access_id: "O1:23:45:56:78:9A"
            ·                ─────────┬─────────
-           ·                         ╰── invalid access name
+           ·                         ╰── invalid access ID
            ╰────
         "#);
     }
