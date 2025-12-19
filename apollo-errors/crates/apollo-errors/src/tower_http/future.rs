@@ -116,6 +116,24 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
                 let text = boxed_error.to_text();
                 text.into_bytes()
             }
+            super::Renderer::JsonRpc => {
+                // Wrap in JSON-RPC 2.0 response envelope
+                // Use id: null since we don't have access to the request ID at this layer
+                const INTERNAL_ERROR: &[u8] =
+                    br#"{"jsonrpc":"2.0","error":{"code":-32603,"message":"Internal error"},"id":null}"#;
+
+                match boxed_error.to_jsonrpc() {
+                    Ok(jsonrpc_error) => {
+                        let jsonrpc = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "error": jsonrpc_error,
+                            "id": null
+                        });
+                        serde_json::to_vec(&jsonrpc).unwrap_or_else(|_| INTERNAL_ERROR.to_vec())
+                    }
+                    Err(_) => INTERNAL_ERROR.to_vec(),
+                }
+            }
         };
 
         // Get HTTP status code from the error, or use 500 as default
