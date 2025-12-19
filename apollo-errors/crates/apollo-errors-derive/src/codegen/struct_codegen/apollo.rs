@@ -169,7 +169,7 @@ fn generate_to_text_body() -> TokenStream {
     quote! {
         let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
         let __apollo_message = ::std::string::ToString::to_string(self);
-        format!("[{}] {}", __apollo_code, __apollo_message)
+        format!("[{__apollo_code}] {__apollo_message}")
     }
 }
 
