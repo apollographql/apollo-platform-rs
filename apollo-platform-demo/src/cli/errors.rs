@@ -14,7 +14,7 @@ pub enum ErrorsCommand {
     /// Print the error catalog
     Catalog {
         /// Output format
-        #[arg(short, long, default_value = "text")]
+        #[arg(short = 'o', long = "output", default_value = "text")]
         format: OutputFormat,
     },
 }
@@ -26,6 +26,8 @@ pub enum OutputFormat {
     Text,
     /// JSON format
     Json,
+    /// YAML format
+    Yaml,
 }
 
 impl ErrorsCommand {
@@ -37,6 +39,9 @@ impl ErrorsCommand {
                 match format {
                     OutputFormat::Json => {
                         println!("{}", serde_json::to_string_pretty(&catalog).unwrap());
+                    }
+                    OutputFormat::Yaml => {
+                        println!("{}", serde_yml::to_string(&catalog).unwrap());
                     }
                     OutputFormat::Text => {
                         for error in &catalog {
