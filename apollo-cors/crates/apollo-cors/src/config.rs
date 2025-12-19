@@ -63,158 +63,15 @@
 //! ```
 
 use apollo_configuration::ErrorCollector;
-use apollo_configuration::Validate;
 use apollo_configuration::configuration;
 use apollo_errors::miette;
 use regex::Regex;
-use std::str::FromStr;
 use std::time::Duration;
 
-const WILDCARD: &str = "*";
-
-#[derive(Debug, Clone)]
-pub enum Origins {
-    /// Allow any origin ("Access-Control-Allow-Origin: *").
-    Any,
-    /// Allow a limited set of origins.
-    Allowlist(Vec<String>),
-}
-
-impl serde::Serialize for Origins {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match self {
-            Origins::Any => serializer.serialize_str(WILDCARD),
-            Origins::Allowlist(list) => serializer.collect_seq(list.iter()),
-        }
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for Origins {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        struct OriginVisitor;
-        impl<'de> serde::de::Visitor<'de> for OriginVisitor {
-            type Value = Origins;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str(r#"the wildcard * or a list of origins"#)
-            }
-
-            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                if v == WILDCARD {
-                    Ok(Origins::Any)
-                } else {
-                    Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
-                }
-            }
-
-            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-            where
-                A: serde::de::SeqAccess<'de>,
-            {
-                let mut list = vec![];
-                while let Some(origin) = seq.next_element::<String>()? {
-                    list.push(origin);
-                }
-                Ok(Origins::Allowlist(list))
-            }
-        }
-
-        deserializer.deserialize_any(OriginVisitor)
-    }
-}
-
-impl Validate for Origins {
-    fn validate(&self, mut errors: ErrorCollector<'_>) {
-        let Origins::Allowlist(origins) = self else {
-            return;
-        };
-
-        for (index, origin) in origins.iter().enumerate() {
-            let mut errors = errors.nest(index);
-
-            if origin == WILDCARD {
-                let span = errors.span();
-                errors.report(CorsConfigError::WildcardInList { label: span });
-            }
-
-            if origin.ends_with('/') {
-                let span = errors.span();
-                errors.report(CorsConfigError::TrailingSlashInOrigin { label: span });
-            }
-
-            if http::HeaderValue::from_str(origin).is_err() {
-                let span = errors.span();
-                errors.report(CorsConfigError::InvalidAllowOrigin { label: span });
-            }
-        }
-    }
-}
-
-impl From<Vec<String>> for Origins {
-    fn from(value: Vec<String>) -> Self {
-        Self::Allowlist(value)
-    }
-}
-
-impl<const N: usize> From<[String; N]> for Origins {
-    fn from(value: [String; N]) -> Self {
-        Self::Allowlist(value.to_vec())
-    }
-}
-
-impl Default for Origins {
-    fn default() -> Self {
-        Self::Allowlist(vec![])
-    }
-}
-
-impl Origins {
-    /// Returns true if the origin is the "*" wildcard origin.
-    pub(crate) fn is_any(&self) -> bool {
-        matches!(self, Origins::Any)
-    }
-
-    /// Returns true if the given origin matches the allow list, or if `self` is the "*" wildcard
-    /// origin.
-    pub(crate) fn matches(&self, origin: &str) -> bool {
-        match self {
-            Origins::Any => true,
-            Origins::Allowlist(list) => list.iter().any(|allowed_origin| allowed_origin == origin),
-        }
-    }
-}
-
-impl schemars::JsonSchema for Origins {
-    fn schema_id() -> std::borrow::Cow<'static, str> {
-        "apollo-cors:Origins".into()
-    }
-
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "CorsOrigins".into()
-    }
-
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "oneOf": [
-                { "const": WILDCARD },
-                Vec::<String>::json_schema(generator)
-            ],
-        })
-    }
-}
+use crate::types::HeaderName;
+use crate::types::ListOrAny;
+use crate::types::Method;
+use crate::types::Origin;
 
 /// Configuration for a specific set of origins
 #[configuration(validate = validate_policy)]
@@ -222,7 +79,7 @@ impl schemars::JsonSchema for Origins {
 pub struct PolicyConfig {
     /// The origins to allow requests from.
     #[builder(into, default)]
-    pub allow_origins: Origins,
+    pub allow_origins: ListOrAny<Origin>,
 
     /// Regex patterns to match origins against.
     #[serde(with = "serde_regex")]
@@ -232,10 +89,9 @@ pub struct PolicyConfig {
     pub match_origins: Vec<Regex>,
 
     /// Allowed request methods for these origins. By default, GET, POST, and OPTIONS are allowed.
-    #[config(default = default_cors_methods(), validate = validate_method_list)]
+    #[config(default = default_cors_methods())]
     #[builder(default = default_cors_methods())]
-    // TODO(@goto-bus-stop): AnyOrMethods
-    pub allow_methods: Vec<String>,
+    pub allow_methods: ListOrAny<Method>,
 
     /// The headers to allow.
     ///
@@ -252,16 +108,12 @@ pub struct PolicyConfig {
     // - defined `csrf` required headers in your yml configuration, as shown in the
     //   `examples/cors-and-csrf/custom-headers.router.yaml` files.
     #[builder(default)]
-    #[config(validate = validate_header_list)]
-    // TODO(@goto-bus-stop): AnyOrHeaders
-    pub allow_headers: Vec<String>,
+    pub allow_headers: ListOrAny<HeaderName>,
 
     /// Which response headers should be made available to scripts running in the browser
     /// in response to a cross-origin request.
     #[builder(default)]
-    #[config(validate = validate_header_list)]
-    // TODO(@goto-bus-stop): AnyOrHeaders
-    pub expose_headers: Vec<String>,
+    pub expose_headers: ListOrAny<HeaderName>,
 
     /// Specify the duration that the browser can cache the response for a preflight request as
     /// identified by the resource, the HTTP method, and the origin. If not set, every single
@@ -278,22 +130,6 @@ pub struct PolicyConfig {
     /// When `Some`, the `Access-Control-Allow-Private-Network` header will be added as well as the
     /// respective headers contained within the policy.
     pub private_network_access: Option<PrivateNetworkAccessPolicyConfig>,
-}
-
-fn validate_header_list(list: &[String], mut errors: ErrorCollector<'_>) {
-    for (index, element) in list.iter().enumerate() {
-        if http::HeaderName::from_str(element.as_str()).is_err() {
-            errors.nest(index).report_simple("invalid header name");
-        }
-    }
-}
-
-fn validate_method_list(list: &[String], mut errors: ErrorCollector<'_>) {
-    for (index, element) in list.iter().enumerate() {
-        if http::Method::from_str(element.as_str()).is_err() {
-            errors.nest(index).report_simple("invalid method name");
-        }
-    }
 }
 
 #[configuration]
@@ -326,34 +162,34 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
             errors.report(error);
         }
 
-        if let Some(index) = policy.allow_headers.iter().position(|x| x == WILDCARD) {
+        if policy.allow_headers.is_any() {
             let error = CorsConfigError::AllowCredentialsWithWildcard {
                 credentials: errors.nest("allow_credentials").span(),
-                conflict: errors.nest("allow_headers").nest(index).span(),
+                conflict: errors.nest("allow_headers").span(),
             };
             errors.report(error);
         }
 
-        if let Some(index) = policy.allow_methods.iter().position(|x| x == WILDCARD) {
+        if policy.allow_methods.is_any() {
             let error = CorsConfigError::AllowCredentialsWithWildcard {
                 credentials: errors.nest("allow_credentials").span(),
-                conflict: errors.nest("allow_methods").nest(index).span(),
+                conflict: errors.nest("allow_methods").span(),
             };
             errors.report(error);
         }
 
-        if let Some(index) = policy.expose_headers.iter().position(|x| x == WILDCARD) {
+        if policy.expose_headers.is_any() {
             let error = CorsConfigError::AllowCredentialsWithWildcard {
                 credentials: errors.nest("allow_credentials").span(),
-                conflict: errors.nest("expose_headers").nest(index).span(),
+                conflict: errors.nest("expose_headers").span(),
             };
             errors.report(error);
         }
     }
 }
 
-fn default_cors_methods() -> Vec<String> {
-    vec!["GET".into(), "POST".into(), "OPTIONS".into()]
+fn default_cors_methods() -> ListOrAny<Method> {
+    vec!["GET".into(), "POST".into(), "OPTIONS".into()].into()
 }
 
 /// Cross origin request configuration.
@@ -404,12 +240,22 @@ pub enum CorsConfigError {
         #[label("conflicting wildcard configured here")]
         conflict: miette::SourceSpan,
     },
-    #[error(
-        r#"Invalid CORS configuration: `Allow-Origins` value could not be parsed as a header value."#
-    )]
+    #[error(r#"Origin could not be parsed as a header value."#)]
     #[diagnostic(code(cors::config::allow_origins))]
-    InvalidAllowOrigin {
+    InvalidOrigin {
         #[label("not a valid header value")]
+        label: miette::SourceSpan,
+    },
+    #[error(r#"Method could not be parsed."#)]
+    #[diagnostic(code(cors::config::method_name))]
+    InvalidMethod {
+        #[label("not a valid method name")]
+        label: miette::SourceSpan,
+    },
+    #[error(r#"Header name configuration value could not be parsed as a header name."#)]
+    #[diagnostic(code(cors::config::header_name))]
+    InvalidHeaderName {
+        #[label("not a valid header name")]
         label: miette::SourceSpan,
     },
     #[error(r#"Invalid CORS configuration: wildcard "*" value not allowed in a list"#)]
@@ -447,7 +293,7 @@ pub enum CorsConfigError {
 mod tests {
     use super::*;
     use apollo_configuration::Configuration;
-    use apollo_errors::{ErrorExt, miette::EyreContext as _};
+    use apollo_errors::miette::EyreContext as _;
 
     fn parse_with_diagnostic<T: Configuration>(yaml: &str) -> Result<T, String> {
         let result = apollo_configuration::parse_yaml::<T>(yaml, &Default::default());
@@ -477,7 +323,7 @@ mod tests {
     fn deserialize_origin() {
         #[configuration]
         struct OriginConfig {
-            allow_origins: Origins,
+            allow_origins: ListOrAny<Origin>,
         }
 
         let config: OriginConfig = apollo_configuration::parse_yaml(
@@ -488,7 +334,7 @@ mod tests {
         )
         .expect("should parse");
 
-        assert!(matches!(config.allow_origins, Origins::Any));
+        assert!(config.allow_origins.is_any());
 
         let config: OriginConfig = apollo_configuration::parse_yaml(
             r#"
@@ -499,10 +345,10 @@ mod tests {
         )
         .expect("should parse");
 
-        let Origins::Allowlist(list) = config.allow_origins else {
+        let ListOrAny::Allowlist(list) = config.allow_origins else {
             panic!("allow_origins should be a list");
         };
-        assert_eq!(list, vec!["https://studio.apollographql.com".to_string()]);
+        assert_eq!(list, vec![Origin::from("https://studio.apollographql.com")]);
 
         assert_diagnostic!(OriginConfig, r#"
         allow_origins:
@@ -563,14 +409,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::header_name
 
-          × invalid header name
+          × Header name configuration value could not be parsed as a header name.
            ╭─[3:7]
          2 │   - allow_headers:
          3 │     - "bad\nname"
            ·       ─────┬─────
-           ·            ╰── invalid header name
+           ·            ╰── not a valid header name
            ╰────
         "#);
     }
@@ -597,14 +443,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::method_name
 
-          × invalid method name
+          × Method could not be parsed.
            ╭─[3:7]
          2 │   - allow_methods:
          3 │     - "bad\nname"
            ·       ─────┬─────
-           ·            ╰── invalid method name
+           ·            ╰── not a valid method name
            ╰────
         "#);
     }
@@ -620,7 +466,7 @@ mod tests {
 
         Error: cors::config::allow_origins
 
-          × Invalid CORS configuration: `Allow-Origins` value could not be parsed as a header value.
+          × Origin could not be parsed as a header value.
            ╭─[3:7]
          2 │   - allow_origins:
          3 │     - "bad\norigin"
@@ -708,8 +554,7 @@ mod tests {
     fn test_wildcard_headers_with_credentials_rejected() {
         assert_diagnostic!(CorsConfig, r#"
         policies:
-          - allow_headers:
-            - "*"
+          - allow_headers: "*"
             allow_credentials: true
         "#, @r#"
           × schema validation error
@@ -717,12 +562,12 @@ mod tests {
         Error: cors::config::illegal_allow_credentials
 
           × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
-           ╭─[3:7]
-         2 │   - allow_headers:
-         3 │     - "*"
-           ·       ─┬─
-           ·        ╰── conflicting wildcard configured here
-         4 │     allow_credentials: true
+           ╭─[2:20]
+         1 │ policies:
+         2 │   - allow_headers: "*"
+           ·                    ─┬─
+           ·                     ╰── conflicting wildcard configured here
+         3 │     allow_credentials: true
            ·                        ──┬─
            ·                          ╰── Access-Control-Allow-Credentials enabled here
            ╰────
@@ -735,8 +580,7 @@ mod tests {
     fn test_wildcard_methods_with_credentials_rejected() {
         assert_diagnostic!(CorsConfig, r#"
         policies:
-          - allow_methods:
-            - "*"
+          - allow_methods: "*"
             allow_credentials: true
         "#, @r#"
           × schema validation error
@@ -744,12 +588,12 @@ mod tests {
         Error: cors::config::illegal_allow_credentials
 
           × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
-           ╭─[3:7]
-         2 │   - allow_methods:
-         3 │     - "*"
-           ·       ─┬─
-           ·        ╰── conflicting wildcard configured here
-         4 │     allow_credentials: true
+           ╭─[2:20]
+         1 │ policies:
+         2 │   - allow_methods: "*"
+           ·                    ─┬─
+           ·                     ╰── conflicting wildcard configured here
+         3 │     allow_credentials: true
            ·                        ──┬─
            ·                          ╰── Access-Control-Allow-Credentials enabled here
            ╰────
@@ -762,8 +606,7 @@ mod tests {
     fn test_wildcard_expose_headers_with_credentials_rejected() {
         assert_diagnostic!(CorsConfig, r#"
         policies:
-          - expose_headers:
-            - "*"
+          - expose_headers: "*"
             allow_credentials: true
         "#, @r#"
           × schema validation error
@@ -771,12 +614,12 @@ mod tests {
         Error: cors::config::illegal_allow_credentials
 
           × Invalid CORS configuration: Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist
-           ╭─[3:7]
-         2 │   - expose_headers:
-         3 │     - "*"
-           ·       ─┬─
-           ·        ╰── conflicting wildcard configured here
-         4 │     allow_credentials: true
+           ╭─[2:21]
+         1 │ policies:
+         2 │   - expose_headers: "*"
+           ·                     ─┬─
+           ·                      ╰── conflicting wildcard configured here
+         3 │     allow_credentials: true
            ·                        ──┬─
            ·                          ╰── Access-Control-Allow-Credentials enabled here
            ╰────
@@ -792,9 +635,9 @@ mod tests {
         policies:
           - allow_credentials: false
             allow_origins: "*"
-            allow_headers: ["*"]
-            allow_methods: ["*"]
-            expose_headers: ["*"]
+            allow_headers: "*"
+            allow_methods: "*"
+            expose_headers: "*"
         "#,
             &Default::default(),
         );
@@ -844,14 +687,14 @@ mod tests {
         "#, @r#"
           × schema validation error
 
-        Error: apollo::configuration::validation
+        Error: cors::config::header_name
 
-          × invalid header name
+          × Header name configuration value could not be parsed as a header name.
            ╭─[2:22]
          1 │ policies:
          2 │   - expose_headers: ["invalid\nheader"]
            ·                      ────────┬────────
-           ·                              ╰── invalid header name
+           ·                              ╰── not a valid header name
            ╰────
         "#);
     }

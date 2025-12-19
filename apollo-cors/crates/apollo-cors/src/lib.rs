@@ -11,6 +11,7 @@
 
 mod config;
 mod layer;
+mod types;
 
 pub use config::CorsConfig;
 pub use layer::CorsLayer;

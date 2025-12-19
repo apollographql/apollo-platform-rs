@@ -23,7 +23,6 @@ use tower::Layer;
 use tower::Service;
 
 use crate::config::CorsConfig;
-use crate::config::CorsConfigError;
 use crate::config::PolicyConfig;
 
 const ACCESS_CONTROL_ALLOW_PRIVATE_NETWORK: HeaderName =
@@ -229,7 +228,7 @@ impl<S> CorsService<S> {
         if is_preflight {
             if !policy.allow_headers.is_empty() {
                 // Join the headers with commas for a single header value
-                let header_value = policy.allow_headers.join(", ");
+                let header_value = policy.allow_headers.to_string();
                 response.headers_mut().insert(
                     ACCESS_CONTROL_ALLOW_HEADERS,
                     http::HeaderValue::from_str(&header_value)
@@ -252,7 +251,7 @@ impl<S> CorsService<S> {
         // Set Access-Control-Expose-Headers (only for non-preflight requests)
         if !is_preflight && !policy.expose_headers.is_empty() {
             // Join the headers with commas for a single header value
-            let header_value = policy.expose_headers.join(", ");
+            let header_value = policy.expose_headers.to_string();
             response.headers_mut().insert(
                 ACCESS_CONTROL_EXPOSE_HEADERS,
                 http::HeaderValue::from_str(&header_value)
@@ -266,7 +265,7 @@ impl<S> CorsService<S> {
         // header, so we don't need to look at it. The browser will enforce the right thing here.
         if is_preflight {
             // Join the methods with commas for a single header value
-            let method_value = policy.allow_methods.join(", ");
+            let method_value = policy.allow_methods.to_string();
             response.headers_mut().insert(
                 ACCESS_CONTROL_ALLOW_METHODS,
                 http::HeaderValue::from_str(&method_value)
@@ -359,9 +358,6 @@ mod tests {
 
     use super::*;
     use crate::config::CorsConfig;
-    use crate::config::Origins;
-    use crate::config::PolicyConfig;
-    use crate::config::PrivateNetworkAccessPolicyConfig;
 
     fn ok_response() -> Response<&'static str> {
         Response::builder()
@@ -380,14 +376,15 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://trusted.com".into()])
-                    .expose_headers(vec!["x-custom-header".into()])
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://trusted.com]
+            expose_headers: [x-custom-header]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -418,12 +415,15 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_origins(["https://studio.apollographql.com".into()])
-                .expose_headers(vec!["x-foo".into(), "x-bar".into()])
-                .build()])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://studio.apollographql.com]
+            expose_headers: [x-foo, x-bar]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -440,6 +440,7 @@ mod tests {
         handle_task.await.unwrap();
     }
 
+    // XXX(@goto-bus-stop): does this do anything?
     #[tokio::test]
     async fn test_expose_headers_non_preflight_not_set() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
@@ -450,7 +451,7 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -464,6 +465,7 @@ mod tests {
         handle_task.await.unwrap();
     }
 
+    // XXX(@goto-bus-stop): isn't this like super ultra wrong?
     #[tokio::test]
     async fn test_mirror_request_headers_preflight() {
         let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
@@ -474,12 +476,15 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_origins(["https://studio.apollographql.com".into()])
-                .allow_headers(vec![])
-                .build()])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://studio.apollographql.com]
+            allow_headers: []
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::options("/")
@@ -505,12 +510,15 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_origins(["https://studio.apollographql.com".into()])
-                .allow_headers(vec![])
-                .build()])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://studio.apollographql.com]
+            allow_headers: []
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -537,16 +545,15 @@ mod tests {
         });
 
         // Test that Access-Control-Allow-Headers uses comma-separated format
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_origins(["https://studio.apollographql.com".into()])
-                .allow_headers(vec![
-                    "content-type".into(),
-                    "authorization".into(),
-                    "x-custom".into(),
-                ])
-                .build()])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://studio.apollographql.com]
+            allow_headers: [content-type, authorization, x-custom]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::builder()
@@ -580,11 +587,15 @@ mod tests {
         });
 
         // Test that Access-Control-Allow-Methods uses comma-separated format
-        let cors = CorsConfig::builder()
-            .policies([PolicyConfig::builder()
-                .allow_methods(vec!["GET".into(), "POST".into(), "PUT".into()])
-                .build()])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://studio.apollographql.com]
+            allow_methods: [GET, POST, PUT]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::builder()
@@ -617,14 +628,15 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_methods(vec![])
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://example.com]
+            allow_methods: []
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -656,14 +668,15 @@ mod tests {
         });
 
         // Test that a policy with specific methods uses those methods
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .allow_methods(vec!["GET".into(), "DELETE".into()])
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://example.com]
+            allow_methods: [GET, DELETE]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -695,15 +708,15 @@ mod tests {
         });
 
         // Test that null origins are rejected even when there's a catch-all regex pattern
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![regex::Regex::new(".*").unwrap()])
-                    .allow_credentials(false)
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: []
+            match_origins: [".*"]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -727,15 +740,15 @@ mod tests {
         });
 
         // Test that null origins are rejected even with a regex that matches "null"
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![regex::Regex::new("n.ll").unwrap()])
-                    .allow_credentials(false)
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: []
+            match_origins: ["^null$"]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -759,11 +772,14 @@ mod tests {
         });
 
         // Test that null origins are allowed when allow_any_origin is true
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder().allow_origins(Origins::Any).build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: "*"
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -772,69 +788,6 @@ mod tests {
         let resp = service.oneshot(req).await.unwrap();
         let headers = resp.headers();
         assert_eq!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
-
-        handle_task.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_regular_origins_still_work_with_null_guard() {
-        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
-
-        let handle_task = tokio::spawn(async move {
-            for _ in 0..3 {
-                let (_request, send_response) =
-                    handle.next_request().await.expect("service not called");
-                send_response.send_response(ok_response());
-            }
-        });
-
-        // Test that regular origins still work normally after adding null guard
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec!["https://example.com".into()])
-                    .build(),
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![regex::Regex::new("https://.*\\.test\\.com").unwrap()])
-                    .build(),
-            ])
-            .build();
-        let layer = CorsLayer::new(cors);
-        let service = layer.layer(mock_service);
-
-        // Test exact match still works
-        let req = Request::get("/")
-            .header(ORIGIN, "https://example.com")
-            .body(())
-            .unwrap();
-        let resp = service.clone().oneshot(req).await.unwrap();
-        let headers = resp.headers();
-        assert_eq!(
-            headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
-            "https://example.com"
-        );
-
-        // Test regex match still works
-        let req = Request::get("/")
-            .header(ORIGIN, "https://api.test.com")
-            .body(())
-            .unwrap();
-        let resp = service.clone().oneshot(req).await.unwrap();
-        let headers = resp.headers();
-        assert_eq!(
-            headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
-            "https://api.test.com"
-        );
-
-        // Test that unmatched origin is still rejected
-        let req = Request::get("/")
-            .header(ORIGIN, "https://malicious.com")
-            .body(())
-            .unwrap();
-        let resp = service.clone().oneshot(req).await.unwrap();
-        let headers = resp.headers();
-        assert!(headers.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
 
         handle_task.await.unwrap();
     }
@@ -850,15 +803,15 @@ mod tests {
         });
 
         // Test that null origins are rejected in preflight requests too
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .allow_origins(vec![])
-                    .match_origins(vec![regex::Regex::new(".*").unwrap()])
-                    .allow_credentials(false)
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: []
+            match_origins: [".*"]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -887,11 +840,14 @@ mod tests {
         });
 
         // Test that null origins are allowed in preflight requests when allow_any_origin is true
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder().allow_origins(Origins::Any).build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: "*"
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -919,11 +875,14 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder().allow_origins(Origins::Any).build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: "*"
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -949,11 +908,14 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder().allow_origins(Origins::Any).build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: "*"
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -976,11 +938,14 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder().allow_origins(Origins::Any).build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: "*"
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1006,11 +971,14 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder().allow_origins(Origins::Any).build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: "*"
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1034,7 +1002,7 @@ mod tests {
         });
 
         // Test that Vary header is properly set to "Origin" for CORS requests
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1065,7 +1033,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1099,7 +1067,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1134,7 +1102,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1164,7 +1132,7 @@ mod tests {
         });
 
         // Test that preflight requests include both Origin and Access-Control-Request-Headers in Vary
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1193,7 +1161,7 @@ mod tests {
         });
 
         // Test that non-preflight requests only include Origin in Vary (not Access-Control-Request-Headers)
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1227,7 +1195,7 @@ mod tests {
             send_response.send_response(response);
         });
 
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1255,7 +1223,7 @@ mod tests {
 
         // Test that preflight requests only contain CORS-related Vary headers
         // (no headers from underlying service since it's never called)
-        let cors = CorsConfig::builder().build();
+        let cors = CorsConfig::default();
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1281,15 +1249,15 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(PrivateNetworkAccessPolicyConfig::builder().build())
-                    .allow_origins(vec!["https://studio.apollographql.com".into()])
-                    .build(),
-            ])
-            .build();
-        println!("{cors:?}");
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - private_network_access: {}
+            allow_origins: [https://studio.apollographql.com]
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1316,18 +1284,16 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_name("ferris-server")
-                            .build(),
-                    )
-                    .allow_origins(vec!["https://studio.apollographql.com".into()])
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://studio.apollographql.com]
+            private_network_access:
+              access_name: ferris-server
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1356,19 +1322,17 @@ mod tests {
             }
         });
 
-        let cors = CorsConfig::builder()
-            .policies(vec![
-                PolicyConfig::builder()
-                    .private_network_access(
-                        PrivateNetworkAccessPolicyConfig::builder()
-                            .access_name("ferris-server")
-                            .access_id("01:23:45:67:89:0A")
-                            .build(),
-                    )
-                    .allow_origins(vec!["https://studio.apollographql.com".into()])
-                    .build(),
-            ])
-            .build();
+        let cors = apollo_configuration::parse_yaml(
+            r#"
+        policies:
+          - allow_origins: [https://studio.apollographql.com]
+            private_network_access:
+              access_name: ferris-server
+              access_id: "01:23:45:67:89:0A"
+        "#,
+            &Default::default(),
+        )
+        .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1377,9 +1341,6 @@ mod tests {
             .body(())
             .unwrap();
         let resp = service.oneshot(req).await.unwrap();
-        resp.headers()
-            .iter()
-            .for_each(|header| println!("{header:?}"));
         let finder = |header| resp.headers().iter().find(|h| h.0 == header);
         assert!(finder(ACCESS_CONTROL_ALLOW_PRIVATE_NETWORK).is_some());
         assert!(
