@@ -177,7 +177,7 @@ impl ::apollo_errors::Error for ErrorWithFields {
                     );
                     map.insert(key.to_string(), value);
                     let (key, value) = (
-                        "configFile",
+                        "config_file",
                         ::apollo_errors::private::serde_json::to_value(config_file)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     );

@@ -156,7 +156,7 @@ fn test_box_error_to_jsonrpc() {
     {
       "code": -32000,
       "data": {
-        "configFile": "/etc/config.toml",
+        "config_file": "/etc/config.toml",
         "diagnostic_code": "config::invalid_port",
         "port": 8080
       },
@@ -177,7 +177,7 @@ fn test_arc_error_to_jsonrpc() {
     {
       "code": -32000,
       "data": {
-        "configFile": "/app/server.toml",
+        "config_file": "/app/server.toml",
         "diagnostic_code": "config::invalid_port",
         "port": 9000
       },

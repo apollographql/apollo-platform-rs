@@ -129,7 +129,7 @@ fn test_transparent_jsonrpc_with_extension_fields() {
       "code": -32000,
       "data": {
         "diagnostic_code": "network::timeout",
-        "timeoutMs": 5000
+        "timeout_ms": 5000
       },
       "message": "Network timeout after 5000ms"
     }
@@ -281,7 +281,7 @@ fn test_transparent_to_struct_jsonrpc() {
     {
       "code": -32000,
       "data": {
-        "configPath": "/config.json",
+        "config_path": "/config.json",
         "diagnostic_code": "structs::config_error",
         "port": 443
       },

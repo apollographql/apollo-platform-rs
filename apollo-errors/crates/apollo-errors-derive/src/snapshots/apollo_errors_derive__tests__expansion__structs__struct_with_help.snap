@@ -116,7 +116,7 @@ impl ::apollo_errors::Error for MissingFieldError {
         );
         if let ::apollo_errors::private::serde_json::Value::Object(ref mut map) = data {
             let (key, value) = (
-                "fieldName",
+                "field_name",
                 ::apollo_errors::private::serde_json::to_value(&self.field_name)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             );
