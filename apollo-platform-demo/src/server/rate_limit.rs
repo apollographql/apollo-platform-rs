@@ -38,21 +38,21 @@ type GovernorLayerVariant = Either<NoOpGovernorLayer, HeadersGovernorLayer>;
 
 /// Rate limit error with state information for content negotiation.
 #[derive(Debug, Error, Diagnostic, Clone)]
-#[error("Rate limit exceeded. Try again in {retry_after} seconds.")]
+#[error("Rate limit exceeded")]
 #[diagnostic(code(rate_limit::too_many_requests))]
 #[http_status(429)]
 pub struct RateLimitError {
     /// Seconds until the rate limit resets
     #[extension]
-    pub retry_after: u64,
+    pub retry_after: Option<u64>,
 
     /// Maximum requests allowed in the window
     #[extension]
-    pub limit: u64,
+    pub limit: Option<u64>,
 
     /// Remaining requests in the current window
     #[extension]
-    pub remaining: u64,
+    pub remaining: Option<u64>,
 }
 
 impl RateLimitError {
@@ -62,20 +62,17 @@ impl RateLimitError {
             .get("retry-after")
             .or_else(|| headers.get("x-ratelimit-after"))
             .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(1);
+            .and_then(|s| s.parse().ok());
 
         let limit = headers
             .get("x-ratelimit-limit")
             .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+            .and_then(|s| s.parse().ok());
 
         let remaining = headers
             .get("x-ratelimit-remaining")
             .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+            .and_then(|s| s.parse().ok());
 
         Self {
             retry_after,
