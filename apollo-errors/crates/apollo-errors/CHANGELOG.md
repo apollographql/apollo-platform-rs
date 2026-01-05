@@ -5,6 +5,123 @@ All notable changes to **apollo-errors** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0]
+
+### 💥 Breaking Changes
+
+#### use snake_case field names in JSON and GraphQL output ([#154](https://github.com/apollographql/apollo-platform-rs/pull/154)) by @BrynCooke
+
+Extension field names in JSON and GraphQL output now use their original Rust snake_case names
+instead of being converted to camelCase.
+
+## Migration
+
+If you rely on field names in error output, update your code to use snake_case:
+
+Before:
+
+```json
+{
+  "error": "config::invalid_port",
+  "message": "Invalid port",
+  "configFile": "/etc/config.toml"
+}
+```
+
+After:
+
+```json
+{
+  "error": "config::invalid_port",
+  "message": "Invalid port",
+  "config_file": "/etc/config.toml"
+}
+```
+
+#### remove apollo-errors-core crate and inline into apollo-errors ([#145](https://github.com/apollographql/apollo-platform-rs/pull/145)) by @BrynCooke
+
+The `apollo-errors-core` crate has been removed and its functionality inlined directly into `apollo-errors`. You can remove the `apollo-errors-core` dependency from your crates using `apollo-errors`:
+
+```toml
+[dependencies]
+apollo-errors = "0.0.2"
+```
+
+In addition, many public types have been moved to private reducing the public API surface to a bare minimum.
+Users that were using `apollo_errors::*Metadata*` types and `error_metadata()` fn should migrate to:
+
+- `error_catalog()`
+- `ErrorFieldMetadata`
+- `ErrorMetadata`
+- `ErrorVariantMetadata`
+
+
+### ✨ Features
+
+#### add JSON-RPC renderer to tower layer ([#157](https://github.com/apollographql/apollo-platform-rs/pull/157)) by @BrynCooke
+
+The tower `ErrorLayer` now supports JSON-RPC 2.0 error responses via content negotiation.
+
+Send `Accept: application/json-rpc` to receive errors in JSON-RPC 2.0 format:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "error": {
+    "code": -32000,
+    "message": "Error message",
+    "data": {
+      "diagnostic_code": "error::code",
+      "field": "value"
+    }
+  },
+  "id": null
+}
+```
+
+The `id` field is `null` since the request ID is not available at the HTTP layer.
+
+#### add JSON-RPC 2.0 error format support ([#152](https://github.com/apollographql/apollo-platform-rs/pull/152)) by @BrynCooke
+
+Errors can now be rendered as JSON-RPC 2.0 error objects via the `to_jsonrpc()` method. The output includes a numeric error code, message, and data object containing the diagnostic code and any extension fields.
+
+Use the `#[jsonrpc_code(...)]` attribute to specify custom error codes. Without it, errors default to -32000 (server error). Standard JSON-RPC codes (-32700 to -32603) are supported for protocol-level errors.
+
+
+### 🐛 Bug Fixes
+
+#### fix compilation error when using Option fields in error extensions ([#164](https://github.com/apollographql/apollo-platform-rs/pull/164)) by @BrynCooke
+
+Extension fields with `Option<T>` types now compile correctly. Previously, using
+`Option<T>` would fail because `Option` doesn't implement `Display`.
+
+This applies to all output formats (JSON, GraphQL, JSON-RPC, HTML) and works
+for both struct and enum error types.
+
+#### interpolate field values in error messages ([#156](https://github.com/apollographql/apollo-platform-rs/pull/156)) by @BrynCooke
+
+Error messages now substitute `{field_name}` placeholders with actual field values.
+Previously, messages like "invalid port {port}" were output literally; they now
+render as "invalid port 8080".
+
+#### remove `Sync` bound and preserve size hints in ErrorLayer ([#149](https://github.com/apollographql/apollo-platform-rs/pull/149)) by @BrynCooke
+
+The `ErrorLayer` tower middleware no longer requires the response body type to implement `Sync`. This allows the layer to work with body types that are `Send` but not `Sync`, such as those produced by some tower-http middleware.
+
+#### remove implicit dependencies from derive macro ([#137](https://github.com/apollographql/apollo-platform-rs/pull/137)) by @goto-bus-stop
+
+The `#[derive(apollo_errors::Error)]` macro previously produced output that relied on the `linkme` and `serde_json` crates. Users had to install those crates even if they were not using them directly.
+
+Now, the only crates that are required to use apollo-errors are `apollo-errors` and `apollo-errors-core`:
+
+```toml
+[dependencies]
+apollo-errors = "0.0.2"
+apollo-errors-core = "0.0.2"
+```
+
+
+
 ## [0.0.1]
 
 Initial release
