@@ -44,7 +44,7 @@ The `apollo-errors-core` crate has been removed and its functionality inlined di
 
 ```toml
 [dependencies]
-apollo-errors = "0.0.2"
+apollo-errors = "0.1.0"
 ```
 
 In addition, many public types have been moved to private reducing the public API surface to a bare minimum.
