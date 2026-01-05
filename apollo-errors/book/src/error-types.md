@@ -53,6 +53,15 @@ Fields marked with `#[extension]` appear in all error output formats.
 port: u16,
 ```
 
+**Optional fields:**
+```rust
+/// Retry delay in seconds (omitted from output when None)
+#[extension]
+retry_after: Option<u64>,
+```
+
+Fields typed as `Option<T>` are automatically detected. When the value is `None`, the field is omitted entirely from serialization output. When `Some(value)`, only the inner value is serialized (not wrapped in an option).
+
 **Source errors (excluded from output):**
 ```rust
 #[source]
@@ -340,7 +349,7 @@ pub enum WrapperError {
 ## Supported Field Types
 
 - Primitives: `String`, `u32`, `i64`, `bool`, etc.
-- `Option<T>` - Optional fields
+- `Option<T>` - Optional fields (omitted from output when `None`)
 - `Vec<T>` - Lists
 - Custom types implementing `serde::Serialize`
 
