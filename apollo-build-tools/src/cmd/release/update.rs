@@ -6,9 +6,12 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{config::ReleaseConfig, git, github};
+use crate::core::{
+    config::{ReleaseConfig, ReleaseStrategy},
+    git, github,
+};
 use crate::release_plan::create_release_plan;
-use crate::version::{convert_path_to_release_deps, update_cargo_toml_version};
+use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -249,6 +252,16 @@ The Release Publish workflow will:
                 rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
             }
 
+            // Handle repin actions for dependents that aren't being released
+            if let ReleaseStrategy::Git { repo_url } = &strategy {
+                for repin in &plan.repin_only {
+                    if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
+                        let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+                        repin_dependency(&cargo_toml, &repin.dependency, &repin.new_tag, repo_url)?;
+                    }
+                }
+            }
+
             // Commit and push. Don't update Cargo.lock here - it will contain git SHAs
             // that become invalid after the final PR is squash-merged. The lockfile
             // is regenerated during `release publish` after the merge.
@@ -302,6 +315,22 @@ The Release Publish workflow will:
                         // Smart-merge changesets to preserve manual edits
                         let crate_path = workspace_root.join(&crate_info.path);
                         rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
+                    }
+
+                    // Handle repin actions for dependents that aren't being released
+                    if let ReleaseStrategy::Git { repo_url } = &strategy {
+                        for repin in &plan.repin_only {
+                            if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
+                                let cargo_toml =
+                                    workspace_root.join(&crate_info.path).join("Cargo.toml");
+                                repin_dependency(
+                                    &cargo_toml,
+                                    &repin.dependency,
+                                    &repin.new_tag,
+                                    repo_url,
+                                )?;
+                            }
+                        }
                     }
 
                     // Commit and push. Don't update Cargo.lock here - it will contain git SHAs
