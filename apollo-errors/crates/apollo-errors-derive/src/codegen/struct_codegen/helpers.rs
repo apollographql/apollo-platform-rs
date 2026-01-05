@@ -15,14 +15,12 @@ pub fn generate_field_value(field: &FieldDefinition) -> TokenStream {
     let output_name = &field.output_name;
 
     if field.is_option {
-        // For Option<T>, return None if value is None, otherwise serialize inner value
         quote! {
             self.#rust_name.as_ref().map(|__apollo_inner| {
                 (#output_name, #serde_json_crate::to_value(__apollo_inner).unwrap_or(#serde_json_crate::Value::Null))
             })
         }
     } else {
-        // Non-Option fields always produce a value
         quote! {
             ::std::option::Option::Some((#output_name, #serde_json_crate::to_value(&self.#rust_name).unwrap_or(#serde_json_crate::Value::Null)))
         }

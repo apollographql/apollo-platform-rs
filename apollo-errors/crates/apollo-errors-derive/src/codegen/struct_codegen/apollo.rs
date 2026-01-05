@@ -185,7 +185,6 @@ fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
             let output_name = &field.output_name;
 
             if field.is_option {
-                // For Option<T>, only render if Some
                 quote! {
                     self.#rust_name.as_ref().map(|__apollo_inner| {
                         format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",

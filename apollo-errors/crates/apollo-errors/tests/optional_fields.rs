@@ -64,7 +64,6 @@ fn test_mixed_optional_fields_json() {
 
 #[test]
 fn test_mixed_required_and_optional_fields_json() {
-    // succeeded is required, failed is optional
     let error = ErrorWithOptionalFields::PartialFailure {
         succeeded: 5,
         failed: None,
@@ -189,7 +188,6 @@ fn test_all_none_fields_omitted_html() {
         retry_after: None,
     };
     let html = error.to_html();
-    // No extensions div when all optional fields are None
     assert!(!html.contains("error-extensions"));
     assert!(!html.contains("request_id"));
     assert!(!html.contains("retry_after"));
@@ -202,7 +200,6 @@ fn test_some_fields_included_html() {
         retry_after: None,
     };
     let html = error.to_html();
-    // Only request_id should appear
     assert!(html.contains("request_id"));
     assert!(html.contains("req-123"));
     assert!(!html.contains("retry_after"));
@@ -297,7 +294,6 @@ fn test_struct_optional_field_none_html() {
         suggestion: None,
     };
     let html = error.to_html();
-    // Field should appear, suggestion should not
     assert!(html.contains("field"));
     assert!(html.contains("email"));
     assert!(!html.contains("suggestion"));
@@ -310,7 +306,6 @@ fn test_struct_optional_field_some_html() {
         suggestion: Some("Try again".to_string()),
     };
     let html = error.to_html();
-    // Both fields should appear
     assert!(html.contains("field"));
     assert!(html.contains("email"));
     assert!(html.contains("suggestion"));

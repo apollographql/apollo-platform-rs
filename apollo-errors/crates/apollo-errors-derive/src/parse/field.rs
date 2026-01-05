@@ -21,8 +21,6 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         .ok_or_else(|| syn::Error::new_spanned(&field, "fields must be named"))?;
 
     let output_name = rust_name.to_string();
-
-    // Detect if field is Option<T>
     let is_option = is_option_type(&field.ty);
 
     Ok(FieldDefinition {
