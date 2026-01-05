@@ -8,16 +8,26 @@ use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, Varia
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 use crate::codegen::helpers::DEFAULT_JSONRPC_CODE;
 
-/// Generate code to serialize a field value
+/// Generate code to serialize a field value.
+/// Returns `Option<(&str, Value)>` - None if the field is Option and value is None.
 fn generate_field_value(field: &FieldDefinition) -> TokenStream {
-    // References to external crates
     let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     let rust_name = &field.rust_name;
     let output_name = &field.output_name;
 
-    quote! { (#output_name, #serde_json_crate::to_value(#rust_name).unwrap_or(#serde_json_crate::Value::Null)) }
+    if field.is_option {
+        quote! {
+            #rust_name.as_ref().map(|__apollo_inner| {
+                (#output_name, #serde_json_crate::to_value(__apollo_inner).unwrap_or(#serde_json_crate::Value::Null))
+            })
+        }
+    } else {
+        quote! {
+            ::std::option::Option::Some((#output_name, #serde_json_crate::to_value(#rust_name).unwrap_or(#serde_json_crate::Value::Null)))
+        }
+    }
 }
 
 /// Generate field values for extension fields in a variant
@@ -142,8 +152,9 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
                     });
                     if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_obj {
                         #(
-                            let (__apollo_key, __apollo_value) = #field_values;
-                            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                            if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = #field_values {
+                                __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                            }
                         )*
                     }
                     ::std::result::Result::Ok(__apollo_obj)
@@ -228,8 +239,9 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
                     });
                     if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_extensions {
                         #(
-                            let (__apollo_key, __apollo_value) = #extension_fields;
-                            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                            if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = #extension_fields {
+                                __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                            }
                         )*
                     }
                     ::std::result::Result::Ok(#serde_json_crate::json!({
@@ -308,11 +320,22 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
             let rust_name = &field.rust_name;
             let output_name = &field.output_name;
 
-            quote! {
-                format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                    #output_name,
-                    ::apollo_errors::private::HtmlEscaped(#rust_name)
-                )
+            if field.is_option {
+                quote! {
+                    #rust_name.as_ref().map(|__apollo_inner| {
+                        format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
+                            #output_name,
+                            ::apollo_errors::private::HtmlEscaped(__apollo_inner)
+                        )
+                    })
+                }
+            } else {
+                quote! {
+                    ::std::option::Option::Some(format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
+                        #output_name,
+                        ::apollo_errors::private::HtmlEscaped(#rust_name)
+                    ))
+                }
             }
         })
         .collect();
@@ -322,9 +345,17 @@ fn generate_extension_field_html(variant: &RegularVariantDefinition) -> TokenStr
     } else {
         quote! {
             {
-                let mut __apollo_fields = Vec::new();
-                #(__apollo_fields.push(#field_items);)*
-                format!("\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields.join("\n"))
+                let mut __apollo_fields: Vec<::std::string::String> = Vec::new();
+                #(
+                    if let ::std::option::Option::Some(__apollo_field_html) = #field_items {
+                        __apollo_fields.push(__apollo_field_html);
+                    }
+                )*
+                if __apollo_fields.is_empty() {
+                    ::std::string::String::new()
+                } else {
+                    format!("\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields.join("\n"))
+                }
             }
         }
     }
@@ -347,8 +378,9 @@ fn generate_to_jsonrpc_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
                 });
                 if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_data {
                     #(
-                        let (__apollo_key, __apollo_value) = #extension_fields;
-                        __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                        if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = #extension_fields {
+                            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                        }
                     )*
                 }
                 ::std::result::Result::Ok(#serde_json_crate::json!({
