@@ -3,6 +3,7 @@
 use syn::{Ident, Type};
 
 use super::field::FieldDefinition;
+use super::format_string::validate_no_optional_fields_in_message;
 
 /// A single variant of an error enum - either regular or transparent
 #[derive(Debug, Clone)]
@@ -71,6 +72,8 @@ impl RegularVariantDefinition {
                 "variant must have #[diagnostic(code(...))] attribute",
             ));
         }
+
+        validate_no_optional_fields_in_message(&self.error_message, &self.fields)?;
 
         Ok(())
     }

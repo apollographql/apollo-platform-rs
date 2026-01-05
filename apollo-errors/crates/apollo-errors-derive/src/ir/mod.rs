@@ -6,6 +6,7 @@
 
 mod enum_def;
 mod field;
+mod format_string;
 mod struct_def;
 mod variant;
 

@@ -332,4 +332,77 @@ mod errors {
         };
         assert!(err.to_string().contains("lowercase"));
     }
+
+    #[test]
+    fn optional_field_in_enum_message_rejected() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("Retry after {retry_after}")]
+                #[diagnostic(code(rate::limited))]
+                RateLimited {
+                    retry_after: Option<u64>,
+                },
+            }
+        });
+
+        let Err(err) = result else {
+            panic!("optional field in message should return error");
+        };
+        assert!(
+            err.to_string()
+                .contains("optional field `retry_after` cannot be used in error message")
+        );
+    }
+
+    #[test]
+    fn optional_field_in_struct_message_rejected() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("Error at line {line}")]
+            #[diagnostic(code(parse::error))]
+            struct ParseError {
+                line: Option<u32>,
+            }
+        });
+
+        let Err(err) = result else {
+            panic!("optional field in message should return error");
+        };
+        assert!(
+            err.to_string()
+                .contains("optional field `line` cannot be used in error message")
+        );
+    }
+
+    #[test]
+    fn optional_field_not_in_message_allowed() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("Something went wrong")]
+            #[diagnostic(code(errors::test))]
+            struct TestError {
+                #[extension]
+                context: Option<String>,
+            }
+        });
+
+        assert!(
+            result.is_ok(),
+            "optional field not in message should be allowed"
+        );
+    }
+
+    #[test]
+    fn non_optional_field_in_message_allowed() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("Invalid value: {value}")]
+            #[diagnostic(code(errors::invalid))]
+            struct InvalidError {
+                value: String,
+            }
+        });
+
+        assert!(
+            result.is_ok(),
+            "non-optional field in message should be allowed"
+        );
+    }
 }

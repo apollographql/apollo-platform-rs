@@ -3,6 +3,7 @@
 use syn::{Generics, Ident};
 
 use super::field::FieldDefinition;
+use super::format_string::validate_no_optional_fields_in_message;
 
 /// A validated struct error definition ready for code generation
 ///
@@ -57,6 +58,8 @@ impl StructDefinition {
                 "struct must have #[diagnostic(code(...))] attribute",
             ));
         }
+
+        validate_no_optional_fields_in_message(&self.error_message, &self.fields)?;
 
         Ok(())
     }
