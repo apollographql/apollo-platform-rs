@@ -6,7 +6,7 @@ license.workspace = true
 description = "WASM extensibility for Apollo platform"
 
 [dependencies]
-wasmtime = { workspace = true }
+#wasmtime = { workspace = true } # free up space in ci
 async-trait = { workspace = true }
 serde = { workspace = true }
 

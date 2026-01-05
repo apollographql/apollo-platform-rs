@@ -76,7 +76,7 @@ tracing-subscriber = "0.3"
 log = "0.4.29"
 
 # WASM
-wasmtime = "36"
+#wasmtime = "40" // disabled until we can get a larger runner
 
 # JSON Schema
 schemars = "1"
