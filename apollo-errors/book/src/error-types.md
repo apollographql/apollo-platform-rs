@@ -60,7 +60,7 @@ port: u16,
 retry_after: Option<u64>,
 ```
 
-Fields typed as `Option<T>` are automatically detected. When the value is `None`, the field is omitted entirely from serialization output. When `Some(value)`, only the inner value is serialized (not wrapped in an option).
+Fields typed as `Option<T>` are automatically detected. When the value is `None`, the field is omitted entirely from serialization output.
 
 **Source errors (excluded from output):**
 ```rust
