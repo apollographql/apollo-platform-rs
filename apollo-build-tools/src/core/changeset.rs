@@ -191,6 +191,15 @@ pub fn validate(content: &str) -> ChangesetValidation {
         errors.push("Description cannot be empty".to_string());
     }
 
+    // Validate no headings in body (headings break changelog extraction)
+    if let Some(heading) = find_heading_in_ast(&ast) {
+        errors.push(format!(
+            "Changeset body must not contain markdown headings. Found: `{}`\n\
+             Headings in changesets break changelog extraction. Use **bold text** for emphasis instead.",
+            heading
+        ));
+    }
+
     ChangesetValidation { breaking, errors }
 }
 
@@ -211,6 +220,25 @@ fn parse_type(type_str: &str) -> Result<(String, bool)> {
     }
 
     Ok((base_type, breaking))
+}
+
+/// Find any heading in the AST (headings can only exist in body, not frontmatter)
+fn find_heading_in_ast(ast: &Node) -> Option<String> {
+    if let Node::Root(root) = ast {
+        for child in &root.children {
+            if let Node::Heading(h) = child {
+                let text: String = h
+                    .children
+                    .iter()
+                    .filter_map(node_to_text)
+                    .collect::<Vec<_>>()
+                    .join("");
+                let prefix = "#".repeat(h.depth as usize);
+                return Some(format!("{} {}", prefix, text));
+            }
+        }
+    }
+    None
 }
 
 /// Extract YAML content from the AST
@@ -495,5 +523,45 @@ description: test
                 result.errors
             );
         }
+    }
+
+    #[test]
+    fn test_validate_rejects_heading_in_body() {
+        let content = r#"---
+type: feat!
+description: breaking change
+---
+
+Some description.
+
+## Migration
+
+If you rely on this, update your code.
+"#;
+        let result = validate(content);
+        assert!(!result.errors.is_empty());
+        assert!(
+            result.errors[0].contains("must not contain markdown headings"),
+            "Expected heading error, got: {:?}",
+            result.errors
+        );
+        assert!(result.errors[0].contains("## Migration"));
+    }
+
+    #[test]
+    fn test_validate_allows_bold_instead_of_heading() {
+        let content = r#"---
+type: feat!
+description: breaking change
+---
+
+Some description.
+
+**Migration**
+
+If you rely on this, update your code.
+"#;
+        let result = validate(content);
+        assert!(result.errors.is_empty(), "Errors: {:?}", result.errors);
     }
 }

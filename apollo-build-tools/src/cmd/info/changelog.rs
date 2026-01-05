@@ -53,6 +53,26 @@ impl ChangelogCmd {
     }
 }
 
+/// Check if a line is a version header (## x.y.z or ## vx.y.z, not in brackets)
+fn is_version_header(line: &str) -> bool {
+    if !line.starts_with("## ") {
+        return false;
+    }
+    let rest = line[3..].trim();
+    // Check for version pattern: starts with digit or 'v' followed by digit
+    if let Some(first) = rest.chars().next() {
+        if first.is_ascii_digit() {
+            return true;
+        }
+        if first == 'v'
+            && let Some(second) = rest.chars().nth(1)
+        {
+            return second.is_ascii_digit();
+        }
+    }
+    false
+}
+
 /// Extract the section for a specific version from changelog content
 pub(crate) fn extract_version_section(content: &str, version: &str) -> Option<String> {
     let lines: Vec<&str> = content.lines().collect();
@@ -69,8 +89,9 @@ pub(crate) fn extract_version_section(content: &str, version: &str) -> Option<St
 
     for line in lines {
         if in_section {
-            // Check if we hit the next version section
-            if line.starts_with("## ") {
+            // Check if we hit the next version section (## [x.y.z] or ## x.y.z)
+            // Don't stop at other ## headers like "## Migration"
+            if line.starts_with("## [") || is_version_header(line) {
                 break;
             }
             section_lines.push(line);
@@ -140,5 +161,58 @@ mod tests {
 
         let section = extract_version_section(content, "0.2.0");
         assert!(section.is_none());
+    }
+
+    #[test]
+    fn test_extract_version_with_migration_subsection() {
+        let content = r#"# Changelog
+
+## [0.1.0]
+
+### 💥 Breaking Changes
+
+#### use snake_case field names
+
+Extension field names now use snake_case.
+
+## Migration
+
+If you rely on field names, update your code.
+
+#### remove apollo-errors-core crate
+
+The crate was removed.
+
+### ✨ Features
+
+#### add JSON-RPC support
+
+New feature added.
+
+## [0.0.1]
+
+### Added
+- Initial release
+"#;
+
+        let section = extract_version_section(content, "0.1.0").unwrap();
+        assert!(section.contains("## [0.1.0]"));
+        assert!(section.contains("use snake_case field names"));
+        assert!(section.contains("## Migration"));
+        assert!(section.contains("remove apollo-errors-core crate"));
+        assert!(section.contains("add JSON-RPC support"));
+        assert!(!section.contains("## [0.0.1]"));
+        assert!(!section.contains("Initial release"));
+    }
+
+    #[test]
+    fn test_is_version_header() {
+        assert!(is_version_header("## 0.1.0"));
+        assert!(is_version_header("## v0.1.0"));
+        assert!(is_version_header("## 1.2.3 - 2024-01-01"));
+        assert!(!is_version_header("## [0.1.0]")); // Brackets handled separately
+        assert!(!is_version_header("## Migration"));
+        assert!(!is_version_header("## Added"));
+        assert!(!is_version_header("### 0.1.0")); // Wrong heading level
     }
 }
