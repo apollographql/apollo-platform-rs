@@ -31,34 +31,18 @@ runs:
       shell: bash
       run: just lint
 
-    - name: Cargo sweep
-      shell: bash
-      run: cargo sweep --maxsize 500
-
     - name: Run tests
       shell: bash
       run: just test-all
-
-    - name: Cargo sweep
-      shell: bash
-      run: cargo sweep --maxsize 500
 
     - name: Install cargo-llvm-cov
       if: inputs.codecov-token != '' && runner.os == 'Linux'
       uses: taiki-e/install-action@cargo-llvm-cov
 
-    - name: Cargo sweep
-      shell: bash
-      run: cargo sweep --maxsize 500
-
     - name: Generate coverage
       if: inputs.codecov-token != '' && runner.os == 'Linux'
       shell: bash
       run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
-
-    - name: Cargo sweep
-      shell: bash
-      run: cargo sweep --maxsize 500
 
     - name: Upload coverage to Codecov
       if: inputs.codecov-token != '' && runner.os == 'Linux'
@@ -67,10 +51,6 @@ runs:
         token: ${{ inputs.codecov-token }}
         files: lcov.info
         fail_ci_if_error: true
-
-    - name: Cargo sweep
-      shell: bash
-      run: cargo sweep --maxsize 500
 
     - name: Build docs
       shell: bash

@@ -9,11 +9,14 @@ on:
 jobs:
   ci:
     name: CI
-    runs-on: ${{ matrix.os }}
+    runs-on:
+      labels: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - runner: rust-4c
+          - runner: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
