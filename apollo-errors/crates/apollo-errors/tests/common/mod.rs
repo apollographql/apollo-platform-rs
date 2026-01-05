@@ -169,3 +169,40 @@ pub struct RpcValidationError {
     #[extension]
     pub reason: String,
 }
+
+/// Enum error with optional extension fields
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[allow(dead_code)]
+pub enum ErrorWithOptionalFields {
+    #[error("Request failed")]
+    #[diagnostic(code(request::failed))]
+    RequestFailed {
+        #[extension]
+        request_id: Option<String>,
+
+        #[extension]
+        retry_after: Option<u64>,
+    },
+
+    #[error("Partial failure")]
+    #[diagnostic(code(request::partial))]
+    PartialFailure {
+        #[extension]
+        succeeded: u32,
+
+        #[extension]
+        failed: Option<u32>,
+    },
+}
+
+/// Struct error with optional fields
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[error("Validation failed for {field}")]
+#[diagnostic(code(validation::failed))]
+pub struct ValidationError {
+    #[extension]
+    pub field: String,
+
+    #[extension]
+    pub suggestion: Option<String>,
+}

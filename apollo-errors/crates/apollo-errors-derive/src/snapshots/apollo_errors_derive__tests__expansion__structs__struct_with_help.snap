@@ -34,12 +34,13 @@ impl ::apollo_errors::Error for MissingFieldError {
         if let ::apollo_errors::private::serde_json::Value::Object(
             ref mut __apollo_map,
         ) = __apollo_obj {
-            let (__apollo_key, __apollo_value) = (
+            if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
                 "field_name",
                 ::apollo_errors::private::serde_json::to_value(&self.field_name)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
-            );
-            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            )) {
+                __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            }
         }
         ::std::result::Result::Ok(__apollo_obj)
     }
@@ -61,19 +62,24 @@ impl ::apollo_errors::Error for MissingFieldError {
             })
             .unwrap_or_default();
         let __apollo_extensions_html = {
-            let mut __apollo_fields = Vec::new();
-            __apollo_fields
-                .push(
-                    format!(
-                        "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                        "field_name", ::apollo_errors::private::HtmlEscaped(& self
-                        .field_name)
-                    ),
-                );
-            format!(
-                "\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields
-                .join("\n")
-            )
+            let mut __apollo_fields: Vec<::std::string::String> = Vec::new();
+            if let ::std::option::Option::Some(__apollo_field_html) = ::std::option::Option::Some(
+                format!(
+                    "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
+                    "field_name", ::apollo_errors::private::HtmlEscaped(& self
+                    .field_name)
+                ),
+            ) {
+                __apollo_fields.push(__apollo_field_html);
+            }
+            if __apollo_fields.is_empty() {
+                ::std::string::String::new()
+            } else {
+                format!(
+                    "\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields
+                    .join("\n")
+                )
+            }
         };
         format!(
             "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
@@ -96,12 +102,13 @@ impl ::apollo_errors::Error for MissingFieldError {
         if let ::apollo_errors::private::serde_json::Value::Object(
             ref mut __apollo_map,
         ) = __apollo_extensions {
-            let (__apollo_key, __apollo_value) = (
+            if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
                 "field_name",
                 ::apollo_errors::private::serde_json::to_value(&self.field_name)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
-            );
-            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            )) {
+                __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            }
         }
         ::std::result::Result::Ok(
             ::apollo_errors::private::serde_json::json!(
@@ -131,12 +138,13 @@ impl ::apollo_errors::Error for MissingFieldError {
         if let ::apollo_errors::private::serde_json::Value::Object(
             ref mut __apollo_map,
         ) = __apollo_data {
-            let (__apollo_key, __apollo_value) = (
+            if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
                 "field_name",
                 ::apollo_errors::private::serde_json::to_value(&self.field_name)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
-            );
-            __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            )) {
+                __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+            }
         }
         ::std::result::Result::Ok(
             ::apollo_errors::private::serde_json::json!(

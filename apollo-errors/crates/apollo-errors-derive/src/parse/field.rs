@@ -1,6 +1,6 @@
 //! Field parsing
 
-use syn::{Attribute, Result};
+use syn::{Attribute, Result, Type};
 
 use crate::ir::FieldDefinition;
 
@@ -22,6 +22,9 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
 
     let output_name = rust_name.to_string();
 
+    // Detect if field is Option<T>
+    let is_option = is_option_type(&field.ty);
+
     Ok(FieldDefinition {
         rust_name,
         output_name,
@@ -29,10 +32,30 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         is_extension,
         is_source,
         is_from,
+        is_option,
     })
 }
 
 /// Check if an attribute list contains a specific attribute
 fn has_attribute(attrs: &[Attribute], name: &str) -> bool {
     attrs.iter().any(|attr| attr.path().is_ident(name))
+}
+
+/// Check if a type is `Option<T>`.
+/// Handles: `Option<T>`, `std::option::Option<T>`, `core::option::Option<T>`
+fn is_option_type(ty: &Type) -> bool {
+    if let Type::Path(type_path) = ty {
+        let path = &type_path.path;
+
+        // Check for Option, std::option::Option, or core::option::Option
+        path.segments
+            .last()
+            .is_some_and(|seg| seg.ident == "Option")
+            && (path.segments.len() == 1
+                || (path.segments.len() == 3
+                    && (path.segments[0].ident == "std" || path.segments[0].ident == "core")
+                    && path.segments[1].ident == "option"))
+    } else {
+        false
+    }
 }

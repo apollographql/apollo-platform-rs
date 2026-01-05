@@ -89,8 +89,9 @@ fn generate_to_json_body(extension_fields: &[TokenStream]) -> TokenStream {
             });
             if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_obj {
                 #(
-                    let (__apollo_key, __apollo_value) = #extension_fields;
-                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = #extension_fields {
+                        __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    }
                 )*
             }
             ::std::result::Result::Ok(__apollo_obj)
@@ -129,8 +130,9 @@ fn generate_to_graphql_body(ir: &StructDefinition) -> TokenStream {
             });
             if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_extensions {
                 #(
-                    let (__apollo_key, __apollo_value) = #extension_fields;
-                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = #extension_fields {
+                        __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    }
                 )*
             }
             ::std::result::Result::Ok(#serde_json_crate::json!({
@@ -182,11 +184,23 @@ fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
             let rust_name = &field.rust_name;
             let output_name = &field.output_name;
 
-            quote! {
-                format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                    #output_name,
-                    ::apollo_errors::private::HtmlEscaped(&self.#rust_name)
-                )
+            if field.is_option {
+                // For Option<T>, only render if Some
+                quote! {
+                    self.#rust_name.as_ref().map(|__apollo_inner| {
+                        format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
+                            #output_name,
+                            ::apollo_errors::private::HtmlEscaped(__apollo_inner)
+                        )
+                    })
+                }
+            } else {
+                quote! {
+                    ::std::option::Option::Some(format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
+                        #output_name,
+                        ::apollo_errors::private::HtmlEscaped(&self.#rust_name)
+                    ))
+                }
             }
         })
         .collect();
@@ -196,9 +210,17 @@ fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
     } else {
         quote! {
             {
-                let mut __apollo_fields = Vec::new();
-                #(__apollo_fields.push(#html_field_items);)*
-                format!("\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields.join("\n"))
+                let mut __apollo_fields: Vec<::std::string::String> = Vec::new();
+                #(
+                    if let ::std::option::Option::Some(__apollo_field_html) = #html_field_items {
+                        __apollo_fields.push(__apollo_field_html);
+                    }
+                )*
+                if __apollo_fields.is_empty() {
+                    ::std::string::String::new()
+                } else {
+                    format!("\n<div class=\"error-extensions\">\n{}\n</div>", __apollo_fields.join("\n"))
+                }
             }
         }
     };
@@ -255,8 +277,9 @@ fn generate_to_jsonrpc_body(ir: &StructDefinition) -> TokenStream {
             });
             if let #serde_json_crate::Value::Object(ref mut __apollo_map) = __apollo_data {
                 #(
-                    let (__apollo_key, __apollo_value) = #extension_fields;
-                    __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = #extension_fields {
+                        __apollo_map.insert(__apollo_key.to_string(), __apollo_value);
+                    }
                 )*
             }
             ::std::result::Result::Ok(#serde_json_crate::json!({

@@ -22,4 +22,7 @@ pub(crate) struct FieldDefinition {
 
     /// Whether this field has `#[from]` (generates From<T> impl, implies #[source])
     pub(crate) is_from: bool,
+
+    /// Whether this field is `Option<T>` (affects serialization - None values are omitted)
+    pub(crate) is_option: bool,
 }
