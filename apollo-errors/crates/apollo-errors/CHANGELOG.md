@@ -116,8 +116,8 @@ Now, the only crates that are required to use apollo-errors are `apollo-errors` 
 
 ```toml
 [dependencies]
-apollo-errors = "0.0.2"
-apollo-errors-core = "0.0.2"
+apollo-errors = "0.1.0"
+apollo-errors-core = "0.1.0"
 ```
 
 
