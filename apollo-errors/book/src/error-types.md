@@ -62,6 +62,8 @@ retry_after: Option<u64>,
 
 Fields typed as `Option<T>` are automatically detected. When the value is `None`, the field is omitted entirely from serialization output.
 
+> **Note:** Optional fields cannot be referenced in `#[error("...")]` messages since `Option<T>` doesn't implement `Display`. Use optional fields only for extension data, not for message interpolation.
+
 **Source errors (excluded from output):**
 ```rust
 #[source]
