@@ -45,6 +45,20 @@ impl UpdateCmd {
         let info = ReleaseBranchInfo::parse(&self.branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
 
+        // Check if release is already complete (tag exists)
+        let release_tag = format!("{}@{}", info.primary_crate, info.version);
+        if git::tag_exists(workspace_root, &release_tag)? {
+            println!(
+                "{}",
+                format!(
+                    "Release already complete: tag '{}' exists. Nothing to do.",
+                    release_tag
+                )
+                .green()
+            );
+            return Ok(());
+        }
+
         if self.dry_run {
             println!(
                 "{}",
