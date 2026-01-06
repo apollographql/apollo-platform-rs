@@ -101,6 +101,19 @@ where
     }
 }
 
+impl<B> Default for ErrorBody<B>
+where
+    B: Default,
+{
+    fn default() -> Self {
+        Self {
+            inner: ErrorBodyInner::Rendered {
+                inner: Default::default(),
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use crate::tower_http::ErrorBody;
@@ -125,5 +138,13 @@ mod test {
 
         let hint = body.size_hint();
         assert_eq!(hint.exact(), Some(13)); // "error message" is 13 bytes
+    }
+
+    #[test]
+    fn test_error_body_default() {
+        let body: ErrorBody<Full<Bytes>> = ErrorBody::default();
+
+        let hint = body.size_hint();
+        assert_eq!(hint.exact(), Some(0));
     }
 }
