@@ -1,4 +1,4 @@
-//! Validate implementation for Box<T>.
+//! Validate implementation for `Box<T>`.
 
 use crate::ErrorCollector;
 use crate::Validate;

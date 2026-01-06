@@ -1,4 +1,4 @@
-//! Validate implementation for Arc<T>.
+//! Validate implementation for `Arc<T>`.
 
 use std::sync::Arc;
 

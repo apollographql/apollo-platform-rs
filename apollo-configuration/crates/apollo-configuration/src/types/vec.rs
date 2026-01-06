@@ -1,4 +1,4 @@
-//! Validate implementation for Vec<T>.
+//! Validate implementation for `Vec<T>`.
 
 use crate::ErrorCollector;
 use crate::Validate;

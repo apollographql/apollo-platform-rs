@@ -1,4 +1,4 @@
-//! Validate implementation for Option<T>.
+//! Validate implementation for `Option<T>`.
 
 use crate::ErrorCollector;
 use crate::Validate;

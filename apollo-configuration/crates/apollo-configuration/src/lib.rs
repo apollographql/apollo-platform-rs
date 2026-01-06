@@ -164,16 +164,20 @@
 //! # Types for use as configuration values
 //!
 //! Primitive Rust types and several ecosystem types are supported as configuration values.
+//! The [`types`] module provides [`Validate`] implementations and serde helpers for commonly
+//! used types. The `#[configuration]` macro automatically injects the necessary
+//! `#[serde(with = "...")]` attributes when it detects these types.
 //!
-//! apollo-configuration provides some additional wrapper vocabulary types that have a more
-//! user-friendly serialization than their "standard" counterparts.
+//! Supported types:
+//! - [`std::time::Duration`] - human-readable format (`30s`, `5m`, `1h30m`, `100ms`)
+//! - [`std::net::IpAddr`], [`std::net::Ipv4Addr`], [`std::net::Ipv6Addr`]
+//! - [`types::url::Url`]
+//! - [`types::http::Method`], [`types::http::Uri`], [`types::http::HeaderName`],
+//!   [`types::http::HeaderValue`]
+//! - [`types::regex::Regex`]
 //!
-//! > NOTE: This is actually not yet implemented. It might also be better to provide this as
-//! > `serde_with` style modules instead?
-//!
-//! - \[`types::Duration`] is a [`std::time::Duration`] that parses a human-friendly duration format
-//!   with units (`1s`, `2m`, `500ms`).
-//! - \[`types::Regex`] is a \[`regex::Regex`] that can be parsed from a YAML string.
+//! External types are re-exported from the [`types`] module so you don't need to add
+//! additional dependencies to your `Cargo.toml`.
 //!
 //! ## Other types
 //!
