@@ -50,7 +50,3 @@ runs:
       env:
         RUSTDOCFLAGS: -D warnings
 
-    # Here we reduce the size of the cache as this takes time to compress and decompress and will by default grow to 10Gb
-    - name: sweep
-      shell: bash
-      run: cargo sweep --maxsize 2000
