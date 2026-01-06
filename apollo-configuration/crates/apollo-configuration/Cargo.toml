@@ -26,17 +26,34 @@ features = [
   "rc",
 ]
 
-# Support using the `Url` type in configuration values
-[dependencies.url2]
-package = "url"
+[dependencies.humantime-serde]
+version = "1"
+optional = true
+
+[dependencies.http]
+version = "1"
+optional = true
+
+[dependencies.regex]
+version = "1"
+optional = true
+
+[dependencies.serde_regex]
+version = "1"
+optional = true
+
+[dependencies.url]
 version = "2"
 optional = true
 features = ["serde"]
 
 [features]
-default = ["url2"]
+default = ["duration", "http", "regex", "url"]
 
-url2 = ["schemars/url2", "dep:url2"]
+duration = ["dep:humantime-serde"]
+http = ["dep:http"]
+regex = ["dep:regex", "dep:serde_regex"]
+url = ["schemars/url2", "dep:url"]
 
 [dev-dependencies]
 insta.workspace = true

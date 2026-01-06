@@ -164,16 +164,19 @@
 //! # Types for use as configuration values
 //!
 //! Primitive Rust types and several ecosystem types are supported as configuration values.
+//! The [`types`] module provides [`Validate`] implementations and serde helpers for commonly
+//! used types. The `#[configuration]` macro automatically injects the necessary
+//! `#[serde(with = "...")]` attributes when it detects these types.
 //!
-//! apollo-configuration provides some additional wrapper vocabulary types that have a more
-//! user-friendly serialization than their "standard" counterparts.
+//! Supported types:
+//! - [`std::time::Duration`] - human-readable format (`30s`, `5m`, `1h30m`, `100ms`)
+//! - [`std::net::IpAddr`], [`std::net::Ipv4Addr`], [`std::net::Ipv6Addr`]
+//! - [`url::Url`]
+//! - [`http::Method`], [`http::Uri`], [`http::HeaderName`], [`http::HeaderValue`]
+//! - [`regex::Regex`]
 //!
-//! > NOTE: This is actually not yet implemented. It might also be better to provide this as
-//! > `serde_with` style modules instead?
-//!
-//! - \[`types::Duration`] is a [`std::time::Duration`] that parses a human-friendly duration format
-//!   with units (`1s`, `2m`, `500ms`).
-//! - \[`types::Regex`] is a \[`regex::Regex`] that can be parsed from a YAML string.
+//! To enable these types add the appropriate feature to the apollo-configuration dependency:
+//! [`duration`, `http`, `regex`, `url`]
 //!
 //! ## Other types
 //!
@@ -326,6 +329,7 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+pub mod types;
 mod validate;
 
 pub use apollo_configuration_macros::configuration;
