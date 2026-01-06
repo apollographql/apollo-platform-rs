@@ -20,5 +20,8 @@ pub mod http;
 
 pub mod ip;
 
+#[cfg(feature = "regex")]
+pub mod regex;
+
 #[cfg(feature = "url")]
 pub mod url;
