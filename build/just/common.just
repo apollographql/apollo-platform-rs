@@ -5,4 +5,4 @@ import "cargo.just"
 import "book.just"
 
 # Run all CI checks locally
-ci: fmt-check lint test-all doc
+ci: fmt-check lint check-cycles test-all doc
