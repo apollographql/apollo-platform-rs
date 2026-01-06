@@ -153,9 +153,6 @@ impl Validate for str {}
 impl Validate for String {}
 impl Validate for () {}
 
-#[cfg(feature = "url2")]
-impl Validate for url2::Url {}
-
 /// Validate a programmatically created value.
 ///
 /// This is intended for use in testing custom validation rules, so you can

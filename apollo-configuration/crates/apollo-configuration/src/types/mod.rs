@@ -16,3 +16,6 @@ mod vec;
 pub mod duration;
 
 pub mod ip;
+
+#[cfg(feature = "url")]
+pub mod url;

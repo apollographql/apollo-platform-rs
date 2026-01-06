@@ -28,17 +28,16 @@ features = [
 ]
 
 # Support using the `Url` type in configuration values
-[dependencies.url2]
-package = "url"
+[dependencies.url]
 version = "2"
 optional = true
 features = ["serde"]
 
 [features]
-default = ["duration", "url2"]
+default = ["duration", "url"]
 
 duration = ["dep:humantime-serde"]
-url2 = ["schemars/url2", "dep:url2"]
+url = ["schemars/url2", "dep:url"]
 
 [dev-dependencies]
 insta.workspace = true
