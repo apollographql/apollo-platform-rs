@@ -6,7 +6,7 @@ description = "Structured error handling with automatic format conversion"
 version = "0.1.0"
 
 [dependencies]
-apollo-errors-derive = { path = "../apollo-errors-derive" }
+apollo-errors-derive = { git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors-derive@0.1.1"}
 linkme = { workspace = true }
 miette = { workspace = true }
 serde = { workspace = true }
