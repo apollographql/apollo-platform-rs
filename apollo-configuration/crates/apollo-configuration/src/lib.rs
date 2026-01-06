@@ -326,6 +326,7 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+pub mod types;
 mod validate;
 
 pub use apollo_configuration_macros::configuration;
