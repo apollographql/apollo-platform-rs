@@ -71,3 +71,7 @@ insta-review:
 # Accept all insta snapshots
 insta-accept:
     cargo insta test --accept
+
+# Check for circular dependencies
+check-cycles:
+    cargo ferris-wheel inspect --error-on-cycles --intra-workspace
