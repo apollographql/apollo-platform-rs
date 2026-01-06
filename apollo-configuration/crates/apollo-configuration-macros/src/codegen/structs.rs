@@ -11,6 +11,9 @@ use crate::ir::FieldDefinition;
 fn get_serde_with_for_type(ty: &syn::Type) -> Option<&'static str> {
     let type_str = quote!(#ty).to_string().replace(' ', "");
     match type_str.as_str() {
+        "std::time::Duration" | "Duration" | "apollo_configuration::types::period::Duration" => {
+            Some("::apollo_configuration::types::duration::serde")
+        }
         _ => None,
     }
 }

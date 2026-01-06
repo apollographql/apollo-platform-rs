@@ -12,3 +12,6 @@ mod boxed;
 mod option;
 mod vec;
 
+#[cfg(feature = "duration")]
+pub mod duration;
+
