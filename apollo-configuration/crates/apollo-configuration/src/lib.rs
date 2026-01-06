@@ -171,13 +171,12 @@
 //! Supported types:
 //! - [`std::time::Duration`] - human-readable format (`30s`, `5m`, `1h30m`, `100ms`)
 //! - [`std::net::IpAddr`], [`std::net::Ipv4Addr`], [`std::net::Ipv6Addr`]
-//! - [`types::url::Url`]
-//! - [`types::http::Method`], [`types::http::Uri`], [`types::http::HeaderName`],
-//!   [`types::http::HeaderValue`]
-//! - [`types::regex::Regex`]
+//! - [`url::Url`]
+//! - [`http::Method`], [`http::Uri`], [`http::HeaderName`], [`http::HeaderValue`]
+//! - [`regex::Regex`]
 //!
-//! External types are re-exported from the [`types`] module so you don't need to add
-//! additional dependencies to your `Cargo.toml`.
+//! To enable these types add the appropriate feature to the apollo-configuration dependency:
+//! [`duration`, `http`, `regex`, `url`]
 //!
 //! ## Other types
 //!
