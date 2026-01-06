@@ -59,6 +59,16 @@ impl UpdateCmd {
             return Ok(());
         }
 
+        // Check if the final PR has been merged (release is being finalized)
+        let final_branch = info.final_branch_name();
+        if is_final_pr_merged(workspace_root, &final_branch)? {
+            println!(
+                "{}",
+                "Final PR has been merged. Run 'release finish' to complete the release.".green()
+            );
+            return Ok(());
+        }
+
         if self.dry_run {
             println!(
                 "{}",
@@ -376,4 +386,32 @@ The Release Publish workflow will:
 
         Ok(())
     }
+}
+
+/// Check if the final PR for this release has been merged
+fn is_final_pr_merged(workspace_root: &Path, final_branch: &str) -> Result<bool> {
+    let output = Command::new("gh")
+        .args([
+            "pr",
+            "list",
+            "--head",
+            final_branch,
+            "--state",
+            "merged",
+            "--json",
+            "number",
+            "--limit",
+            "1",
+        ])
+        .current_dir(workspace_root)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        // If gh command fails, assume not merged (don't block the flow)
+        return Ok(false);
+    }
+
+    let prs: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    Ok(!prs.is_empty())
 }
