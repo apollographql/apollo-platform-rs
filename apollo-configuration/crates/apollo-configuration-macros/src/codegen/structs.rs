@@ -26,10 +26,9 @@ fn get_serde_with_for_type(ty: &syn::Type) -> Option<&'static str> {
         | "Method"
         | "apollo_configuration::types::http::Method"
         | "types::http::Method" => Some("::apollo_configuration::types::http::method"),
-        "http::Uri"
-        | "Uri"
-        | "apollo_configuration::types::http::Uri"
-        | "types::http::Uri" => Some("::apollo_configuration::types::http::uri"),
+        "http::Uri" | "Uri" | "apollo_configuration::types::http::Uri" | "types::http::Uri" => {
+            Some("::apollo_configuration::types::http::uri")
+        }
         "regex::Regex" | "Regex" => Some("::apollo_configuration::types::regex::serde"),
         _ => None,
     }
