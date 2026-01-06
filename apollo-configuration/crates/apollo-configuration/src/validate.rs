@@ -159,14 +159,6 @@ impl<T: Validate> Validate for Box<T> {
     }
 }
 
-impl<T: Validate> Validate for Vec<T> {
-    fn validate(&self, mut errors: ErrorCollector<'_>) {
-        for (index, element) in self.iter().enumerate() {
-            element.validate(errors.nest(index));
-        }
-    }
-}
-
 #[cfg(feature = "url2")]
 impl Validate for url2::Url {}
 
