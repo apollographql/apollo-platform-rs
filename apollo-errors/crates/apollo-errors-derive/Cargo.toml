@@ -3,7 +3,7 @@ name = "apollo-errors-derive"
 edition.workspace = true
 license.workspace = true
 description = "Proc macro for deriving apollo-errors::Error trait"
-version = "0.1.0"
+version = "0.1.1"
 
 [lib]
 proc-macro = true
