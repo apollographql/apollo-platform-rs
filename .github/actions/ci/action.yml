@@ -15,17 +15,9 @@ runs:
       with:
         cache-on-failure: true
 
-    - name: Cargo sweep
-      shell: bash
-      run: cargo sweep --maxsize 500
-
     - name: Check formatting
       shell: bash
       run: just fmt-check
-
-    - name: Cargo sweep
-      shell: bash
-      run: cargo sweep --maxsize 500
 
     - name: Run clippy
       shell: bash
@@ -57,3 +49,8 @@ runs:
       run: just doc
       env:
         RUSTDOCFLAGS: -D warnings
+
+    # Here we reduce the size of the cache as this takes time to compress and decompress and will by default grow to 10Gb
+    - name: sweep
+      shell: bash
+      run: cargo sweep --maxsize 2000
