@@ -15,3 +15,4 @@ mod vec;
 #[cfg(feature = "duration")]
 pub mod duration;
 
+pub mod ip;
