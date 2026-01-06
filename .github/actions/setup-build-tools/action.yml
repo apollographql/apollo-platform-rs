@@ -66,3 +66,9 @@ runs:
     - name: Add apollo-build-tools to PATH
       shell: bash
       run: echo "$HOME/.local/apollo-build-tools" >> $GITHUB_PATH
+
+    # The mise cache feature does not work with rust components so these always need to be installed
+    - name: Install components
+      shell: bash
+      run: rustup component add rustfmt clippy
+
