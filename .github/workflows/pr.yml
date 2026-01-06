@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: rust-4c
+          - runner: rust-8c
           - runner: macos-latest
     steps:
       - name: Checkout repository
