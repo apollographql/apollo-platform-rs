@@ -153,14 +153,6 @@ impl Validate for str {}
 impl Validate for String {}
 impl Validate for () {}
 
-impl<T: Validate> Validate for Option<T> {
-    fn validate(&self, errors: ErrorCollector<'_>) {
-        if let Some(inner) = self {
-            inner.validate(errors);
-        }
-    }
-}
-
 impl<T: Validate> Validate for Box<T> {
     fn validate(&self, errors: ErrorCollector<'_>) {
         (**self).validate(errors);
