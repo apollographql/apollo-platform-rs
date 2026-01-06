@@ -3,10 +3,10 @@ name = "apollo-errors"
 edition.workspace = true
 license.workspace = true
 description = "Structured error handling with automatic format conversion"
-version = "0.1.0"
+version = "0.2.0"
 
 [dependencies]
-apollo-errors-derive = { path = "../apollo-errors-derive" }
+apollo-errors-derive = { version = "0.1.1", git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors-derive@0.1.1"}
 linkme = { workspace = true }
 miette = { workspace = true }
 serde = { workspace = true }
