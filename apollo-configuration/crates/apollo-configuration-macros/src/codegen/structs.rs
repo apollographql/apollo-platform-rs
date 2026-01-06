@@ -14,6 +14,22 @@ fn get_serde_with_for_type(ty: &syn::Type) -> Option<&'static str> {
         "std::time::Duration" | "Duration" | "apollo_configuration::types::period::Duration" => {
             Some("::apollo_configuration::types::duration::serde")
         }
+        "http::HeaderName"
+        | "HeaderName"
+        | "apollo_configuration::types::http::HeaderName"
+        | "types::http::HeaderName" => Some("::apollo_configuration::types::http::header_name"),
+        "http::HeaderValue"
+        | "HeaderValue"
+        | "apollo_configuration::types::http::HeaderValue"
+        | "types::http::HeaderValue" => Some("::apollo_configuration::types::http::header_value"),
+        "http::Method"
+        | "Method"
+        | "apollo_configuration::types::http::Method"
+        | "types::http::Method" => Some("::apollo_configuration::types::http::method"),
+        "http::Uri"
+        | "Uri"
+        | "apollo_configuration::types::http::Uri"
+        | "types::http::Uri" => Some("::apollo_configuration::types::http::uri"),
         _ => None,
     }
 }

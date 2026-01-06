@@ -15,6 +15,9 @@ mod vec;
 #[cfg(feature = "duration")]
 pub mod duration;
 
+#[cfg(feature = "http")]
+pub mod http;
+
 pub mod ip;
 
 #[cfg(feature = "url")]
