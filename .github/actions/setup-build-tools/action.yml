@@ -4,9 +4,6 @@ description: 'Install cargo-binstall, mise, and build apollo-build-tools with ca
 runs:
   using: 'composite'
   steps:
-    - name: Install cargo-binstall
-      uses: cargo-bins/cargo-binstall@main
-
     - name: Install mise
       uses: jdx/mise-action@v2
       with:
@@ -70,6 +67,7 @@ runs:
       shell: bash
       run: echo "$HOME/.local/apollo-build-tools" >> $GITHUB_PATH
 
+    # The mise cache feature does not work with rust components so these always need to be installed
     - name: Install components
       shell: bash
       run: rustup component add rustfmt clippy
