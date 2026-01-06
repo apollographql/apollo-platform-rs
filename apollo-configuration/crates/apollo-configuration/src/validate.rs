@@ -153,12 +153,6 @@ impl Validate for str {}
 impl Validate for String {}
 impl Validate for () {}
 
-impl<T: Validate> Validate for Box<T> {
-    fn validate(&self, errors: ErrorCollector<'_>) {
-        (**self).validate(errors);
-    }
-}
-
 #[cfg(feature = "url2")]
 impl Validate for url2::Url {}
 
