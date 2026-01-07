@@ -4,31 +4,30 @@ Shared Rust libraries for Apollo products.
 
 ## Using These Libraries
 
-This is a private repository. To use these libraries as dependencies in your project, you need to configure Cargo to fetch private Git dependencies via SSH.
+Libraries are published to a private Cloudsmith Cargo registry. To use them in your project:
 
-### 1. Configure Git to use SSH for GitHub
-
-```sh
-git config url."git@github.com:".insteadOf "https://github.com/"
-```
-
-### 2. Configure Cargo to use Git CLI for fetching
+### 1. Configure the registry
 
 Add the following to `.cargo/config.toml` in your project:
 
 ```toml
-[net]
-git-fetch-with-cli = true
+[registries.apollo-internal]
+index = "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/"
 ```
 
-This tells Cargo to use the system Git CLI (which respects your SSH configuration) instead of its built-in libgit2.
+### 2. Set up authentication
+
+Set the `CARGO_REGISTRIES_APOLLO_INTERNAL_TOKEN` environment variable with your Cloudsmith API token:
+
+```sh
+export CARGO_REGISTRIES_APOLLO_INTERNAL_TOKEN="your-token-here"
+```
 
 ### 3. Add the dependency to your `Cargo.toml`
 
-For example:
 ```toml
 [dependencies]
-apollo-errors = { version = "0.0.1", git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors@0.0.1"}
+apollo-errors = { version = "0.2.0", registry = "apollo-internal" }
 ```
 
 ## Getting Started
