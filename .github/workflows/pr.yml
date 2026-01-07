@@ -45,4 +45,5 @@ jobs:
       - name: Run CI
         uses: ./.github/actions/ci
         with:
-          codecov-token: ${{ secrets.CODECOV_TOKEN }}
+          # Skip codecov for release branch PRs
+          codecov-token: ${{ !startsWith(github.base_ref, 'release/') && secrets.CODECOV_TOKEN || '' }}
