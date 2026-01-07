@@ -48,8 +48,8 @@ jobs:
       - name: Run CI
         uses: ./.github/actions/ci
 
-  # Push tags to public repo after CI passes
-  publish-tags:
+  # Push tags to public repo and publish to registry after CI passes
+  publish:
     name: Publish Tags
     needs: [ci]
     runs-on: ubuntu-latest
@@ -66,7 +66,12 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Create and push tags to public repo
+      - name: Setup Cargo registry
+        uses: ./.github/actions/setup-cargo-registry
+        with:
+          registry-token: ${{ secrets.CLOUDSMITH_API_TOKEN }}
+
+      - name: Create and push tags, publish to registry
         run: apollo-build-tools release publish --push
 
   # Create GitHub releases only after tags are published

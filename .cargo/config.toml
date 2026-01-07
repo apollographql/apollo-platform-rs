@@ -1,0 +1,8 @@
+# Cargo configuration for apollo-platform-rs workspace
+#
+# This configures access to the private Cloudsmith registry for dependency resolution.
+# Developers need to set CARGO_REGISTRIES_APOLLO_INTERNAL_TOKEN environment variable
+# with their Cloudsmith API token.
+
+[registries.apollo-internal]
+index = "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/"

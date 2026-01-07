@@ -1,0 +1,13 @@
+name: 'Setup Cargo Registry'
+description: 'Set up Cargo for private registry access'
+
+# Configures Cargo using settings from .release.toml and provider tokens from environment.
+# Supported providers (detected from index_url):
+#   - Cloudsmith: set CLOUDSMITH_API_TOKEN
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup registry
+      shell: bash
+      run: apollo-build-tools release setup-registry

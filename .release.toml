@@ -3,11 +3,17 @@
 # This file controls how internal dependencies are handled during release.
 
 [repository]
-# Git repository URL for git+tag based dependencies
+# Git repository URL (used for GitHub releases and tracking)
 url = "https://github.com/apollographql/apollo-platform-rs"
 
 [strategy]
 # Publishing strategy:
 # - "git": Use git+tag references (e.g., { git = "...", tag = "crate@1.0.0" })
 # - "crates-io": Use crates.io version references (e.g., { version = "1.0.0" })
-publish = "git"
+# - "registry": Use private registry references (e.g., { version = "1.0.0", registry = "name" })
+publish = "registry"
+
+[registry]
+# Private registry configuration (required when strategy.publish = "registry")
+name = "apollo-internal"
+index_url = "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/"
