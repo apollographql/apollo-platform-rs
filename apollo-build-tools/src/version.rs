@@ -108,32 +108,43 @@ fn convert_deps_table(
                 version_value.decor_mut().set_suffix("");
                 table.insert("version", toml_edit::Item::Value(version_value));
 
-                // For git strategy, add git URL and tag
-                if let ReleaseStrategy::Git { repo_url } = strategy {
-                    let mut git_value = toml_edit::Value::from(repo_url.clone());
-                    git_value.decor_mut().set_suffix("");
-                    table.insert("git", toml_edit::Item::Value(git_value));
+                match strategy {
+                    ReleaseStrategy::Git { repo_url } => {
+                        // Add git URL and tag
+                        let mut git_value = toml_edit::Value::from(repo_url.clone());
+                        git_value.decor_mut().set_suffix("");
+                        table.insert("git", toml_edit::Item::Value(git_value));
 
-                    let tag = tag_name(dep_name, new_version);
-                    let mut tag_value = toml_edit::Value::from(tag);
-                    tag_value.decor_mut().set_suffix("");
-                    table.insert("tag", toml_edit::Item::Value(tag_value));
+                        let tag = tag_name(dep_name, new_version);
+                        let mut tag_value = toml_edit::Value::from(tag);
+                        tag_value.decor_mut().set_suffix("");
+                        table.insert("tag", toml_edit::Item::Value(tag_value));
+                    }
+                    ReleaseStrategy::Registry { name, .. } => {
+                        // Add registry name
+                        let mut registry_value = toml_edit::Value::from(name.clone());
+                        registry_value.decor_mut().set_suffix("");
+                        table.insert("registry", toml_edit::Item::Value(registry_value));
+                    }
+                    ReleaseStrategy::CratesIo => {
+                        // No additional fields needed - version alone is sufficient
+                    }
                 }
             }
         }
     }
 }
 
-/// Update a dependency to pin it to a specific git tag
+/// Update a dependency to pin it to a specific version using the given strategy
 ///
 /// This is used for "repin" actions where a crate is NOT being released
-/// but its dependency on a released crate needs to be pinned to the new tag.
-/// Removes the path and replaces it with git+tag (Cargo doesn't allow both).
+/// but its dependency on a released crate needs to be pinned.
+/// Removes the path and replaces it with the appropriate format based on strategy.
 pub(crate) fn repin_dependency(
     cargo_toml_path: &Path,
     dep_name: &str,
-    new_tag: &str,
-    repo_url: &str,
+    new_version: &Version,
+    strategy: &ReleaseStrategy,
 ) -> Result<()> {
     let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
     let mut doc = content
@@ -143,7 +154,7 @@ pub(crate) fn repin_dependency(
     // Update dependency in all dependency tables
     for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            repin_dep_in_table(deps, dep_name, new_tag, repo_url);
+            repin_dep_in_table(deps, dep_name, new_version, strategy);
         }
     }
 
@@ -151,24 +162,47 @@ pub(crate) fn repin_dependency(
     Ok(())
 }
 
-fn repin_dep_in_table(deps: &mut toml_edit::Table, dep_name: &str, new_tag: &str, repo_url: &str) {
+fn repin_dep_in_table(
+    deps: &mut toml_edit::Table,
+    dep_name: &str,
+    new_version: &Version,
+    strategy: &ReleaseStrategy,
+) {
     if let Some(dep) = deps.get_mut(dep_name)
         && let Some(table) = dep.as_table_like_mut()
     {
         // Only repin if this is a path dependency (workspace internal)
         if table.contains_key("path") {
-            // Remove path - Cargo doesn't allow both path and git
+            // Remove path - Cargo doesn't allow both path and git/registry
             table.remove("path");
 
-            // Add/update git URL
-            let mut git_value = toml_edit::Value::from(repo_url.to_string());
-            git_value.decor_mut().set_suffix("");
-            table.insert("git", toml_edit::Item::Value(git_value));
+            // Add version
+            let mut version_value = toml_edit::Value::from(new_version.to_string());
+            version_value.decor_mut().set_suffix("");
+            table.insert("version", toml_edit::Item::Value(version_value));
 
-            // Add/update tag
-            let mut tag_value = toml_edit::Value::from(new_tag.to_string());
-            tag_value.decor_mut().set_suffix("");
-            table.insert("tag", toml_edit::Item::Value(tag_value));
+            match strategy {
+                ReleaseStrategy::Git { repo_url } => {
+                    // Add git URL and tag
+                    let mut git_value = toml_edit::Value::from(repo_url.clone());
+                    git_value.decor_mut().set_suffix("");
+                    table.insert("git", toml_edit::Item::Value(git_value));
+
+                    let tag = tag_name(dep_name, new_version);
+                    let mut tag_value = toml_edit::Value::from(tag);
+                    tag_value.decor_mut().set_suffix("");
+                    table.insert("tag", toml_edit::Item::Value(tag_value));
+                }
+                ReleaseStrategy::Registry { name, .. } => {
+                    // Add registry name
+                    let mut registry_value = toml_edit::Value::from(name.clone());
+                    registry_value.decor_mut().set_suffix("");
+                    table.insert("registry", toml_edit::Item::Value(registry_value));
+                }
+                ReleaseStrategy::CratesIo => {
+                    // No additional fields needed - version alone is sufficient
+                }
+            }
         }
     }
 }
@@ -526,6 +560,79 @@ external-crate = "1.0"
         assert!(
             result.contains(r#"version = "2.0.0""#),
             "Version should be present. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_convert_path_to_registry_deps() {
+        let cargo_toml = r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-errors = { path = "../apollo-errors" }
+external-crate = "1.0"
+"#;
+
+        let temp_dir = std::env::temp_dir();
+        let path = temp_dir.join("test_convert_registry_deps_cargo.toml");
+        std::fs::write(&path, cargo_toml).unwrap();
+
+        let mut version_map = HashMap::new();
+        version_map.insert(
+            "apollo-errors".to_string(),
+            Version::parse("3.0.0").unwrap(),
+        );
+
+        let strategy = ReleaseStrategy::Registry {
+            name: "apollo-internal".to_string(),
+        };
+
+        convert_path_to_release_deps(&path, &version_map, &strategy).unwrap();
+
+        let result = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+
+        // Verify path is removed
+        assert!(
+            !result.contains("path"),
+            "Path should be removed. Got:\n{}",
+            result
+        );
+
+        // Verify no git URL (registry strategy)
+        assert!(
+            !result.contains("git"),
+            "Git should not be present for registry strategy. Got:\n{}",
+            result
+        );
+
+        // Verify no tag (registry strategy)
+        assert!(
+            !result.contains("tag"),
+            "Tag should not be present for registry strategy. Got:\n{}",
+            result
+        );
+
+        // Verify registry is present
+        assert!(
+            result.contains(r#"registry = "apollo-internal""#),
+            "Registry should be present. Got:\n{}",
+            result
+        );
+
+        // Verify version is present
+        assert!(
+            result.contains(r#"version = "3.0.0""#),
+            "Version should be present. Got:\n{}",
+            result
+        );
+
+        // Verify external crate is untouched
+        assert!(
+            result.contains(r#"external-crate = "1.0""#),
+            "External crate should be untouched. Got:\n{}",
             result
         );
     }

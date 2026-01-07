@@ -184,6 +184,18 @@ impl WorkspaceLoader {
             };
         }
 
+        // Check for registry source (private or crates.io)
+        // Source format: "registry+https://..." or "sparse+https://..."
+        // For registry deps, use the version requirement as the "tag" equivalent
+        if let Some(ref source) = dep.source
+            && (source.starts_with("registry+") || source.starts_with("sparse+"))
+        {
+            // Use version requirement as the pinned version indicator
+            // Format: "crate@version" to match git tag format
+            let tag = format!("{}@{}", dep.name, dep.req);
+            return DependencyState::Pinned { tag };
+        }
+
         // Default to unpinned
         DependencyState::Unpinned
     }
@@ -249,6 +261,11 @@ mod tests {
         None
     }
 
+    /// Test helper to check if a source is a registry source
+    fn is_registry_source(source: &str) -> bool {
+        source.starts_with("registry+") || source.starts_with("sparse+")
+    }
+
     #[test]
     fn test_parse_git_tag_with_commit() {
         let source = "git+https://github.com/test/repo?tag=crate@0.1.0#abc123def";
@@ -271,5 +288,23 @@ mod tests {
     fn test_parse_registry_source() {
         let source = "registry+https://github.com/rust-lang/crates.io-index";
         assert_eq!(parse_git_tag(source), None);
+    }
+
+    #[test]
+    fn test_is_registry_source_crates_io() {
+        let source = "registry+https://github.com/rust-lang/crates.io-index";
+        assert!(is_registry_source(source));
+    }
+
+    #[test]
+    fn test_is_registry_source_sparse() {
+        let source = "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/";
+        assert!(is_registry_source(source));
+    }
+
+    #[test]
+    fn test_is_registry_source_git_not_registry() {
+        let source = "git+https://github.com/test/repo?tag=crate@0.1.0";
+        assert!(!is_registry_source(source));
     }
 }

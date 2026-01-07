@@ -14,6 +14,9 @@ pub enum ReleaseStrategy {
     Git { repo_url: String },
     /// Use crates.io references: `{ version = "1.0.0" }`
     CratesIo,
+    /// Use private registry references: `{ version = "1.0.0", registry = "name" }`
+    /// Full registry config available via `ReleaseConfig::registry()`
+    Registry { name: String },
 }
 
 /// Repository configuration
@@ -26,8 +29,17 @@ pub struct RepositoryConfig {
 /// Strategy configuration
 #[derive(Debug, Deserialize)]
 pub struct StrategyConfig {
-    /// Publishing strategy: "git" or "crates-io"
+    /// Publishing strategy: "git", "crates-io", or "registry"
     pub publish: String,
+}
+
+/// Registry configuration for private registry publishing
+#[derive(Debug, Deserialize, Clone)]
+pub struct RegistryConfig {
+    /// Registry name as used in Cargo.toml (e.g., "apollo-internal")
+    pub name: String,
+    /// Sparse index URL (e.g., "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/")
+    pub index_url: String,
 }
 
 /// Release configuration loaded from `.release.toml`
@@ -37,6 +49,8 @@ pub struct ReleaseConfig {
     pub repository: RepositoryConfig,
     /// Publishing strategy
     pub strategy: StrategyConfig,
+    /// Registry configuration (required when strategy.publish = "registry")
+    pub registry: Option<RegistryConfig>,
 }
 
 impl ReleaseConfig {
@@ -59,9 +73,16 @@ impl ReleaseConfig {
         // Validate strategy
         match config.strategy.publish.as_str() {
             "git" | "crates-io" => {}
+            "registry" => {
+                if config.registry.is_none() {
+                    miette::bail!(
+                        "Strategy 'registry' requires a [registry] section in .release.toml"
+                    );
+                }
+            }
             other => {
                 miette::bail!(
-                    "Invalid publish strategy '{}' in .release.toml (expected 'git' or 'crates-io')",
+                    "Invalid publish strategy '{}' in .release.toml (expected 'git', 'crates-io', or 'registry')",
                     other
                 );
             }
@@ -74,9 +95,21 @@ impl ReleaseConfig {
     pub fn release_strategy(&self) -> ReleaseStrategy {
         match self.strategy.publish.as_str() {
             "crates-io" => ReleaseStrategy::CratesIo,
+            "registry" => {
+                // Safe to unwrap: validated in load()
+                let registry = self.registry.as_ref().unwrap();
+                ReleaseStrategy::Registry {
+                    name: registry.name.clone(),
+                }
+            }
             _ => ReleaseStrategy::Git {
                 repo_url: self.repository.url.clone(),
             },
         }
+    }
+
+    /// Get the registry configuration, if using registry strategy
+    pub fn registry(&self) -> Option<&RegistryConfig> {
+        self.registry.as_ref()
     }
 }
