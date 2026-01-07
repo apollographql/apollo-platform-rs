@@ -6,10 +6,7 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{
-    config::{ReleaseConfig, ReleaseStrategy},
-    git, github,
-};
+use crate::core::{config::ReleaseConfig, git, github};
 use crate::release_plan::create_release_plan;
 use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
 use crate::workspace::Workspace;
@@ -277,12 +274,12 @@ The Release Publish workflow will:
             }
 
             // Handle repin actions for dependents that aren't being released
-            if let ReleaseStrategy::Git { repo_url } = &strategy {
-                for repin in &plan.repin_only {
-                    if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
-                        let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-                        repin_dependency(&cargo_toml, &repin.dependency, &repin.new_tag, repo_url)?;
-                    }
+            for repin in &plan.repin_only {
+                if let Some(crate_info) = workspace.get_crate(&repin.crate_name)
+                    && let Some(version) = version_map.get(&repin.dependency)
+                {
+                    let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+                    repin_dependency(&cargo_toml, &repin.dependency, version, &strategy)?;
                 }
             }
 
@@ -342,18 +339,18 @@ The Release Publish workflow will:
                     }
 
                     // Handle repin actions for dependents that aren't being released
-                    if let ReleaseStrategy::Git { repo_url } = &strategy {
-                        for repin in &plan.repin_only {
-                            if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
-                                let cargo_toml =
-                                    workspace_root.join(&crate_info.path).join("Cargo.toml");
-                                repin_dependency(
-                                    &cargo_toml,
-                                    &repin.dependency,
-                                    &repin.new_tag,
-                                    repo_url,
-                                )?;
-                            }
+                    for repin in &plan.repin_only {
+                        if let Some(crate_info) = workspace.get_crate(&repin.crate_name)
+                            && let Some(version) = version_map.get(&repin.dependency)
+                        {
+                            let cargo_toml =
+                                workspace_root.join(&crate_info.path).join("Cargo.toml");
+                            repin_dependency(
+                                &cargo_toml,
+                                &repin.dependency,
+                                version,
+                                &strategy,
+                            )?;
                         }
                     }
 

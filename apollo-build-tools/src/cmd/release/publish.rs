@@ -3,7 +3,8 @@
 //! This command is primarily used by CI to tag releases after the final PR is merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::git;
+use crate::core::config::{ReleaseConfig, ReleaseStrategy};
+use crate::core::{cargo, git};
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::version::tag_name;
 use crate::workspace::Workspace;
@@ -176,7 +177,7 @@ impl PublishCmd {
     /// Handle tag creation based on flags
     ///
     /// - Default: Create tags locally only (safe for CI pre-build)
-    /// - `--push`: Create and push tags to remote
+    /// - `--push`: Create and push tags to remote, and publish to registry if configured
     fn handle_tags<F>(
         &self,
         workspace_root: &Path,
@@ -187,7 +188,9 @@ impl PublishCmd {
     where
         F: Fn(&CrateRelease) -> String,
     {
-        const REPO_URL: &str = "https://github.com/apollographql/apollo-platform-rs";
+        // Load release configuration
+        let config = ReleaseConfig::load(workspace_root)?;
+        let strategy = config.release_strategy();
 
         let mut tags: Vec<String> = releases.iter().map(&tag_fn).collect();
 
@@ -235,9 +238,39 @@ impl PublishCmd {
             } else {
                 println!("{}", "All tags already exist, nothing to publish.".yellow());
             }
+
+            // For registry strategy, also publish crates to the registry
+            if let ReleaseStrategy::Registry { ref name, .. } = strategy {
+                // Configure Cargo to use the registry
+                if let Some(registry_config) = config.registry() {
+                    cargo::configure_registry(registry_config)?;
+                }
+
+                println!();
+                println!("{}", "Publishing crates to registry:".bold());
+                for release in releases {
+                    println!("  {} v{}", release.name.cyan(), release.new_version);
+                    cargo::publish_crate(workspace_root, &release.name, name, self.dry_run)?;
+                }
+                println!();
+                println!(
+                    "{}",
+                    "Crates published successfully!".green().bold()
+                );
+            }
         } else {
-            // Create tags locally and configure git redirect for CI
-            git::create_local_tags_for_deps(workspace_root, &tags, REPO_URL)?;
+            // For git strategy, create tags locally and configure git redirect for CI
+            // For registry strategy, no local workaround is needed since deps resolve from registry
+            if let ReleaseStrategy::Git { ref repo_url } = strategy {
+                git::create_local_tags_for_deps(workspace_root, &tags, repo_url)?;
+            } else {
+                // For registry/crates.io, just create local tags without redirect
+                for tag in &tags {
+                    if !git::tag_exists(workspace_root, tag)? {
+                        git::create_tag(workspace_root, tag)?;
+                    }
+                }
+            }
 
             println!(
                 "{}",
