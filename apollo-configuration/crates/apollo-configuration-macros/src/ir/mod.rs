@@ -42,6 +42,9 @@ pub(crate) struct FieldDefinition {
     /// Non-apollo-configuration field attributes to pass through to the output.
     pub(crate) attrs: Vec<syn::Attribute>,
 
+    /// `#[cfg(...)]` attributes that should be applied to generated code for this field.
+    pub(crate) cfg_attrs: Vec<syn::Attribute>,
+
     /// `Some(required)` if the field is marked as required.
     ///
     /// The identifier is provided to propagate source spans.

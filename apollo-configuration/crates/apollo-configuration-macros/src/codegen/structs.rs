@@ -58,7 +58,9 @@ fn generate_default_impl<'a>(
     let fields = fields.flat_map(|field| {
         let name = &field.name;
         let default_value = field.default_value()?;
+        let cfg_attrs = &field.cfg_attrs;
         Some(quote! {
+            #( #cfg_attrs )*
             #name : #default_value
         })
     });
@@ -82,6 +84,7 @@ fn generate_validate_impl<'a>(
 ) -> proc_macro2::TokenStream {
     let validate_fields = fields.flat_map(|field| {
         let name = &field.name;
+        let cfg_attrs = &field.cfg_attrs;
         // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
         // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
         // then this is wrong.
@@ -90,9 +93,11 @@ fn generate_validate_impl<'a>(
         match &field.validator {
             Some(crate::ir::FieldValidator::Skip) => None,
             Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+                #( #cfg_attrs )*
                 #path(&self.#name, errors.nest(#serde_name));
             }),
             None => Some(quote! {
+                #( #cfg_attrs )*
                 self.#name.validate(errors.nest(#serde_name));
             }),
         }
@@ -130,8 +135,12 @@ fn generate_validate_impl<'a>(
 fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&parsed_field, default_fn);
 
+    // Combine cfg_attrs with other attrs - cfg_attrs go first so they apply to the field
+    let mut attrs = parsed_field.cfg_attrs;
+    attrs.extend(parsed_field.attrs);
+
     let mut field = syn::Field {
-        attrs: parsed_field.attrs,
+        attrs,
         ident: Some(parsed_field.name),
         ty: parsed_field.ty.clone(),
         vis: parsed_field.vis,

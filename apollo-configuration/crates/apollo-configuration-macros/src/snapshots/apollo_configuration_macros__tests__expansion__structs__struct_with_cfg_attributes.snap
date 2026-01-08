@@ -1,0 +1,46 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct FeatureGatedConfig {
+    #[serde(default)]
+    always_present: String,
+    #[cfg(feature = "optional")]
+    #[serde(default)]
+    optional_field: String,
+    #[cfg(all(feature = "a", feature = "b"))]
+    #[serde(default)]
+    multi_feature: String,
+}
+#[automatically_derived]
+impl ::core::default::Default for FeatureGatedConfig {
+    fn default() -> Self {
+        Self {
+            always_present: Default::default(),
+            #[cfg(feature = "optional")]
+            optional_field: Default::default(),
+            #[cfg(all(feature = "a", feature = "b"))]
+            multi_feature: Default::default(),
+        }
+    }
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for FeatureGatedConfig {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        self.always_present.validate(errors.nest("always_present"));
+        #[cfg(feature = "optional")]
+        self.optional_field.validate(errors.nest("optional_field"));
+        #[cfg(all(feature = "a", feature = "b"))]
+        self.multi_feature.validate(errors.nest("multi_feature"));
+    }
+}
+impl ::apollo_configuration::Configuration for FeatureGatedConfig {}

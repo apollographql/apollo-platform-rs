@@ -346,6 +346,25 @@ mod tests {
 
                 insta::assert_snapshot!(pretty_print(output));
             }
+
+            #[test]
+            fn struct_with_cfg_attributes() {
+                let output = derive_configuration_struct(
+                    Default::default(),
+                    syn::parse_quote! {
+                        struct FeatureGatedConfig {
+                            always_present: String,
+                            #[cfg(feature = "optional")]
+                            optional_field: String,
+                            #[cfg(all(feature = "a", feature = "b"))]
+                            multi_feature: String,
+                        }
+                    },
+                )
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
         }
 
         mod enums {
@@ -664,6 +683,31 @@ mod tests {
                             Invalid {
                                 #[config(validate = always_errors)]
                                 erroring_field: usize,
+                            },
+                        }
+                    },
+                )
+                .unwrap();
+
+                insta::assert_snapshot!(pretty_print(output));
+            }
+
+            #[test]
+            fn enum_struct_variant_with_cfg_attributes() {
+                let output = derive_configuration_enum(
+                    Default::default(),
+                    syn::parse_quote! {
+                        enum FeatureGatedEnum {
+                            #[config(default)]
+                            Http {
+                                url: String,
+                                #[cfg(feature = "timeout")]
+                                timeout: u64,
+                            },
+                            Grpc {
+                                host: String,
+                                #[cfg(feature = "compression")]
+                                compression: String,
                             },
                         }
                     },

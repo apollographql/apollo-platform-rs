@@ -146,9 +146,16 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
     } = input;
 
     let ident = ident.expect("must be a named field");
-    let (config_attrs, attrs): (Vec<_>, Vec<_>) = attrs
+
+    // Separate #[config] attributes from other attributes
+    let (config_attrs, other_attrs): (Vec<_>, Vec<_>) = attrs
         .into_iter()
         .partition(|attr| attr.path().is_ident("config"));
+
+    // Separate #[cfg] attributes - these need to be applied to generated code
+    let (cfg_attrs, attrs): (Vec<_>, Vec<_>) = other_attrs
+        .into_iter()
+        .partition(|attr| attr.path().is_ident("cfg"));
 
     let args = match config_attrs.as_slice() {
         [] => Default::default(),
@@ -166,6 +173,7 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
         ty,
         vis,
         attrs,
+        cfg_attrs,
         required: args.required,
         default_value: args.default_value,
         validator: args.validator,
