@@ -1,9 +1,9 @@
 //! List workspace crates
 
+use crate::core::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Args)]
 pub struct CratesCmd {
@@ -13,8 +13,8 @@ pub struct CratesCmd {
 }
 
 impl CratesCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
-        let workspace = Workspace::load(workspace_root)?;
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace = Workspace::load(ctx.workspace_root())?;
         let mut crates: Vec<_> = workspace.crates.values().collect();
         crates.sort_by(|a, b| a.name.cmp(&b.name));
 

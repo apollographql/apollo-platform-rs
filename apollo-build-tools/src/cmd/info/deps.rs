@@ -1,9 +1,9 @@
 //! Show dependency graph
 
+use crate::core::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Args)]
 pub struct DepsCmd {
@@ -17,8 +17,8 @@ pub struct DepsCmd {
 }
 
 impl DepsCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
-        let workspace = Workspace::load(workspace_root)?;
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace = Workspace::load(ctx.workspace_root())?;
 
         if let Some(name) = &self.crate_name {
             let crate_info = workspace

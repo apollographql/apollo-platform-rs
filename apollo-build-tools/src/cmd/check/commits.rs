@@ -1,9 +1,9 @@
 //! Validate commits
 
 use crate::commits::CommitValidator;
+use crate::core::services::Context;
 use clap::Args;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Args)]
 pub struct CommitsCmd {
@@ -13,8 +13,8 @@ pub struct CommitsCmd {
 }
 
 impl CommitsCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
-        let validator = CommitValidator::new(workspace_root)?;
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let validator = CommitValidator::new(ctx.workspace_root())?;
         validator.validate_commits(&self.base)?;
         println!("All commits follow conventional commit format.");
         Ok(())

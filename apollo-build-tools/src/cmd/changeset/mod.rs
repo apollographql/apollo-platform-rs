@@ -10,9 +10,9 @@ use new::NewCmd;
 use preview::PreviewCmd;
 use rollup::RollupCmd;
 
+use crate::core::services::Context;
 use clap::Subcommand;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Subcommand)]
 pub enum ChangesetCommands {
@@ -28,12 +28,12 @@ pub enum ChangesetCommands {
 }
 
 impl ChangesetCommands {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         match self {
-            Self::New(cmd) => cmd.run(workspace_root),
-            Self::List(cmd) => cmd.run(workspace_root),
-            Self::Preview(cmd) => cmd.run(workspace_root),
-            Self::Rollup(cmd) => cmd.run(workspace_root),
+            Self::New(cmd) => cmd.run(ctx),
+            Self::List(cmd) => cmd.run(ctx),
+            Self::Preview(cmd) => cmd.run(ctx),
+            Self::Rollup(cmd) => cmd.run(ctx),
         }
     }
 }

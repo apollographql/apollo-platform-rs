@@ -4,6 +4,7 @@
 //! It reads the RC version from the RC branch's Cargo.toml files.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::services::Context;
 use crate::core::git;
 use crate::release_plan::create_release_plan;
 use crate::version::tag_name;
@@ -11,7 +12,6 @@ use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
-use std::path::Path;
 
 /// Create and push RC tags (CI only)
 ///
@@ -28,7 +28,8 @@ pub struct RcTagCmd {
 }
 
 impl RcTagCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),

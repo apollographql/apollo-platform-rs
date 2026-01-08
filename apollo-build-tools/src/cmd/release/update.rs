@@ -6,6 +6,7 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::services::Context;
 use crate::core::{
     config::{RegistryArgs, ReleaseConfig},
     git, github,
@@ -46,7 +47,8 @@ pub struct UpdateCmd {
 }
 
 impl UpdateCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let info = ReleaseBranchInfo::parse(&self.branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
 

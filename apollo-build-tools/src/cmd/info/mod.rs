@@ -11,9 +11,9 @@ use crates::CratesCmd;
 use deps::DepsCmd;
 use select::{SelectCmd, SelectPathCmd};
 
+use crate::core::services::Context;
 use clap::Subcommand;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Subcommand)]
 pub enum InfoCommands {
@@ -30,13 +30,13 @@ pub enum InfoCommands {
 }
 
 impl InfoCommands {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         match self {
-            Self::Crates(cmd) => cmd.run(workspace_root),
-            Self::Deps(cmd) => cmd.run(workspace_root),
-            Self::Changelog(cmd) => cmd.run(workspace_root),
-            Self::Select(cmd) => cmd.run(workspace_root),
-            Self::SelectPath(cmd) => cmd.run(workspace_root),
+            Self::Crates(cmd) => cmd.run(ctx),
+            Self::Deps(cmd) => cmd.run(ctx),
+            Self::Changelog(cmd) => cmd.run(ctx),
+            Self::Select(cmd) => cmd.run(ctx),
+            Self::SelectPath(cmd) => cmd.run(ctx),
         }
     }
 }

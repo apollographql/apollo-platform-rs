@@ -27,9 +27,9 @@ use rc_tag::RcTagCmd;
 use reconcile::ReconcileCmd;
 use update::UpdateCmd;
 
+use crate::core::services::Context;
 use clap::Subcommand;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Subcommand)]
 pub enum ReleaseCommands {
@@ -64,19 +64,19 @@ pub enum ReleaseCommands {
 }
 
 impl ReleaseCommands {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         match self {
-            Self::Plan(cmd) => cmd.run(workspace_root),
-            Self::Start(cmd) => cmd.run(workspace_root),
-            Self::Rc(cmd) => cmd.run(workspace_root),
-            Self::RcCreate(cmd) => cmd.run(workspace_root),
-            Self::RcTag(cmd) => cmd.run(workspace_root),
-            Self::Finish(cmd) => cmd.run(workspace_root),
-            Self::Abort(cmd) => cmd.run(workspace_root),
-            Self::Update(cmd) => cmd.run(workspace_root),
-            Self::Publish(cmd) => cmd.run(workspace_root),
-            Self::GithubRelease(cmd) => cmd.run(workspace_root),
-            Self::Reconcile(cmd) => cmd.run(workspace_root),
+            Self::Plan(cmd) => cmd.run(ctx),
+            Self::Start(cmd) => cmd.run(ctx),
+            Self::Rc(cmd) => cmd.run(ctx),
+            Self::RcCreate(cmd) => cmd.run(ctx),
+            Self::RcTag(cmd) => cmd.run(ctx),
+            Self::Finish(cmd) => cmd.run(ctx),
+            Self::Abort(cmd) => cmd.run(ctx),
+            Self::Update(cmd) => cmd.run(ctx),
+            Self::Publish(cmd) => cmd.run(ctx),
+            Self::GithubRelease(cmd) => cmd.run(ctx),
+            Self::Reconcile(cmd) => cmd.run(ctx),
         }
     }
 }

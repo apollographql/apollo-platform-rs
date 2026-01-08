@@ -4,9 +4,9 @@ mod create;
 
 use create::CreateCmd;
 
+use crate::core::services::Context;
 use clap::Subcommand;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Subcommand)]
 pub enum PrCommands {
@@ -15,9 +15,9 @@ pub enum PrCommands {
 }
 
 impl PrCommands {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         match self {
-            Self::Create(cmd) => cmd.run(workspace_root),
+            Self::Create(cmd) => cmd.run(ctx),
         }
     }
 }

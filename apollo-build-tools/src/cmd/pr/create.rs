@@ -1,5 +1,6 @@
 //! Create PR with AI-generated title and body (with manual fallback)
 
+use crate::core::services::Context;
 use crate::core::{ai, conventional, git, semver};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -32,7 +33,8 @@ pub struct CreateCmd {
 }
 
 impl CreateCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Check if there's already a PR for this branch
         if let Some(existing_pr) = get_existing_pr(workspace_root)? {
             return validate_and_fix_pr(workspace_root, &existing_pr, self.crate_path.as_deref());

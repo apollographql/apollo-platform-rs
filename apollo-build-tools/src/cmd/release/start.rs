@@ -3,6 +3,7 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
+use crate::core::services::Context;
 use crate::core::{git, interactive};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
@@ -104,7 +105,8 @@ pub struct StartCmd {
 }
 
 impl StartCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
             None => match interactive::select_crate(workspace_root)? {

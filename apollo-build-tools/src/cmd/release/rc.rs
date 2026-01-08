@@ -4,6 +4,7 @@
 //! runs CI, and then tags the release if CI passes.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::services::Context;
 use crate::core::{git, github};
 use clap::Args;
 use colored::Colorize;
@@ -30,7 +31,8 @@ pub struct RcCmd {
 }
 
 impl RcCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => match select_release_for_rc(workspace_root)? {

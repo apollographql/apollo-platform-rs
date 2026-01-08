@@ -1,11 +1,11 @@
 //! Generate release plan
 
 use crate::core::interactive;
+use crate::core::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
-use std::path::Path;
 
 #[derive(Args)]
 pub struct PlanCmd {
@@ -19,7 +19,8 @@ pub struct PlanCmd {
 }
 
 impl PlanCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
             None => match interactive::select_crate(workspace_root)? {

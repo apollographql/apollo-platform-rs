@@ -6,6 +6,7 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::services::Context;
 use crate::core::{cargo, git};
 use crate::release_plan::create_release_plan;
 use crate::version::{make_rc_version, update_cargo_toml_version, update_dependency_versions};
@@ -15,7 +16,6 @@ use colored::Colorize;
 use miette::{Result, bail};
 use semver::Version;
 use std::collections::HashMap;
-use std::path::Path;
 
 /// Create RC branch with version updates (CI only)
 ///
@@ -32,7 +32,8 @@ pub struct RcCreateCmd {
 }
 
 impl RcCreateCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),

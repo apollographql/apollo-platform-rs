@@ -5,6 +5,7 @@
 
 use crate::changelog_rollup::ChangelogCollector;
 use crate::cmd::release::ReleaseBranchInfo;
+use crate::core::services::Context;
 use crate::core::{changeset, ci, conventional, git, github, semver};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
@@ -74,7 +75,8 @@ pub struct PrCmd {
 }
 
 impl PrCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Require at least one validation flag
         if !self.title && !self.body && !self.changesets && !self.no_unprocessed_changesets {
             bail!(

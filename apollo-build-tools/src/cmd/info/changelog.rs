@@ -1,10 +1,10 @@
 //! Extract a specific version's section from CHANGELOG.md
 
 use crate::core::interactive;
+use crate::core::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{Result, bail};
-use std::path::Path;
 
 #[derive(Args)]
 pub struct ChangelogCmd {
@@ -18,7 +18,8 @@ pub struct ChangelogCmd {
 }
 
 impl ChangelogCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
             None => match interactive::select_crate(workspace_root)? {

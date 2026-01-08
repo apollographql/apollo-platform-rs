@@ -7,6 +7,7 @@ mod version;
 mod workspace;
 
 use clap::{Parser, Subcommand};
+use core::services::Context;
 use miette::Result;
 use std::path::PathBuf;
 
@@ -52,11 +53,13 @@ fn main() -> Result<()> {
         .workspace
         .unwrap_or_else(|| std::env::current_dir().expect("Failed to get current directory"));
 
+    let ctx = Context::real(workspace_root);
+
     match cli.command {
-        Commands::Changeset(cmd) => cmd.run(&workspace_root),
-        Commands::Check(cmd) => cmd.run(&workspace_root),
-        Commands::Info(cmd) => cmd.run(&workspace_root),
-        Commands::Pr(cmd) => cmd.run(&workspace_root),
-        Commands::Release(cmd) => cmd.run(&workspace_root),
+        Commands::Changeset(cmd) => cmd.run(&ctx),
+        Commands::Check(cmd) => cmd.run(&ctx),
+        Commands::Info(cmd) => cmd.run(&ctx),
+        Commands::Pr(cmd) => cmd.run(&ctx),
+        Commands::Release(cmd) => cmd.run(&ctx),
     }
 }

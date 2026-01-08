@@ -491,8 +491,7 @@ impl GithubOps for RealGithubOps {
     }
 }
 
-/// Real file system operations (for future test double support)
-#[allow(dead_code)]
+/// Real file system operations
 pub struct RealFileOps;
 
 impl FileOps for RealFileOps {
@@ -511,10 +510,20 @@ impl FileOps for RealFileOps {
     fn create_dir_all(&self, path: &Path) -> Result<()> {
         std::fs::create_dir_all(path).into_diagnostic()
     }
+
+    fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
+        let entries = std::fs::read_dir(path).into_diagnostic()?;
+        entries
+            .map(|entry| entry.map(|e| e.path()).into_diagnostic())
+            .collect()
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<()> {
+        std::fs::remove_file(path).into_diagnostic()
+    }
 }
 
 /// Real environment variable operations
-#[allow(dead_code)]
 pub struct RealEnvOps;
 
 impl EnvOps for RealEnvOps {

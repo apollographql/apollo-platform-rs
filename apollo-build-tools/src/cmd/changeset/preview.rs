@@ -2,10 +2,10 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::core::interactive;
+use crate::core::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{Result, bail};
-use std::path::Path;
 
 #[derive(Args)]
 pub struct PreviewCmd {
@@ -19,7 +19,8 @@ pub struct PreviewCmd {
 }
 
 impl PreviewCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
             None => match interactive::select_crate(workspace_root)? {

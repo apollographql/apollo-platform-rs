@@ -4,11 +4,11 @@
 //! Any open PRs will be automatically closed by GitHub when their branches are deleted.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::services::Context;
 use crate::core::{git, interactive};
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
-use std::path::Path;
 
 /// Abort an in-progress release by deleting all associated branches
 #[derive(Args)]
@@ -22,7 +22,8 @@ pub struct AbortCmd {
 }
 
 impl AbortCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => match interactive::select_release_branch(workspace_root)? {

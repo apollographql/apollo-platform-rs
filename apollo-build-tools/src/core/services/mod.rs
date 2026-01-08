@@ -14,16 +14,15 @@ pub use git::GitOps;
 pub use github::GithubOps;
 pub use real::{RealCargoOps, RealGithubOps, RealGitOps};
 
-// Infrastructure for future test doubles - not yet wired up
-#[allow(unused_imports)]
 pub use context::Context;
-#[allow(unused_imports)]
 pub use real::{RealEnvOps, RealFileOps};
 
 use miette::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// File system operations (for future test double support)
+/// File system operations
+///
+/// Infrastructure for testability - commands can use via Context.
 #[allow(dead_code)]
 pub trait FileOps {
     /// Read file contents as string
@@ -37,9 +36,17 @@ pub trait FileOps {
 
     /// Create directory and all parent directories
     fn create_dir_all(&self, path: &Path) -> Result<()>;
+
+    /// Read directory contents, returning paths of entries
+    fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
+
+    /// Remove a file
+    fn remove_file(&self, path: &Path) -> Result<()>;
 }
 
-/// Environment variable access (for future test double support)
+/// Environment variable access
+///
+/// Infrastructure for testability - commands can use via Context.
 #[allow(dead_code)]
 pub trait EnvOps {
     /// Get environment variable value

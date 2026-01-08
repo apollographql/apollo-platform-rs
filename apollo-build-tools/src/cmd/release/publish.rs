@@ -4,6 +4,7 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::config::{PublishStrategy, RegistryArgs, ReleaseConfig};
+use crate::core::services::Context;
 use crate::core::{cargo, git};
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::version::tag_name;
@@ -41,7 +42,8 @@ pub struct PublishCmd {
 }
 
 impl PublishCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),

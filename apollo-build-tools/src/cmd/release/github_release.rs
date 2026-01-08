@@ -6,6 +6,7 @@
 
 use crate::cmd::info::extract_version_section;
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -29,7 +30,8 @@ pub struct GithubReleaseCmd {
 }
 
 impl GithubReleaseCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => self.detect_current_branch(workspace_root)?,
