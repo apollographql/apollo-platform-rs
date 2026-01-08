@@ -29,9 +29,8 @@ impl DependencyFormat {
             }),
             PublishStrategy::CratesIo => Ok(Self::CratesIo),
             PublishStrategy::Registry => {
-                let name = registry_name.ok_or_else(|| {
-                    miette::miette!("Registry strategy requires registry name")
-                })?;
+                let name = registry_name
+                    .ok_or_else(|| miette::miette!("Registry strategy requires registry name"))?;
                 Ok(Self::Registry {
                     name: name.to_string(),
                 })

@@ -6,9 +6,14 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{config::{RegistryArgs, ReleaseConfig}, git, github};
+use crate::core::{
+    config::{RegistryArgs, ReleaseConfig},
+    git, github,
+};
 use crate::release_plan::create_release_plan;
-use crate::version::{DependencyFormat, convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
+use crate::version::{
+    DependencyFormat, convert_path_to_release_deps, repin_dependency, update_cargo_toml_version,
+};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -357,12 +362,7 @@ The Release Publish workflow will:
                         {
                             let cargo_toml =
                                 workspace_root.join(&crate_info.path).join("Cargo.toml");
-                            repin_dependency(
-                                &cargo_toml,
-                                &repin.dependency,
-                                version,
-                                &dep_format,
-                            )?;
+                            repin_dependency(&cargo_toml, &repin.dependency, version, &dep_format)?;
                         }
                     }
 

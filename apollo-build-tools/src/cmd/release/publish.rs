@@ -258,10 +258,7 @@ impl PublishCmd {
                     )?;
                 }
                 println!();
-                println!(
-                    "{}",
-                    "Crates published successfully!".green().bold()
-                );
+                println!("{}", "Crates published successfully!".green().bold());
             }
         } else {
             // For git strategy, create tags locally and configure git redirect for CI
