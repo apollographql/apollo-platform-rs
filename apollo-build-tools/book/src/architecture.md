@@ -14,8 +14,12 @@ apollo-build-tools/src/
 │   ├── info/              # Info commands (crates, deps, changelog, select)
 │   └── pr/                # PR creation
 ├── core/                   # Shared utilities
-│   ├── git.rs             # Git operations
-│   ├── github.rs          # GitHub API interactions
+│   ├── services/          # Service traits for I/O abstraction
+│   │   ├── mod.rs         # FileOps, CargoOps, GitOps, GithubOps traits
+│   │   ├── context.rs     # Context for dependency injection
+│   │   ├── real/          # Production implementations
+│   │   └── fake/          # Test doubles (FakeFileOps)
+│   ├── config.rs          # Release configuration
 │   ├── conventional.rs    # Conventional commit parsing
 │   ├── commit_types.rs    # Change type classification
 │   └── interactive.rs     # Interactive prompts
@@ -26,7 +30,9 @@ apollo-build-tools/src/
 ├── release_plan/           # Release planning
 │   ├── plan.rs            # Release plan generation
 │   └── types.rs           # ReleasePlan, CrateRelease types
-├── changelog_rollup.rs     # Changelog collection and generation
+├── changelog_rollup/       # Changelog collection and generation
+│   ├── rollup.rs          # Rollup and smart merge logic
+│   └── collector.rs       # Changeset file collection
 ├── commits.rs              # Commit history parsing
 └── version.rs              # Version manipulation
 ```
@@ -36,6 +42,7 @@ apollo-build-tools/src/
 ```mermaid
 flowchart TD
     CLI[CLI Command]
+    CTX[Context<br/>Dependency Injection]
 
     subgraph WS[Workspace]
         L[loader.rs<br/>Load Cargo.toml]
@@ -48,19 +55,61 @@ flowchart TD
         T[types.rs<br/>ReleasePlan]
     end
 
-    subgraph Core[Core Utilities]
-        G[git.rs<br/>Git operations]
-        GH[github.rs<br/>GitHub API]
-        CC[conventional.rs<br/>Commit parsing]
+    subgraph Services[Service Traits]
+        FO[FileOps<br/>File system]
+        GO[GitOps<br/>Git operations]
+        GHO[GithubOps<br/>GitHub API]
+        CO[CargoOps<br/>Cargo commands]
     end
 
-    CLI --> WS
+    CLI --> CTX
+    CTX --> WS
     WS --> RP
-    RP --> Core
-    Core --> OUT[Git branches, PRs, tags]
+    RP --> Services
+    Services --> OUT[Git branches, PRs, tags]
 ```
 
 ## Core Components
+
+### Service Abstraction (`core/services/`)
+
+All I/O operations are abstracted behind trait interfaces, enabling testability through dependency injection.
+
+**`FileOps`** - File system operations:
+```rust
+pub trait FileOps {
+    fn read(&self, path: &Path) -> Result<String>;
+    fn write(&self, path: &Path, content: &str) -> Result<()>;
+    fn append(&self, path: &Path, content: &str) -> Result<()>;
+    fn exists(&self, path: &Path) -> bool;
+    fn create_dir_all(&self, path: &Path) -> Result<()>;
+    fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
+    fn remove_file(&self, path: &Path) -> Result<()>;
+}
+```
+
+**`Context`** - Dependency injection container:
+```rust
+pub struct Context {
+    pub fs: Box<dyn FileOps>,
+    pub git: Box<dyn GitOps>,
+    pub github: Box<dyn GithubOps>,
+    pub cargo: Box<dyn CargoOps>,
+    // ... configuration
+}
+```
+
+**Test doubles** - The `fake/` module provides in-memory implementations:
+```rust
+// FakeFileOps - in-memory filesystem for testing
+let fs = FakeFileOps::with_files([
+    ("/workspace/Cargo.toml", "[package]\nname = \"test\""),
+]);
+
+// Use in tests without touching real filesystem
+update_cargo_toml_version(&path, &version, &fs)?;
+assert!(fs.get(&path).unwrap().contains("version = \"2.0.0\""));
+```
 
 ### Workspace (`workspace/`)
 
@@ -133,36 +182,44 @@ Implements the CI-driven release branch workflow:
 - **`UpdateCmd`** - Updates final branch from release branch (CI only)
 - **`PublishCmd`** - Tags and publishes releases (CI only)
 
-### Changelog (`changelog_rollup.rs`)
+### Changelog (`changelog_rollup/`)
 
 Handles file-based changeset entries in `crate/changesets/` directories.
 
+**`collector.rs`** - Collects changeset files:
 ```rust
-pub struct ChangelogRollup {
-    workspace_root: PathBuf,
-    collector: ChangelogCollector,
-}
+pub struct ChangelogCollector { /* ... */ }
 
-impl ChangelogRollup {
-    /// Roll up entries into CHANGELOG.md
-    pub fn rollup(&self, crate_path: &Path, version: &str, dry_run: bool) -> Result<String>;
-
-    /// Smart merge for final branch (preserves manual edits)
-    pub fn smart_merge(&self, crate_path: &Path, version: &str) -> Result<()>;
+impl ChangelogCollector {
+    /// Collect all changelog entries from a crate's changesets directory
+    pub fn collect(&self, crate_path: &Path, fs: &dyn FileOps) -> Result<Vec<ChangelogEntry>>;
 }
 ```
 
-### Git Operations (`core/git.rs`)
+**`rollup.rs`** - Generates and merges changelogs:
+```rust
+pub struct ChangelogRollup { /* ... */ }
 
-Thin wrapper around git commands:
+impl ChangelogRollup {
+    /// Roll up entries into CHANGELOG.md
+    pub fn rollup(&self, crate_path: &Path, version: &str, dry_run: bool, fs: &dyn FileOps) -> Result<String>;
+
+    /// Smart merge for final branch (preserves manual edits)
+    pub fn smart_merge(&self, crate_path: &Path, version: &str, fs: &dyn FileOps) -> Result<()>;
+}
+```
+
+### Git Operations (`GitOps` trait)
+
+Abstracted through the `GitOps` trait with `RealGitOps` implementation:
 - Branch operations (create, checkout, delete, merge)
 - Commit operations (add, commit)
 - Tag operations (create, push)
 - Query operations (branch exists, current branch, list branches)
 
-### GitHub Operations (`core/github.rs`)
+### GitHub Operations (`GithubOps` trait)
 
-Wrapper around `gh` CLI for GitHub API:
+Abstracted through the `GithubOps` trait, using `gh` CLI:
 - PR creation and querying
 - Release management
 

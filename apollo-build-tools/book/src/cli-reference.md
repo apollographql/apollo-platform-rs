@@ -174,12 +174,18 @@ apollo-build-tools release update <BRANCH> [OPTIONS]
 
 **Options:**
 - `--dry-run` - Preview changes without making them
+- `--publish-strategy <STRATEGY>` - How to publish: `git` (default), `crates-io`, or `registry`
+- `--repo-url <URL>` - Repository URL for git strategy
+- `--registry-name <NAME>` - Registry name for registry strategy
 
 **What it does:**
 1. Creates or updates the final branch from the release branch
 2. Bumps versions to final (removes any `-rc` suffix)
 3. Rolls up changesets into CHANGELOG.md
-4. Converts path dependencies to git+tag format
+4. Converts path dependencies based on publish strategy:
+   - `git`: Uses git+tag format (requires `--repo-url`)
+   - `crates-io`: Uses version-only format
+   - `registry`: Uses registry format (requires `--registry-name`)
 5. Smart-merges changelog if the final branch already exists (preserves edits)
 
 ---
@@ -198,10 +204,13 @@ apollo-build-tools release publish <BRANCH> [OPTIONS]
 **Options:**
 - `--push` - Push tags to remote after creating them (default: local only)
 - `--dry-run` - Show what would happen without making changes
+- `--publish-strategy <STRATEGY>` - How to publish: `git` (default), `crates-io`, or `registry`
+- `--registry-name <NAME>` - Registry name for registry strategy
 
 **What it does:**
 1. Tags the release branch with final version tags
-2. CI then creates GitHub releases and publishes to crates.io (if configured)
+2. For `crates-io` or `registry` strategy: publishes crates to the specified registry
+3. CI then creates GitHub releases
 
 ---
 
