@@ -37,6 +37,7 @@ pub struct CrateBuilder {
     commits: Vec<Commit>,
     last_tag: Option<String>,
     is_binary: bool,
+    is_proc_macro: bool,
 }
 
 impl CrateBuilder {
@@ -49,11 +50,18 @@ impl CrateBuilder {
             commits: Vec::new(),
             last_tag: Some(format!("{name}@0.1.0")),
             is_binary: false,
+            is_proc_macro: false,
         }
     }
 
     pub fn binary(mut self) -> Self {
         self.is_binary = true;
+        self
+    }
+
+    #[allow(dead_code)]
+    pub fn proc_macro(mut self) -> Self {
+        self.is_proc_macro = true;
         self
     }
 
@@ -92,6 +100,7 @@ impl CrateBuilder {
             commits_since_tag: self.commits,
             last_tag: self.last_tag,
             is_binary: self.is_binary,
+            is_proc_macro: self.is_proc_macro,
         }
     }
 }

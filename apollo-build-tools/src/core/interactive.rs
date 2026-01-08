@@ -17,6 +17,7 @@ pub(crate) fn is_interactive() -> bool {
 
 /// Prompt the user to select a crate from the workspace
 ///
+/// Excludes proc macro crates since they are implementation details.
 /// Returns `None` if not running in an interactive terminal.
 pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
     if !is_interactive() {
@@ -29,8 +30,17 @@ pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Op
         bail!("No crates found in workspace");
     }
 
-    let mut crates: Vec<_> = workspace.crates.values().collect();
+    // Filter out proc macro crates - they are implementation details
+    let mut crates: Vec<_> = workspace
+        .crates
+        .values()
+        .filter(|c| !c.is_proc_macro)
+        .collect();
     crates.sort_by(|a, b| a.name.cmp(&b.name));
+
+    if crates.is_empty() {
+        bail!("No selectable crates found (all crates are proc macros)");
+    }
 
     let items: Vec<String> = crates
         .iter()
@@ -52,6 +62,7 @@ pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Op
 
 /// Prompt the user to select a crate path from the workspace
 ///
+/// Excludes proc macro crates since they are implementation details.
 /// Returns the relative path to the crate directory (e.g., "apollo-errors/crates/apollo-errors").
 /// Returns `None` if not running in an interactive terminal.
 pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
@@ -65,8 +76,17 @@ pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Resu
         bail!("No crates found in workspace");
     }
 
-    let mut crates: Vec<_> = workspace.crates.values().collect();
+    // Filter out proc macro crates - they are implementation details
+    let mut crates: Vec<_> = workspace
+        .crates
+        .values()
+        .filter(|c| !c.is_proc_macro)
+        .collect();
     crates.sort_by(|a, b| a.name.cmp(&b.name));
+
+    if crates.is_empty() {
+        bail!("No selectable crates found (all crates are proc macros)");
+    }
 
     // Convert paths to relative paths for display
     let items: Vec<String> = crates

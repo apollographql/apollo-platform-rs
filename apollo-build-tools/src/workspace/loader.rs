@@ -79,6 +79,13 @@ impl<'a> WorkspaceLoader<'a> {
                     .any(|k| matches!(k, cargo_metadata::TargetKind::Bin))
             });
 
+            // Check if this crate is a proc macro
+            let is_proc_macro = package.targets.iter().any(|t| {
+                t.kind
+                    .iter()
+                    .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
+            });
+
             crates.push(CrateInfo {
                 name: package.name.clone(),
                 version,
@@ -87,6 +94,7 @@ impl<'a> WorkspaceLoader<'a> {
                 commits_since_tag,
                 last_tag,
                 is_binary,
+                is_proc_macro,
             });
         }
 

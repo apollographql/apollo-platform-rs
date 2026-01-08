@@ -51,6 +51,8 @@ pub struct CrateInfo {
     pub last_tag: Option<String>,
     /// Whether this crate produces a binary (vs library-only)
     pub is_binary: bool,
+    /// Whether this crate is a proc macro
+    pub is_proc_macro: bool,
 }
 
 impl CrateInfo {
@@ -86,6 +88,7 @@ impl CrateInfo {
             commits_since_tag: Vec::new(),
             last_tag: None,
             is_binary: false,
+            is_proc_macro: false,
         }
     }
 }
