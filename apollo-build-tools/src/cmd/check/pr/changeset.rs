@@ -677,10 +677,10 @@ mod tests {
 
     #[test]
     fn test_map_proc_macro_to_parents_derive_suffix() {
-        let proc_macros: HashSet<String> =
-            ["foo-derive".to_string()].into_iter().collect();
-        let workspace: HashSet<String> =
-            ["foo".to_string(), "foo-derive".to_string()].into_iter().collect();
+        let proc_macros: HashSet<String> = ["foo-derive".to_string()].into_iter().collect();
+        let workspace: HashSet<String> = ["foo".to_string(), "foo-derive".to_string()]
+            .into_iter()
+            .collect();
 
         let result = map_proc_macro_to_parents(&proc_macros, &workspace);
 
@@ -689,10 +689,10 @@ mod tests {
 
     #[test]
     fn test_map_proc_macro_to_parents_macro_suffix() {
-        let proc_macros: HashSet<String> =
-            ["bar-macro".to_string()].into_iter().collect();
-        let workspace: HashSet<String> =
-            ["bar".to_string(), "bar-macro".to_string()].into_iter().collect();
+        let proc_macros: HashSet<String> = ["bar-macro".to_string()].into_iter().collect();
+        let workspace: HashSet<String> = ["bar".to_string(), "bar-macro".to_string()]
+            .into_iter()
+            .collect();
 
         let result = map_proc_macro_to_parents(&proc_macros, &workspace);
 
@@ -701,10 +701,10 @@ mod tests {
 
     #[test]
     fn test_map_proc_macro_to_parents_no_parent() {
-        let proc_macros: HashSet<String> =
-            ["orphan-derive".to_string()].into_iter().collect();
-        let workspace: HashSet<String> =
-            ["other".to_string(), "orphan-derive".to_string()].into_iter().collect();
+        let proc_macros: HashSet<String> = ["orphan-derive".to_string()].into_iter().collect();
+        let workspace: HashSet<String> = ["other".to_string(), "orphan-derive".to_string()]
+            .into_iter()
+            .collect();
 
         let result = map_proc_macro_to_parents(&proc_macros, &workspace);
 
@@ -714,14 +714,10 @@ mod tests {
     #[test]
     fn test_map_proc_macro_to_parents_derive_preferred_over_macro() {
         // If both -derive and -macro exist, -derive is preferred (checked first)
-        let proc_macros: HashSet<String> =
-            ["baz-derive".to_string()].into_iter().collect();
-        let workspace: HashSet<String> = [
-            "baz".to_string(),
-            "baz-derive".to_string(),
-        ]
-        .into_iter()
-        .collect();
+        let proc_macros: HashSet<String> = ["baz-derive".to_string()].into_iter().collect();
+        let workspace: HashSet<String> = ["baz".to_string(), "baz-derive".to_string()]
+            .into_iter()
+            .collect();
 
         let result = map_proc_macro_to_parents(&proc_macros, &workspace);
 
@@ -735,13 +731,12 @@ mod tests {
                 .into_iter()
                 .collect();
 
-        let proc_macro_paths = vec![
-            ("foo-derive".to_string(), PathBuf::from("/workspace/foo-derive")),
-        ];
-
-        let changesets = vec![PathBuf::from(
-            "/workspace/foo-derive/changesets/change.md",
+        let proc_macro_paths = vec![(
+            "foo-derive".to_string(),
+            PathBuf::from("/workspace/foo-derive"),
         )];
+
+        let changesets = vec![PathBuf::from("/workspace/foo-derive/changesets/change.md")];
 
         let result = find_misplaced_changesets_with_paths(
             &changesets,
@@ -762,9 +757,10 @@ mod tests {
                 .into_iter()
                 .collect();
 
-        let proc_macro_paths = vec![
-            ("foo-derive".to_string(), PathBuf::from("/workspace/foo-derive")),
-        ];
+        let proc_macro_paths = vec![(
+            "foo-derive".to_string(),
+            PathBuf::from("/workspace/foo-derive"),
+        )];
 
         let changesets = vec![PathBuf::from("/workspace/foo/changesets/change.md")];
 
@@ -787,8 +783,14 @@ mod tests {
         .collect();
 
         let proc_macro_paths = vec![
-            ("foo-derive".to_string(), PathBuf::from("/workspace/foo-derive")),
-            ("bar-macro".to_string(), PathBuf::from("/workspace/bar-macro")),
+            (
+                "foo-derive".to_string(),
+                PathBuf::from("/workspace/foo-derive"),
+            ),
+            (
+                "bar-macro".to_string(),
+                PathBuf::from("/workspace/bar-macro"),
+            ),
         ];
 
         let changesets = vec![

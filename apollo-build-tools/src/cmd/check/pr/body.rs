@@ -137,7 +137,8 @@ mod tests {
 
     #[test]
     fn test_has_all_required_sections_complete() {
-        let body = "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview this";
+        let body =
+            "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview this";
         assert!(has_all_required_sections(body));
     }
 
@@ -155,7 +156,8 @@ mod tests {
 
     #[test]
     fn test_get_missing_sections_none_missing() {
-        let body = "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview this";
+        let body =
+            "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview this";
         assert!(get_missing_sections(body).is_empty());
     }
 
@@ -178,7 +180,9 @@ mod tests {
 
     #[test]
     fn test_is_reconciliation_pr_true() {
-        assert!(is_reconciliation_pr("chore(reconcile): merge release back to main"));
+        assert!(is_reconciliation_pr(
+            "chore(reconcile): merge release back to main"
+        ));
     }
 
     #[test]
