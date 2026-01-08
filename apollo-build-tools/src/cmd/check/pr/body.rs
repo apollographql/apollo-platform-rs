@@ -1,5 +1,6 @@
 //! PR body validation
 
+use crate::core::services::FileOps;
 use crate::core::{ci, github};
 use miette::{Result, bail};
 
@@ -32,13 +33,14 @@ Are there specific test scenarios to verify?
 "#;
 
 /// Validate PR body contains required sections
-pub fn validate(pr_info: &github::PrInfo) -> Result<()> {
+pub fn validate(fs: &dyn FileOps, pr_info: &github::PrInfo) -> Result<()> {
     println!("Validating body...");
 
     // Skip validation for release PRs
     if pr_info.title.starts_with("release:") {
         println!("  Skipping body validation for release PR");
         ci::write_success_summary(
+            fs,
             "PR Body Validation Skipped",
             "Release PRs use a different format and are exempt from body validation.",
         );
@@ -49,6 +51,7 @@ pub fn validate(pr_info: &github::PrInfo) -> Result<()> {
     if is_reconciliation_pr(&pr_info.title) {
         println!("  Skipping body validation for reconciliation PR");
         ci::write_success_summary(
+            fs,
             "PR Body Validation Skipped",
             "Reconciliation PRs are auto-generated and exempt from body validation.",
         );
@@ -70,6 +73,7 @@ pub fn validate(pr_info: &github::PrInfo) -> Result<()> {
 
     if missing_sections.is_empty() {
         ci::write_success_summary(
+            fs,
             "PR Body Validation Passed",
             &format!(
                 "All required sections present:\n{}",
@@ -98,6 +102,7 @@ pub fn validate(pr_info: &github::PrInfo) -> Result<()> {
 
         ci::error(&error_msg);
         ci::write_failure_summary(
+            fs,
             "PR Body Validation Failed",
             &format!(
                 "The following required sections are missing:\n\n{}\n\n### Template\n\nAdd these sections to your PR description:\n\n```markdown\n## Change\n\n<!-- Describe what this PR changes -->\n\n## Impact\n\n<!-- Who is affected? What are the risks? -->\n\n## Review Strategy\n\n<!-- How should reviewers approach this? -->\n```",

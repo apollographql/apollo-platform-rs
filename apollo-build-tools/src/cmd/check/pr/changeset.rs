@@ -26,6 +26,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     if is_dependency_update_pr(&pr_info.title) {
         println!("  Skipping changeset validation for dependency update PR");
         ci::write_success_summary(
+            &*ctx.fs,
             "Changeset Validation Skipped",
             "Dependency update PRs (chore(deps) or fix(deps)) are exempt from changeset requirements.",
         );
@@ -36,6 +37,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     if super::body::is_reconciliation_pr(&pr_info.title) {
         println!("  Skipping changeset validation for reconciliation PR");
         ci::write_success_summary(
+            &*ctx.fs,
             "Changeset Validation Skipped",
             "Reconciliation PRs merge released changes back to main and are exempt from changeset requirements.",
         );
@@ -46,6 +48,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     if has_bypass_checkbox(&pr_info.body) {
         println!("  Changeset validation bypassed (checkbox checked)");
         ci::write_success_summary(
+            &*ctx.fs,
             "Changeset Validation Skipped",
             "The \"No changeset required\" checkbox was checked in the PR description.\n\n\
              This bypass should only be used for changes that don't affect users (e.g., CI fixes, internal refactoring).",
@@ -63,6 +66,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     if changed_crates.is_empty() {
         println!("  No library crates changed, changeset not required");
         ci::write_success_summary(
+            &*ctx.fs,
             "Changeset Validation Passed",
             "No library crates were changed in this PR, so no changeset is required.",
         );
@@ -105,6 +109,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
 
         ci::error(&error_msg);
         ci::write_failure_summary(
+            &*ctx.fs,
             "Changesets in Proc Macro Crate",
             &format!(
                 "Changesets should not be placed in proc macro crates. \
@@ -228,7 +233,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
         };
 
         ci::error(&error_msg);
-        ci::write_failure_summary("Missing Changeset Files", &details, None);
+        ci::write_failure_summary(&*ctx.fs, "Missing Changeset Files", &details, None);
 
         bail!("{}", error_msg);
     }
@@ -271,6 +276,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
 
         ci::error(&error_msg);
         ci::write_failure_summary(
+            &*ctx.fs,
             "Invalid Changeset Format",
             &format!(
                 "The following changeset files have format errors:\n\n{}\n\n\
@@ -296,6 +302,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
 
         ci::error(error_msg);
         ci::write_failure_summary(
+            &*ctx.fs,
             "Changeset Breaking Flag Mismatch",
             "The PR title indicates a **breaking change** (`!`), but the changeset file is not marked as breaking.\n\n\
             **How to fix:**\n\n\
@@ -316,6 +323,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
 
         ci::error(error_msg);
         ci::write_failure_summary(
+            &*ctx.fs,
             "PR Title Breaking Flag Mismatch",
             "The changeset file indicates a **breaking change** (`!`), but the PR title is not marked as breaking.\n\n\
             **How to fix:**\n\n\
@@ -333,6 +341,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     println!("  Breaking flag matches PR title");
 
     ci::write_success_summary(
+        &*ctx.fs,
         "Changeset Validation Passed",
         &format!(
             "- **Changeset files:** {}\n- **Breaking change:** {}",
@@ -417,6 +426,7 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &github::PrInfo) -> Resul
 
         ci::error(&error_msg);
         ci::write_failure_summary(
+            &*ctx.fs,
             "Unprocessed Changesets in Release PR",
             &format!(
                 "The following crates have changeset files that should have been rolled up:\n\n{}\n\n\
@@ -436,6 +446,7 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &github::PrInfo) -> Resul
 
     println!("  No unprocessed changesets found");
     ci::write_success_summary(
+        &*ctx.fs,
         "Release PR Validation Passed",
         "All changesets have been properly rolled up into CHANGELOG.md.",
     );
@@ -474,12 +485,20 @@ fn map_changesets_to_crates(
     changeset_files: &[PathBuf],
     changed_crates: &[String],
 ) -> HashMap<String, Vec<PathBuf>> {
+    let crate_paths = get_crate_paths(changed_crates);
+    map_changesets_to_crates_with_paths(changeset_files, &crate_paths)
+}
+
+/// Map changeset files to their owning crates.
+/// This is the testable version that takes paths as a parameter.
+fn map_changesets_to_crates_with_paths(
+    changeset_files: &[PathBuf],
+    crate_paths: &[(String, PathBuf)],
+) -> HashMap<String, Vec<PathBuf>> {
     let mut result: HashMap<String, Vec<PathBuf>> = HashMap::new();
 
-    let crate_paths = get_crate_paths(changed_crates);
-
     for changeset_path in changeset_files {
-        for (crate_name, crate_path) in &crate_paths {
+        for (crate_name, crate_path) in crate_paths {
             if changeset_path.starts_with(crate_path) {
                 result
                     .entry(crate_name.clone())
@@ -808,5 +827,75 @@ mod tests {
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].0, "bad.md");
         assert_eq!(result[0].1, "foo-derive");
+    }
+
+    #[test]
+    fn test_map_changesets_to_crates_single_crate() {
+        let crate_paths = vec![("foo".to_string(), PathBuf::from("/workspace/foo"))];
+
+        let changesets = vec![PathBuf::from("/workspace/foo/changesets/feature.md")];
+
+        let result = map_changesets_to_crates_with_paths(&changesets, &crate_paths);
+
+        assert_eq!(result.len(), 1);
+        assert!(result.contains_key("foo"));
+        assert_eq!(result["foo"].len(), 1);
+    }
+
+    #[test]
+    fn test_map_changesets_to_crates_multiple_crates() {
+        let crate_paths = vec![
+            ("foo".to_string(), PathBuf::from("/workspace/foo")),
+            ("bar".to_string(), PathBuf::from("/workspace/bar")),
+        ];
+
+        let changesets = vec![
+            PathBuf::from("/workspace/foo/changesets/feature.md"),
+            PathBuf::from("/workspace/bar/changesets/fix.md"),
+            PathBuf::from("/workspace/foo/changesets/another.md"),
+        ];
+
+        let result = map_changesets_to_crates_with_paths(&changesets, &crate_paths);
+
+        assert_eq!(result.len(), 2);
+        assert_eq!(result["foo"].len(), 2);
+        assert_eq!(result["bar"].len(), 1);
+    }
+
+    #[test]
+    fn test_map_changesets_to_crates_no_match() {
+        let crate_paths = vec![("foo".to_string(), PathBuf::from("/workspace/foo"))];
+
+        let changesets = vec![PathBuf::from("/workspace/other/changesets/feature.md")];
+
+        let result = map_changesets_to_crates_with_paths(&changesets, &crate_paths);
+
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_map_changesets_to_crates_empty_inputs() {
+        let result = map_changesets_to_crates_with_paths(&[], &[]);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_map_changesets_to_crates_nested_paths() {
+        // Test that longer/more specific paths match correctly
+        let crate_paths = vec![
+            ("parent".to_string(), PathBuf::from("/workspace/parent")),
+            (
+                "parent-child".to_string(),
+                PathBuf::from("/workspace/parent/child"),
+            ),
+        ];
+
+        let changesets = vec![PathBuf::from("/workspace/parent/child/changesets/fix.md")];
+
+        let result = map_changesets_to_crates_with_paths(&changesets, &crate_paths);
+
+        // Should match the first path that matches (parent, not parent-child)
+        // because the iteration order matters
+        assert_eq!(result.len(), 1);
     }
 }

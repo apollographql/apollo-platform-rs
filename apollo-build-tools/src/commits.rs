@@ -154,7 +154,11 @@ impl CommitValidator {
     }
 
     /// Validate all commits between base and HEAD
-    pub fn validate_commits(&self, base: &str) -> Result<()> {
+    pub fn validate_commits(
+        &self,
+        base: &str,
+        fs: &dyn crate::core::services::FileOps,
+    ) -> Result<()> {
         let commits = self.get_commits_since(base)?;
 
         let mut invalid_commits = Vec::new();
@@ -188,6 +192,7 @@ impl CommitValidator {
                 invalid_commits.len()
             ));
             ci::write_failure_summary(
+                fs,
                 "Commit Message Validation Failed",
                 &details,
                 Some(conventional::CONVENTIONAL_COMMIT_HELP),

@@ -78,7 +78,7 @@ impl PrCmd {
 
         // Body validation
         if check_body {
-            match body::validate(&pr_info) {
+            match body::validate(&*ctx.fs, &pr_info) {
                 Ok(()) => println!("Body validation passed\n"),
                 Err(e) => {
                     all_passed = false;

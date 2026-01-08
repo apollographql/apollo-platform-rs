@@ -27,6 +27,7 @@ pub fn validate(
 
             ci::error(&error_msg);
             ci::write_failure_summary(
+                &*ctx.fs,
                 "PR Title Validation Failed",
                 &format!(
                     "The PR title `{}` does not follow conventional commit format.",
@@ -43,6 +44,7 @@ pub fn validate(
     validate_breaking(crate_path, ctx, &parsed, pr_info)?;
 
     ci::write_success_summary(
+        &*ctx.fs,
         "PR Title Validation Passed",
         &format!(
             "- **Type:** `{}`\n- **Scope:** {}\n- **Breaking:** {}\n- **Description:** {}",
@@ -103,6 +105,7 @@ fn validate_breaking(
 
             ci::error(&error_msg);
             ci::write_failure_summary(
+                &*ctx.fs,
                 "Missing Scope for Multi-Crate PR",
                 &format!(
                     "This PR changes multiple crates: **{}**\n\nWhen a PR affects multiple crates, you must specify a scope in the title to indicate the primary crate being changed.\n\n**Fix:** Change `{}:` to `{}(crate-name):`",
@@ -139,6 +142,7 @@ fn validate_breaking(
 
         ci::error(error_msg);
         ci::write_failure_summary(
+            &*ctx.fs,
             "Breaking Change Flag Incorrect",
             &format!(
                 "The PR title `{}` is marked as breaking (`!`), but `cargo-semver-checks` found **no breaking API changes**.",
@@ -170,7 +174,7 @@ fn validate_breaking(
         }
 
         ci::error(&error_msg);
-        ci::write_failure_summary("Missing Breaking Change Flag", &details, None);
+        ci::write_failure_summary(&*ctx.fs, "Missing Breaking Change Flag", &details, None);
 
         bail!("{}", error_msg);
     } else {
