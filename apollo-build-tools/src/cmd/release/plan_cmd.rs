@@ -23,13 +23,13 @@ impl PlanCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => bail!("No crate specified. Usage: release plan <CRATE>"),
             },
         };
 
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let release_plan = create_release_plan(&workspace, &crate_name)?;
 
         match self.format.as_str() {

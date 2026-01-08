@@ -10,7 +10,7 @@ pub struct SelectCmd;
 
 impl SelectCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        match interactive::select_crate(ctx.workspace_root())? {
+        match interactive::select_crate(ctx.workspace_root(), &*ctx.fs)? {
             Some(name) => {
                 print!("{}", name);
                 Ok(())
@@ -25,7 +25,7 @@ pub struct SelectPathCmd;
 
 impl SelectPathCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        match interactive::select_crate_path(ctx.workspace_root())? {
+        match interactive::select_crate_path(ctx.workspace_root(), &*ctx.fs)? {
             Some(path) => {
                 print!("{}", path);
                 Ok(())

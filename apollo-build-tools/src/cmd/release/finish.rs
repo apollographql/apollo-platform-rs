@@ -84,9 +84,13 @@ impl FinishCmd {
                         println!("{}", "Release publish workflow triggered!".green().bold());
                         println!();
                         println!("Next steps:");
-                        let actions_url = ctx.github.repo_url()?
+                        let actions_url = ctx
+                            .github
+                            .repo_url()?
                             .map(|url| format!("{}/actions", url))
-                            .unwrap_or_else(|| "https://github.com/<owner>/<repo>/actions".to_string());
+                            .unwrap_or_else(|| {
+                                "https://github.com/<owner>/<repo>/actions".to_string()
+                            });
                         println!("  1. Monitor the workflow at: {}", actions_url.cyan());
                         println!("  2. After completion, merge the reconciliation PR");
                     }

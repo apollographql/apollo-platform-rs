@@ -2,6 +2,7 @@
 
 use super::{Commit, CrateInfo, DependencyState, Workspace};
 use crate::commits::{CommitValidator, ConventionalCommit};
+use crate::core::services::FileOps;
 use cargo_metadata::{Dependency, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
 use semver::Version;
@@ -9,15 +10,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// Loads workspace state from disk
-struct WorkspaceLoader {
+struct WorkspaceLoader<'a> {
     workspace_root: std::path::PathBuf,
+    fs: &'a dyn FileOps,
 }
 
-impl WorkspaceLoader {
+impl<'a> WorkspaceLoader<'a> {
     /// Create a new loader for the given workspace root
-    fn new(workspace_root: &Path) -> Self {
+    fn new(workspace_root: &Path, fs: &'a dyn FileOps) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
+            fs,
         }
     }
 
@@ -102,7 +105,7 @@ impl WorkspaceLoader {
 
         // Fall back to reading from root Cargo.toml
         let root_toml_path = self.workspace_root.join("Cargo.toml");
-        let content = std::fs::read_to_string(&root_toml_path).into_diagnostic()?;
+        let content = self.fs.read(&root_toml_path)?;
         let doc: toml::Value = toml::from_str(&content).into_diagnostic()?;
 
         // Try workspace.metadata.release.repository
@@ -238,8 +241,8 @@ impl WorkspaceLoader {
 /// Extension trait for loading workspace
 impl Workspace {
     /// Load workspace from the given root directory
-    pub fn load(workspace_root: &Path) -> Result<Self> {
-        WorkspaceLoader::new(workspace_root).load()
+    pub fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
+        WorkspaceLoader::new(workspace_root, fs).load()
     }
 }
 

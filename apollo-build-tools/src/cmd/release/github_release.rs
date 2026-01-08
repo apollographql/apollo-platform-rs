@@ -77,7 +77,7 @@ impl GithubReleaseCmd {
                 .unwrap_or(tag);
 
             // Get changelog for this crate/version
-            let changelog = self.get_changelog(workspace_root, crate_name, &version_str);
+            let changelog = self.get_changelog(ctx, crate_name, &version_str);
 
             let release_notes = if changelog.is_empty() {
                 format!("Release {} v{}", crate_name, version_str)
@@ -165,9 +165,10 @@ impl GithubReleaseCmd {
     }
 
     /// Get the changelog section for a crate/version
-    fn get_changelog(&self, workspace_root: &Path, crate_name: &str, version: &str) -> String {
+    fn get_changelog(&self, ctx: &Context, crate_name: &str, version: &str) -> String {
+        let workspace_root = ctx.workspace_root();
         // Load workspace to find crate path
-        let workspace = match Workspace::load(workspace_root) {
+        let workspace = match Workspace::load(workspace_root, &*ctx.fs) {
             Ok(ws) => ws,
             Err(_) => return String::new(),
         };
@@ -178,11 +179,11 @@ impl GithubReleaseCmd {
         };
 
         let changelog_path = workspace_root.join(&crate_info.path).join("CHANGELOG.md");
-        if !changelog_path.exists() {
+        if !ctx.fs.exists(&changelog_path) {
             return String::new();
         }
 
-        let content = match std::fs::read_to_string(&changelog_path) {
+        let content = match ctx.fs.read(&changelog_path) {
             Ok(c) => c,
             Err(_) => return String::new(),
         };

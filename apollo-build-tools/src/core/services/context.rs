@@ -3,7 +3,7 @@
 //! Commands accept Context to enable unit testing with mock implementations.
 
 use super::{
-    CargoOps, FileOps, GithubOps, GitOps, RealCargoOps, RealFileOps, RealGithubOps, RealGitOps,
+    CargoOps, FileOps, GitOps, GithubOps, RealCargoOps, RealFileOps, RealGitOps, RealGithubOps,
 };
 use crate::PublishStrategy;
 use std::path::PathBuf;

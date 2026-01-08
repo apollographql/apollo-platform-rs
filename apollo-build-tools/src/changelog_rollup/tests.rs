@@ -482,3 +482,175 @@ fn test_merge_preserves_h4_entries_with_body() {
         Removes the `2` suffix from the registry function.
         "###);
 }
+
+// Tests using FakeFileOps for filesystem operations
+
+mod file_ops_tests {
+    use super::*;
+    use crate::core::services::{FakeFileOps, FileOps};
+
+    #[test]
+    fn test_preview_no_entries() {
+        let fs = FakeFileOps::new();
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        let result = rollup
+            .preview(Path::new("/workspace/my-crate"), "1.0.0", &fs)
+            .unwrap();
+
+        assert_eq!(result, "No changelog entries found.");
+    }
+
+    #[test]
+    fn test_preview_with_entries() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/my-crate/changesets/feature.md",
+            "---\ntype: feat\ndescription: add cool feature\n---\n",
+        )]);
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        let result = rollup
+            .preview(Path::new("/workspace/my-crate"), "1.0.0", &fs)
+            .unwrap();
+
+        assert!(result.contains("## [1.0.0]"));
+        assert!(result.contains("add cool feature"));
+        assert!(result.contains("Features"));
+    }
+
+    #[test]
+    fn test_rollup_dry_run_does_not_modify_files() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/my-crate/changesets/feature.md",
+            "---\ntype: feat\ndescription: new feature\n---\n",
+        )]);
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        rollup
+            .rollup(Path::new("my-crate"), "1.0.0", true, &fs)
+            .unwrap();
+
+        // Changeset file should still exist
+        assert!(fs.exists(Path::new("/workspace/my-crate/changesets/feature.md")));
+        // Changelog should not be created
+        assert!(!fs.exists(Path::new("/workspace/my-crate/CHANGELOG.md")));
+    }
+
+    #[test]
+    fn test_rollup_creates_changelog() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/my-crate/changesets/feature.md",
+            "---\ntype: feat\ndescription: add feature\n---\n",
+        )]);
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        rollup
+            .rollup(Path::new("my-crate"), "1.0.0", false, &fs)
+            .unwrap();
+
+        // Changelog should be created
+        assert!(fs.exists(Path::new("/workspace/my-crate/CHANGELOG.md")));
+        let content = fs
+            .get(Path::new("/workspace/my-crate/CHANGELOG.md"))
+            .unwrap();
+        assert!(content.contains("## [1.0.0]"));
+        assert!(content.contains("add feature"));
+    }
+
+    #[test]
+    fn test_rollup_deletes_processed_changesets() {
+        let fs = FakeFileOps::with_files([
+            (
+                "/workspace/my-crate/changesets/feature.md",
+                "---\ntype: feat\ndescription: feature\n---\n",
+            ),
+            (
+                "/workspace/my-crate/changesets/fix.md",
+                "---\ntype: fix\ndescription: bugfix\n---\n",
+            ),
+        ]);
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        rollup
+            .rollup(Path::new("my-crate"), "1.0.0", false, &fs)
+            .unwrap();
+
+        // Changeset files should be deleted
+        assert!(!fs.exists(Path::new("/workspace/my-crate/changesets/feature.md")));
+        assert!(!fs.exists(Path::new("/workspace/my-crate/changesets/fix.md")));
+    }
+
+    #[test]
+    fn test_rollup_appends_to_existing_changelog() {
+        let fs = FakeFileOps::with_files([
+            (
+                "/workspace/my-crate/CHANGELOG.md",
+                "# Changelog\n\n## [0.1.0]\n\n### ✨ Features\n\n- initial release\n",
+            ),
+            (
+                "/workspace/my-crate/changesets/feature.md",
+                "---\ntype: feat\ndescription: new feature\n---\n",
+            ),
+        ]);
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        rollup
+            .rollup(Path::new("my-crate"), "0.2.0", false, &fs)
+            .unwrap();
+
+        let content = fs
+            .get(Path::new("/workspace/my-crate/CHANGELOG.md"))
+            .unwrap();
+        // New version should be added
+        assert!(content.contains("## [0.2.0]"));
+        // Old version should still exist
+        assert!(content.contains("## [0.1.0]"));
+        assert!(content.contains("initial release"));
+    }
+
+    #[test]
+    fn test_rollup_no_entries() {
+        let fs = FakeFileOps::new();
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        let result = rollup
+            .rollup(Path::new("my-crate"), "1.0.0", false, &fs)
+            .unwrap();
+
+        assert_eq!(result, "No changelog entries found.");
+    }
+
+    #[test]
+    fn test_smart_merge_adds_entries_to_existing_section() {
+        let fs = FakeFileOps::with_files([
+            (
+                "/workspace/my-crate/CHANGELOG.md",
+                r#"# Changelog
+
+## [1.0.0]
+
+### ✨ Features
+
+- existing feature
+"#,
+            ),
+            (
+                "/workspace/my-crate/changesets/new-feature.md",
+                "---\ntype: feat\ndescription: new feature\n---\n",
+            ),
+        ]);
+        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+
+        rollup
+            .smart_merge(Path::new("my-crate"), "1.0.0", &fs)
+            .unwrap();
+
+        let content = fs
+            .get(Path::new("/workspace/my-crate/CHANGELOG.md"))
+            .unwrap();
+        assert!(content.contains("existing feature"));
+        assert!(content.contains("new feature"));
+        // Changeset should be deleted
+        assert!(!fs.exists(Path::new("/workspace/my-crate/changesets/new-feature.md")));
+    }
+}

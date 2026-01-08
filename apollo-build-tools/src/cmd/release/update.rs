@@ -92,7 +92,7 @@ impl UpdateCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
         // Use the version from the branch name (set by release start --version)
         plan.override_primary_version(info.version.clone());
@@ -129,7 +129,11 @@ impl UpdateCmd {
         println!("{}", "Managing final PR:".bold());
 
         // Check if PR already exists
-        if let Ok(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)?.parse::<u32>() {
+        if let Ok(pr_number) = ctx
+            .github
+            .pr_list(&info.branch_name, &final_branch)?
+            .parse::<u32>()
+        {
             println!(
                 "  PR #{} already exists for {} → {}",
                 pr_number.to_string().cyan(),
@@ -170,12 +174,9 @@ The Release Publish workflow will:
 
         let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
 
-        let pr_url = ctx.github.pr_create(
-            &info.branch_name,
-            &final_branch,
-            &pr_title,
-            &pr_body,
-        )?;
+        let pr_url = ctx
+            .github
+            .pr_create(&info.branch_name, &final_branch, &pr_title, &pr_body)?;
         println!("  Created: {}", pr_url.cyan());
 
         // Push an empty commit to trigger CI on the new PR
@@ -234,7 +235,7 @@ The Release Publish workflow will:
             ctx.git.create_branch(&final_branch)?;
 
             // Load release configuration for dependency format
-            let release_config = ReleaseConfig::load(workspace_root, &ctx.publish)?;
+            let release_config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
             let resolved = release_config.publish().clone();
 
             // Build version map for all releasing crates (needed for dependency updates)
@@ -249,14 +250,19 @@ The Release Publish workflow will:
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
                 let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-                update_cargo_toml_version(&cargo_toml, &release.new_version)?;
+                update_cargo_toml_version(&cargo_toml, &release.new_version, &*ctx.fs)?;
 
                 // Convert path dependencies to release format (git+tag or crates.io)
-                convert_path_to_release_deps(&cargo_toml, &version_map, &resolved)?;
+                convert_path_to_release_deps(&cargo_toml, &version_map, &resolved, &*ctx.fs)?;
 
                 // Roll up changelog
                 let crate_path = workspace_root.join(&crate_info.path);
-                rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
+                rollup.rollup(
+                    &crate_path,
+                    &release.new_version.to_string(),
+                    false,
+                    &*ctx.fs,
+                )?;
             }
 
             // Handle repin actions for dependents that aren't being released
@@ -265,7 +271,7 @@ The Release Publish workflow will:
                     && let Some(version) = version_map.get(&repin.dependency)
                 {
                     let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-                    repin_dependency(&cargo_toml, &repin.dependency, version, &resolved)?;
+                    repin_dependency(&cargo_toml, &repin.dependency, version, &resolved, &*ctx.fs)?;
                 }
             }
 
@@ -300,7 +306,8 @@ The Release Publish workflow will:
             match ctx.git.merge(&info.branch_name, &merge_msg) {
                 Ok(_) => {
                     // Load release configuration for dependency format
-                    let release_config = ReleaseConfig::load(workspace_root, &ctx.publish)?;
+                    let release_config =
+                        ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
                     let resolved = release_config.publish().clone();
 
                     // Build version map for dependency conversion
@@ -317,11 +324,20 @@ The Release Publish workflow will:
                         let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
                         // Convert path dependencies to release format
-                        convert_path_to_release_deps(&cargo_toml, &version_map, &resolved)?;
+                        convert_path_to_release_deps(
+                            &cargo_toml,
+                            &version_map,
+                            &resolved,
+                            &*ctx.fs,
+                        )?;
 
                         // Smart-merge changesets to preserve manual edits
                         let crate_path = workspace_root.join(&crate_info.path);
-                        rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
+                        rollup.smart_merge(
+                            &crate_path,
+                            &release.new_version.to_string(),
+                            &*ctx.fs,
+                        )?;
                     }
 
                     // Handle repin actions for dependents that aren't being released
@@ -331,7 +347,13 @@ The Release Publish workflow will:
                         {
                             let cargo_toml =
                                 workspace_root.join(&crate_info.path).join("Cargo.toml");
-                            repin_dependency(&cargo_toml, &repin.dependency, version, &resolved)?;
+                            repin_dependency(
+                                &cargo_toml,
+                                &repin.dependency,
+                                version,
+                                &resolved,
+                                &*ctx.fs,
+                            )?;
                         }
                     }
 

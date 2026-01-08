@@ -22,7 +22,7 @@ impl ChangelogCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => {
                     bail!("No crate specified. Usage: info changelog <CRATE> --version <VERSION>")
@@ -31,19 +31,18 @@ impl ChangelogCmd {
         };
 
         // Get crate path
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let crate_info = workspace
             .get_crate(&crate_name)
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
 
         let changelog_path = workspace_root.join(&crate_info.path).join("CHANGELOG.md");
-        if !changelog_path.exists() {
+        if !ctx.fs.exists(&changelog_path) {
             // No changelog, return empty
             return Ok(());
         }
 
-        let content = std::fs::read_to_string(&changelog_path)
-            .map_err(|e| miette::miette!("Failed to read changelog: {}", e))?;
+        let content = ctx.fs.read(&changelog_path)?;
 
         let section = extract_version_section(&content, &self.version);
         if let Some(section) = section {

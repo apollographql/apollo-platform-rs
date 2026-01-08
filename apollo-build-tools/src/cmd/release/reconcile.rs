@@ -87,7 +87,8 @@ impl ReconcileCmd {
             ctx.git.add_all()?;
             ctx.git.commit("chore: update Cargo.lock after release")?;
         } else {
-            ctx.git.commit_empty("chore: trigger CI for reconciliation")?;
+            ctx.git
+                .commit_empty("chore: trigger CI for reconciliation")?;
         }
         ctx.git.push(false)?;
         println!();
@@ -116,7 +117,9 @@ If there are conflicts, resolve them carefully to preserve both main and release
             info.version
         );
 
-        let pr_url = ctx.github.pr_create("main", &info.branch_name, &title, &body)?;
+        let pr_url = ctx
+            .github
+            .pr_create("main", &info.branch_name, &title, &body)?;
         println!();
         println!("{}", "Reconciliation PR created!".green().bold());
         println!("  {}", pr_url.cyan());

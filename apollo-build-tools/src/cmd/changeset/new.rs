@@ -4,7 +4,7 @@ use crate::core::services::Context;
 use crate::core::{ai, interactive, semver};
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{Result, bail};
 use std::path::Path;
 
 /// The base prompt for changeset generation, embedded at compile time
@@ -46,14 +46,14 @@ impl NewCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => bail!("No crate specified. Usage: changeset new <CRATE>"),
             },
         };
 
         // Validate crate exists and get its path
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let crate_info = workspace
             .get_crate(&crate_name)
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
@@ -79,19 +79,19 @@ impl NewCmd {
 
         // Create changesets directory and write file
         let changesets_dir = full_crate_path.join("changesets");
-        std::fs::create_dir_all(&changesets_dir).into_diagnostic()?;
+        ctx.fs.create_dir_all(&changesets_dir)?;
 
         let output_path = changesets_dir.join(&filename);
 
         // Check if file exists
-        if output_path.exists() {
+        if ctx.fs.exists(&output_path) {
             bail!(
                 "File already exists: {}\nUse --filename to specify a different name",
                 output_path.display()
             );
         }
 
-        std::fs::write(&output_path, &entry).into_diagnostic()?;
+        ctx.fs.write(&output_path, &entry)?;
 
         // Stage the file
         ctx.git.add(&output_path)?;

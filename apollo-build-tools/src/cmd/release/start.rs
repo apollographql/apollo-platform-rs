@@ -106,7 +106,7 @@ impl StartCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => bail!("No crate specified. Usage: release start <CRATE>"),
             },
@@ -122,7 +122,7 @@ impl StartCmd {
         ctx.git.fetch()?;
 
         // Load workspace from current state to determine version info
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let mut plan = create_release_plan(&workspace, &crate_name)?;
 
         // Override version if specified
@@ -160,7 +160,8 @@ impl StartCmd {
         // Push the ref directly to origin as the release branch (no local modifications)
         println!("{}", "Creating release branch:".bold());
         println!("  {} (from {})", release_branch.cyan(), source_ref.cyan());
-        ctx.git.push_ref_as_branch(&source_ref, &release_branch, self.dry_run)?;
+        ctx.git
+            .push_ref_as_branch(&source_ref, &release_branch, self.dry_run)?;
 
         println!();
         println!("{}", "Release branch created!".green().bold());

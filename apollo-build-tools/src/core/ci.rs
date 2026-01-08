@@ -3,9 +3,7 @@
 //! All CI functionality is controlled by the `--ci` flag and `--summary-file` option,
 //! which can be set via environment variables `CI` and `GITHUB_STEP_SUMMARY`.
 
-use super::services::CiConfig;
-use std::fs::OpenOptions;
-use std::io::Write;
+use super::services::{CiConfig, FileOps, RealFileOps};
 use std::sync::OnceLock;
 
 /// Global CI configuration set at startup
@@ -42,12 +40,9 @@ pub fn warning(message: &str) {
 pub fn write_summary(markdown: &str) {
     if let Some(config) = CI_CONFIG.get()
         && let Some(ref summary_path) = config.summary_file
-        && let Ok(mut file) = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(summary_path)
     {
-        let _ = writeln!(file, "{}", markdown);
+        let fs = RealFileOps;
+        let _ = fs.append(summary_path, markdown);
     }
 }
 

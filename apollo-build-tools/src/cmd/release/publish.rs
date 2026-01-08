@@ -7,13 +7,12 @@ use crate::core::config::ReleaseConfig;
 use crate::core::git;
 use crate::core::services::Context;
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
-use crate::version::{tag_name, ResolvedPublish};
+use crate::version::{ResolvedPublish, tag_name};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
-use std::path::Path;
 
 /// Tag and publish a release
 ///
@@ -77,7 +76,7 @@ impl PublishCmd {
         ctx.git.checkout(branch)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
 
         self.handle_tags(ctx, &workspace, &plan.releases, |release| {
@@ -114,11 +113,11 @@ impl PublishCmd {
         ctx.git.checkout(branch)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
 
         // Get the current RC number from the Cargo.toml version on the RC branch
-        let current_rc = self.get_current_rc_number(workspace_root, &workspace, &info)?;
+        let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
 
         println!(
             "Publishing RC.{} for release '{}'...",
@@ -156,7 +155,7 @@ impl PublishCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
 
         println!("Publishing final release for '{}'...", info.branch_name);
@@ -194,7 +193,7 @@ impl PublishCmd {
     {
         let workspace_root = ctx.workspace_root();
         // Load release configuration
-        let config = ReleaseConfig::load(workspace_root, &ctx.publish)?;
+        let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
         let publish = config.publish();
 
         let mut tags: Vec<String> = releases.iter().map(&tag_fn).collect();
@@ -283,17 +282,17 @@ impl PublishCmd {
     /// Get the current RC number from the Cargo.toml version on the RC branch
     fn get_current_rc_number(
         &self,
-        workspace_root: &Path,
+        ctx: &Context,
         workspace: &Workspace,
         info: &ReleaseBranchInfo,
     ) -> Result<u32> {
+        let workspace_root = ctx.workspace_root();
         let crate_info = workspace.get_crate(&info.primary_crate).ok_or_else(|| {
             miette::miette!("Crate '{}' not found in workspace", info.primary_crate)
         })?;
 
         let cargo_toml_path = workspace_root.join(&crate_info.path).join("Cargo.toml");
-        let content = std::fs::read_to_string(&cargo_toml_path)
-            .map_err(|e| miette::miette!("Failed to read {}: {}", cargo_toml_path.display(), e))?;
+        let content = ctx.fs.read(&cargo_toml_path)?;
 
         // Parse version from Cargo.toml
         let re = Regex::new(r#"version\s*=\s*"([^"]+)""#)

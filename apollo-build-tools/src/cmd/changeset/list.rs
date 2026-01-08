@@ -19,21 +19,21 @@ impl ListCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => bail!("No crate specified. Usage: changeset list <CRATE>"),
             },
         };
 
         // Validate crate exists and get its path
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let crate_info = workspace
             .get_crate(&crate_name)
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
         let full_crate_path = workspace_root.join(&crate_info.path);
 
         let collector = ChangelogCollector::new(workspace_root);
-        let entries = collector.collect(&full_crate_path)?;
+        let entries = collector.collect(&full_crate_path, &*ctx.fs)?;
 
         if entries.is_empty() {
             println!("No pending changesets found.");

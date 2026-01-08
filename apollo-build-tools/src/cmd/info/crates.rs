@@ -14,7 +14,7 @@ pub struct CratesCmd {
 
 impl CratesCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace = Workspace::load(ctx.workspace_root())?;
+        let workspace = Workspace::load(ctx.workspace_root(), &*ctx.fs)?;
         let mut crates: Vec<_> = workspace.crates.values().collect();
         crates.sort_by(|a, b| a.name.cmp(&b.name));
 

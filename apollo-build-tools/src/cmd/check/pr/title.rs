@@ -92,8 +92,7 @@ fn validate_breaking(
 
     // Check for multiple crates changed without a scope
     if crate_to_check.is_none() {
-        let changed_crates =
-            semver::detect_changed_crates(ctx, &base_ref).unwrap_or_default();
+        let changed_crates = semver::detect_changed_crates(ctx, &base_ref).unwrap_or_default();
 
         if changed_crates.len() > 1 {
             let error_msg = format!(

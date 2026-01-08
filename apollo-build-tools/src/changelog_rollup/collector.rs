@@ -3,6 +3,7 @@
 use super::entry::{ChangelogEntry, PrMetadata};
 use crate::core::changeset;
 use crate::core::commit_types::ChangeType;
+use crate::core::services::FileOps;
 use chrono::{DateTime, Utc};
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
@@ -41,21 +42,18 @@ impl ChangelogCollector {
     /// Collect all changeset entries for a crate
     ///
     /// `crate_path` can be either absolute or relative to workspace root
-    pub fn collect(&self, crate_path: &Path) -> Result<Vec<ChangelogEntry>> {
+    pub fn collect(&self, crate_path: &Path, fs: &dyn FileOps) -> Result<Vec<ChangelogEntry>> {
         let changesets_dir = self.changesets_dir(crate_path);
 
-        if !changesets_dir.exists() {
+        if !fs.exists(&changesets_dir) {
             return Ok(Vec::new());
         }
 
         let mut entries = Vec::new();
 
-        for entry in std::fs::read_dir(&changesets_dir).into_diagnostic()? {
-            let entry = entry.into_diagnostic()?;
-            let path = entry.path();
-
+        for path in fs.read_dir(&changesets_dir)? {
             if path.extension().is_some_and(|ext| ext == "md") {
-                match self.parse_changelog_file(&path) {
+                match self.parse_changelog_file(&path, fs) {
                     Ok(changelog_entry) => entries.push(changelog_entry),
                     Err(e) => {
                         eprintln!("Warning: Failed to parse {}: {}", path.display(), e);
@@ -71,8 +69,8 @@ impl ChangelogCollector {
     }
 
     /// Parse a single changelog file and extract its metadata
-    fn parse_changelog_file(&self, file_path: &Path) -> Result<ChangelogEntry> {
-        let content = std::fs::read_to_string(file_path).into_diagnostic()?;
+    fn parse_changelog_file(&self, file_path: &Path, fs: &dyn FileOps) -> Result<ChangelogEntry> {
+        let content = fs.read(file_path)?;
 
         // Parse the changeset using the markdown-based parser
         let parsed = changeset::parse(&content)?;
@@ -428,5 +426,162 @@ impl ChangelogCollector {
         DateTime::parse_from_rfc3339(&date_str)
             .map(|dt| dt.with_timezone(&Utc))
             .into_diagnostic()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::FakeFileOps;
+
+    #[test]
+    fn test_changesets_dir_absolute_path() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let result = collector.changesets_dir(Path::new("/workspace/my-crate"));
+        assert_eq!(result, PathBuf::from("/workspace/my-crate/changesets"));
+    }
+
+    #[test]
+    fn test_changesets_dir_relative_path() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let result = collector.changesets_dir(Path::new("my-crate"));
+        assert_eq!(result, PathBuf::from("/workspace/my-crate/changesets"));
+    }
+
+    #[test]
+    fn test_collect_empty_when_no_directory() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let fs = FakeFileOps::new();
+
+        let entries = collector
+            .collect(Path::new("/workspace/my-crate"), &fs)
+            .unwrap();
+
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn test_collect_empty_when_directory_exists_but_no_files() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let fs = FakeFileOps::new();
+        fs.create_dir_all(Path::new("/workspace/my-crate/changesets"))
+            .unwrap();
+
+        let entries = collector
+            .collect(Path::new("/workspace/my-crate"), &fs)
+            .unwrap();
+
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn test_collect_skips_non_md_files() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let fs = FakeFileOps::with_files([
+            (
+                "/workspace/my-crate/changesets/readme.txt",
+                "not a changeset",
+            ),
+            ("/workspace/my-crate/changesets/.gitkeep", ""),
+        ]);
+
+        let entries = collector
+            .collect(Path::new("/workspace/my-crate"), &fs)
+            .unwrap();
+
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn test_collect_parses_valid_changeset() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let fs = FakeFileOps::with_files([(
+            "/workspace/my-crate/changesets/add-feature.md",
+            r#"---
+type: feat
+description: add new feature
+---
+
+This is the body of the changeset.
+"#,
+        )]);
+
+        let entries = collector
+            .collect(Path::new("/workspace/my-crate"), &fs)
+            .unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].description, "add new feature");
+        assert!(entries[0].body.contains("This is the body"));
+        assert!(!entries[0].breaking);
+    }
+
+    #[test]
+    fn test_collect_parses_breaking_changeset() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let fs = FakeFileOps::with_files([(
+            "/workspace/my-crate/changesets/breaking.md",
+            r#"---
+type: feat!
+description: breaking change
+---
+"#,
+        )]);
+
+        let entries = collector
+            .collect(Path::new("/workspace/my-crate"), &fs)
+            .unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].breaking);
+    }
+
+    #[test]
+    fn test_collect_multiple_changesets() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let fs = FakeFileOps::with_files([
+            (
+                "/workspace/my-crate/changesets/feature.md",
+                "---\ntype: feat\ndescription: feature\n---\n",
+            ),
+            (
+                "/workspace/my-crate/changesets/fix.md",
+                "---\ntype: fix\ndescription: bugfix\n---\n",
+            ),
+            (
+                "/workspace/my-crate/changesets/docs.md",
+                "---\ntype: docs\ndescription: documentation\n---\n",
+            ),
+        ]);
+
+        let entries = collector
+            .collect(Path::new("/workspace/my-crate"), &fs)
+            .unwrap();
+
+        assert_eq!(entries.len(), 3);
+    }
+
+    #[test]
+    fn test_collect_warns_on_invalid_changeset() {
+        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let fs = FakeFileOps::with_files([
+            (
+                "/workspace/my-crate/changesets/valid.md",
+                "---\ntype: feat\ndescription: valid\n---\n",
+            ),
+            (
+                "/workspace/my-crate/changesets/invalid.md",
+                "not valid yaml frontmatter",
+            ),
+        ]);
+
+        // Should succeed but skip invalid file (with warning printed to stderr)
+        let entries = collector
+            .collect(Path::new("/workspace/my-crate"), &fs)
+            .unwrap();
+
+        // Only the valid changeset should be collected
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].description, "valid");
     }
 }

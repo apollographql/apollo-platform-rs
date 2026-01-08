@@ -7,7 +7,7 @@ use crate::core::{changeset, ci, conventional, github, semver};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use cargo_metadata::MetadataCommand;
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{Result, bail};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -150,7 +150,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     let mut all_errors: Vec<(String, Vec<String>)> = Vec::new();
 
     for changeset_path in &new_changesets {
-        let content = std::fs::read_to_string(changeset_path).into_diagnostic()?;
+        let content = ctx.fs.read(changeset_path)?;
         let validation = changeset::validate(&content);
         let filename = changeset_path
             .file_name()
@@ -279,7 +279,7 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &github::PrInfo) -> Resul
     };
 
     // Load workspace and get release plan
-    let workspace = Workspace::load(workspace_root)?;
+    let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
     let plan = create_release_plan(&workspace, &info.primary_crate)?;
 
     // Check each releasing crate for unprocessed changesets
@@ -289,7 +289,7 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &github::PrInfo) -> Resul
     for release in &plan.releases {
         let crate_info = workspace.get_crate(&release.name).unwrap();
         let crate_path = workspace_root.join(&crate_info.path);
-        let entries = collector.collect(&crate_path)?;
+        let entries = collector.collect(&crate_path, &*ctx.fs)?;
 
         if !entries.is_empty() {
             let filenames: Vec<_> = entries
@@ -309,9 +309,7 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &github::PrInfo) -> Resul
     if !crates_with_changesets.is_empty() {
         let details: Vec<String> = crates_with_changesets
             .iter()
-            .map(|(crate_name, files)| {
-                format!("**{}:**\n  - {}", crate_name, files.join("\n  - "))
-            })
+            .map(|(crate_name, files)| format!("**{}:**\n  - {}", crate_name, files.join("\n  - ")))
             .collect();
 
         let error_msg = format!(

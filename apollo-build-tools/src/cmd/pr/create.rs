@@ -106,11 +106,7 @@ fn get_existing_pr(workspace_root: &Path) -> Result<Option<ExistingPr>> {
     }))
 }
 
-fn validate_and_fix_pr(
-    ctx: &Context,
-    pr: &ExistingPr,
-    crate_path: Option<&str>,
-) -> Result<()> {
+fn validate_and_fix_pr(ctx: &Context, pr: &ExistingPr, crate_path: Option<&str>) -> Result<()> {
     let workspace_root = ctx.workspace_root();
     println!("Found existing PR #{}: {}", pr.number, pr.title);
 
@@ -489,13 +485,7 @@ fn validate_and_fix_title(title: &str, semver_result: &semver::SemverResult) -> 
     Ok(parsed.to_title())
 }
 
-fn create_github_pr(
-    ctx: &Context,
-    title: &str,
-    body: &str,
-    base: &str,
-    draft: bool,
-) -> Result<()> {
+fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: bool) -> Result<()> {
     let workspace_root = ctx.workspace_root();
     // Push current branch
     println!("Pushing current branch...");

@@ -2,7 +2,7 @@
 //!
 //! Provides utilities for interactive crate selection when running in a TTY.
 
-use crate::core::services::Context;
+use crate::core::services::{Context, FileOps};
 use crate::workspace::Workspace;
 use dialoguer::FuzzySelect;
 use miette::{Result, bail};
@@ -18,12 +18,12 @@ pub(crate) fn is_interactive() -> bool {
 /// Prompt the user to select a crate from the workspace
 ///
 /// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_crate(workspace_root: &Path) -> Result<Option<String>> {
+pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
 
-    let workspace = Workspace::load(workspace_root)?;
+    let workspace = Workspace::load(workspace_root, fs)?;
 
     if workspace.crates.is_empty() {
         bail!("No crates found in workspace");
@@ -54,12 +54,12 @@ pub(crate) fn select_crate(workspace_root: &Path) -> Result<Option<String>> {
 ///
 /// Returns the relative path to the crate directory (e.g., "apollo-errors/crates/apollo-errors").
 /// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_crate_path(workspace_root: &Path) -> Result<Option<String>> {
+pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
 
-    let workspace = Workspace::load(workspace_root)?;
+    let workspace = Workspace::load(workspace_root, fs)?;
 
     if workspace.crates.is_empty() {
         bail!("No crates found in workspace");

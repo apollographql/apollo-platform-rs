@@ -18,7 +18,7 @@ pub struct DepsCmd {
 
 impl DepsCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace = Workspace::load(ctx.workspace_root())?;
+        let workspace = Workspace::load(ctx.workspace_root(), &*ctx.fs)?;
 
         if let Some(name) = &self.crate_name {
             let crate_info = workspace

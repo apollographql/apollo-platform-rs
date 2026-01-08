@@ -68,7 +68,7 @@ impl RcCreateCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
         let plan = create_release_plan(&workspace, &info.primary_crate)?;
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
@@ -128,14 +128,14 @@ impl RcCreateCmd {
             let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
             println!("  {} -> {}", release.name, rc_version);
-            update_cargo_toml_version(&cargo_toml, &rc_version)?;
+            update_cargo_toml_version(&cargo_toml, &rc_version, &*ctx.fs)?;
 
             // Update internal dependency versions to match RC versions
-            update_dependency_versions(&cargo_toml, &version_map)?;
+            update_dependency_versions(&cargo_toml, &version_map, &*ctx.fs)?;
 
             // Roll up changelog
             let crate_path = workspace_root.join(&crate_info.path);
-            rollup.rollup(&crate_path, &rc_version.to_string(), false)?;
+            rollup.rollup(&crate_path, &rc_version.to_string(), false, &*ctx.fs)?;
         }
 
         // Update Cargo.lock to reflect version changes

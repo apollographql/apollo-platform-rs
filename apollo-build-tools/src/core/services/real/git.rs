@@ -170,7 +170,10 @@ impl GitOps for RealGitOps {
     }
 
     fn checkout(&self, branch: &str) -> Result<()> {
-        self.run_check(&["checkout", branch], &format!("Failed to checkout '{}'", branch))
+        self.run_check(
+            &["checkout", branch],
+            &format!("Failed to checkout '{}'", branch),
+        )
     }
 
     fn create_branch(&self, name: &str) -> Result<()> {

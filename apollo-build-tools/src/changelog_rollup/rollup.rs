@@ -4,7 +4,8 @@ use super::collector::ChangelogCollector;
 use super::entry::ChangelogEntry;
 use super::markdown::{extract_heading_text, extract_list_items, node_to_markdown};
 use crate::core::commit_types::ChangeType;
-use miette::{IntoDiagnostic, Result, bail};
+use crate::core::services::FileOps;
+use miette::{Result, bail};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -192,8 +193,14 @@ impl ChangelogRollup {
     }
 
     /// Roll up changelog entries into CHANGELOG.md
-    pub fn rollup(&self, crate_path: &Path, version: &str, dry_run: bool) -> Result<String> {
-        let entries = self.collector.collect(crate_path)?;
+    pub fn rollup(
+        &self,
+        crate_path: &Path,
+        version: &str,
+        dry_run: bool,
+        fs: &dyn FileOps,
+    ) -> Result<String> {
+        let entries = self.collector.collect(crate_path, fs)?;
 
         if entries.is_empty() {
             return Ok("No changelog entries found.".to_string());
@@ -203,8 +210,8 @@ impl ChangelogRollup {
 
         // Read existing CHANGELOG.md
         let changelog_path = self.workspace_root.join(crate_path).join("CHANGELOG.md");
-        let existing_content = if changelog_path.exists() {
-            std::fs::read_to_string(&changelog_path).into_diagnostic()?
+        let existing_content = if fs.exists(&changelog_path) {
+            fs.read(&changelog_path)?
         } else {
             self.generate_changelog_header(crate_path)
         };
@@ -223,12 +230,12 @@ impl ChangelogRollup {
             }
         } else {
             // Write updated CHANGELOG.md
-            std::fs::write(&changelog_path, &updated_content).into_diagnostic()?;
+            fs.write(&changelog_path, &updated_content)?;
             println!("Updated: {}", changelog_path.display());
 
             // Delete processed changelog files
             for entry in &entries {
-                std::fs::remove_file(&entry.file_path).into_diagnostic()?;
+                fs.remove_file(&entry.file_path)?;
                 println!("Deleted: {}", entry.file_path.display());
             }
         }
@@ -269,8 +276,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     }
 
     /// Preview what the rollup would look like
-    pub fn preview(&self, crate_path: &Path, version: &str) -> Result<String> {
-        let entries = self.collector.collect(crate_path)?;
+    pub fn preview(&self, crate_path: &Path, version: &str, fs: &dyn FileOps) -> Result<String> {
+        let entries = self.collector.collect(crate_path, fs)?;
 
         if entries.is_empty() {
             return Ok("No changelog entries found.".to_string());
@@ -289,27 +296,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ///
     /// The key difference from `rollup` is that this preserves manually curated
     /// changelog text while adding new entries.
-    pub fn smart_merge(&self, crate_path: &Path, version: &str) -> Result<()> {
-        let entries = self.collector.collect(crate_path)?;
+    pub fn smart_merge(&self, crate_path: &Path, version: &str, fs: &dyn FileOps) -> Result<()> {
+        let entries = self.collector.collect(crate_path, fs)?;
 
         if entries.is_empty() {
             return Ok(());
         }
 
         let changelog_path = self.workspace_root.join(crate_path).join("CHANGELOG.md");
-        if !changelog_path.exists() {
+        if !fs.exists(&changelog_path) {
             // No existing changelog, just do a regular rollup
-            return self.rollup(crate_path, version, false).map(|_| ());
+            return self.rollup(crate_path, version, false, fs).map(|_| ());
         }
 
-        let existing_content = std::fs::read_to_string(&changelog_path).into_diagnostic()?;
+        let existing_content = fs.read(&changelog_path)?;
 
         // Parse existing changelog to extract version sections
         let version_header = format!("## [{}]", version);
 
         if !existing_content.contains(&version_header) {
             // Version section doesn't exist, do a regular rollup
-            return self.rollup(crate_path, version, false).map(|_| ());
+            return self.rollup(crate_path, version, false, fs).map(|_| ());
         }
 
         // Find the version section and merge new entries
@@ -317,11 +324,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
             self.merge_entries_into_changelog(&existing_content, &entries, version)?;
 
         // Write updated changelog
-        std::fs::write(&changelog_path, merged_content).into_diagnostic()?;
+        fs.write(&changelog_path, &merged_content)?;
 
         // Delete processed changelog files
         for entry in &entries {
-            std::fs::remove_file(&entry.file_path).into_diagnostic()?;
+            fs.remove_file(&entry.file_path)?;
         }
 
         Ok(())

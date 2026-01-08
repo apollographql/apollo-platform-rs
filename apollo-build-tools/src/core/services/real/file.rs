@@ -2,6 +2,8 @@
 
 use super::super::FileOps;
 use miette::{IntoDiagnostic, Result};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Real file system operations
@@ -14,6 +16,15 @@ impl FileOps for RealFileOps {
 
     fn write(&self, path: &Path, content: &str) -> Result<()> {
         std::fs::write(path, content).into_diagnostic()
+    }
+
+    fn append(&self, path: &Path, content: &str) -> Result<()> {
+        let mut file = OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path)
+            .into_diagnostic()?;
+        writeln!(file, "{}", content).into_diagnostic()
     }
 
     fn exists(&self, path: &Path) -> bool {

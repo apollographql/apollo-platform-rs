@@ -76,10 +76,8 @@ impl RcCmd {
         }
 
         println!("Triggering release-rc workflow...");
-        ctx.github.workflow_run(
-            "release-rc.yml",
-            &[("branch", &info.branch_name)],
-        )?;
+        ctx.github
+            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
 
         println!();
         println!("{}", "RC workflow triggered!".green().bold());
@@ -89,7 +87,9 @@ impl RcCmd {
         println!("  2. Run CI on the RC branch");
         println!("  3. If CI passes, create and push RC tags");
         println!();
-        let actions_url = ctx.github.repo_url()?
+        let actions_url = ctx
+            .github
+            .repo_url()?
             .map(|url| format!("{}/actions", url))
             .unwrap_or_else(|| "https://github.com/<owner>/<repo>/actions".to_string());
         println!("Monitor progress at: {}", actions_url.cyan());
