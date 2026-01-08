@@ -78,7 +78,8 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     let proc_macro_parents = get_proc_macro_parents();
 
     // Check for changesets incorrectly placed in proc macro crates
-    let misplaced_changesets = find_misplaced_proc_macro_changesets(&new_changesets, &proc_macro_parents);
+    let misplaced_changesets =
+        find_misplaced_proc_macro_changesets(&new_changesets, &proc_macro_parents);
     if !misplaced_changesets.is_empty() {
         let details: Vec<String> = misplaced_changesets
             .iter()
@@ -151,9 +152,12 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
         let proc_macro_hints: Vec<String> = missing_changesets
             .iter()
             .filter_map(|name| {
-                proc_macro_parents
-                    .get(name)
-                    .map(|parent| format!("{} (proc macro - add changeset to {} instead)", name, parent))
+                proc_macro_parents.get(name).map(|parent| {
+                    format!(
+                        "{} (proc macro - add changeset to {} instead)",
+                        name, parent
+                    )
+                })
             })
             .collect();
 
