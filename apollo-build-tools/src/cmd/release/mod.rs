@@ -9,7 +9,6 @@ mod rc;
 mod rc_create;
 mod rc_tag;
 mod reconcile;
-mod setup_registry;
 mod start;
 mod update;
 
@@ -26,7 +25,6 @@ use publish::PublishCmd;
 use rc_create::RcCreateCmd;
 use rc_tag::RcTagCmd;
 use reconcile::ReconcileCmd;
-use setup_registry::SetupRegistryCmd;
 use update::UpdateCmd;
 
 use clap::Subcommand;
@@ -54,9 +52,6 @@ pub enum ReleaseCommands {
     /// Update final branch from release branch (CI only)
     #[command(hide = true)]
     Update(UpdateCmd),
-    /// Set up Cargo registry configuration (CI only)
-    #[command(hide = true)]
-    SetupRegistry(SetupRegistryCmd),
     /// Create and push release tags (CI only)
     #[command(hide = true)]
     Publish(PublishCmd),
@@ -79,7 +74,6 @@ impl ReleaseCommands {
             Self::Finish(cmd) => cmd.run(workspace_root),
             Self::Abort(cmd) => cmd.run(workspace_root),
             Self::Update(cmd) => cmd.run(workspace_root),
-            Self::SetupRegistry(cmd) => cmd.run(workspace_root),
             Self::Publish(cmd) => cmd.run(workspace_root),
             Self::GithubRelease(cmd) => cmd.run(workspace_root),
             Self::Reconcile(cmd) => cmd.run(workspace_root),

@@ -12,3 +12,5 @@ just = "latest"
 "cargo:mdbook-mermaid" = "latest"
 "cargo:cargo-sweep" = "0.8.0"
 "npm:@mermaid-js/mermaid-cli" = "latest"
+
+[env]

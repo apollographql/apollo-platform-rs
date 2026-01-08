@@ -1,115 +1,151 @@
-//! Release configuration loading
+//! Release configuration
 //!
-//! This module handles loading the `.release.toml` configuration file from the
-//! workspace root, which controls how dependencies are transformed during release.
+//! Configuration can come from `.release.toml` or environment variables.
+//! Environment variables take precedence when set.
 
+use clap::Args;
 use miette::{IntoDiagnostic, Result};
 use serde::Deserialize;
 use std::path::Path;
 
-/// Release strategy for internal dependencies
-#[derive(Debug, Clone)]
-pub enum ReleaseStrategy {
+/// Publishing strategy for internal dependencies
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum PublishStrategy {
     /// Use git+tag references: `{ git = "url", tag = "crate@1.0.0", version = "1.0.0" }`
-    Git { repo_url: String },
+    #[default]
+    Git,
     /// Use crates.io references: `{ version = "1.0.0" }`
     CratesIo,
     /// Use private registry references: `{ version = "1.0.0", registry = "name" }`
-    /// Full registry config available via `ReleaseConfig::registry()`
-    Registry { name: String },
+    Registry,
 }
 
-/// Repository configuration
+impl PublishStrategy {
+    /// Parse strategy from string (for env var)
+    fn from_env_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "git" => Some(Self::Git),
+            "crates-io" | "cratesio" => Some(Self::CratesIo),
+            "registry" => Some(Self::Registry),
+            _ => None,
+        }
+    }
+}
+
+/// Registry configuration from CLI args with environment variable fallbacks
+#[derive(Args, Debug, Clone)]
+pub struct RegistryArgs {
+    /// Registry name for Cargo.toml (e.g., "apollographql-apollo-platform")
+    #[arg(long, env = "CARGO_REGISTRY_NAME")]
+    pub registry_name: Option<String>,
+}
+
+impl RegistryArgs {
+    /// Require registry name for publishing
+    pub fn require_name(&self) -> Result<&str> {
+        self.registry_name.as_deref().ok_or_else(|| {
+            miette::miette!("Registry strategy requires --registry-name or CARGO_REGISTRY_NAME")
+        })
+    }
+
+    /// Get registry name if available
+    pub fn name(&self) -> Option<&str> {
+        self.registry_name.as_deref()
+    }
+}
+
+/// Repository configuration (from file)
 #[derive(Debug, Deserialize)]
 pub struct RepositoryConfig {
-    /// Git repository URL (e.g., "<https://github.com/apollographql/apollo-platform-rs>")
+    /// Git repository URL
     pub url: String,
 }
 
-/// Strategy configuration
+/// Strategy configuration (from file)
 #[derive(Debug, Deserialize)]
 pub struct StrategyConfig {
-    /// Publishing strategy: "git", "crates-io", or "registry"
-    pub publish: String,
-}
-
-/// Registry configuration for private registry publishing
-#[derive(Debug, Deserialize, Clone)]
-pub struct RegistryConfig {
-    /// Registry name as used in Cargo.toml (e.g., "apollo-internal")
-    pub name: String,
-    /// Sparse index URL (e.g., "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/")
-    pub index_url: String,
-}
-
-/// Release configuration loaded from `.release.toml`
-#[derive(Debug, Deserialize)]
-pub struct ReleaseConfig {
-    /// Repository information
-    pub repository: RepositoryConfig,
     /// Publishing strategy
-    pub strategy: StrategyConfig,
-    /// Registry configuration (required when strategy.publish = "registry")
-    pub registry: Option<RegistryConfig>,
+    pub publish: PublishStrategy,
+}
+
+/// Release configuration from `.release.toml`
+#[derive(Debug, Deserialize)]
+struct ReleaseConfigFile {
+    repository: Option<RepositoryConfig>,
+    strategy: Option<StrategyConfig>,
+}
+
+/// Resolved release configuration
+///
+/// Can be loaded from `.release.toml` or environment variables:
+/// - `CARGO_PUBLISH_STRATEGY`: git, crates-io, or registry
+/// - `GIT_REPOSITORY_URL`: Git repository URL
+#[derive(Debug)]
+pub struct ReleaseConfig {
+    strategy: PublishStrategy,
+    repo_url: String,
 }
 
 impl ReleaseConfig {
-    /// Load release configuration from the workspace root
+    /// Load release configuration
     ///
-    /// Looks for `.release.toml` in the workspace root directory.
+    /// Tries `.release.toml` first, then falls back to environment variables.
+    /// Environment variables override file values when set.
     pub fn load(workspace_root: &Path) -> Result<Self> {
         let config_path = workspace_root.join(".release.toml");
 
-        if !config_path.exists() {
+        // Try to load from file
+        let file_config = if config_path.exists() {
+            let content = std::fs::read_to_string(&config_path).into_diagnostic()?;
+            Some(toml::from_str::<ReleaseConfigFile>(&content).into_diagnostic()?)
+        } else {
+            None
+        };
+
+        // Resolve strategy: env var takes precedence
+        let strategy = if let Ok(env_strategy) = std::env::var("CARGO_PUBLISH_STRATEGY") {
+            PublishStrategy::from_env_str(&env_strategy).ok_or_else(|| {
+                miette::miette!(
+                    "Invalid CARGO_PUBLISH_STRATEGY '{}' (expected: git, crates-io, registry)",
+                    env_strategy
+                )
+            })?
+        } else if let Some(ref fc) = file_config {
+            fc.strategy.as_ref().map(|s| s.publish).unwrap_or_default()
+        } else {
+            PublishStrategy::default()
+        };
+
+        // Resolve repo URL: env var takes precedence
+        let repo_url = if let Ok(env_url) = std::env::var("GIT_REPOSITORY_URL") {
+            env_url
+        } else if let Some(ref fc) = file_config {
+            fc.repository
+                .as_ref()
+                .map(|r| r.url.clone())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+
+        // Validate: git strategy requires repo URL
+        if strategy == PublishStrategy::Git && repo_url.is_empty() {
             miette::bail!(
-                "Missing release configuration: .release.toml not found in {}",
-                workspace_root.display()
+                "Git strategy requires repository URL. Set GIT_REPOSITORY_URL or add [repository] to .release.toml"
             );
         }
 
-        let content = std::fs::read_to_string(&config_path).into_diagnostic()?;
-        let config: ReleaseConfig = toml::from_str(&content).into_diagnostic()?;
-
-        // Validate strategy
-        match config.strategy.publish.as_str() {
-            "git" | "crates-io" => {}
-            "registry" => {
-                if config.registry.is_none() {
-                    miette::bail!(
-                        "Strategy 'registry' requires a [registry] section in .release.toml"
-                    );
-                }
-            }
-            other => {
-                miette::bail!(
-                    "Invalid publish strategy '{}' in .release.toml (expected 'git', 'crates-io', or 'registry')",
-                    other
-                );
-            }
-        }
-
-        Ok(config)
+        Ok(Self { strategy, repo_url })
     }
 
-    /// Get the release strategy based on configuration
-    pub fn release_strategy(&self) -> ReleaseStrategy {
-        match self.strategy.publish.as_str() {
-            "crates-io" => ReleaseStrategy::CratesIo,
-            "registry" => {
-                // Safe to unwrap: validated in load()
-                let registry = self.registry.as_ref().unwrap();
-                ReleaseStrategy::Registry {
-                    name: registry.name.clone(),
-                }
-            }
-            _ => ReleaseStrategy::Git {
-                repo_url: self.repository.url.clone(),
-            },
-        }
+    /// Get the publishing strategy
+    pub fn publish_strategy(&self) -> PublishStrategy {
+        self.strategy
     }
 
-    /// Get the registry configuration, if using registry strategy
-    pub fn registry(&self) -> Option<&RegistryConfig> {
-        self.registry.as_ref()
+    /// Get the repository URL
+    pub fn repo_url(&self) -> &str {
+        &self.repo_url
     }
 }

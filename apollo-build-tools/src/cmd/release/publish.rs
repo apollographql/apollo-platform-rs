@@ -3,7 +3,7 @@
 //! This command is primarily used by CI to tag releases after the final PR is merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::config::{ReleaseConfig, ReleaseStrategy};
+use crate::core::config::{PublishStrategy, RegistryArgs, ReleaseConfig};
 use crate::core::{cargo, git};
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::version::tag_name;
@@ -35,6 +35,9 @@ pub struct PublishCmd {
     /// Dry-run mode: show what would happen without making changes
     #[arg(long)]
     pub dry_run: bool,
+
+    #[command(flatten)]
+    pub registry: RegistryArgs,
 }
 
 impl PublishCmd {
@@ -190,7 +193,7 @@ impl PublishCmd {
     {
         // Load release configuration
         let config = ReleaseConfig::load(workspace_root)?;
-        let strategy = config.release_strategy();
+        let strategy = config.publish_strategy();
 
         let mut tags: Vec<String> = releases.iter().map(&tag_fn).collect();
 
@@ -240,17 +243,19 @@ impl PublishCmd {
             }
 
             // For registry strategy, also publish crates to the registry
-            if let ReleaseStrategy::Registry { ref name, .. } = strategy {
-                // Configure Cargo to use the registry
-                if let Some(registry_config) = config.registry() {
-                    cargo::configure_registry(registry_config)?;
-                }
+            if strategy == PublishStrategy::Registry {
+                let registry_name = self.registry.require_name()?;
 
                 println!();
                 println!("{}", "Publishing crates to registry:".bold());
                 for release in releases {
                     println!("  {} v{}", release.name.cyan(), release.new_version);
-                    cargo::publish_crate(workspace_root, &release.name, name, self.dry_run)?;
+                    cargo::publish_crate(
+                        workspace_root,
+                        &release.name,
+                        registry_name,
+                        self.dry_run,
+                    )?;
                 }
                 println!();
                 println!(
@@ -261,8 +266,8 @@ impl PublishCmd {
         } else {
             // For git strategy, create tags locally and configure git redirect for CI
             // For registry strategy, no local workaround is needed since deps resolve from registry
-            if let ReleaseStrategy::Git { ref repo_url } = strategy {
-                git::create_local_tags_for_deps(workspace_root, &tags, repo_url)?;
+            if strategy == PublishStrategy::Git {
+                git::create_local_tags_for_deps(workspace_root, &tags, config.repo_url())?;
             } else {
                 // For registry/crates.io, just create local tags without redirect
                 for tag in &tags {

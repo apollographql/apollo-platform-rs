@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 # CLI
-clap = { version = "4.5", features = ["derive"] }
+clap = { version = "4.5", features = ["derive", "env"] }
 
 # Cargo metadata parsing
 cargo_metadata = "0.19"

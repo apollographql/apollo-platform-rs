@@ -51,4 +51,7 @@ jobs:
       - name: Update final branch and create PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
         run: apollo-build-tools release update "${{ github.ref_name }}" --create-pr

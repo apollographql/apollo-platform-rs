@@ -4,31 +4,9 @@ Shared Rust libraries for Apollo products.
 
 ## Using These Libraries
 
-Libraries are published to a private Cloudsmith Cargo registry. To use them in your project:
+Libraries are published to a private Cargo registry. Go to the private crates registry to get setup instructions.
 
-### 1. Configure the registry
-
-Add the following to `.cargo/config.toml` in your project:
-
-```toml
-[registries.apollo-internal]
-index = "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/"
-```
-
-### 2. Set up authentication
-
-Set the `CARGO_REGISTRIES_APOLLO_INTERNAL_TOKEN` environment variable with your Cloudsmith API token:
-
-```sh
-export CARGO_REGISTRIES_APOLLO_INTERNAL_TOKEN="your-token-here"
-```
-
-### 3. Add the dependency to your `Cargo.toml`
-
-```toml
-[dependencies]
-apollo-errors = { version = "0.2.0", registry = "apollo-internal" }
-```
+This is currently: https://cargo.cloudsmith.io
 
 ## Getting Started
 

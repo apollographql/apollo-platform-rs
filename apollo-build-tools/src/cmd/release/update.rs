@@ -6,9 +6,9 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{config::ReleaseConfig, git, github};
+use crate::core::{config::{RegistryArgs, ReleaseConfig}, git, github};
 use crate::release_plan::create_release_plan;
-use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
+use crate::version::{DependencyFormat, convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -35,6 +35,9 @@ pub struct UpdateCmd {
     /// Create or update the final PR after updating the branch
     #[arg(long)]
     pub create_pr: bool,
+
+    #[command(flatten)]
+    pub registry: RegistryArgs,
 }
 
 impl UpdateCmd {
@@ -115,6 +118,15 @@ impl UpdateCmd {
         println!("{}", "Final branch updated successfully!".green().bold());
 
         Ok(())
+    }
+
+    /// Build dependency format from config and registry args
+    fn build_dependency_format(&self, config: &ReleaseConfig) -> Result<DependencyFormat> {
+        DependencyFormat::from_strategy(
+            config.publish_strategy(),
+            config.repo_url(),
+            self.registry.name(),
+        )
     }
 
     /// Create or update the final PR
@@ -247,9 +259,9 @@ The Release Publish workflow will:
             // Create final branch from release branch
             git::create_branch(workspace_root, &final_branch)?;
 
-            // Load release configuration for dependency strategy
+            // Load release configuration for dependency format
             let release_config = ReleaseConfig::load(workspace_root)?;
-            let strategy = release_config.release_strategy();
+            let dep_format = self.build_dependency_format(&release_config)?;
 
             // Build version map for all releasing crates (needed for dependency updates)
             let version_map: HashMap<String, Version> = plan
@@ -266,7 +278,7 @@ The Release Publish workflow will:
                 update_cargo_toml_version(&cargo_toml, &release.new_version)?;
 
                 // Convert path dependencies to release format (git+tag or crates.io)
-                convert_path_to_release_deps(&cargo_toml, &version_map, &strategy)?;
+                convert_path_to_release_deps(&cargo_toml, &version_map, &dep_format)?;
 
                 // Roll up changelog
                 let crate_path = workspace_root.join(&crate_info.path);
@@ -279,7 +291,7 @@ The Release Publish workflow will:
                     && let Some(version) = version_map.get(&repin.dependency)
                 {
                     let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-                    repin_dependency(&cargo_toml, &repin.dependency, version, &strategy)?;
+                    repin_dependency(&cargo_toml, &repin.dependency, version, &dep_format)?;
                 }
             }
 
@@ -313,9 +325,9 @@ The Release Publish workflow will:
             let merge_msg = format!("merge: {} into {}", info.branch_name, final_branch);
             match git::merge_branch(workspace_root, &info.branch_name, &merge_msg) {
                 Ok(_) => {
-                    // Load release configuration for dependency strategy
+                    // Load release configuration for dependency format
                     let release_config = ReleaseConfig::load(workspace_root)?;
-                    let strategy = release_config.release_strategy();
+                    let dep_format = self.build_dependency_format(&release_config)?;
 
                     // Build version map for dependency conversion
                     let version_map: HashMap<String, Version> = plan
@@ -331,7 +343,7 @@ The Release Publish workflow will:
                         let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
                         // Convert path dependencies to release format
-                        convert_path_to_release_deps(&cargo_toml, &version_map, &strategy)?;
+                        convert_path_to_release_deps(&cargo_toml, &version_map, &dep_format)?;
 
                         // Smart-merge changesets to preserve manual edits
                         let crate_path = workspace_root.join(&crate_info.path);
@@ -349,7 +361,7 @@ The Release Publish workflow will:
                                 &cargo_toml,
                                 &repin.dependency,
                                 version,
-                                &strategy,
+                                &dep_format,
                             )?;
                         }
                     }

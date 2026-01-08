@@ -1,9 +1,44 @@
 use crate::commits::BumpLevel;
-use crate::core::config::ReleaseStrategy;
+use crate::core::config::PublishStrategy;
 use miette::{IntoDiagnostic, Result};
 use semver::{Prerelease, Version};
 use std::collections::HashMap;
 use std::path::Path;
+
+/// Resolved dependency format with all data needed for conversion
+#[derive(Debug, Clone)]
+pub enum DependencyFormat {
+    /// Git+tag format: `{ git = "url", tag = "crate@1.0.0", version = "1.0.0" }`
+    Git { repo_url: String },
+    /// Crates.io format: `{ version = "1.0.0" }`
+    CratesIo,
+    /// Private registry format: `{ version = "1.0.0", registry = "name" }`
+    Registry { name: String },
+}
+
+impl DependencyFormat {
+    /// Create from publish strategy and additional config
+    pub fn from_strategy(
+        strategy: PublishStrategy,
+        repo_url: &str,
+        registry_name: Option<&str>,
+    ) -> Result<Self> {
+        match strategy {
+            PublishStrategy::Git => Ok(Self::Git {
+                repo_url: repo_url.to_string(),
+            }),
+            PublishStrategy::CratesIo => Ok(Self::CratesIo),
+            PublishStrategy::Registry => {
+                let name = registry_name.ok_or_else(|| {
+                    miette::miette!("Registry strategy requires registry name")
+                })?;
+                Ok(Self::Registry {
+                    name: name.to_string(),
+                })
+            }
+        }
+    }
+}
 
 /// Update the version in a Cargo.toml file
 pub(crate) fn update_cargo_toml_version(
@@ -66,12 +101,13 @@ fn update_deps_table(deps: &mut toml_edit::Table, version_map: &HashMap<String, 
 /// This transforms internal workspace dependencies from path-based to either:
 /// - Git+tag references (for git-based distribution)
 /// - Crates.io references (for crates.io publishing)
+/// - Private registry references
 ///
 /// This is called when preparing the final release branch, not for RC branches.
 pub(crate) fn convert_path_to_release_deps(
     cargo_toml_path: &Path,
     version_map: &HashMap<String, Version>,
-    strategy: &ReleaseStrategy,
+    format: &DependencyFormat,
 ) -> Result<()> {
     let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
     let mut doc = content
@@ -81,7 +117,7 @@ pub(crate) fn convert_path_to_release_deps(
     // Update dependencies in all dependency tables
     for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            convert_deps_table(deps, version_map, strategy);
+            convert_deps_table(deps, version_map, format);
         }
     }
 
@@ -92,7 +128,7 @@ pub(crate) fn convert_path_to_release_deps(
 fn convert_deps_table(
     deps: &mut toml_edit::Table,
     version_map: &HashMap<String, Version>,
-    strategy: &ReleaseStrategy,
+    format: &DependencyFormat,
 ) {
     for (dep_name, new_version) in version_map {
         if let Some(dep) = deps.get_mut(dep_name)
@@ -108,8 +144,8 @@ fn convert_deps_table(
                 version_value.decor_mut().set_suffix("");
                 table.insert("version", toml_edit::Item::Value(version_value));
 
-                match strategy {
-                    ReleaseStrategy::Git { repo_url } => {
+                match format {
+                    DependencyFormat::Git { repo_url } => {
                         // Add git URL and tag
                         let mut git_value = toml_edit::Value::from(repo_url.clone());
                         git_value.decor_mut().set_suffix("");
@@ -120,13 +156,13 @@ fn convert_deps_table(
                         tag_value.decor_mut().set_suffix("");
                         table.insert("tag", toml_edit::Item::Value(tag_value));
                     }
-                    ReleaseStrategy::Registry { name, .. } => {
+                    DependencyFormat::Registry { name, .. } => {
                         // Add registry name
                         let mut registry_value = toml_edit::Value::from(name.clone());
                         registry_value.decor_mut().set_suffix("");
                         table.insert("registry", toml_edit::Item::Value(registry_value));
                     }
-                    ReleaseStrategy::CratesIo => {
+                    DependencyFormat::CratesIo => {
                         // No additional fields needed - version alone is sufficient
                     }
                 }
@@ -135,16 +171,16 @@ fn convert_deps_table(
     }
 }
 
-/// Update a dependency to pin it to a specific version using the given strategy
+/// Update a dependency to pin it to a specific version using the given format
 ///
 /// This is used for "repin" actions where a crate is NOT being released
 /// but its dependency on a released crate needs to be pinned.
-/// Removes the path and replaces it with the appropriate format based on strategy.
+/// Removes the path and replaces it with the appropriate format.
 pub(crate) fn repin_dependency(
     cargo_toml_path: &Path,
     dep_name: &str,
     new_version: &Version,
-    strategy: &ReleaseStrategy,
+    format: &DependencyFormat,
 ) -> Result<()> {
     let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
     let mut doc = content
@@ -154,7 +190,7 @@ pub(crate) fn repin_dependency(
     // Update dependency in all dependency tables
     for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            repin_dep_in_table(deps, dep_name, new_version, strategy);
+            repin_dep_in_table(deps, dep_name, new_version, format);
         }
     }
 
@@ -166,7 +202,7 @@ fn repin_dep_in_table(
     deps: &mut toml_edit::Table,
     dep_name: &str,
     new_version: &Version,
-    strategy: &ReleaseStrategy,
+    format: &DependencyFormat,
 ) {
     if let Some(dep) = deps.get_mut(dep_name)
         && let Some(table) = dep.as_table_like_mut()
@@ -181,8 +217,8 @@ fn repin_dep_in_table(
             version_value.decor_mut().set_suffix("");
             table.insert("version", toml_edit::Item::Value(version_value));
 
-            match strategy {
-                ReleaseStrategy::Git { repo_url } => {
+            match format {
+                DependencyFormat::Git { repo_url } => {
                     // Add git URL and tag
                     let mut git_value = toml_edit::Value::from(repo_url.clone());
                     git_value.decor_mut().set_suffix("");
@@ -193,13 +229,13 @@ fn repin_dep_in_table(
                     tag_value.decor_mut().set_suffix("");
                     table.insert("tag", toml_edit::Item::Value(tag_value));
                 }
-                ReleaseStrategy::Registry { name, .. } => {
+                DependencyFormat::Registry { name, .. } => {
                     // Add registry name
                     let mut registry_value = toml_edit::Value::from(name.clone());
                     registry_value.decor_mut().set_suffix("");
                     table.insert("registry", toml_edit::Item::Value(registry_value));
                 }
-                ReleaseStrategy::CratesIo => {
+                DependencyFormat::CratesIo => {
                     // No additional fields needed - version alone is sufficient
                 }
             }
@@ -457,11 +493,11 @@ external-crate = "1.0"
             Version::parse("1.0.0").unwrap(),
         );
 
-        let strategy = ReleaseStrategy::Git {
+        let format = DependencyFormat::Git {
             repo_url: "https://github.com/apollographql/apollo-platform-rs".to_string(),
         };
 
-        convert_path_to_release_deps(&path, &version_map, &strategy).unwrap();
+        convert_path_to_release_deps(&path, &version_map, &format).unwrap();
 
         let result = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).ok();
@@ -528,9 +564,9 @@ external-crate = "1.0"
             Version::parse("2.0.0").unwrap(),
         );
 
-        let strategy = ReleaseStrategy::CratesIo;
+        let format = DependencyFormat::CratesIo;
 
-        convert_path_to_release_deps(&path, &version_map, &strategy).unwrap();
+        convert_path_to_release_deps(&path, &version_map, &format).unwrap();
 
         let result = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).ok();
@@ -585,11 +621,11 @@ external-crate = "1.0"
             Version::parse("3.0.0").unwrap(),
         );
 
-        let strategy = ReleaseStrategy::Registry {
+        let format = DependencyFormat::Registry {
             name: "apollo-internal".to_string(),
         };
 
-        convert_path_to_release_deps(&path, &version_map, &strategy).unwrap();
+        convert_path_to_release_deps(&path, &version_map, &format).unwrap();
 
         let result = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).ok();
