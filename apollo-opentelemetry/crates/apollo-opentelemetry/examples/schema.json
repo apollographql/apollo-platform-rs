@@ -1,0 +1,1119 @@
+{
+"$defs": {
+"AggregationType": {
+"description": "Aggregation type for metrics.",
+"oneOf": [
+{
+"const": "drop",
+"description": "Drop aggregation - discard all measurements.",
+"type": "string"
+},
+{
+"const": "default",
+"description": "Default aggregation based on instrument type.",
+"type": "string"
+},
+{
+"const": "sum",
+"description": "Sum aggregation.",
+"type": "string"
+},
+{
+"const": "last_value",
+"description": "Last value aggregation.",
+"type": "string"
+},
+{
+"const": "explicit_bucket_histogram",
+"description": "Explicit bucket histogram with default boundaries.",
+"type": "string"
+}
+]
+},
+"AttributeValue": {
+"anyOf": [
+{
+"description": "String value.",
+"type": "string"
+},
+{
+"description": "Boolean value.",
+"type": "boolean"
+},
+{
+"description": "Integer value.",
+"format": "int64",
+"type": "integer"
+},
+{
+"description": "Floating point value.",
+"format": "double",
+"type": "number"
+}
+],
+"description": "Attribute value types following the OpenTelemetry specification."
+},
+"BatchLogProcessorConfig": {
+"additionalProperties": false,
+"description": "Batch log processor configuration.",
+"properties": {
+"export_timeout": {
+"default": 30000,
+"description": "Export timeout in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+},
+"exporter": {
+"$ref": "#/$defs/LogExporterConfig",
+"description": "Exporter configuration."
+},
+"max_export_batch_size": {
+"default": 512,
+"description": "Maximum batch size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"max_queue_size": {
+"default": 2048,
+"description": "Maximum queue size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"schedule_delay": {
+"default": 1000,
+"description": "Export interval in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+}
+},
+"required": [
+"exporter"
+],
+"type": "object"
+},
+"BatchSpanProcessorConfig": {
+"additionalProperties": false,
+"description": "Batch span processor configuration.",
+"properties": {
+"export_timeout": {
+"default": 30000,
+"description": "Export timeout in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+},
+"exporter": {
+"$ref": "#/$defs/SpanExporterConfig",
+"description": "Exporter configuration."
+},
+"max_export_batch_size": {
+"default": 512,
+"description": "Maximum batch size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"max_queue_size": {
+"default": 2048,
+"description": "Maximum queue size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"schedule_delay": {
+"default": 5000,
+"description": "Export interval in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+}
+},
+"required": [
+"exporter"
+],
+"type": "object"
+},
+"Compression": {
+"description": "Compression algorithm for OTLP transport.",
+"oneOf": [
+{
+"const": "none",
+"description": "No compression.",
+"type": "string"
+},
+{
+"const": "gzip",
+"description": "Gzip compression.",
+"type": "string"
+}
+]
+},
+"ConsoleExporterConfig": {
+"additionalProperties": false,
+"description": "Console exporter configuration.\n\nOutputs telemetry data to stdout for debugging and development.",
+"properties": {
+"pretty_print": {
+"default": true,
+"description": "Whether to pretty-print the output.",
+"type": "boolean"
+}
+},
+"type": "object"
+},
+"HeaderMap": {
+"additionalProperties": {
+"type": "string"
+},
+"description": "A map of HTTP headers.\n\nHeader names and values are validated to ensure they contain only valid ASCII characters.\nValues are wrapped in [`Redacted`] to prevent accidental exposure of secrets.\nUses BTreeMap for deterministic iteration order.",
+"type": "object"
+},
+"InstrumentType": {
+"description": "OpenTelemetry instrument type.",
+"oneOf": [
+{
+"const": "counter",
+"description": "Counter - monotonically increasing value.",
+"type": "string"
+},
+{
+"const": "up_down_counter",
+"description": "UpDownCounter - value that can increase or decrease.",
+"type": "string"
+},
+{
+"const": "histogram",
+"description": "Histogram - distribution of values.",
+"type": "string"
+},
+{
+"const": "gauge",
+"description": "Gauge - instantaneous value.",
+"type": "string"
+},
+{
+"const": "observable_counter",
+"description": "ObservableCounter - async counter.",
+"type": "string"
+},
+{
+"const": "observable_up_down_counter",
+"description": "ObservableUpDownCounter - async up/down counter.",
+"type": "string"
+},
+{
+"const": "observable_gauge",
+"description": "ObservableGauge - async gauge.",
+"type": "string"
+}
+]
+},
+"LogExporterConfig": {
+"description": "Log exporter configuration.",
+"oneOf": [
+{
+"additionalProperties": false,
+"description": "OTLP HTTP exporter.",
+"properties": {
+"otlp_http": {
+"$ref": "#/$defs/OtlpHttpExporterConfig"
+}
+},
+"required": [
+"otlp_http"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "OTLP gRPC exporter.",
+"properties": {
+"otlp_grpc": {
+"$ref": "#/$defs/OtlpGrpcExporterConfig"
+}
+},
+"required": [
+"otlp_grpc"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Console/stdout exporter.",
+"properties": {
+"console": {
+"$ref": "#/$defs/ConsoleExporterConfig"
+}
+},
+"required": [
+"console"
+],
+"type": "object"
+}
+]
+},
+"LogLimitsConfig": {
+"additionalProperties": false,
+"description": "Log record limits configuration.",
+"properties": {
+"attribute_count_limit": {
+"default": 128,
+"description": "Maximum number of attributes per log record.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+}
+},
+"type": "object"
+},
+"LogProcessorConfig": {
+"description": "Log processor configuration.",
+"oneOf": [
+{
+"additionalProperties": false,
+"description": "Batch processor with background export.",
+"properties": {
+"batch": {
+"$ref": "#/$defs/BatchLogProcessorConfig"
+}
+},
+"required": [
+"batch"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Simple processor with synchronous export.",
+"properties": {
+"simple": {
+"$ref": "#/$defs/SimpleLogProcessorConfig"
+}
+},
+"required": [
+"simple"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Rate-limited processor (Apollo extension).",
+"properties": {
+"rate_limited": {
+"$ref": "#/$defs/RateLimitedLogProcessorConfig"
+}
+},
+"required": [
+"rate_limited"
+],
+"type": "object"
+}
+]
+},
+"LoggerProviderConfig": {
+"additionalProperties": false,
+"description": "Logger provider configuration.",
+"properties": {
+"limits": {
+"$ref": "#/$defs/LogLimitsConfig",
+"description": "Log record limits."
+},
+"processors": {
+"description": "Log processors handle the lifecycle of log records.",
+"items": {
+"$ref": "#/$defs/LogProcessorConfig"
+},
+"type": "array"
+}
+},
+"type": "object"
+},
+"MeterProviderConfig": {
+"additionalProperties": false,
+"description": "Meter provider configuration.",
+"properties": {
+"readers": {
+"description": "Metric readers periodically collect and export metrics.",
+"items": {
+"$ref": "#/$defs/MetricReaderConfig"
+},
+"type": "array"
+},
+"views": {
+"description": "View configurations for customizing metric collection and aggregation.",
+"items": {
+"$ref": "#/$defs/MetricViewConfig"
+},
+"type": "array"
+}
+},
+"type": "object"
+},
+"MetricExporterConfig": {
+"description": "Metric exporter configuration.",
+"oneOf": [
+{
+"additionalProperties": false,
+"description": "OTLP HTTP exporter.",
+"properties": {
+"otlp_http": {
+"$ref": "#/$defs/OtlpHttpExporterConfig"
+}
+},
+"required": [
+"otlp_http"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "OTLP gRPC exporter.",
+"properties": {
+"otlp_grpc": {
+"$ref": "#/$defs/OtlpGrpcExporterConfig"
+}
+},
+"required": [
+"otlp_grpc"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Console/stdout exporter.",
+"properties": {
+"console": {
+"$ref": "#/$defs/ConsoleExporterConfig"
+}
+},
+"required": [
+"console"
+],
+"type": "object"
+}
+]
+},
+"MetricReaderConfig": {
+"description": "Metric reader configuration.",
+"oneOf": [
+{
+"additionalProperties": false,
+"description": "Periodic metric reader with background export.",
+"properties": {
+"periodic": {
+"$ref": "#/$defs/PeriodicMetricReaderConfig"
+}
+},
+"required": [
+"periodic"
+],
+"type": "object"
+}
+]
+},
+"MetricViewConfig": {
+"additionalProperties": false,
+"description": "Configuration for a metric view.\n\nViews allow customizing how metrics are collected and aggregated.",
+"properties": {
+"aggregation": {
+"anyOf": [
+{
+"$ref": "#/$defs/AggregationType"
+},
+{
+"type": "null"
+}
+],
+"description": "Override the aggregation type."
+},
+"allowed_attribute_keys": {
+"default": null,
+"description": "Attribute keys to keep (drop all others).",
+"items": {
+"type": "string"
+},
+"type": [
+"array",
+"null"
+]
+},
+"description": {
+"default": null,
+"description": "Override the metric description.",
+"type": [
+"string",
+"null"
+]
+},
+"instrument_name": {
+"default": null,
+"description": "Name pattern to match instruments (supports wildcards).",
+"type": [
+"string",
+"null"
+]
+},
+"instrument_type": {
+"anyOf": [
+{
+"$ref": "#/$defs/InstrumentType"
+},
+{
+"type": "null"
+}
+],
+"description": "Instrument type to match."
+},
+"meter_name": {
+"default": null,
+"description": "Meter name pattern to match.",
+"type": [
+"string",
+"null"
+]
+},
+"name": {
+"default": null,
+"description": "Override the metric name.",
+"type": [
+"string",
+"null"
+]
+}
+},
+"type": "object"
+},
+"OtlpGrpcExporterConfig": {
+"additionalProperties": false,
+"description": "OTLP gRPC exporter configuration.",
+"properties": {
+"compression": {
+"anyOf": [
+{
+"$ref": "#/$defs/Compression"
+},
+{
+"type": "null"
+}
+],
+"description": "Compression algorithm."
+},
+"endpoint": {
+"default": null,
+"description": "OTLP gRPC endpoint URL.\n\nDefaults to \"http://localhost:4317\" if not specified.",
+"type": [
+"string",
+"null"
+]
+},
+"headers": {
+"$ref": "#/$defs/HeaderMap",
+"description": "Additional gRPC metadata headers (e.g., for authentication)."
+}
+},
+"type": "object"
+},
+"OtlpHttpExporterConfig": {
+"additionalProperties": false,
+"description": "OTLP HTTP exporter configuration.",
+"properties": {
+"compression": {
+"anyOf": [
+{
+"$ref": "#/$defs/Compression"
+},
+{
+"type": "null"
+}
+],
+"description": "Compression algorithm."
+},
+"endpoint": {
+"default": null,
+"description": "OTLP HTTP endpoint URL.\n\nDefaults to \"http://localhost:4318\" if not specified.",
+"type": [
+"string",
+"null"
+]
+},
+"headers": {
+"$ref": "#/$defs/HeaderMap",
+"description": "Additional HTTP headers (e.g., for authentication)."
+}
+},
+"type": "object"
+},
+"ParentBasedSamplerConfig": {
+"additionalProperties": false,
+"description": "Parent-based sampler configuration.\n\nMakes sampling decisions based on the parent span's sampling decision.",
+"properties": {
+"local_parent_not_sampled": {
+"anyOf": [
+{
+"$ref": "#/$defs/RootSamplerConfig"
+},
+{
+"type": "null"
+}
+],
+"description": "Sampler to use when the local parent is not sampled.\nDefaults to always_off if not specified."
+},
+"local_parent_sampled": {
+"anyOf": [
+{
+"$ref": "#/$defs/RootSamplerConfig"
+},
+{
+"type": "null"
+}
+],
+"description": "Sampler to use when the local parent is sampled.\nDefaults to always_on if not specified."
+},
+"remote_parent_not_sampled": {
+"anyOf": [
+{
+"$ref": "#/$defs/RootSamplerConfig"
+},
+{
+"type": "null"
+}
+],
+"description": "Sampler to use when the remote parent is not sampled.\nDefaults to always_off if not specified."
+},
+"remote_parent_sampled": {
+"anyOf": [
+{
+"$ref": "#/$defs/RootSamplerConfig"
+},
+{
+"type": "null"
+}
+],
+"description": "Sampler to use when the remote parent is sampled.\nDefaults to always_on if not specified."
+},
+"root": {
+"$ref": "#/$defs/RootSamplerConfig",
+"description": "Sampler to use when there is no parent span (root spans)."
+}
+},
+"type": "object"
+},
+"PeriodicMetricReaderConfig": {
+"additionalProperties": false,
+"description": "Periodic metric reader configuration.",
+"properties": {
+"exporter": {
+"$ref": "#/$defs/MetricExporterConfig",
+"description": "Exporter configuration."
+},
+"interval": {
+"default": 60000,
+"description": "Export interval in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+},
+"timeout": {
+"default": 30000,
+"description": "Export timeout in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+}
+},
+"required": [
+"exporter"
+],
+"type": "object"
+},
+"Propagator": {
+"description": "Context propagation format.",
+"oneOf": [
+{
+"const": "tracecontext",
+"description": "W3C Trace Context (recommended, default).",
+"type": "string"
+},
+{
+"const": "baggage",
+"description": "W3C Baggage for custom context.",
+"type": "string"
+},
+{
+"const": "b3",
+"description": "Zipkin B3 single-header format.",
+"type": "string"
+},
+{
+"const": "b3multi",
+"description": "Zipkin B3 multi-header format.",
+"type": "string"
+},
+{
+"const": "jaeger",
+"description": "Jaeger native format.",
+"type": "string"
+},
+{
+"const": "xray",
+"description": "AWS X-Ray format.",
+"type": "string"
+},
+{
+"const": "datadog",
+"description": "Datadog native format.",
+"type": "string"
+}
+]
+},
+"PropagatorConfig": {
+"additionalProperties": false,
+"description": "Propagator configuration following the OpenTelemetry configuration file format.",
+"properties": {
+"composite": {
+"description": "List of propagators to use in a composite propagator.\n\nSupported propagators:\n- `tracecontext` - W3C Trace Context (recommended, default)\n- `baggage` - W3C Baggage for custom context\n- `b3` - Zipkin B3 single-header format\n- `b3multi` - Zipkin B3 multi-header format\n- `jaeger` - Jaeger native format\n- `xray` - AWS X-Ray format\n- `datadog` - Datadog native format",
+"items": {
+"$ref": "#/$defs/Propagator"
+},
+"type": "array"
+}
+},
+"type": "object"
+},
+"RateLimitedLogProcessorConfig": {
+"additionalProperties": false,
+"description": "Rate-limited log processor configuration (Apollo extension).\n\nCombines rate limiting with batch processing to prevent cost overruns.",
+"properties": {
+"export_timeout": {
+"default": 30000,
+"description": "Export timeout in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+},
+"exporter": {
+"$ref": "#/$defs/LogExporterConfig",
+"description": "Exporter configuration."
+},
+"max_export_batch_size": {
+"default": 512,
+"description": "Maximum batch size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"max_queue_size": {
+"default": 2048,
+"description": "Maximum queue size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"max_rate": {
+"default": 500,
+"description": "Maximum log records per second.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+},
+"schedule_delay": {
+"default": 1000,
+"description": "Export interval in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+}
+},
+"required": [
+"exporter"
+],
+"type": "object"
+},
+"RateLimitedSpanProcessorConfig": {
+"additionalProperties": false,
+"description": "Rate-limited span processor configuration (Apollo extension).\n\nCombines rate limiting with batch processing to prevent cost overruns.",
+"properties": {
+"export_timeout": {
+"default": 30000,
+"description": "Export timeout in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+},
+"exporter": {
+"$ref": "#/$defs/SpanExporterConfig",
+"description": "Exporter configuration."
+},
+"max_export_batch_size": {
+"default": 512,
+"description": "Maximum batch size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"max_queue_size": {
+"default": 2048,
+"description": "Maximum queue size.",
+"format": "uint",
+"minimum": 0,
+"type": "integer"
+},
+"max_rate": {
+"default": 500,
+"description": "Maximum spans per second.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+},
+"schedule_delay": {
+"default": 5000,
+"description": "Export interval in milliseconds.",
+"format": "uint64",
+"minimum": 0,
+"type": "integer"
+}
+},
+"required": [
+"exporter"
+],
+"type": "object"
+},
+"ResourceAttribute": {
+"description": "A resource attribute with name and value.",
+"properties": {
+"name": {
+"description": "The attribute name (e.g., \"service.name\").",
+"type": "string"
+},
+"value": {
+"$ref": "#/$defs/AttributeValue",
+"description": "The attribute value."
+}
+},
+"required": [
+"name",
+"value"
+],
+"type": "object"
+},
+"ResourceConfig": {
+"additionalProperties": false,
+"description": "Resource configuration following the OpenTelemetry configuration file format.",
+"properties": {
+"attributes": {
+"default": [],
+"description": "Resource attributes as name/value pairs.\n\nCommon attributes include:\n- `service.name` - Logical name of the service\n- `service.version` - Version of the service\n- `deployment.environment` - Deployment environment (production, staging)",
+"items": {
+"$ref": "#/$defs/ResourceAttribute"
+},
+"type": "array"
+}
+},
+"type": "object"
+},
+"RootSamplerConfig": {
+"description": "Root sampler configuration (non-recursive samplers only).\n\nUsed within parent_based to avoid infinite recursion.",
+"oneOf": [
+{
+"const": "always_on",
+"description": "Always sample all spans.",
+"type": "string"
+},
+{
+"const": "always_off",
+"description": "Never sample any spans.",
+"type": "string"
+},
+{
+"additionalProperties": false,
+"description": "Sample a percentage of traces based on trace ID.",
+"properties": {
+"trace_id_ratio_based": {
+"$ref": "#/$defs/TraceIdRatioSamplerConfig"
+}
+},
+"required": [
+"trace_id_ratio_based"
+],
+"type": "object"
+}
+]
+},
+"SamplerConfig": {
+"description": "Sampler configuration following the OpenTelemetry configuration file format.\n\nThe sampler determines which spans are recorded and exported.",
+"oneOf": [
+{
+"const": "always_on",
+"description": "Always sample all spans.",
+"type": "string"
+},
+{
+"const": "always_off",
+"description": "Never sample any spans.",
+"type": "string"
+},
+{
+"additionalProperties": false,
+"description": "Sample a percentage of traces based on trace ID.",
+"properties": {
+"trace_id_ratio_based": {
+"$ref": "#/$defs/TraceIdRatioSamplerConfig"
+}
+},
+"required": [
+"trace_id_ratio_based"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Make sampling decisions based on the parent span's decision.",
+"properties": {
+"parent_based": {
+"$ref": "#/$defs/ParentBasedSamplerConfig"
+}
+},
+"required": [
+"parent_based"
+],
+"type": "object"
+}
+]
+},
+"SimpleLogProcessorConfig": {
+"additionalProperties": false,
+"description": "Simple log processor configuration.",
+"properties": {
+"exporter": {
+"$ref": "#/$defs/LogExporterConfig",
+"description": "Exporter configuration."
+}
+},
+"required": [
+"exporter"
+],
+"type": "object"
+},
+"SimpleSpanProcessorConfig": {
+"additionalProperties": false,
+"description": "Simple span processor configuration.",
+"properties": {
+"exporter": {
+"$ref": "#/$defs/SpanExporterConfig",
+"description": "Exporter configuration."
+}
+},
+"required": [
+"exporter"
+],
+"type": "object"
+},
+"SpanExporterConfig": {
+"description": "Span exporter configuration.",
+"oneOf": [
+{
+"additionalProperties": false,
+"description": "OTLP HTTP exporter.",
+"properties": {
+"otlp_http": {
+"$ref": "#/$defs/OtlpHttpExporterConfig"
+}
+},
+"required": [
+"otlp_http"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "OTLP gRPC exporter.",
+"properties": {
+"otlp_grpc": {
+"$ref": "#/$defs/OtlpGrpcExporterConfig"
+}
+},
+"required": [
+"otlp_grpc"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Console/stdout exporter.",
+"properties": {
+"console": {
+"$ref": "#/$defs/ConsoleExporterConfig"
+}
+},
+"required": [
+"console"
+],
+"type": "object"
+}
+]
+},
+"SpanLimitsConfig": {
+"additionalProperties": false,
+"description": "Span limits configuration.\n\nLimits protect against erroneous code that adds excessive attributes, events,\nor links to spans. When limits are exceeded, the excess items are dropped.",
+"properties": {
+"attribute_count_limit": {
+"default": 128,
+"description": "Maximum number of attributes per span.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+},
+"attribute_per_event_count_limit": {
+"default": 128,
+"description": "Maximum number of attributes per event.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+},
+"attribute_per_link_count_limit": {
+"default": 128,
+"description": "Maximum number of attributes per link.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+},
+"event_count_limit": {
+"default": 128,
+"description": "Maximum number of events per span.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+},
+"link_count_limit": {
+"default": 128,
+"description": "Maximum number of links per span.",
+"format": "uint32",
+"minimum": 0,
+"type": "integer"
+}
+},
+"type": "object"
+},
+"SpanProcessorConfig": {
+"description": "Span processor configuration.",
+"oneOf": [
+{
+"additionalProperties": false,
+"description": "Batch processor with background export.",
+"properties": {
+"batch": {
+"$ref": "#/$defs/BatchSpanProcessorConfig"
+}
+},
+"required": [
+"batch"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Simple processor with synchronous export.",
+"properties": {
+"simple": {
+"$ref": "#/$defs/SimpleSpanProcessorConfig"
+}
+},
+"required": [
+"simple"
+],
+"type": "object"
+},
+{
+"additionalProperties": false,
+"description": "Rate-limited processor (Apollo extension).",
+"properties": {
+"rate_limited": {
+"$ref": "#/$defs/RateLimitedSpanProcessorConfig"
+}
+},
+"required": [
+"rate_limited"
+],
+"type": "object"
+}
+]
+},
+"TraceIdRatioSamplerConfig": {
+"additionalProperties": false,
+"description": "Trace ID ratio-based sampler configuration.",
+"properties": {
+"ratio": {
+"default": 1.0,
+"description": "Sampling ratio between 0.0 (no sampling) and 1.0 (all sampling).",
+"format": "double",
+"type": "number"
+}
+},
+"type": "object"
+},
+"TracerProviderConfig": {
+"additionalProperties": false,
+"description": "Tracer provider configuration.",
+"properties": {
+"limits": {
+"$ref": "#/$defs/SpanLimitsConfig",
+"description": "Span limits to protect against runaway telemetry."
+},
+"processors": {
+"description": "Span processors handle the lifecycle of spans.",
+"items": {
+"$ref": "#/$defs/SpanProcessorConfig"
+},
+"type": "array"
+},
+"sampler": {
+"$ref": "#/$defs/SamplerConfig",
+"description": "Sampler configuration for trace sampling."
+}
+},
+"type": "object"
+}
+},
+"$schema": "https://json-schema.org/draft/2020-12/schema",
+"additionalProperties": false,
+"description": "Top-level OpenTelemetry configuration following the OTEL configuration file format.\n\nThis is the root configuration structure that can be loaded from YAML/JSON files.",
+"properties": {
+"disabled": {
+"default": false,
+"description": "Disable the SDK entirely. When true, no telemetry is collected or exported.",
+"type": "boolean"
+},
+"file_format": {
+"description": "File format version (e.g., \"1.0-rc.3\").",
+"type": "string"
+},
+"logger_provider": {
+"$ref": "#/$defs/LoggerProviderConfig",
+"description": "Logger provider configuration - controls log collection and export."
+},
+"meter_provider": {
+"$ref": "#/$defs/MeterProviderConfig",
+"description": "Meter provider configuration - controls metrics collection and export."
+},
+"propagator": {
+"$ref": "#/$defs/PropagatorConfig",
+"description": "Propagator configuration - controls trace context propagation."
+},
+"resource": {
+"$ref": "#/$defs/ResourceConfig",
+"description": "Resource configuration - identifies the entity producing telemetry."
+},
+"tracer_provider": {
+"$ref": "#/$defs/TracerProviderConfig",
+"description": "Tracer provider configuration - controls trace collection and export."
+}
+},
+"required": [
+"file_format"
+],
+"title": "OpenTelemetryConfig",
+"type": "object"
+}

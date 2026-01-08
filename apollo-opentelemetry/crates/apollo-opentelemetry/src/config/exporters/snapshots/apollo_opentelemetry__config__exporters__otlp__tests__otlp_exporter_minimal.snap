@@ -1,0 +1,30 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/otlp.rs
+expression: config
+---
+OtlpExporterConfig {
+    endpoint: None,
+    headers: HeaderMap(
+        {},
+    ),
+    traces: TraceExportConfig {
+        max_rate: 500,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    logs: LogExportConfig {
+        max_rate: 500,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    metrics: MetricsExportConfig {
+        interval: 60s,
+        export_timeout: 30s,
+    },
+}

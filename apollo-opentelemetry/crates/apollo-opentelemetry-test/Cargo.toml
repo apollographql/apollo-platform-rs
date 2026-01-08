@@ -1,0 +1,28 @@
+[package]
+name = "apollo-opentelemetry-test"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Test utilities for OpenTelemetry, including snapshot-based span assertions"
+
+[dependencies]
+# OpenTelemetry
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+
+# Async runtime detection
+tokio = { workspace = true }
+
+# Automatic initialization
+ctor = "0.6"
+
+# Logging (kv features needed to capture structured key-value pairs)
+log = { workspace = true, features = ["kv", "kv_std"] }
+
+# Serialization
+serde = { workspace = true }
+
+# Snapshot testing
+insta = { workspace = true }
+
+[dev-dependencies]

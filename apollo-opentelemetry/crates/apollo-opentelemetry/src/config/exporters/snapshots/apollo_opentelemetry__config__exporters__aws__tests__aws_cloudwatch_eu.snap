@@ -1,0 +1,13 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/aws.rs
+expression: config
+---
+AwsCloudWatchExporterConfig {
+    region: "eu-central-1",
+    endpoint: None,
+    log_group: Some(
+        "/apollo/eu-service",
+    ),
+    log_stream: None,
+    metrics_namespace: None,
+}

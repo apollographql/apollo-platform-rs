@@ -1,0 +1,15 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/stdout.rs
+expression: config
+---
+StdoutExporterConfig {
+    logs: StdoutLogsConfig {
+        format: Json,
+        formatter: LogFormatterConfig {
+            include_attributes: false,
+            include_resource: false,
+            include_trace_context: false,
+            include_timestamp: false,
+        },
+    },
+}

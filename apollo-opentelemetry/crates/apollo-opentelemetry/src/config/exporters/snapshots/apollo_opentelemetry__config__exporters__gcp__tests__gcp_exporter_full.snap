@@ -1,0 +1,45 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/gcp.rs
+expression: config
+---
+GcpExporterConfig {
+    project_id: "my-gcp-project",
+    credentials_file: Some(
+        "/etc/gcp/service-account.json",
+    ),
+    traces: GcpTracesConfig {
+        endpoint: Some(
+            "https://custom-trace.example.com",
+        ),
+        max_rate: 1000,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    logs: GcpLogsConfig {
+        endpoint: Some(
+            "https://custom-logging.example.com",
+        ),
+        log_name: Some(
+            "my-app-logs",
+        ),
+        max_rate: 2000,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    metrics: GcpMetricsConfig {
+        endpoint: Some(
+            "https://custom-monitoring.example.com",
+        ),
+        metrics_prefix: Some(
+            "custom.googleapis.com/my-app",
+        ),
+        interval: 60s,
+        export_timeout: 30s,
+    },
+}

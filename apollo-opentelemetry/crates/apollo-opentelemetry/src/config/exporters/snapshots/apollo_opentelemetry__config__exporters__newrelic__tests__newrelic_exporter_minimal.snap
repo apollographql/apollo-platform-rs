@@ -1,0 +1,29 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/newrelic.rs
+expression: config
+---
+NewRelicExporterConfig {
+    region: Us,
+    endpoint: None,
+    api_key: NRAK****,
+    traces: TraceExportConfig {
+        max_rate: 500,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    logs: LogExportConfig {
+        max_rate: 500,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    metrics: MetricsExportConfig {
+        interval: 60s,
+        export_timeout: 30s,
+    },
+}

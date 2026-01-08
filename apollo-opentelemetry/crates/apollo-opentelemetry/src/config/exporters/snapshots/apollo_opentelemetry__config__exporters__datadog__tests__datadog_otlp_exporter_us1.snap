@@ -1,0 +1,36 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/datadog.rs
+expression: config
+---
+DatadogOtlpExporterConfig {
+    site: Us1,
+    endpoint: None,
+    api_key: dd-a****,
+    agent_sampling: true,
+    measured_spans: [
+        "http.request",
+        "graphql.parse",
+        "graphql.validate",
+        "graphql.execute",
+    ],
+    traces: TraceExportConfig {
+        max_rate: 500,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    logs: LogExportConfig {
+        max_rate: 500,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    metrics: MetricsExportConfig {
+        interval: 60s,
+        export_timeout: 30s,
+    },
+}

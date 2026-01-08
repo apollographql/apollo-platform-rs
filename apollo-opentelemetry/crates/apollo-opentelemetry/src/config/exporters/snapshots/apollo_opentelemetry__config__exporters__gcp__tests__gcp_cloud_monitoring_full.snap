@@ -1,0 +1,14 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/gcp.rs
+expression: config
+---
+GcpCloudMonitoringExporterConfig {
+    project_id: "my-gcp-project",
+    endpoint: None,
+    credentials_file: Some(
+        "/etc/gcp/sa.json",
+    ),
+    metrics_prefix: Some(
+        "custom.googleapis.com/my-app",
+    ),
+}

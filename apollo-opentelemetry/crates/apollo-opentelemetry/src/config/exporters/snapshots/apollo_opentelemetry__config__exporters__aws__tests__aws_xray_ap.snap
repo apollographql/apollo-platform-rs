@@ -1,0 +1,8 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/aws.rs
+expression: config
+---
+AwsXrayExporterConfig {
+    region: "ap-northeast-1",
+    daemon_endpoint: None,
+}

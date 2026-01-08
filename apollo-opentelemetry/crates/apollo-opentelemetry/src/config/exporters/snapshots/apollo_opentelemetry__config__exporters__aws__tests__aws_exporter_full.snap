@@ -1,0 +1,45 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/aws.rs
+expression: config
+---
+AwsExporterConfig {
+    region: "eu-west-1",
+    traces: AwsTracesConfig {
+        daemon_endpoint: Some(
+            "http://xray-daemon:2000",
+        ),
+        max_rate: 1000,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    logs: AwsLogsConfig {
+        endpoint: Some(
+            "https://logs.eu-west-1.amazonaws.com",
+        ),
+        log_group: Some(
+            "/apollo/router",
+        ),
+        log_stream: Some(
+            "production",
+        ),
+        max_rate: 2000,
+        max_export_batch_size: None,
+        max_concurrent_exports: None,
+        max_queue_size: None,
+        scheduled_delay: None,
+        export_timeout: None,
+    },
+    metrics: AwsMetricsConfig {
+        endpoint: Some(
+            "https://monitoring.eu-west-1.amazonaws.com",
+        ),
+        namespace: Some(
+            "Apollo/Router",
+        ),
+        interval: 60s,
+        export_timeout: 30s,
+    },
+}

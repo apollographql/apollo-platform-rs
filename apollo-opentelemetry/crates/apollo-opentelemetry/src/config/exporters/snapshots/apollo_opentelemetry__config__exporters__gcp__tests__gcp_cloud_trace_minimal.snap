@@ -1,0 +1,9 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/exporters/gcp.rs
+expression: config
+---
+GcpCloudTraceExporterConfig {
+    project_id: "my-gcp-project",
+    endpoint: None,
+    credentials_file: None,
+}
