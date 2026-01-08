@@ -1,9 +1,9 @@
 //! Semver checking using cargo-semver-checks
 
 use crate::core::git;
+use crate::core::services::Context;
 use cargo_metadata::MetadataCommand;
 use miette::{IntoDiagnostic, Result};
-use std::path::Path;
 use std::process::Command;
 
 /// Result of semver checking
@@ -20,9 +20,10 @@ pub struct SemverResult {
 }
 
 /// Check a crate for semver violations
-pub fn check_crate(workspace_root: &Path, crate_name: &str) -> Result<SemverResult> {
+pub fn check_crate(ctx: &Context, crate_name: &str) -> Result<SemverResult> {
+    let workspace_root = ctx.workspace_root();
     // Get latest tag
-    let latest_tag = git::get_latest_tag(workspace_root, crate_name)?;
+    let latest_tag = git::get_latest_tag(&*ctx.git, crate_name)?;
 
     let Some(tag) = latest_tag else {
         println!(
@@ -74,8 +75,9 @@ pub fn check_crate(workspace_root: &Path, crate_name: &str) -> Result<SemverResu
 }
 
 /// Detect changed crates from diff using cargo_metadata
-pub fn detect_changed_crates(workspace_root: &Path, base_ref: &str) -> Result<Vec<String>> {
-    let changed_files = git::get_changed_files(workspace_root, base_ref)?;
+pub fn detect_changed_crates(ctx: &Context, base_ref: &str) -> Result<Vec<String>> {
+    let workspace_root = ctx.workspace_root();
+    let changed_files = ctx.git.changed_files(base_ref)?;
 
     // Load workspace metadata to get crate paths
     let metadata = MetadataCommand::new()

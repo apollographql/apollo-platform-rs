@@ -5,14 +5,11 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::services::Context;
-use crate::core::{git, github};
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
-use std::path::Path;
-use std::process::Command;
 
 /// Create an RC release for testing
 ///
@@ -32,10 +29,9 @@ pub struct RcCmd {
 
 impl RcCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match select_release_for_rc(workspace_root)? {
+            None => match select_release_for_rc(ctx)? {
                 Some(b) => b,
                 None => bail!("No branch specified. Usage: release rc <BRANCH>"),
             },
@@ -56,8 +52,8 @@ impl RcCmd {
         }
 
         // Verify release branch exists
-        git::fetch_origin(workspace_root)?;
-        if !git::remote_branch_exists(workspace_root, &info.branch_name)? {
+        ctx.git.fetch()?;
+        if !ctx.git.remote_branch_exists(&info.branch_name)? {
             bail!(
                 "Release branch '{}' does not exist on origin.\n\
                  Run `release start` first to create it.",
@@ -65,7 +61,7 @@ impl RcCmd {
             );
         }
 
-        let rc_number = info.next_rc_number(workspace_root)?;
+        let rc_number = info.next_rc_number(&*ctx.git)?;
 
         println!("Creating RC.{} for: {}", rc_number, info.branch_name.cyan());
         println!();
@@ -80,8 +76,7 @@ impl RcCmd {
         }
 
         println!("Triggering release-rc workflow...");
-        github::trigger_workflow(
-            workspace_root,
+        ctx.github.workflow_run(
             "release-rc.yml",
             &[("branch", &info.branch_name)],
         )?;
@@ -94,7 +89,9 @@ impl RcCmd {
         println!("  2. Run CI on the RC branch");
         println!("  3. If CI passes, create and push RC tags");
         println!();
-        let actions_url = github::get_actions_url(workspace_root);
+        let actions_url = ctx.github.repo_url()?
+            .map(|url| format!("{}/actions", url))
+            .unwrap_or_else(|| "https://github.com/<owner>/<repo>/actions".to_string());
         println!("Monitor progress at: {}", actions_url.cyan());
 
         Ok(())
@@ -102,20 +99,17 @@ impl RcCmd {
 }
 
 /// Select a release branch for RC creation with status info
-fn select_release_for_rc(workspace_root: &Path) -> Result<Option<String>> {
+fn select_release_for_rc(ctx: &Context) -> Result<Option<String>> {
     if !std::io::stdin().is_terminal() {
         return Ok(None);
     }
 
-    // Fetch latest remote refs
-    let _ = Command::new("git")
-        .args(["fetch", "--prune", "--tags"])
-        .current_dir(workspace_root)
-        .output();
+    // Fetch latest remote refs including tags
+    let _ = ctx.git.fetch();
 
     // Collect release branches from both local and remote
-    let local_branches = git::list_branches(workspace_root, "release/*")?;
-    let remote_branches = git::list_remote_branches(workspace_root, "release/*")?;
+    let local_branches = ctx.git.branches("release/*")?;
+    let remote_branches = ctx.git.remote_branches("release/*")?;
 
     // Combine and dedupe, filtering out -rc and -final branches
     let mut branches: HashSet<String> = HashSet::new();
@@ -135,7 +129,7 @@ fn select_release_for_rc(workspace_root: &Path) -> Result<Option<String>> {
     for branch in &branches {
         if let Some(info) = ReleaseBranchInfo::parse(branch) {
             // next_rc_number returns the NEXT number, so current count is N-1
-            let next_rc = info.next_rc_number(workspace_root).unwrap_or(1);
+            let next_rc = info.next_rc_number(&*ctx.git).unwrap_or(1);
             let existing_rc_count = next_rc.saturating_sub(1);
             release_info.push((branch.clone(), existing_rc_count));
         }

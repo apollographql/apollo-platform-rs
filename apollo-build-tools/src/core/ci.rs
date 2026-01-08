@@ -1,17 +1,29 @@
 //! CI output helpers for GitHub Actions
+//!
+//! All CI functionality is controlled by the `--ci` flag and `--summary-file` option,
+//! which can be set via environment variables `CI` and `GITHUB_STEP_SUMMARY`.
 
-use std::env;
+use super::services::CiConfig;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::sync::OnceLock;
 
-/// Check if running in GitHub Actions
-pub fn is_github_actions() -> bool {
-    env::var("GITHUB_ACTIONS").is_ok()
+/// Global CI configuration set at startup
+static CI_CONFIG: OnceLock<CiConfig> = OnceLock::new();
+
+/// Initialize CI configuration (called from main)
+pub fn init(config: CiConfig) {
+    let _ = CI_CONFIG.set(config);
+}
+
+/// Check if CI mode is enabled
+pub fn is_ci() -> bool {
+    CI_CONFIG.get().is_some_and(|c| c.enabled)
 }
 
 /// Output an error annotation that appears on the PR
 pub fn error(message: &str) {
-    if is_github_actions() {
+    if is_ci() {
         // Escape newlines for the annotation
         let escaped = message.replace('\n', "%0A");
         println!("::error::{}", escaped);
@@ -20,7 +32,7 @@ pub fn error(message: &str) {
 
 /// Output a warning annotation
 pub fn warning(message: &str) {
-    if is_github_actions() {
+    if is_ci() {
         let escaped = message.replace('\n', "%0A");
         println!("::warning::{}", escaped);
     }
@@ -28,7 +40,8 @@ pub fn warning(message: &str) {
 
 /// Write to the GitHub Actions job summary
 pub fn write_summary(markdown: &str) {
-    if let Ok(summary_path) = env::var("GITHUB_STEP_SUMMARY")
+    if let Some(config) = CI_CONFIG.get()
+        && let Some(ref summary_path) = config.summary_file
         && let Ok(mut file) = OpenOptions::new()
             .append(true)
             .create(true)

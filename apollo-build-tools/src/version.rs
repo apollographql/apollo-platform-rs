@@ -1,13 +1,14 @@
 use crate::commits::BumpLevel;
-use crate::core::config::PublishStrategy;
 use miette::{IntoDiagnostic, Result};
 use semver::{Prerelease, Version};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Resolved dependency format with all data needed for conversion
+/// Resolved publish configuration with associated data
+///
+/// Used to transform path dependencies into the appropriate format for release.
 #[derive(Debug, Clone)]
-pub enum DependencyFormat {
+pub enum ResolvedPublish {
     /// Git+tag format: `{ git = "url", tag = "crate@1.0.0", version = "1.0.0" }`
     Git { repo_url: String },
     /// Crates.io format: `{ version = "1.0.0" }`
@@ -16,41 +17,86 @@ pub enum DependencyFormat {
     Registry { name: String },
 }
 
-impl DependencyFormat {
-    /// Create from publish strategy and additional config
-    pub fn from_strategy(
-        strategy: PublishStrategy,
-        repo_url: &str,
-        registry_name: Option<&str>,
-    ) -> Result<Self> {
-        match strategy {
-            PublishStrategy::Git => Ok(Self::Git {
-                repo_url: repo_url.to_string(),
-            }),
-            PublishStrategy::CratesIo => Ok(Self::CratesIo),
-            PublishStrategy::Registry => {
-                let name = registry_name
-                    .ok_or_else(|| miette::miette!("Registry strategy requires registry name"))?;
-                Ok(Self::Registry {
-                    name: name.to_string(),
-                })
-            }
+// ============================================================================
+// Cargo.toml modification helpers
+// ============================================================================
+
+/// Modify a Cargo.toml file with a processing function
+fn with_cargo_toml<F>(cargo_toml_path: &Path, processor: F) -> Result<()>
+where
+    F: FnOnce(&mut toml_edit::DocumentMut),
+{
+    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
+    let mut doc = content
+        .parse::<toml_edit::DocumentMut>()
+        .into_diagnostic()?;
+    processor(&mut doc);
+    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
+    Ok(())
+}
+
+/// Process all dependency tables (dependencies, dev-dependencies, build-dependencies)
+fn for_each_dep_table<F>(doc: &mut toml_edit::DocumentMut, mut processor: F)
+where
+    F: FnMut(&mut toml_edit::Table),
+{
+    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
+            processor(deps);
         }
     }
 }
+
+/// Create a toml_edit Value without trailing whitespace decoration
+fn clean_value(s: &str) -> toml_edit::Value {
+    let mut value = toml_edit::Value::from(s.to_string());
+    value.decor_mut().set_suffix("");
+    value
+}
+
+/// Apply release format to a path dependency, converting it to the specified format
+fn apply_release_format(
+    table: &mut dyn toml_edit::TableLike,
+    new_version: &Version,
+    dep_name: &str,
+    format: &ResolvedPublish,
+) {
+    // Remove path - it's no longer valid for publishing
+    table.remove("path");
+
+    // Add version
+    table.insert(
+        "version",
+        toml_edit::Item::Value(clean_value(&new_version.to_string())),
+    );
+
+    match format {
+        ResolvedPublish::Git { repo_url } => {
+            table.insert("git", toml_edit::Item::Value(clean_value(repo_url)));
+            let tag = tag_name(dep_name, new_version);
+            table.insert("tag", toml_edit::Item::Value(clean_value(&tag)));
+        }
+        ResolvedPublish::Registry { name } => {
+            table.insert("registry", toml_edit::Item::Value(clean_value(name)));
+        }
+        ResolvedPublish::CratesIo => {
+            // No additional fields needed - version alone is sufficient
+        }
+    }
+}
+
+// ============================================================================
+// Public API
+// ============================================================================
 
 /// Update the version in a Cargo.toml file
 pub(crate) fn update_cargo_toml_version(
     cargo_toml_path: &Path,
     new_version: &Version,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-    doc["package"]["version"] = toml_edit::value(new_version.to_string());
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
+    with_cargo_toml(cargo_toml_path, |doc| {
+        doc["package"]["version"] = toml_edit::value(new_version.to_string());
+    })
 }
 
 /// Update dependency versions in a Cargo.toml file
@@ -62,37 +108,21 @@ pub(crate) fn update_dependency_versions(
     cargo_toml_path: &Path,
     version_map: &HashMap<String, Version>,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-
-    // Update dependencies in all dependency tables
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            update_deps_table(deps, version_map);
-        }
-    }
-
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
-}
-
-fn update_deps_table(deps: &mut toml_edit::Table, version_map: &HashMap<String, Version>) {
-    for (dep_name, new_version) in version_map {
-        if let Some(dep) = deps.get_mut(dep_name) {
-            // Handle both inline table { version = "x", path = "..." } and simple "version" string
-            if let Some(table) = dep.as_table_like_mut() {
-                // Only update if this is a path dependency (workspace internal)
-                if table.contains_key("path") {
-                    // Create value without trailing whitespace decoration
-                    let mut value = toml_edit::Value::from(new_version.to_string());
-                    value.decor_mut().set_suffix("");
-                    table.insert("version", toml_edit::Item::Value(value));
+    with_cargo_toml(cargo_toml_path, |doc| {
+        for_each_dep_table(doc, |deps| {
+            for (dep_name, new_version) in version_map {
+                if let Some(dep) = deps.get_mut(dep_name)
+                    && let Some(table) = dep.as_table_like_mut()
+                    && table.contains_key("path")
+                {
+                    table.insert(
+                        "version",
+                        toml_edit::Item::Value(clean_value(&new_version.to_string())),
+                    );
                 }
             }
-        }
-    }
+        });
+    })
 }
 
 /// Convert path dependencies to release format based on strategy
@@ -106,68 +136,20 @@ fn update_deps_table(deps: &mut toml_edit::Table, version_map: &HashMap<String, 
 pub(crate) fn convert_path_to_release_deps(
     cargo_toml_path: &Path,
     version_map: &HashMap<String, Version>,
-    format: &DependencyFormat,
+    format: &ResolvedPublish,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-
-    // Update dependencies in all dependency tables
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            convert_deps_table(deps, version_map, format);
-        }
-    }
-
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
-}
-
-fn convert_deps_table(
-    deps: &mut toml_edit::Table,
-    version_map: &HashMap<String, Version>,
-    format: &DependencyFormat,
-) {
-    for (dep_name, new_version) in version_map {
-        if let Some(dep) = deps.get_mut(dep_name)
-            && let Some(table) = dep.as_table_like_mut()
-        {
-            // Only convert if this is a path dependency (workspace internal)
-            if table.contains_key("path") {
-                // Remove path - it's no longer valid for publishing
-                table.remove("path");
-
-                // Add version (without trailing whitespace)
-                let mut version_value = toml_edit::Value::from(new_version.to_string());
-                version_value.decor_mut().set_suffix("");
-                table.insert("version", toml_edit::Item::Value(version_value));
-
-                match format {
-                    DependencyFormat::Git { repo_url } => {
-                        // Add git URL and tag
-                        let mut git_value = toml_edit::Value::from(repo_url.clone());
-                        git_value.decor_mut().set_suffix("");
-                        table.insert("git", toml_edit::Item::Value(git_value));
-
-                        let tag = tag_name(dep_name, new_version);
-                        let mut tag_value = toml_edit::Value::from(tag);
-                        tag_value.decor_mut().set_suffix("");
-                        table.insert("tag", toml_edit::Item::Value(tag_value));
-                    }
-                    DependencyFormat::Registry { name, .. } => {
-                        // Add registry name
-                        let mut registry_value = toml_edit::Value::from(name.clone());
-                        registry_value.decor_mut().set_suffix("");
-                        table.insert("registry", toml_edit::Item::Value(registry_value));
-                    }
-                    DependencyFormat::CratesIo => {
-                        // No additional fields needed - version alone is sufficient
-                    }
+    with_cargo_toml(cargo_toml_path, |doc| {
+        for_each_dep_table(doc, |deps| {
+            for (dep_name, new_version) in version_map {
+                if let Some(dep) = deps.get_mut(dep_name)
+                    && let Some(table) = dep.as_table_like_mut()
+                    && table.contains_key("path")
+                {
+                    apply_release_format(table, new_version, dep_name, format);
                 }
             }
-        }
-    }
+        });
+    })
 }
 
 /// Update a dependency to pin it to a specific version using the given format
@@ -179,67 +161,18 @@ pub(crate) fn repin_dependency(
     cargo_toml_path: &Path,
     dep_name: &str,
     new_version: &Version,
-    format: &DependencyFormat,
+    format: &ResolvedPublish,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-
-    // Update dependency in all dependency tables
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            repin_dep_in_table(deps, dep_name, new_version, format);
-        }
-    }
-
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
-}
-
-fn repin_dep_in_table(
-    deps: &mut toml_edit::Table,
-    dep_name: &str,
-    new_version: &Version,
-    format: &DependencyFormat,
-) {
-    if let Some(dep) = deps.get_mut(dep_name)
-        && let Some(table) = dep.as_table_like_mut()
-    {
-        // Only repin if this is a path dependency (workspace internal)
-        if table.contains_key("path") {
-            // Remove path - Cargo doesn't allow both path and git/registry
-            table.remove("path");
-
-            // Add version
-            let mut version_value = toml_edit::Value::from(new_version.to_string());
-            version_value.decor_mut().set_suffix("");
-            table.insert("version", toml_edit::Item::Value(version_value));
-
-            match format {
-                DependencyFormat::Git { repo_url } => {
-                    // Add git URL and tag
-                    let mut git_value = toml_edit::Value::from(repo_url.clone());
-                    git_value.decor_mut().set_suffix("");
-                    table.insert("git", toml_edit::Item::Value(git_value));
-
-                    let tag = tag_name(dep_name, new_version);
-                    let mut tag_value = toml_edit::Value::from(tag);
-                    tag_value.decor_mut().set_suffix("");
-                    table.insert("tag", toml_edit::Item::Value(tag_value));
-                }
-                DependencyFormat::Registry { name, .. } => {
-                    // Add registry name
-                    let mut registry_value = toml_edit::Value::from(name.clone());
-                    registry_value.decor_mut().set_suffix("");
-                    table.insert("registry", toml_edit::Item::Value(registry_value));
-                }
-                DependencyFormat::CratesIo => {
-                    // No additional fields needed - version alone is sufficient
-                }
+    with_cargo_toml(cargo_toml_path, |doc| {
+        for_each_dep_table(doc, |deps| {
+            if let Some(dep) = deps.get_mut(dep_name)
+                && let Some(table) = dep.as_table_like_mut()
+                && table.contains_key("path")
+            {
+                apply_release_format(table, new_version, dep_name, format);
             }
-        }
-    }
+        });
+    })
 }
 
 /// Calculate the next version based on current version and bump level
@@ -492,7 +425,7 @@ external-crate = "1.0"
             Version::parse("1.0.0").unwrap(),
         );
 
-        let format = DependencyFormat::Git {
+        let format = ResolvedPublish::Git {
             repo_url: "https://github.com/apollographql/apollo-platform-rs".to_string(),
         };
 
@@ -563,7 +496,7 @@ external-crate = "1.0"
             Version::parse("2.0.0").unwrap(),
         );
 
-        let format = DependencyFormat::CratesIo;
+        let format = ResolvedPublish::CratesIo;
 
         convert_path_to_release_deps(&path, &version_map, &format).unwrap();
 
@@ -620,7 +553,7 @@ external-crate = "1.0"
             Version::parse("3.0.0").unwrap(),
         );
 
-        let format = DependencyFormat::Registry {
+        let format = ResolvedPublish::Registry {
             name: "apollo-internal".to_string(),
         };
 

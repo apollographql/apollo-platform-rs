@@ -1,7 +1,7 @@
 //! AI-powered changeset generation with template fallback
 
 use crate::core::services::Context;
-use crate::core::{ai, git, interactive, semver};
+use crate::core::{ai, interactive, semver};
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -63,7 +63,7 @@ impl NewCmd {
         let (entry, used_ai) = if self.no_ai {
             (CHANGESET_TEMPLATE.to_string(), false)
         } else {
-            self.generate_with_ai_fallback(workspace_root, &full_crate_path, &crate_name)?
+            self.generate_with_ai_fallback(ctx, &full_crate_path, &crate_name)?
         };
 
         // Determine filename
@@ -94,7 +94,7 @@ impl NewCmd {
         std::fs::write(&output_path, &entry).into_diagnostic()?;
 
         // Stage the file
-        git::add_file(workspace_root, &output_path)?;
+        ctx.git.add(&output_path)?;
 
         println!("\nCreated and staged: {}", output_path.display());
         println!("\n--- Content ---");
@@ -119,13 +119,14 @@ impl NewCmd {
     /// Try to generate with AI, fall back to template if AI is not available
     fn generate_with_ai_fallback(
         &self,
-        workspace_root: &Path,
+        ctx: &Context,
         full_crate_path: &Path,
         crate_name: &str,
     ) -> Result<(String, bool)> {
+        let workspace_root = ctx.workspace_root();
         // Get the diff
         println!("Analyzing changes from {} to current state...", self.base);
-        let diff = git::get_diff_for_path(workspace_root, &self.base, full_crate_path)?;
+        let diff = ctx.git.diff_path(&self.base, full_crate_path)?;
 
         if diff.is_empty() {
             bail!("No changes detected in {} since {}", crate_name, self.base);
@@ -135,8 +136,8 @@ impl NewCmd {
         match ai::detect_ai_cli() {
             Ok(_) => {
                 // AI is available, try to generate
-                let commits = git::get_commits(workspace_root, &self.base, Some(full_crate_path))?;
-                let semver_result = semver::check_crate(workspace_root, crate_name)?;
+                let commits = ctx.git.log(&self.base, Some(full_crate_path))?;
+                let semver_result = semver::check_crate(ctx, crate_name)?;
                 let prompt = build_prompt(&diff, &commits, &semver_result);
 
                 match ai::run_prompt(workspace_root, &prompt) {

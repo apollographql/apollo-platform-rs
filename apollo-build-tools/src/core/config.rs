@@ -1,59 +1,14 @@
 //! Release configuration
 //!
-//! Configuration can come from `.release.toml` or environment variables.
-//! Environment variables take precedence when set.
+//! Configuration can come from `.release.toml` or CLI arguments.
+//! CLI arguments take precedence when set.
 
-use clap::Args;
+use super::services::PublishConfig;
+use crate::version::ResolvedPublish;
+use crate::PublishStrategy;
 use miette::{IntoDiagnostic, Result};
 use serde::Deserialize;
 use std::path::Path;
-
-/// Publishing strategy for internal dependencies
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
-#[serde(rename_all = "kebab-case")]
-pub enum PublishStrategy {
-    /// Use git+tag references: `{ git = "url", tag = "crate@1.0.0", version = "1.0.0" }`
-    #[default]
-    Git,
-    /// Use crates.io references: `{ version = "1.0.0" }`
-    CratesIo,
-    /// Use private registry references: `{ version = "1.0.0", registry = "name" }`
-    Registry,
-}
-
-impl PublishStrategy {
-    /// Parse strategy from string (for env var)
-    fn from_env_str(s: &str) -> Option<Self> {
-        match s.to_lowercase().as_str() {
-            "git" => Some(Self::Git),
-            "crates-io" | "cratesio" => Some(Self::CratesIo),
-            "registry" => Some(Self::Registry),
-            _ => None,
-        }
-    }
-}
-
-/// Registry configuration from CLI args with environment variable fallbacks
-#[derive(Args, Debug, Clone)]
-pub struct RegistryArgs {
-    /// Registry name for Cargo.toml (e.g., "apollographql-apollo-platform")
-    #[arg(long, env = "CARGO_REGISTRY_NAME")]
-    pub registry_name: Option<String>,
-}
-
-impl RegistryArgs {
-    /// Require registry name for publishing
-    pub fn require_name(&self) -> Result<&str> {
-        self.registry_name.as_deref().ok_or_else(|| {
-            miette::miette!("Registry strategy requires --registry-name or CARGO_REGISTRY_NAME")
-        })
-    }
-
-    /// Get registry name if available
-    pub fn name(&self) -> Option<&str> {
-        self.registry_name.as_deref()
-    }
-}
 
 /// Repository configuration (from file)
 #[derive(Debug, Deserialize)]
@@ -78,21 +33,20 @@ struct ReleaseConfigFile {
 
 /// Resolved release configuration
 ///
-/// Can be loaded from `.release.toml` or environment variables:
-/// - `CARGO_PUBLISH_STRATEGY`: git, crates-io, or registry
-/// - `GIT_REPOSITORY_URL`: Git repository URL
+/// Loaded from `.release.toml` with CLI overrides:
+/// - `--publish-strategy`: git, crates-io, or registry
+/// - `--repo-url`: Git repository URL
+/// - `--registry-name`: Registry name for publishing
 #[derive(Debug)]
 pub struct ReleaseConfig {
-    strategy: PublishStrategy,
-    repo_url: String,
+    publish: ResolvedPublish,
 }
 
 impl ReleaseConfig {
     /// Load release configuration
     ///
-    /// Tries `.release.toml` first, then falls back to environment variables.
-    /// Environment variables override file values when set.
-    pub fn load(workspace_root: &Path) -> Result<Self> {
+    /// Tries `.release.toml` first, CLI arguments override file values.
+    pub fn load(workspace_root: &Path, cli_config: &PublishConfig) -> Result<Self> {
         let config_path = workspace_root.join(".release.toml");
 
         // Try to load from file
@@ -103,23 +57,21 @@ impl ReleaseConfig {
             None
         };
 
-        // Resolve strategy: env var takes precedence
-        let strategy = if let Ok(env_strategy) = std::env::var("CARGO_PUBLISH_STRATEGY") {
-            PublishStrategy::from_env_str(&env_strategy).ok_or_else(|| {
-                miette::miette!(
-                    "Invalid CARGO_PUBLISH_STRATEGY '{}' (expected: git, crates-io, registry)",
-                    env_strategy
-                )
-            })?
+        // Resolve strategy: CLI takes precedence
+        let strategy = if let Some(cli_strategy) = cli_config.strategy {
+            cli_strategy
         } else if let Some(ref fc) = file_config {
-            fc.strategy.as_ref().map(|s| s.publish).unwrap_or_default()
+            fc.strategy
+                .as_ref()
+                .map(|s| s.publish)
+                .unwrap_or_default()
         } else {
             PublishStrategy::default()
         };
 
-        // Resolve repo URL: env var takes precedence
-        let repo_url = if let Ok(env_url) = std::env::var("GIT_REPOSITORY_URL") {
-            env_url
+        // Resolve repo URL: CLI takes precedence
+        let repo_url = if let Some(ref cli_url) = cli_config.repo_url {
+            cli_url.clone()
         } else if let Some(ref fc) = file_config {
             fc.repository
                 .as_ref()
@@ -129,23 +81,30 @@ impl ReleaseConfig {
             String::new()
         };
 
-        // Validate: git strategy requires repo URL
-        if strategy == PublishStrategy::Git && repo_url.is_empty() {
-            miette::bail!(
-                "Git strategy requires repository URL. Set GIT_REPOSITORY_URL or add [repository] to .release.toml"
-            );
-        }
+        // Build resolved publish config with validation
+        let publish = match strategy {
+            PublishStrategy::Git => {
+                if repo_url.is_empty() {
+                    miette::bail!(
+                        "Git strategy requires repository URL. Use --repo-url or add [repository] to .release.toml"
+                    );
+                }
+                ResolvedPublish::Git { repo_url }
+            }
+            PublishStrategy::CratesIo => ResolvedPublish::CratesIo,
+            PublishStrategy::Registry => {
+                let name = cli_config.registry_name.clone().ok_or_else(|| {
+                    miette::miette!("Registry strategy requires registry name. Use --registry-name")
+                })?;
+                ResolvedPublish::Registry { name }
+            }
+        };
 
-        Ok(Self { strategy, repo_url })
+        Ok(Self { publish })
     }
 
-    /// Get the publishing strategy
-    pub fn publish_strategy(&self) -> PublishStrategy {
-        self.strategy
-    }
-
-    /// Get the repository URL
-    pub fn repo_url(&self) -> &str {
-        &self.repo_url
+    /// Get the resolved publish configuration
+    pub fn publish(&self) -> &ResolvedPublish {
+        &self.publish
     }
 }

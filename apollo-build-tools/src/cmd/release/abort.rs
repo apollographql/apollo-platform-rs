@@ -4,8 +4,8 @@
 //! Any open PRs will be automatically closed by GitHub when their branches are deleted.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::core::interactive;
 use crate::core::services::Context;
-use crate::core::{git, interactive};
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
@@ -23,10 +23,9 @@ pub struct AbortCmd {
 
 impl AbortCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match interactive::select_release_branch(workspace_root)? {
+            None => match interactive::select_release_branch(ctx)? {
                 Some(b) => b,
                 None => bail!("No branch specified. Usage: release abort <BRANCH>"),
             },
@@ -57,12 +56,12 @@ impl AbortCmd {
         ];
 
         // Check current branch - we can't delete the branch we're on
-        let current = git::current_branch(workspace_root)?;
+        let current = ctx.git.current_branch()?;
         if current == info.branch_name || current == rc_branch || current == final_branch {
             // Switch to main or master first
-            let default_branch = if git::branch_exists(workspace_root, "main")? {
+            let default_branch = if ctx.git.branch_exists("main")? {
                 "main"
-            } else if git::branch_exists(workspace_root, "master")? {
+            } else if ctx.git.branch_exists("master")? {
                 "master"
             } else {
                 bail!(
@@ -73,15 +72,15 @@ impl AbortCmd {
 
             if !self.dry_run {
                 println!("Switching to {} branch first...", default_branch);
-                git::checkout_branch(workspace_root, default_branch)?;
+                ctx.git.checkout(default_branch)?;
             }
         }
 
         println!("{}", "Deleting branches:".bold());
 
         for (branch, description) in &branches_to_delete {
-            let local_exists = git::branch_exists(workspace_root, branch)?;
-            let remote_exists = git::remote_branch_exists(workspace_root, branch)?;
+            let local_exists = ctx.git.branch_exists(branch)?;
+            let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
             if !local_exists && !remote_exists {
                 println!(
@@ -104,13 +103,13 @@ impl AbortCmd {
                 print!("  {} ({})... ", branch.cyan(), description);
 
                 // Delete local branch if it exists
-                if local_exists && let Err(e) = git::delete_branch(workspace_root, branch) {
+                if local_exists && let Err(e) = ctx.git.delete_branch(branch) {
                     println!("{}", format!("local delete failed: {}", e).red());
                 }
 
                 // Delete remote branch if it exists
                 if remote_exists {
-                    if let Err(e) = git::delete_remote_branch(workspace_root, branch, false) {
+                    if let Err(e) = ctx.git.delete_remote_branch(branch, false) {
                         println!("{}", format!("remote delete failed: {}", e).red());
                     } else {
                         println!("{}", "deleted".green());

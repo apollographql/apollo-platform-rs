@@ -1,0 +1,432 @@
+//! Changelog entry collector
+
+use super::entry::{ChangelogEntry, PrMetadata};
+use crate::core::changeset;
+use crate::core::commit_types::ChangeType;
+use chrono::{DateTime, Utc};
+use miette::{IntoDiagnostic, Result, bail};
+use regex::Regex;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Collector for changelog entries from a crate's changelog directory
+pub struct ChangelogCollector {
+    workspace_root: PathBuf,
+    /// Precompiled regex for cherry-pick detection
+    cherry_pick_regex: Regex,
+    /// Precompiled regex for PR number extraction
+    pr_number_regex: Regex,
+}
+
+impl ChangelogCollector {
+    pub fn new(workspace_root: &Path) -> Self {
+        Self {
+            workspace_root: workspace_root.to_path_buf(),
+            cherry_pick_regex: Regex::new(r"cherry picked from commit ([a-f0-9]+)").unwrap(),
+            pr_number_regex: Regex::new(r"\(#(\d+)\)").unwrap(),
+        }
+    }
+
+    /// Get the changesets directory for a crate
+    ///
+    /// `crate_path` can be either absolute or relative to workspace root
+    pub fn changesets_dir(&self, crate_path: &Path) -> PathBuf {
+        if crate_path.is_absolute() {
+            crate_path.join("changesets")
+        } else {
+            self.workspace_root.join(crate_path).join("changesets")
+        }
+    }
+
+    /// Collect all changeset entries for a crate
+    ///
+    /// `crate_path` can be either absolute or relative to workspace root
+    pub fn collect(&self, crate_path: &Path) -> Result<Vec<ChangelogEntry>> {
+        let changesets_dir = self.changesets_dir(crate_path);
+
+        if !changesets_dir.exists() {
+            return Ok(Vec::new());
+        }
+
+        let mut entries = Vec::new();
+
+        for entry in std::fs::read_dir(&changesets_dir).into_diagnostic()? {
+            let entry = entry.into_diagnostic()?;
+            let path = entry.path();
+
+            if path.extension().is_some_and(|ext| ext == "md") {
+                match self.parse_changelog_file(&path) {
+                    Ok(changelog_entry) => entries.push(changelog_entry),
+                    Err(e) => {
+                        eprintln!("Warning: Failed to parse {}: {}", path.display(), e);
+                    }
+                }
+            }
+        }
+
+        // Sort by date added
+        entries.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+
+        Ok(entries)
+    }
+
+    /// Parse a single changelog file and extract its metadata
+    fn parse_changelog_file(&self, file_path: &Path) -> Result<ChangelogEntry> {
+        let content = std::fs::read_to_string(file_path).into_diagnostic()?;
+
+        // Parse the changeset using the markdown-based parser
+        let parsed = changeset::parse(&content)?;
+
+        // Try to find the PR that added this file (may not exist for uncommitted files)
+        let pr = self.find_pr_for_file(file_path).ok();
+
+        // Get when the file was added (falls back to now for uncommitted files)
+        let added_at = self
+            .get_file_added_date(file_path)
+            .unwrap_or_else(|_| Utc::now());
+
+        let change_type = ChangeType::from_commit(&parsed.base_type, parsed.breaking);
+
+        Ok(ChangelogEntry {
+            file_path: file_path.to_path_buf(),
+            description: parsed.frontmatter.description,
+            body: parsed.body,
+            breaking: parsed.breaking,
+            change_type,
+            pr,
+            added_at,
+            related_prs: parsed.frontmatter.related_prs,
+        })
+    }
+
+    /// Find the PR that added a file by tracing git history
+    fn find_pr_for_file(&self, file_path: &Path) -> Result<PrMetadata> {
+        // Get the commit that added this file
+        let output = Command::new("git")
+            .args([
+                "log",
+                "--follow",
+                "--diff-filter=A",
+                "--format=%H",
+                "-1",
+                "--",
+            ])
+            .arg(file_path)
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            bail!(
+                "Failed to find commit for file: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        let commit_hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
+
+        if commit_hash.is_empty() {
+            bail!("No commit found that added file: {}", file_path.display());
+        }
+
+        self.build_pr_metadata(&commit_hash, file_path)
+    }
+
+    /// Build PR metadata from a commit hash
+    fn build_pr_metadata(&self, commit_hash: &str, _file_path: &Path) -> Result<PrMetadata> {
+        // Check if this commit is a cherry-pick
+        let (is_cherry_pick, original_commit) = self.check_cherry_pick(commit_hash)?;
+
+        // Get PR info from the commit (or original commit if cherry-picked)
+        let commit_hash_owned = commit_hash.to_string();
+        let pr_commit = if is_cherry_pick {
+            original_commit.as_ref().unwrap_or(&commit_hash_owned)
+        } else {
+            &commit_hash_owned
+        };
+
+        // Try to extract PR info (including authors), fall back to commit-only metadata
+        let (pr_number, pr_title, authors) = match self.extract_pr_from_commit(pr_commit) {
+            Ok((num, title, authors)) => (Some(num), title, authors),
+            Err(_) => {
+                // Fall back to commit subject as title and git author
+                let title = self.get_commit_subject(commit_hash)?;
+                let authors = self.get_commit_author(commit_hash)?;
+                (None, title, authors)
+            }
+        };
+
+        let cherry_picked_from = if is_cherry_pick {
+            // Try to get PR from original commit
+            self.extract_pr_from_commit(original_commit.as_ref().unwrap_or(&commit_hash_owned))
+                .ok()
+                .map(|(num, _, _)| num)
+        } else {
+            None
+        };
+
+        Ok(PrMetadata {
+            number: pr_number,
+            title: pr_title,
+            authors,
+            commit_hash: commit_hash_owned,
+            is_cherry_pick,
+            cherry_picked_from,
+        })
+    }
+
+    /// Get the commit subject line
+    fn get_commit_subject(&self, commit_hash: &str) -> Result<String> {
+        let output = Command::new("git")
+            .args(["log", "-1", "--format=%s", commit_hash])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    /// Check if a commit is a cherry-pick and find the original commit
+    fn check_cherry_pick(&self, commit_hash: &str) -> Result<(bool, Option<String>)> {
+        let output = Command::new("git")
+            .args(["log", "-1", "--format=%B", commit_hash])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let message = String::from_utf8_lossy(&output.stdout);
+
+        // Look for "(cherry picked from commit <hash>)" pattern
+        if let Some(line) = message
+            .lines()
+            .find(|l| l.contains("cherry picked from commit"))
+            && let Some(captures) = self.cherry_pick_regex.captures(line)
+        {
+            let original_hash = captures.get(1).map(|m| m.as_str().to_string());
+            return Ok((true, original_hash));
+        }
+
+        Ok((false, None))
+    }
+
+    /// Extract PR number, title, and authors from a commit message or GitHub API
+    /// Returns (pr_number, title, authors)
+    fn extract_pr_from_commit(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
+        let output = Command::new("git")
+            .args(["log", "-1", "--format=%s", commit_hash])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let subject = String::from_utf8_lossy(&output.stdout).trim().to_string();
+
+        // Try to extract PR number from subject line (e.g., "feat: something (#123)")
+        if let Some(captures) = self.pr_number_regex.captures(&subject) {
+            let pr_number: u32 = captures
+                .get(1)
+                .expect("Capture group 1 must exist")
+                .as_str()
+                .parse()
+                .into_diagnostic()?;
+
+            // Remove PR number from title for cleaner output
+            let title = self
+                .pr_number_regex
+                .replace(&subject, "")
+                .trim()
+                .to_string();
+
+            // Get authors from GitHub PR
+            let authors = self.get_pr_authors(pr_number).unwrap_or_default();
+            return Ok((pr_number, title, authors));
+        }
+
+        // Try using gh CLI to find PR for this commit (returns authors too)
+        if let Ok((pr_number, pr_title, authors)) = self.find_pr_via_gh(commit_hash) {
+            return Ok((pr_number, pr_title, authors));
+        }
+
+        // If no PR number found, bail
+        bail!(
+            "Could not extract PR number from commit {}: {}",
+            &commit_hash[..8.min(commit_hash.len())],
+            subject
+        );
+    }
+
+    /// Find PR for a commit using gh CLI, returns (number, title, authors)
+    pub fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
+        let output = Command::new("gh")
+            .args([
+                "pr",
+                "list",
+                "--search",
+                commit_hash,
+                "--state",
+                "merged",
+                "--json",
+                "number,title,author",
+                "--limit",
+                "1",
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .map_err(|e| miette::miette!("Failed to execute gh CLI: {} (is gh installed?)", e))?;
+
+        if !output.status.success() {
+            bail!(
+                "gh pr list failed with status {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let prs: Vec<serde_json::Value> = serde_json::from_str(&stdout).into_diagnostic()?;
+
+        if let Some(pr) = prs.first() {
+            let number = pr["number"]
+                .as_u64()
+                .ok_or_else(|| miette::miette!("PR JSON missing 'number' field"))?;
+            let title = pr["title"].as_str().unwrap_or("").to_string();
+            let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
+            let authors = if author.is_empty() {
+                vec![]
+            } else {
+                vec![format!("@{}", author)]
+            };
+            return Ok((number as u32, title, authors));
+        }
+
+        bail!(
+            "No merged PR found for commit {}",
+            &commit_hash[..8.min(commit_hash.len())]
+        );
+    }
+
+    /// Get PR author from GitHub by PR number
+    fn get_pr_authors(&self, pr_number: u32) -> Result<Vec<String>> {
+        let output = Command::new("gh")
+            .args(["pr", "view", &pr_number.to_string(), "--json", "author"])
+            .current_dir(&self.workspace_root)
+            .output()
+            .map_err(|e| miette::miette!("Failed to execute gh CLI: {}", e))?;
+
+        if !output.status.success() {
+            // Fall back to empty if we can't get PR info
+            return Ok(vec![]);
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let pr: serde_json::Value = serde_json::from_str(&stdout).into_diagnostic()?;
+
+        let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
+        if author.is_empty() {
+            Ok(vec![])
+        } else {
+            Ok(vec![format!("@{}", author)])
+        }
+    }
+
+    /// Get author from git commit (fallback when PR info not available)
+    fn get_commit_author(&self, commit_hash: &str) -> Result<Vec<String>> {
+        // Try to get GitHub username from commit email
+        let output = Command::new("git")
+            .args(["log", "-1", "--format=%ae", commit_hash])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let email = String::from_utf8_lossy(&output.stdout).trim().to_string();
+
+        // Try to extract GitHub username from noreply email patterns:
+        // - username@users.noreply.github.com
+        // - 12345678+username@users.noreply.github.com
+        if email.ends_with("@users.noreply.github.com") {
+            let local_part = email.split('@').next().unwrap_or("");
+            // Handle id+username format
+            let username = if let Some(plus_pos) = local_part.find('+') {
+                &local_part[plus_pos + 1..]
+            } else {
+                local_part
+            };
+            if !username.is_empty() {
+                return Ok(vec![format!("@{}", username)]);
+            }
+        }
+
+        // Try to look up GitHub username by email via API
+        if !email.is_empty()
+            && let Ok(username) = self.lookup_github_username(&email)
+        {
+            return Ok(vec![format!("@{}", username)]);
+        }
+
+        // Fall back to git author name (without @ prefix since it's not a GitHub username)
+        let output = Command::new("git")
+            .args(["log", "-1", "--format=%an", commit_hash])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let author = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if author.is_empty() || author == "GitHub" {
+            Ok(vec![])
+        } else {
+            // Return without @ since we couldn't confirm it's a GitHub username
+            Ok(vec![author])
+        }
+    }
+
+    /// Look up GitHub username by email using the GitHub API
+    fn lookup_github_username(&self, email: &str) -> Result<String> {
+        let output = Command::new("gh")
+            .args([
+                "api",
+                &format!("search/users?q={}+in:email", email),
+                "--jq",
+                ".items[0].login",
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            bail!("GitHub API lookup failed");
+        }
+
+        let username = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if username.is_empty() {
+            bail!("No GitHub user found for email");
+        }
+
+        Ok(username)
+    }
+
+    /// Get when a file was added to git
+    fn get_file_added_date(&self, file_path: &Path) -> Result<DateTime<Utc>> {
+        let output = Command::new("git")
+            .args([
+                "log",
+                "--follow",
+                "--diff-filter=A",
+                "--format=%aI",
+                "-1",
+                "--",
+            ])
+            .arg(file_path)
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let date_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+
+        if date_str.is_empty() {
+            return Ok(Utc::now());
+        }
+
+        DateTime::parse_from_rfc3339(&date_str)
+            .map(|dt| dt.with_timezone(&Utc))
+            .into_diagnostic()
+    }
+}

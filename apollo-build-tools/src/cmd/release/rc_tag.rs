@@ -4,8 +4,8 @@
 //! It reads the RC version from the RC branch's Cargo.toml files.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::services::Context;
 use crate::core::git;
+use crate::core::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::version::tag_name;
 use crate::workspace::Workspace;
@@ -33,7 +33,7 @@ impl RcTagCmd {
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => git::current_branch(workspace_root)?,
+            None => ctx.git.current_branch()?,
         };
 
         // Normalize branch name - strip -rc or -final suffix if present
@@ -57,9 +57,7 @@ impl RcTagCmd {
         }
 
         // Ensure RC branch exists
-        if !git::branch_exists(workspace_root, &rc_branch)?
-            && !git::remote_branch_exists(workspace_root, &rc_branch)?
-        {
+        if !ctx.git.branch_exists(&rc_branch)? && !ctx.git.remote_branch_exists(&rc_branch)? {
             bail!(
                 "RC branch '{}' does not exist. Run rc-create first.",
                 rc_branch
@@ -67,7 +65,7 @@ impl RcTagCmd {
         }
 
         // Checkout the RC branch to read versions
-        git::checkout_branch(workspace_root, &rc_branch)?;
+        ctx.git.checkout(&rc_branch)?;
 
         // Load workspace from RC branch (has RC versions)
         let workspace = Workspace::load(workspace_root)?;
@@ -93,7 +91,7 @@ impl RcTagCmd {
             let crate_info = workspace.get_crate(&release.name).unwrap();
             let tag = tag_name(&release.name, &crate_info.version);
             println!("  {}", tag.cyan());
-            git::create_and_push_tag(workspace_root, &tag, false)?;
+            git::create_and_push_tag(&*ctx.git, &tag, false)?;
         }
 
         println!();

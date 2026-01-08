@@ -10,12 +10,10 @@ mod github;
 mod real;
 
 pub use cargo::CargoOps;
+pub use context::{CiConfig, Context, PublishConfig};
 pub use git::GitOps;
 pub use github::GithubOps;
-pub use real::{RealCargoOps, RealGithubOps, RealGitOps};
-
-pub use context::Context;
-pub use real::{RealEnvOps, RealFileOps};
+pub use real::{RealCargoOps, RealFileOps, RealGithubOps, RealGitOps};
 
 use miette::Result;
 use std::path::{Path, PathBuf};
@@ -42,13 +40,4 @@ pub trait FileOps {
 
     /// Remove a file
     fn remove_file(&self, path: &Path) -> Result<()>;
-}
-
-/// Environment variable access
-///
-/// Infrastructure for testability - commands can use via Context.
-#[allow(dead_code)]
-pub trait EnvOps {
-    /// Get environment variable value
-    fn var(&self, name: &str) -> Option<String>;
 }

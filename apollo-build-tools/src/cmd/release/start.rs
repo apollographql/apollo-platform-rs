@@ -3,8 +3,8 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
-use crate::core::services::Context;
-use crate::core::{git, interactive};
+use crate::core::interactive;
+use crate::core::services::{Context, GitOps};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -12,7 +12,6 @@ use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
 use semver::Version;
-use std::path::Path;
 
 /// Information parsed from a release branch name
 #[derive(Debug, Clone)]
@@ -54,12 +53,10 @@ impl ReleaseBranchInfo {
     }
 
     /// Find the next RC number by scanning existing RC tags
-    pub fn next_rc_number(&self, workspace_root: &Path) -> Result<u32> {
+    pub fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
         // Check for existing RC tags (not branches - RC branch is now single/ephemeral)
-        let tags = git::list_tags(
-            workspace_root,
-            &format!("{}-v{}-rc.*", self.primary_crate, self.version),
-        )?;
+        let pattern = format!("{}-v{}-rc.*", self.primary_crate, self.version);
+        let tags = git.tags(&pattern)?;
 
         let mut max_rc = 0u32;
         let rc_re = Regex::new(&format!(
@@ -122,7 +119,7 @@ impl StartCmd {
 
         // Fetch latest from origin to ensure we have up-to-date refs
         println!("Fetching latest from origin...");
-        git::fetch_origin(workspace_root)?;
+        ctx.git.fetch()?;
 
         // Load workspace from current state to determine version info
         let workspace = Workspace::load(workspace_root)?;
@@ -137,7 +134,7 @@ impl StartCmd {
 
         // Check if release branch already exists
         let release_branch = plan.branch_name();
-        if git::remote_branch_exists(workspace_root, &release_branch)? {
+        if ctx.git.remote_branch_exists(&release_branch)? {
             bail!("Release branch '{}' already exists.", release_branch);
         }
 
@@ -163,7 +160,7 @@ impl StartCmd {
         // Push the ref directly to origin as the release branch (no local modifications)
         println!("{}", "Creating release branch:".bold());
         println!("  {} (from {})", release_branch.cyan(), source_ref.cyan());
-        git::push_ref_as_branch(workspace_root, &source_ref, &release_branch, self.dry_run)?;
+        ctx.git.push_ref_as_branch(&source_ref, &release_branch, self.dry_run)?;
 
         println!();
         println!("{}", "Release branch created!".green().bold());

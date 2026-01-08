@@ -4,7 +4,6 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::services::Context;
-use crate::core::{git, github};
 use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
@@ -39,7 +38,7 @@ impl FinishCmd {
         let workspace_root = ctx.workspace_root();
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match select_finishable_release(workspace_root)? {
+            None => match select_finishable_release(ctx)? {
                 Some(b) => b,
                 None => bail!("No branch specified. Usage: release finish <BRANCH>"),
             },
@@ -77,8 +76,7 @@ impl FinishCmd {
                         );
                     } else {
                         println!("Triggering release-publish workflow...");
-                        github::trigger_workflow(
-                            workspace_root,
+                        ctx.github.workflow_run(
                             "release-publish.yml",
                             &[("branch", &info.branch_name)],
                         )?;
@@ -86,7 +84,9 @@ impl FinishCmd {
                         println!("{}", "Release publish workflow triggered!".green().bold());
                         println!();
                         println!("Next steps:");
-                        let actions_url = github::get_actions_url(workspace_root);
+                        let actions_url = ctx.github.repo_url()?
+                            .map(|url| format!("{}/actions", url))
+                            .unwrap_or_else(|| "https://github.com/<owner>/<repo>/actions".to_string());
                         println!("  1. Monitor the workflow at: {}", actions_url.cyan());
                         println!("  2. After completion, merge the reconciliation PR");
                     }
@@ -147,20 +147,19 @@ fn get_pr_for_branch(workspace_root: &Path, branch: &str) -> Result<Option<PrSta
 }
 
 /// Select a release branch that is ready to finish (has merged final PR)
-fn select_finishable_release(workspace_root: &Path) -> Result<Option<String>> {
+fn select_finishable_release(ctx: &Context) -> Result<Option<String>> {
     if !std::io::stdin().is_terminal() {
         return Ok(None);
     }
 
+    let workspace_root = ctx.workspace_root();
+
     // Fetch latest remote refs
-    let _ = Command::new("git")
-        .args(["fetch", "--prune"])
-        .current_dir(workspace_root)
-        .output();
+    let _ = ctx.git.fetch();
 
     // Collect release branches from both local and remote
-    let local_branches = git::list_branches(workspace_root, "release/*")?;
-    let remote_branches = git::list_remote_branches(workspace_root, "release/*")?;
+    let local_branches = ctx.git.branches("release/*")?;
+    let remote_branches = ctx.git.remote_branches("release/*")?;
 
     // Combine and dedupe, filtering out -rc and -final branches
     let mut branches: HashSet<String> = HashSet::new();

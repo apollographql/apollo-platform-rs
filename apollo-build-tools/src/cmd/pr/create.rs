@@ -1,7 +1,8 @@
 //! Create PR with AI-generated title and body (with manual fallback)
 
+use crate::core::git;
 use crate::core::services::Context;
-use crate::core::{ai, conventional, git, semver};
+use crate::core::{ai, conventional, semver};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::fs;
@@ -37,25 +38,25 @@ impl CreateCmd {
         let workspace_root = ctx.workspace_root();
         // Check if there's already a PR for this branch
         if let Some(existing_pr) = get_existing_pr(workspace_root)? {
-            return validate_and_fix_pr(workspace_root, &existing_pr, self.crate_path.as_deref());
+            return validate_and_fix_pr(ctx, &existing_pr, self.crate_path.as_deref());
         }
 
         // Check for uncommitted changes
-        if git::has_uncommitted_changes(workspace_root)? {
+        if git::has_uncommitted_changes(&*ctx.git)? {
             bail!(
                 "You have uncommitted changes. Please commit or stash them before creating a PR."
             );
         }
 
         // Get the diff against base
-        let diff = git::get_diff(workspace_root, &self.base)?;
+        let diff = ctx.git.diff(&self.base)?;
         if diff.trim().is_empty() {
             bail!("No changes found compared to {}", self.base);
         }
 
         // Determine crate scope and check semver
         let (crate_scope, semver_result) =
-            get_semver_context(workspace_root, self.crate_path.as_deref(), &self.base)?;
+            get_semver_context(ctx, self.crate_path.as_deref(), &self.base)?;
 
         // Get title (from flag, AI, or manual input)
         let title = if let Some(ref title) = self.title {
@@ -73,7 +74,7 @@ impl CreateCmd {
         let body = generate_body(workspace_root, &diff, self.no_ai)?;
 
         // Create the PR
-        create_github_pr(workspace_root, &title, &body, &self.base, self.draft)?;
+        create_github_pr(ctx, &title, &body, &self.base, self.draft)?;
 
         Ok(())
     }
@@ -106,10 +107,11 @@ fn get_existing_pr(workspace_root: &Path) -> Result<Option<ExistingPr>> {
 }
 
 fn validate_and_fix_pr(
-    workspace_root: &Path,
+    ctx: &Context,
     pr: &ExistingPr,
     crate_path: Option<&str>,
 ) -> Result<()> {
+    let workspace_root = ctx.workspace_root();
     println!("Found existing PR #{}: {}", pr.number, pr.title);
 
     // Parse the title
@@ -141,7 +143,7 @@ fn validate_and_fix_pr(
         .or_else(|| parsed.scope.clone());
 
     let semver_result = if let Some(ref crate_name) = crate_to_check {
-        semver::check_crate(workspace_root, crate_name)?
+        semver::check_crate(ctx, crate_name)?
     } else {
         semver::SemverResult {
             is_released: false,
@@ -198,7 +200,7 @@ fn update_pr_title(workspace_root: &Path, pr_number: u32, new_title: &str) -> Re
 }
 
 fn get_semver_context(
-    workspace_root: &Path,
+    ctx: &Context,
     crate_path: Option<&str>,
     base: &str,
 ) -> Result<(Option<String>, semver::SemverResult)> {
@@ -207,14 +209,14 @@ fn get_semver_context(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let result = semver::check_crate(workspace_root, &crate_name)?;
+        let result = semver::check_crate(ctx, &crate_name)?;
         Ok((Some(crate_name), result))
     } else {
         // Try to detect from changed files
-        let changed_crates = semver::detect_changed_crates(workspace_root, base)?;
+        let changed_crates = semver::detect_changed_crates(ctx, base)?;
         if changed_crates.len() == 1 {
             let crate_name = changed_crates.into_iter().next().unwrap();
-            let result = semver::check_crate(workspace_root, &crate_name)?;
+            let result = semver::check_crate(ctx, &crate_name)?;
             Ok((Some(crate_name), result))
         } else {
             Ok((
@@ -488,15 +490,16 @@ fn validate_and_fix_title(title: &str, semver_result: &semver::SemverResult) -> 
 }
 
 fn create_github_pr(
-    workspace_root: &Path,
+    ctx: &Context,
     title: &str,
     body: &str,
     base: &str,
     draft: bool,
 ) -> Result<()> {
+    let workspace_root = ctx.workspace_root();
     // Push current branch
     println!("Pushing current branch...");
-    git::push_branch(workspace_root, false)?;
+    ctx.git.push(false)?;
 
     // Create PR with the generated body
     let mut args = vec![

@@ -7,7 +7,6 @@
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::services::Context;
-use crate::core::{cargo, git};
 use crate::release_plan::create_release_plan;
 use crate::version::{make_rc_version, update_cargo_toml_version, update_dependency_versions};
 use crate::workspace::Workspace;
@@ -37,7 +36,7 @@ impl RcCreateCmd {
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => git::current_branch(workspace_root)?,
+            None => ctx.git.current_branch()?,
         };
 
         // Normalize branch name - strip -rc or -final suffix if present
@@ -59,14 +58,14 @@ impl RcCreateCmd {
         }
 
         // Ensure release branch exists
-        if !git::branch_exists(workspace_root, &info.branch_name)?
-            && !git::remote_branch_exists(workspace_root, &info.branch_name)?
+        if !ctx.git.branch_exists(&info.branch_name)?
+            && !ctx.git.remote_branch_exists(&info.branch_name)?
         {
             bail!("Release branch '{}' does not exist.", info.branch_name);
         }
 
         // Checkout the release branch
-        git::checkout_branch(workspace_root, &info.branch_name)?;
+        ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
         let workspace = Workspace::load(workspace_root)?;
@@ -76,7 +75,7 @@ impl RcCreateCmd {
 
         // Create/recreate RC branch
         let rc_branch = info.rc_branch_name();
-        let rc_number = info.next_rc_number(workspace_root)?;
+        let rc_number = info.next_rc_number(&*ctx.git)?;
 
         println!(
             "Creating RC.{} branch for: {}",
@@ -87,11 +86,11 @@ impl RcCreateCmd {
         println!();
 
         // Delete existing RC branch if it exists
-        if git::branch_exists(workspace_root, &rc_branch)? {
+        if ctx.git.branch_exists(&rc_branch)? {
             println!("{}", "Deleting existing RC branch...".dimmed());
             if !self.dry_run {
-                git::delete_branch(workspace_root, &rc_branch)?;
-                let _ = git::delete_remote_branch(workspace_root, &rc_branch, false);
+                ctx.git.delete_branch(&rc_branch)?;
+                let _ = ctx.git.delete_remote_branch(&rc_branch, false);
             }
         }
 
@@ -111,7 +110,7 @@ impl RcCreateCmd {
 
         // Create new RC branch from release branch
         println!("{}", "Creating RC branch...".bold());
-        git::create_branch(workspace_root, &rc_branch)?;
+        ctx.git.create_branch(&rc_branch)?;
 
         // Build version map for all releasing crates
         let version_map: HashMap<String, Version> = plan
@@ -122,7 +121,7 @@ impl RcCreateCmd {
 
         // Update versions to -rc.N
         println!("{}", "Updating versions...".bold());
-        let rollup = ChangelogRollup::new(workspace_root);
+        let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
         for release in &plan.releases {
             let rc_version = make_rc_version(&release.new_version, rc_number);
             let crate_info = workspace.get_crate(&release.name).unwrap();
@@ -141,14 +140,14 @@ impl RcCreateCmd {
 
         // Update Cargo.lock to reflect version changes
         println!("{}", "Updating Cargo.lock...".dimmed());
-        cargo::update_lockfile(workspace_root)?;
+        ctx.cargo.update_lockfile()?;
 
         // Commit and push RC branch
         println!("{}", "Committing and pushing...".bold());
         let rc_msg = format!("release: {} v{}-rc.{}", crate_list, info.version, rc_number);
-        git::add_all(workspace_root)?;
-        git::commit(workspace_root, &rc_msg)?;
-        git::force_push_branch(workspace_root, false)?;
+        ctx.git.add_all()?;
+        ctx.git.commit(&rc_msg)?;
+        ctx.git.force_push(false)?;
 
         println!();
         println!(

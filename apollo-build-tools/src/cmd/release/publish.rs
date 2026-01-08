@@ -3,11 +3,11 @@
 //! This command is primarily used by CI to tag releases after the final PR is merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::config::{PublishStrategy, RegistryArgs, ReleaseConfig};
+use crate::core::config::ReleaseConfig;
+use crate::core::git;
 use crate::core::services::Context;
-use crate::core::{cargo, git};
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
-use crate::version::tag_name;
+use crate::version::{tag_name, ResolvedPublish};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -36,32 +36,29 @@ pub struct PublishCmd {
     /// Dry-run mode: show what would happen without making changes
     #[arg(long)]
     pub dry_run: bool,
-
-    #[command(flatten)]
-    pub registry: RegistryArgs,
 }
 
 impl PublishCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => git::current_branch(workspace_root)?,
+            None => ctx.git.current_branch()?,
         };
 
         // Determine if this is an RC or final publish based on branch name
         if branch.ends_with("-rc") {
-            self.publish_rc(workspace_root, &branch)
+            self.publish_rc(ctx, &branch)
         } else if branch.ends_with("-final") {
-            self.publish_final_branch(workspace_root, &branch)
+            self.publish_final_branch(ctx, &branch)
         } else {
-            self.publish_final(workspace_root, &branch)
+            self.publish_final(ctx, &branch)
         }
     }
 
     /// Publish from a final branch
-    fn publish_final_branch(&self, workspace_root: &Path, branch: &str) -> Result<()> {
+    fn publish_final_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Parse the final branch name to get the base release info
         // release/apollo-errors@0.2.0-final -> release/apollo-errors@0.2.0
         let base_branch = branch
@@ -72,24 +69,25 @@ impl PublishCmd {
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
 
         // Check for uncommitted changes
-        if git::has_uncommitted_changes(workspace_root)? {
+        if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
         // Checkout the final branch
-        git::checkout_branch(workspace_root, branch)?;
+        ctx.git.checkout(branch)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
         let workspace = Workspace::load(workspace_root)?;
         let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
 
-        self.handle_tags(workspace_root, &workspace, &plan.releases, |release| {
+        self.handle_tags(ctx, &workspace, &plan.releases, |release| {
             tag_name(&release.name, &release.new_version)
         })
     }
 
     /// Publish an RC release
-    fn publish_rc(&self, workspace_root: &Path, branch: &str) -> Result<()> {
+    fn publish_rc(&self, ctx: &Context, branch: &str) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Parse the RC branch name to get the base release info
         // release/apollo-errors@0.2.0-rc -> release/apollo-errors@0.2.0
         let base_branch = branch
@@ -108,12 +106,12 @@ impl PublishCmd {
         }
 
         // Check for uncommitted changes
-        if git::has_uncommitted_changes(workspace_root)? {
+        if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
         // Checkout the RC branch
-        git::checkout_branch(workspace_root, branch)?;
+        ctx.git.checkout(branch)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
         let workspace = Workspace::load(workspace_root)?;
@@ -129,14 +127,15 @@ impl PublishCmd {
         println!();
 
         // Create RC tags using handle_tags
-        self.handle_tags(workspace_root, &workspace, &plan.releases, |release| {
+        self.handle_tags(ctx, &workspace, &plan.releases, |release| {
             let rc_version = crate::version::make_rc_version(&release.new_version, current_rc);
             tag_name(&release.name, &rc_version)
         })
     }
 
     /// Publish a final release
-    fn publish_final(&self, workspace_root: &Path, branch: &str) -> Result<()> {
+    fn publish_final(&self, ctx: &Context, branch: &str) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -149,12 +148,12 @@ impl PublishCmd {
         }
 
         // Check for uncommitted changes
-        if git::has_uncommitted_changes(workspace_root)? {
+        if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
         // Checkout the release branch
-        git::checkout_branch(workspace_root, &info.branch_name)?;
+        ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
         let workspace = Workspace::load(workspace_root)?;
@@ -164,7 +163,7 @@ impl PublishCmd {
         println!();
 
         // Create final tags using handle_tags
-        self.handle_tags(workspace_root, &workspace, &plan.releases, |release| {
+        self.handle_tags(ctx, &workspace, &plan.releases, |release| {
             tag_name(&release.name, &release.new_version)
         })?;
 
@@ -185,7 +184,7 @@ impl PublishCmd {
     /// - `--push`: Create and push tags to remote, and publish to registry if configured
     fn handle_tags<F>(
         &self,
-        workspace_root: &Path,
+        ctx: &Context,
         workspace: &Workspace,
         releases: &[CrateRelease],
         tag_fn: F,
@@ -193,9 +192,10 @@ impl PublishCmd {
     where
         F: Fn(&CrateRelease) -> String,
     {
+        let workspace_root = ctx.workspace_root();
         // Load release configuration
-        let config = ReleaseConfig::load(workspace_root)?;
-        let strategy = config.publish_strategy();
+        let config = ReleaseConfig::load(workspace_root, &ctx.publish)?;
+        let publish = config.publish();
 
         let mut tags: Vec<String> = releases.iter().map(&tag_fn).collect();
 
@@ -212,7 +212,7 @@ impl PublishCmd {
                         // Check if the dependency is in the workspace and being released
                         if !releasing.contains(dep_name.as_str()) {
                             // Check if this tag already exists
-                            if !git::tag_exists(workspace_root, tag)? {
+                            if !ctx.git.tag_exists(tag)? {
                                 // Tag doesn't exist, add it to the list
                                 if !tags.contains(&tag.to_string()) {
                                     tags.push(tag.to_string());
@@ -229,11 +229,11 @@ impl PublishCmd {
             println!("{}", "Creating and pushing tags:".bold());
             let mut any_created = false;
             for tag in &tags {
-                if git::tag_exists(workspace_root, tag)? {
+                if ctx.git.tag_exists(tag)? {
                     println!("  {} {}", tag.cyan(), "(already exists, skipped)".dimmed());
                 } else {
                     println!("  {}", tag.cyan());
-                    git::create_and_push_tag(workspace_root, tag, self.dry_run)?;
+                    git::create_and_push_tag(&*ctx.git, tag, self.dry_run)?;
                     any_created = true;
                 }
             }
@@ -245,19 +245,12 @@ impl PublishCmd {
             }
 
             // For registry strategy, also publish crates to the registry
-            if strategy == PublishStrategy::Registry {
-                let registry_name = self.registry.require_name()?;
-
+            if let ResolvedPublish::Registry { name } = publish {
                 println!();
                 println!("{}", "Publishing crates to registry:".bold());
                 for release in releases {
                     println!("  {} v{}", release.name.cyan(), release.new_version);
-                    cargo::publish_crate(
-                        workspace_root,
-                        &release.name,
-                        registry_name,
-                        self.dry_run,
-                    )?;
+                    ctx.cargo.publish(&release.name, name, self.dry_run)?;
                 }
                 println!();
                 println!("{}", "Crates published successfully!".green().bold());
@@ -265,13 +258,13 @@ impl PublishCmd {
         } else {
             // For git strategy, create tags locally and configure git redirect for CI
             // For registry strategy, no local workaround is needed since deps resolve from registry
-            if strategy == PublishStrategy::Git {
-                git::create_local_tags_for_deps(workspace_root, &tags, config.repo_url())?;
+            if let ResolvedPublish::Git { repo_url } = publish {
+                git::create_local_tags_for_deps(&*ctx.git, workspace_root, &tags, repo_url)?;
             } else {
                 // For registry/crates.io, just create local tags without redirect
                 for tag in &tags {
-                    if !git::tag_exists(workspace_root, tag)? {
-                        git::create_tag(workspace_root, tag)?;
+                    if !ctx.git.tag_exists(tag)? {
+                        ctx.git.create_tag(tag)?;
                     }
                 }
             }

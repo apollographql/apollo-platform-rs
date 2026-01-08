@@ -2,7 +2,7 @@
 //!
 //! Provides utilities for interactive crate selection when running in a TTY.
 
-use crate::core::git;
+use crate::core::services::Context;
 use crate::workspace::Workspace;
 use dialoguer::FuzzySelect;
 use miette::{Result, bail};
@@ -98,20 +98,17 @@ pub(crate) fn select_crate_path(workspace_root: &Path) -> Result<Option<String>>
 /// Lists all release branches (release/*-v*) from both local and remote,
 /// excluding -rc and -final derivative branches.
 /// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_release_branch(workspace_root: &Path) -> Result<Option<String>> {
+pub(crate) fn select_release_branch(ctx: &Context) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
 
     // Fetch latest remote refs
-    let _ = std::process::Command::new("git")
-        .args(["fetch", "--prune"])
-        .current_dir(workspace_root)
-        .output();
+    let _ = ctx.git.fetch();
 
     // Collect release branches from both local and remote
-    let local_branches = git::list_branches(workspace_root, "release/*")?;
-    let remote_branches = git::list_remote_branches(workspace_root, "release/*")?;
+    let local_branches = ctx.git.branches("release/*")?;
+    let remote_branches = ctx.git.remote_branches("release/*")?;
 
     // Combine and dedupe, filtering out -rc and -final branches
     let mut branches: HashSet<String> = HashSet::new();

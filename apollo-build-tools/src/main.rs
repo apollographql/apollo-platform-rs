@@ -6,10 +6,24 @@ mod release_plan;
 mod version;
 mod workspace;
 
-use clap::{Parser, Subcommand};
-use core::services::Context;
+use clap::{Parser, Subcommand, ValueEnum};
+use core::services::{CiConfig, Context, PublishConfig};
 use miette::Result;
+use serde::Deserialize;
 use std::path::PathBuf;
+
+/// Publishing strategy for crate dependencies
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PublishStrategy {
+    /// Use git+tag references: `{ git = "url", tag = "crate@1.0.0" }`
+    #[default]
+    Git,
+    /// Use crates.io references: `{ version = "1.0.0" }`
+    CratesIo,
+    /// Use private registry references: `{ version = "1.0.0", registry = "name" }`
+    Registry,
+}
 
 #[derive(Parser)]
 #[command(name = "apollo-build-tools")]
@@ -21,6 +35,30 @@ struct Cli {
     /// Path to workspace root (defaults to current directory)
     #[arg(long, global = true)]
     workspace: Option<PathBuf>,
+
+    /// Enable CI mode (error annotations, job summaries)
+    #[arg(long, global = true, env = "CI")]
+    ci: bool,
+
+    /// Path to write job summaries (requires --ci)
+    #[arg(long, global = true, env = "GITHUB_STEP_SUMMARY")]
+    summary_file: Option<PathBuf>,
+
+    /// GitHub repository (owner/repo) for changelog links
+    #[arg(long, global = true, env = "GITHUB_REPOSITORY")]
+    github_repo: Option<String>,
+
+    /// Publishing strategy for crate dependencies
+    #[arg(long, global = true, env = "CARGO_PUBLISH_STRATEGY", value_enum)]
+    publish_strategy: Option<PublishStrategy>,
+
+    /// Git repository URL (required for git publish strategy)
+    #[arg(long, global = true, env = "GIT_REPOSITORY_URL")]
+    repo_url: Option<String>,
+
+    /// Registry name for publishing (required for registry publish strategy)
+    #[arg(long, global = true, env = "CARGO_REGISTRY_NAME")]
+    registry_name: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -53,7 +91,21 @@ fn main() -> Result<()> {
         .workspace
         .unwrap_or_else(|| std::env::current_dir().expect("Failed to get current directory"));
 
-    let ctx = Context::real(workspace_root);
+    let ci_config = CiConfig {
+        enabled: cli.ci,
+        summary_file: cli.summary_file,
+    };
+
+    // Initialize CI module with config
+    core::ci::init(ci_config.clone());
+
+    let publish_config = PublishConfig {
+        strategy: cli.publish_strategy,
+        repo_url: cli.repo_url,
+        registry_name: cli.registry_name,
+    };
+
+    let ctx = Context::with_config(workspace_root, ci_config, publish_config, cli.github_repo);
 
     match cli.command {
         Commands::Changeset(cmd) => cmd.run(&ctx),
