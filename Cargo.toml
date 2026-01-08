@@ -9,9 +9,9 @@ members = [
     "apollo-cors/crates/*",
     "apollo-errors/crates/*",
     "apollo-json/crates/*",
-    "apollo-observability/crates/*",
     "apollo-qos/crates/*",
     "apollo-redaction/crates/*",
+    "apollo-opentelemetry/crates/*",
     "apollo-wasm/crates/*",
     "apollo-build-tools",
 ]
@@ -36,7 +36,7 @@ tower-test = "0.4"
 axum = { version = "0.8" }
 
 # Async
-tokio = { version = "1.0", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net"] }
+tokio = { version = "1.49", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net"] }
 async-trait = "0.1"
 futures = "0.3"
 
@@ -49,6 +49,9 @@ serde_yaml = "=0.9.33" # Final version pre-deprecation
 flate2 = "1.0"
 brotli = "7"
 
+# Encoding
+base64 = "0.22"
+
 # Redis
 redis = { version = "0.27", features = ["tokio-comp"] }
 
@@ -56,8 +59,8 @@ redis = { version = "0.27", features = ["tokio-comp"] }
 sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "mysql", "sqlite"] }
 
 # gRPC
-tonic = "0.12"
-prost = "0.13"
+tonic = "0.14"
+prost = "0.14"
 
 # WebSocket
 tokio-tungstenite = "0.26"
@@ -66,11 +69,16 @@ tokio-tungstenite = "0.26"
 jsonwebtoken = "9"
 
 # OpenTelemetry
-opentelemetry = "0.27"
-opentelemetry_sdk = "0.27"
+opentelemetry = "0.31.0"
+opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.31.0", features = ["grpc-tonic"] }
+opentelemetry-stdout = "0.31.0"
+opentelemetry-appender-log = "0.31.0"
+opentelemetry-appender-tracing = "0.31.1"
+opentelemetry-datadog = { version = "0.19", features = ["agent-sampling"] }
 tracing = "0.1"
-tracing-opentelemetry = "0.28"
-tracing-subscriber = "0.3"
+tracing-opentelemetry = "0.32.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Logging
 log = "0.4.29"
@@ -99,7 +107,10 @@ linkme = "0.3"
 anyhow = "1" # Crates should only use this in tests!
 
 # Testing
-insta = { version = "1.0", features = ["json"] }
+insta = { version = "1.0", features = ["json", "yaml"] }
+
+# Rate limiting
+governor = "0.10"
 
 # SIMD JSON (optional)
 simd-json = "0.14"
@@ -134,3 +145,6 @@ apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
 
 # Internal crates - apollo-redaction
 apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }
+
+# Internal crates - apollo-opentelemetry
+apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" }

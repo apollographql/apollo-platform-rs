@@ -1,0 +1,7 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry-test/tests/traces.rs
+expression: ctx.spans()
+---
+- name: snapshot-span
+  span_kind: Internal
+  is_sampled: true
