@@ -1,0 +1,58 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum FeatureGatedEnum {
+    Http {
+        #[serde(default)]
+        url: String,
+        #[cfg(feature = "timeout")]
+        #[serde(default)]
+        timeout: u64,
+    },
+    Grpc {
+        #[serde(default)]
+        host: String,
+        #[cfg(feature = "compression")]
+        #[serde(default)]
+        compression: String,
+    },
+}
+#[automatically_derived]
+impl ::core::default::Default for FeatureGatedEnum {
+    fn default() -> Self {
+        Self::Http {
+            url: Default::default(),
+            #[cfg(feature = "timeout")]
+            timeout: Default::default(),
+        }
+    }
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for FeatureGatedEnum {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Http { url, #[cfg(feature = "timeout")] timeout } => {
+                let mut errors = errors.nest("http");
+                url.validate(errors.nest("url"));
+                #[cfg(feature = "timeout")] timeout.validate(errors.nest("timeout"));
+            }
+            Self::Grpc { host, #[cfg(feature = "compression")] compression } => {
+                let mut errors = errors.nest("grpc");
+                host.validate(errors.nest("host"));
+                #[cfg(feature = "compression")]
+                compression.validate(errors.nest("compression"));
+            }
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for FeatureGatedEnum {}

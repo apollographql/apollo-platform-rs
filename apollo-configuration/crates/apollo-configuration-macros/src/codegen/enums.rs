@@ -29,8 +29,12 @@ fn generate_serde_default_attribute(
 fn generate_field(field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&field, default_fn);
 
+    // Combine cfg_attrs with other attrs - cfg_attrs go first so they apply to the field
+    let mut attrs = field.cfg_attrs;
+    attrs.extend(field.attrs);
+
     let mut output = syn::Field {
-        attrs: field.attrs,
+        attrs,
         ident: Some(field.name),
         ty: field.ty,
         vis: field.vis,
@@ -157,10 +161,14 @@ fn generate_default_impl(
         VariantFields::Struct(fields) => {
             let field_defaults = fields.iter().map(|f| {
                 let field_name = &f.name;
+                let cfg_attrs = &f.cfg_attrs;
                 let value = f
                     .default_value()
                     .expect("default variant struct fields must have defaults");
-                quote! { #field_name: #value }
+                quote! {
+                    #( #cfg_attrs )*
+                    #field_name: #value
+                }
             });
             quote! { Self::#variant_name { #( #field_defaults ),* } }
         }
@@ -230,6 +238,7 @@ fn generate_validate_impl<'a>(
                 // future.
                 let validators = fields.iter().flat_map(|field| {
                     let field_name = &field.name;
+                    let cfg_attrs = &field.cfg_attrs;
                     // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
                     // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
                     // then this is wrong.
@@ -237,15 +246,21 @@ fn generate_validate_impl<'a>(
                     match &field.validator {
                         Some(crate::ir::FieldValidator::Skip) => None,
                         Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+                            #( #cfg_attrs )*
                             #path(#field_name, errors.nest(#serde_field_name));
                         }),
                         None => Some(quote! {
+                            #( #cfg_attrs )*
                             #field_name.validate(errors.nest(#serde_field_name));
                         }),
                     }
                 });
 
-                let destructure = fields.iter().map(|field| &field.name);
+                let destructure = fields.iter().map(|field| {
+                    let field_name = &field.name;
+                    let cfg_attrs = &field.cfg_attrs;
+                    quote! { #( #cfg_attrs )* #field_name }
+                });
                 quote::quote! {
                     Self::#name { #( #destructure ),* } => {
                         let mut errors = errors.nest(#serde_variant_name);
