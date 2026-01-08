@@ -73,19 +73,89 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
 
     // Check for new changeset files in the PR
     let new_changesets = find_new_changeset_files(ctx, &base_ref)?;
+
+    // Get proc macro to parent crate mappings
+    let proc_macro_parents = get_proc_macro_parents();
+
+    // Check for changesets incorrectly placed in proc macro crates
+    let misplaced_changesets = find_misplaced_proc_macro_changesets(&new_changesets, &proc_macro_parents);
+    if !misplaced_changesets.is_empty() {
+        let details: Vec<String> = misplaced_changesets
+            .iter()
+            .map(|(file, proc_macro, parent)| {
+                format!(
+                    "- `{}` is in proc macro crate `{}` - move to `{}/changesets/`",
+                    file, proc_macro, parent
+                )
+            })
+            .collect();
+
+        let error_msg = format!(
+            "Changesets found in proc macro crate(s): {}\n\n\
+            Proc macro crates are implementation details. Place changesets in the parent crate instead.",
+            misplaced_changesets
+                .iter()
+                .map(|(_, proc_macro, _)| proc_macro.as_str())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+
+        ci::error(&error_msg);
+        ci::write_failure_summary(
+            "Changesets in Proc Macro Crate",
+            &format!(
+                "Changesets should not be placed in proc macro crates. \
+                Move them to the parent crate:\n\n{}\n\n\
+                **Why?** Proc macro crates are implementation details. \
+                Users depend on the parent crate, so the changelog belongs there.",
+                details.join("\n")
+            ),
+            None,
+        );
+
+        bail!("{}", error_msg);
+    }
+
     let changesets_by_crate = map_changesets_to_crates(&new_changesets, &changed_crates);
 
     // Find crates that are missing changesets
+    // For proc macro crates, a changeset in the parent crate counts
     let crates_with_changesets: HashSet<_> = changesets_by_crate.keys().cloned().collect();
     let changed_crates_set: HashSet<_> = changed_crates.iter().cloned().collect();
     let missing_changesets: Vec<_> = changed_crates_set
         .difference(&crates_with_changesets)
+        .filter(|crate_name| {
+            // If this is a proc macro crate with a parent, check if parent has a changeset
+            if let Some(parent) = proc_macro_parents.get(*crate_name)
+                && crates_with_changesets.contains(parent)
+            {
+                // Parent has changeset, proc macro is covered
+                println!(
+                    "  Proc macro crate {} covered by parent crate {} changeset",
+                    crate_name, parent
+                );
+                return false;
+            }
+            true
+        })
         .cloned()
         .collect();
 
     if !missing_changesets.is_empty() {
         let has_checkbox = has_bypass_checkbox_present(&pr_info.body);
         let missing_list = missing_changesets.join(", ");
+
+        // Check if any missing crates are proc macros with known parents
+        let proc_macro_hints: Vec<String> = missing_changesets
+            .iter()
+            .filter_map(|name| {
+                proc_macro_parents
+                    .get(name)
+                    .map(|parent| format!("{} (proc macro - add changeset to {} instead)", name, parent))
+            })
+            .collect();
 
         let (error_msg, details) = if has_checkbox {
             (
@@ -104,9 +174,17 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
                     ---\n\n\
                     Optional longer description.\n\
                     ```\n\n\
-                    Use `feat!` or `fix!` etc. for breaking changes.\n\n\
+                    Use `feat!` or `fix!` etc. for breaking changes.{}\n\n\
                     **Option 2:** Check the \"No changeset required\" checkbox in the PR description if this change doesn't affect users.",
-                    missing_changesets.join("\n- ")
+                    missing_changesets.join("\n- "),
+                    if proc_macro_hints.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "\n\n**Note:** For proc macro crates, add the changeset to the parent crate:\n- {}",
+                            proc_macro_hints.join("\n- ")
+                        )
+                    }
                 ),
             )
         } else {
@@ -126,13 +204,21 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
                     description: your change description\n\
                     ---\n\n\
                     Optional longer description.\n\
-                    ```\n\n\
+                    ```{}\n\n\
                     **Option 2:** Add this to your PR description and check the box:\n\
                     ```\n\
                     ## Changeset\n\n\
                     - [x] No changeset required (CI, docs, or internal tooling only)\n\
                     ```",
-                    missing_changesets.join("\n- ")
+                    missing_changesets.join("\n- "),
+                    if proc_macro_hints.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "\n\n**Note:** For proc macro crates, add the changeset to the parent crate:\n- {}",
+                            proc_macro_hints.join("\n- ")
+                        )
+                    }
                 ),
             )
         };
@@ -403,6 +489,54 @@ fn map_changesets_to_crates(
     result
 }
 
+/// Find changesets that are incorrectly placed in proc macro crate directories.
+///
+/// Returns a list of (filename, proc_macro_crate, parent_crate) tuples.
+fn find_misplaced_proc_macro_changesets(
+    changeset_files: &[PathBuf],
+    proc_macro_parents: &HashMap<String, String>,
+) -> Vec<(String, String, String)> {
+    let proc_macro_paths = get_proc_macro_paths(proc_macro_parents);
+
+    changeset_files
+        .iter()
+        .filter_map(|path| {
+            for (proc_macro, proc_macro_path) in &proc_macro_paths {
+                if path.starts_with(proc_macro_path) {
+                    let filename = path.file_name()?.to_string_lossy().to_string();
+                    let parent = proc_macro_parents.get(proc_macro)?;
+                    return Some((filename, proc_macro.clone(), parent.clone()));
+                }
+            }
+            None
+        })
+        .collect()
+}
+
+/// Get paths for proc macro crates that have parent mappings.
+fn get_proc_macro_paths(proc_macro_parents: &HashMap<String, String>) -> Vec<(String, PathBuf)> {
+    let Ok(metadata) = MetadataCommand::new().exec() else {
+        return Vec::new();
+    };
+
+    metadata
+        .workspace_members
+        .iter()
+        .filter_map(|member_id| {
+            metadata
+                .packages
+                .iter()
+                .find(|p| &p.id == member_id)
+                .filter(|p| proc_macro_parents.contains_key(&p.name))
+                .and_then(|p| {
+                    p.manifest_path
+                        .parent()
+                        .map(|path| (p.name.clone(), path.as_std_path().to_path_buf()))
+                })
+        })
+        .collect()
+}
+
 fn get_crate_paths(crate_names: &[String]) -> Vec<(String, PathBuf)> {
     let Ok(metadata) = MetadataCommand::new().exec() else {
         return Vec::new();
@@ -426,4 +560,63 @@ fn get_crate_paths(crate_names: &[String]) -> Vec<(String, PathBuf)> {
                 })
         })
         .collect()
+}
+
+/// Get proc macro crates and their parent crate mappings.
+///
+/// Returns a map of proc macro crate names to their parent crate names.
+/// Uses naming convention: `{name}-derive` or `{name}-macro` → `{name}`
+fn get_proc_macro_parents() -> HashMap<String, String> {
+    let Ok(metadata) = MetadataCommand::new().exec() else {
+        return HashMap::new();
+    };
+
+    // First, find all proc macro crates
+    let proc_macro_crates: HashSet<String> = metadata
+        .workspace_members
+        .iter()
+        .filter_map(|member_id| {
+            metadata
+                .packages
+                .iter()
+                .find(|p| &p.id == member_id)
+                .filter(|p| {
+                    p.targets.iter().any(|t| {
+                        t.kind
+                            .iter()
+                            .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
+                    })
+                })
+                .map(|p| p.name.clone())
+        })
+        .collect();
+
+    // Build set of all workspace crate names for validation
+    let workspace_crates: HashSet<String> = metadata
+        .workspace_members
+        .iter()
+        .filter_map(|member_id| {
+            metadata
+                .packages
+                .iter()
+                .find(|p| &p.id == member_id)
+                .map(|p| p.name.clone())
+        })
+        .collect();
+
+    // Map proc macro crates to their parent crates
+    let mut result = HashMap::new();
+    for proc_macro in &proc_macro_crates {
+        // Try -derive suffix first, then -macro
+        for suffix in ["-derive", "-macro"] {
+            if let Some(parent) = proc_macro.strip_suffix(suffix)
+                && workspace_crates.contains(parent)
+            {
+                result.insert(proc_macro.clone(), parent.to_string());
+                break;
+            }
+        }
+    }
+
+    result
 }

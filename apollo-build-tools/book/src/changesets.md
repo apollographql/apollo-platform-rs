@@ -179,6 +179,29 @@ description: add examples for custom serializers
 
 ## Best Practices
 
+### Proc Macro Crates
+
+For proc macro crates (e.g., `apollo-errors-derive`), place the changeset in the **main crate** that re-exports the macro (e.g., `apollo-errors`), not in the proc macro crate itself.
+
+```
+# Correct - changeset in the main crate
+apollo-errors/
+├── changesets/
+│   └── improve-derive-error-messages.md   ✓
+└── Cargo.toml
+
+# Incorrect - changeset in the proc macro crate
+apollo-errors-derive/
+├── changesets/
+│   └── improve-derive-error-messages.md   ✗
+└── Cargo.toml
+```
+
+**Why?**
+- Users depend on the main crate, not the proc macro crate directly
+- The main crate's changelog is what users see
+- Proc macro crates are implementation details
+
 ### Write for Users
 
 Focus on what users need to know:
