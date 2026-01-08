@@ -114,3 +114,76 @@ pub fn validate(pr_info: &github::PrInfo) -> Result<()> {
 pub fn is_reconciliation_pr(title: &str) -> bool {
     title.contains("chore(reconcile)")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Check if the body contains all required sections
+    fn has_all_required_sections(body: &str) -> bool {
+        REQUIRED_SECTIONS
+            .iter()
+            .all(|(section, _)| body.contains(section))
+    }
+
+    /// Get list of missing sections from a PR body
+    fn get_missing_sections(body: &str) -> Vec<&'static str> {
+        REQUIRED_SECTIONS
+            .iter()
+            .filter(|(section, _)| !body.contains(section))
+            .map(|(section, _)| *section)
+            .collect()
+    }
+
+    #[test]
+    fn test_has_all_required_sections_complete() {
+        let body = "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview this";
+        assert!(has_all_required_sections(body));
+    }
+
+    #[test]
+    fn test_has_all_required_sections_missing_one() {
+        let body = "## Change\nSome change\n\n## Impact\nSome impact";
+        assert!(!has_all_required_sections(body));
+    }
+
+    #[test]
+    fn test_has_all_required_sections_empty() {
+        let body = "";
+        assert!(!has_all_required_sections(body));
+    }
+
+    #[test]
+    fn test_get_missing_sections_none_missing() {
+        let body = "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview this";
+        assert!(get_missing_sections(body).is_empty());
+    }
+
+    #[test]
+    fn test_get_missing_sections_one_missing() {
+        let body = "## Change\nSome change\n\n## Impact\nSome impact";
+        let missing = get_missing_sections(body);
+        assert_eq!(missing, vec!["## Review Strategy"]);
+    }
+
+    #[test]
+    fn test_get_missing_sections_all_missing() {
+        let body = "Just some text";
+        let missing = get_missing_sections(body);
+        assert_eq!(missing.len(), 3);
+        assert!(missing.contains(&"## Change"));
+        assert!(missing.contains(&"## Impact"));
+        assert!(missing.contains(&"## Review Strategy"));
+    }
+
+    #[test]
+    fn test_is_reconciliation_pr_true() {
+        assert!(is_reconciliation_pr("chore(reconcile): merge release back to main"));
+    }
+
+    #[test]
+    fn test_is_reconciliation_pr_false() {
+        assert!(!is_reconciliation_pr("feat: add new feature"));
+        assert!(!is_reconciliation_pr("chore: update something"));
+    }
+}

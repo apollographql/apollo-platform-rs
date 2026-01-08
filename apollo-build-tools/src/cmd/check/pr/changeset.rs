@@ -501,11 +501,20 @@ fn find_misplaced_proc_macro_changesets(
     proc_macro_parents: &HashMap<String, String>,
 ) -> Vec<(String, String, String)> {
     let proc_macro_paths = get_proc_macro_paths(proc_macro_parents);
+    find_misplaced_changesets_with_paths(changeset_files, proc_macro_parents, &proc_macro_paths)
+}
 
+/// Find changesets that are incorrectly placed in proc macro crate directories.
+/// This is the testable version that takes paths as a parameter.
+fn find_misplaced_changesets_with_paths(
+    changeset_files: &[PathBuf],
+    proc_macro_parents: &HashMap<String, String>,
+    proc_macro_paths: &[(String, PathBuf)],
+) -> Vec<(String, String, String)> {
     changeset_files
         .iter()
         .filter_map(|path| {
-            for (proc_macro, proc_macro_path) in &proc_macro_paths {
+            for (proc_macro, proc_macro_path) in proc_macro_paths {
                 if path.starts_with(proc_macro_path) {
                     let filename = path.file_name()?.to_string_lossy().to_string();
                     let parent = proc_macro_parents.get(proc_macro)?;
@@ -608,9 +617,18 @@ fn get_proc_macro_parents() -> HashMap<String, String> {
         })
         .collect();
 
-    // Map proc macro crates to their parent crates
+    map_proc_macro_to_parents(&proc_macro_crates, &workspace_crates)
+}
+
+/// Map proc macro crate names to their parent crate names.
+///
+/// Uses naming convention: `{name}-derive` or `{name}-macro` → `{name}`
+fn map_proc_macro_to_parents(
+    proc_macro_crates: &HashSet<String>,
+    workspace_crates: &HashSet<String>,
+) -> HashMap<String, String> {
     let mut result = HashMap::new();
-    for proc_macro in &proc_macro_crates {
+    for proc_macro in proc_macro_crates {
         // Try -derive suffix first, then -macro
         for suffix in ["-derive", "-macro"] {
             if let Some(parent) = proc_macro.strip_suffix(suffix)
@@ -621,6 +639,172 @@ fn get_proc_macro_parents() -> HashMap<String, String> {
             }
         }
     }
-
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bypass_checkbox_checked() {
+        let body = "Some text\n- [x] No changeset required\nMore text";
+        assert!(has_bypass_checkbox(body));
+        assert!(has_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_bypass_checkbox_unchecked() {
+        let body = "Some text\n- [ ] No changeset required\nMore text";
+        assert!(!has_bypass_checkbox(body));
+        assert!(has_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_bypass_checkbox_missing() {
+        let body = "Some text without checkbox";
+        assert!(!has_bypass_checkbox(body));
+        assert!(!has_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_is_dependency_update_pr() {
+        assert!(is_dependency_update_pr("chore(deps): bump foo to 1.0"));
+        assert!(is_dependency_update_pr("fix(deps): security update"));
+        assert!(!is_dependency_update_pr("feat: add new feature"));
+        assert!(!is_dependency_update_pr("chore: update something"));
+    }
+
+    #[test]
+    fn test_map_proc_macro_to_parents_derive_suffix() {
+        let proc_macros: HashSet<String> =
+            ["foo-derive".to_string()].into_iter().collect();
+        let workspace: HashSet<String> =
+            ["foo".to_string(), "foo-derive".to_string()].into_iter().collect();
+
+        let result = map_proc_macro_to_parents(&proc_macros, &workspace);
+
+        assert_eq!(result.get("foo-derive"), Some(&"foo".to_string()));
+    }
+
+    #[test]
+    fn test_map_proc_macro_to_parents_macro_suffix() {
+        let proc_macros: HashSet<String> =
+            ["bar-macro".to_string()].into_iter().collect();
+        let workspace: HashSet<String> =
+            ["bar".to_string(), "bar-macro".to_string()].into_iter().collect();
+
+        let result = map_proc_macro_to_parents(&proc_macros, &workspace);
+
+        assert_eq!(result.get("bar-macro"), Some(&"bar".to_string()));
+    }
+
+    #[test]
+    fn test_map_proc_macro_to_parents_no_parent() {
+        let proc_macros: HashSet<String> =
+            ["orphan-derive".to_string()].into_iter().collect();
+        let workspace: HashSet<String> =
+            ["other".to_string(), "orphan-derive".to_string()].into_iter().collect();
+
+        let result = map_proc_macro_to_parents(&proc_macros, &workspace);
+
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_map_proc_macro_to_parents_derive_preferred_over_macro() {
+        // If both -derive and -macro exist, -derive is preferred (checked first)
+        let proc_macros: HashSet<String> =
+            ["baz-derive".to_string()].into_iter().collect();
+        let workspace: HashSet<String> = [
+            "baz".to_string(),
+            "baz-derive".to_string(),
+        ]
+        .into_iter()
+        .collect();
+
+        let result = map_proc_macro_to_parents(&proc_macros, &workspace);
+
+        assert_eq!(result.get("baz-derive"), Some(&"baz".to_string()));
+    }
+
+    #[test]
+    fn test_find_misplaced_changesets_in_proc_macro() {
+        let proc_macro_parents: HashMap<String, String> =
+            [("foo-derive".to_string(), "foo".to_string())]
+                .into_iter()
+                .collect();
+
+        let proc_macro_paths = vec![
+            ("foo-derive".to_string(), PathBuf::from("/workspace/foo-derive")),
+        ];
+
+        let changesets = vec![PathBuf::from(
+            "/workspace/foo-derive/changesets/change.md",
+        )];
+
+        let result = find_misplaced_changesets_with_paths(
+            &changesets,
+            &proc_macro_parents,
+            &proc_macro_paths,
+        );
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].0, "change.md");
+        assert_eq!(result[0].1, "foo-derive");
+        assert_eq!(result[0].2, "foo");
+    }
+
+    #[test]
+    fn test_find_misplaced_changesets_in_parent() {
+        let proc_macro_parents: HashMap<String, String> =
+            [("foo-derive".to_string(), "foo".to_string())]
+                .into_iter()
+                .collect();
+
+        let proc_macro_paths = vec![
+            ("foo-derive".to_string(), PathBuf::from("/workspace/foo-derive")),
+        ];
+
+        let changesets = vec![PathBuf::from("/workspace/foo/changesets/change.md")];
+
+        let result = find_misplaced_changesets_with_paths(
+            &changesets,
+            &proc_macro_parents,
+            &proc_macro_paths,
+        );
+
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_find_misplaced_changesets_mixed() {
+        let proc_macro_parents: HashMap<String, String> = [
+            ("foo-derive".to_string(), "foo".to_string()),
+            ("bar-macro".to_string(), "bar".to_string()),
+        ]
+        .into_iter()
+        .collect();
+
+        let proc_macro_paths = vec![
+            ("foo-derive".to_string(), PathBuf::from("/workspace/foo-derive")),
+            ("bar-macro".to_string(), PathBuf::from("/workspace/bar-macro")),
+        ];
+
+        let changesets = vec![
+            PathBuf::from("/workspace/foo/changesets/good.md"),
+            PathBuf::from("/workspace/foo-derive/changesets/bad.md"),
+            PathBuf::from("/workspace/bar/changesets/also-good.md"),
+        ];
+
+        let result = find_misplaced_changesets_with_paths(
+            &changesets,
+            &proc_macro_parents,
+            &proc_macro_paths,
+        );
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].0, "bad.md");
+        assert_eq!(result[0].1, "foo-derive");
+    }
 }
