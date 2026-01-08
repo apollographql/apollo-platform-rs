@@ -1,28 +1,23 @@
 //! Cargo operations
+//!
+//! This module provides cargo operations for the build tools.
+//! Functions delegate to the `CargoOps` trait implementation for testability.
 
-use miette::{IntoDiagnostic, Result, bail};
+use super::services::{CargoOps, RealCargoOps};
+use miette::Result;
 use std::path::Path;
-use std::process::Command;
+
+/// Create a real cargo operations instance for the given workspace
+fn cargo_ops(workspace_root: &Path) -> RealCargoOps {
+    RealCargoOps::new(workspace_root.to_path_buf())
+}
 
 /// Update Cargo.lock file to reflect current Cargo.toml versions
 ///
 /// This runs `cargo update --workspace` to regenerate the lock file
 /// after version bumps in Cargo.toml files.
 pub(crate) fn update_lockfile(workspace_root: &Path) -> Result<()> {
-    let output = Command::new("cargo")
-        .args(["update", "--workspace"])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        bail!(
-            "Failed to update Cargo.lock: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    Ok(())
+    cargo_ops(workspace_root).update_lockfile()
 }
 
 /// Publish a crate to a registry
@@ -35,26 +30,5 @@ pub(crate) fn publish_crate(
     registry: &str,
     dry_run: bool,
 ) -> Result<()> {
-    let mut args = vec!["publish", "--registry", registry, "-p", crate_name];
-
-    if dry_run {
-        args.push("--dry-run");
-    }
-
-    let output = Command::new("cargo")
-        .args(&args)
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        bail!(
-            "Failed to publish crate '{}' to registry '{}': {}",
-            crate_name,
-            registry,
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    Ok(())
+    cargo_ops(workspace_root).publish(crate_name, registry, dry_run)
 }

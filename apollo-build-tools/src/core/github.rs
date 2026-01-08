@@ -1,11 +1,12 @@
 //! GitHub API utilities via `gh` CLI
 //!
 //! Shared functionality for interacting with GitHub PRs.
+//! Functions delegate to the `GithubOps` trait implementation for testability.
 
-use miette::{IntoDiagnostic, Result, bail};
+use super::services::{GithubOps, RealGithubOps};
+use miette::{IntoDiagnostic, Result};
 use serde::Deserialize;
 use std::path::Path;
-use std::process::Command;
 
 /// Information about a Pull Request
 #[derive(Debug, Clone, Deserialize)]
@@ -25,23 +26,16 @@ impl PrInfo {
     }
 }
 
+/// Create a real github operations instance for the given workspace
+fn github_ops(workspace_root: &Path) -> RealGithubOps {
+    RealGithubOps::new(workspace_root.to_path_buf())
+}
+
 /// Get the GitHub Actions URL for the current repository
 pub(crate) fn get_actions_url(workspace_root: &Path) -> String {
-    // Try to get repo URL from gh CLI
-    let output = Command::new("gh")
-        .args(["repo", "view", "--json", "url", "-q", ".url"])
-        .current_dir(workspace_root)
-        .output();
-
-    if let Ok(output) = output
-        && output.status.success()
-    {
-        let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if !url.is_empty() {
-            return format!("{}/actions", url);
-        }
+    if let Ok(Some(url)) = github_ops(workspace_root).repo_url() {
+        return format!("{}/actions", url);
     }
-
     // Fallback to placeholder
     "https://github.com/<owner>/<repo>/actions".to_string()
 }
@@ -50,28 +44,8 @@ pub(crate) fn get_actions_url(workspace_root: &Path) -> String {
 ///
 /// If `pr_number` is None, fetches the PR for the current branch.
 pub(crate) fn get_pr_info(workspace_root: &Path, pr_number: Option<u32>) -> Result<PrInfo> {
-    let mut args = vec!["pr", "view", "--json", "number,title,baseRefName,body,url"];
-
-    let pr_arg = pr_number.map(|n| n.to_string());
-    if let Some(ref n) = pr_arg {
-        args.push(n);
-    }
-
-    let output = Command::new("gh")
-        .args(&args)
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("no pull requests found") || stderr.contains("Could not resolve") {
-            bail!("No PR found for current branch. Create a PR first.");
-        }
-        bail!("Failed to get PR info: {}", stderr);
-    }
-
-    serde_json::from_slice(&output.stdout).into_diagnostic()
+    let json = github_ops(workspace_root).pr_view(pr_number)?;
+    serde_json::from_str(&json).into_diagnostic()
 }
 
 /// Find a PR by head and base branch, returning just the PR number
@@ -80,32 +54,10 @@ pub(crate) fn find_pr_by_head_and_base(
     head: &str,
     base: &str,
 ) -> Result<Option<u32>> {
-    let output = Command::new("gh")
-        .args([
-            "pr",
-            "list",
-            "--base",
-            base,
-            "--head",
-            head,
-            "--json",
-            "number",
-            "--jq",
-            ".[0].number",
-        ])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        return Ok(None);
-    }
-
-    let number_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let number_str = github_ops(workspace_root).pr_list(base, head)?;
     if number_str.is_empty() {
         return Ok(None);
     }
-
     Ok(number_str.parse().ok())
 }
 
@@ -117,20 +69,7 @@ pub(crate) fn create_pr(
     base: &str,
     head: &str,
 ) -> Result<String> {
-    let output = Command::new("gh")
-        .args([
-            "pr", "create", "--base", base, "--head", head, "--title", title, "--body", body,
-        ])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("Failed to create PR: {}", stderr);
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    github_ops(workspace_root).pr_create(base, head, title, body)
 }
 
 /// Trigger a GitHub Actions workflow
@@ -139,27 +78,7 @@ pub(crate) fn trigger_workflow(
     workflow_file: &str,
     inputs: &[(&str, &str)],
 ) -> Result<()> {
-    let mut args = vec!["workflow", "run", workflow_file];
-
-    let input_args: Vec<String> = inputs.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
-
-    for input in &input_args {
-        args.push("-f");
-        args.push(input);
-    }
-
-    let output = Command::new("gh")
-        .args(&args)
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("Failed to trigger workflow: {}", stderr);
-    }
-
-    Ok(())
+    github_ops(workspace_root).workflow_run(workflow_file, inputs)
 }
 
 #[cfg(test)]
