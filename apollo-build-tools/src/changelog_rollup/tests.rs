@@ -82,7 +82,7 @@ fn make_commit_only_metadata() -> PrMetadata {
     }
 }
 
-fn make_rollup() -> ChangelogRollup {
+fn make_rollup() -> ChangelogRollup<'static> {
     ChangelogRollup::new_with_repo(Path::new("/tmp"), "test-org/test-repo")
 }
 

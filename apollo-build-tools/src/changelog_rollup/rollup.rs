@@ -21,23 +21,23 @@ struct ParsedChangelog {
 }
 
 /// Generator for beautiful CHANGELOG.md files
-pub struct ChangelogRollup {
+pub struct ChangelogRollup<'a> {
     workspace_root: PathBuf,
-    collector: ChangelogCollector,
+    collector: ChangelogCollector<'a>,
     /// GitHub repository in "owner/repo" format
     github_repo: String,
 }
 
-impl ChangelogRollup {
+impl<'a> ChangelogRollup<'a> {
     /// Create a new ChangelogRollup
     ///
     /// If `github_repo` is provided, it will be used for PR links.
     /// Otherwise, falls back to detecting from git remote.
-    pub fn new(workspace_root: &Path, github_repo: Option<&str>) -> Self {
+    pub fn new(workspace_root: &Path, github_repo: Option<&str>) -> ChangelogRollup<'static> {
         let github_repo = github_repo
             .map(String::from)
             .unwrap_or_else(|| Self::detect_github_repo(workspace_root));
-        Self {
+        ChangelogRollup {
             workspace_root: workspace_root.to_path_buf(),
             collector: ChangelogCollector::new(workspace_root),
             github_repo,
@@ -45,8 +45,8 @@ impl ChangelogRollup {
     }
 
     #[cfg(test)]
-    pub fn new_with_repo(workspace_root: &Path, github_repo: &str) -> Self {
-        Self {
+    pub fn new_with_repo(workspace_root: &Path, github_repo: &str) -> ChangelogRollup<'static> {
+        ChangelogRollup {
             workspace_root: workspace_root.to_path_buf(),
             collector: ChangelogCollector::new(workspace_root),
             github_repo: github_repo.to_string(),

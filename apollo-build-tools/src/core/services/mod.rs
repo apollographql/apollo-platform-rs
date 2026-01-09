@@ -19,10 +19,13 @@ pub use cargo::CargoOps;
 pub use context::{CiConfig, Context, PublishConfig};
 pub use file::FileOps;
 pub use git::GitOps;
-pub use github::GithubOps;
+pub use github::{GithubOps, PrSearchResult};
 pub use metadata::{CrateMeta, InternalDep, MetadataOps};
 pub use real::{RealCargoOps, RealFileOps, RealGitOps, RealGithubOps, RealMetadataOps, RealSemverOps};
 pub use semver::{SemverCheckResult, SemverOps};
 
 #[cfg(test)]
-pub use fake::{FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps};
+pub use fake::{
+    FakeCargoOps, FakeCommit, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
+    FakeSemverOps,
+};

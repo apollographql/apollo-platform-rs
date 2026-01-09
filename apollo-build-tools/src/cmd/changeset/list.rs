@@ -32,7 +32,7 @@ impl ListCmd {
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
         let full_crate_path = workspace_root.join(&crate_info.path);
 
-        let collector = ChangelogCollector::new(workspace_root);
+        let collector = ChangelogCollector::with_context(ctx);
         let entries = collector.collect(&full_crate_path, &*ctx.fs)?;
 
         if entries.is_empty() {

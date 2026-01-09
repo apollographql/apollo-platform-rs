@@ -29,7 +29,6 @@ pub struct RcTagCmd {
 
 impl RcTagCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -68,7 +67,7 @@ impl RcTagCmd {
         ctx.git.checkout(&rc_branch)?;
 
         // Load workspace from RC branch (has RC versions)
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let plan = create_release_plan(&workspace, &info.primary_crate)?;
 
         println!("Creating RC tags for: {}", info.branch_name.cyan());

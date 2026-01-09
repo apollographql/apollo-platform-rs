@@ -4,7 +4,16 @@ use crate::core::services::GitOps;
 use miette::{Result, miette};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Commit metadata for testing
+#[derive(Clone, Default)]
+pub struct FakeCommit {
+    pub message: String,
+    pub subject: String,
+    pub author_email: String,
+    pub author_name: String,
+}
 
 /// In-memory git operations for testing
 ///
@@ -18,6 +27,8 @@ pub struct FakeGitOps {
     current_branch: RefCell<String>,
     /// Tags that exist
     tags: RefCell<HashSet<String>>,
+    /// Sorted tags by pattern (for tags_sorted)
+    sorted_tags: RefCell<HashMap<String, Vec<String>>>,
     /// Branches that exist locally
     branches: RefCell<HashSet<String>>,
     /// Branches that exist on remote
@@ -28,6 +39,16 @@ pub struct FakeGitOps {
     diffs: RefCell<HashMap<String, String>>,
     /// Commits created during test
     commits: RefCell<Vec<String>>,
+    /// Log commits (hash, message) pairs for log_commits
+    log_commits_data: RefCell<Vec<(String, String)>>,
+    /// Log commits with files (hash, message, files) for log_commits_with_files
+    log_commits_with_files_data: RefCell<Vec<(String, String, Vec<String>)>>,
+    /// File to commit hash mapping (for log_file_commit)
+    file_commits: RefCell<HashMap<PathBuf, String>>,
+    /// Commit metadata by hash
+    commit_metadata: RefCell<HashMap<String, FakeCommit>>,
+    /// File to date mapping (for log_file_date)
+    file_dates: RefCell<HashMap<PathBuf, String>>,
 }
 
 impl FakeGitOps {
@@ -79,6 +100,78 @@ impl FakeGitOps {
         self
     }
 
+    /// Set the commit that added a file
+    pub fn with_file_commit(self, path: impl Into<PathBuf>, commit: impl Into<String>) -> Self {
+        self.file_commits
+            .borrow_mut()
+            .insert(path.into(), commit.into());
+        self
+    }
+
+    /// Set commit metadata
+    pub fn with_commit(self, hash: impl Into<String>, commit: FakeCommit) -> Self {
+        self.commit_metadata
+            .borrow_mut()
+            .insert(hash.into(), commit);
+        self
+    }
+
+    /// Set the date a file was added
+    pub fn with_file_date(self, path: impl Into<PathBuf>, date: impl Into<String>) -> Self {
+        self.file_dates
+            .borrow_mut()
+            .insert(path.into(), date.into());
+        self
+    }
+
+    /// Set log commits data for log_commits()
+    pub fn with_log_commits(
+        self,
+        commits: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        *self.log_commits_data.borrow_mut() = commits
+            .into_iter()
+            .map(|(h, m)| (h.into(), m.into()))
+            .collect();
+        self
+    }
+
+    /// Set log commits with files data for log_commits_with_files()
+    pub fn with_log_commits_with_files(
+        self,
+        commits: impl IntoIterator<
+            Item = (
+                impl Into<String>,
+                impl Into<String>,
+                impl IntoIterator<Item = impl Into<String>>,
+            ),
+        >,
+    ) -> Self {
+        *self.log_commits_with_files_data.borrow_mut() = commits
+            .into_iter()
+            .map(|(h, m, f)| {
+                (
+                    h.into(),
+                    m.into(),
+                    f.into_iter().map(Into::into).collect(),
+                )
+            })
+            .collect();
+        self
+    }
+
+    /// Set sorted tags for a pattern (for tags_sorted())
+    pub fn with_sorted_tags(
+        self,
+        pattern: impl Into<String>,
+        tags: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.sorted_tags
+            .borrow_mut()
+            .insert(pattern.into(), tags.into_iter().map(Into::into).collect());
+        self
+    }
+
     /// Get commits created during the test
     pub fn commits(&self) -> Vec<String> {
         self.commits.borrow().clone()
@@ -91,6 +184,71 @@ impl GitOps for FakeGitOps {
             .diffs
             .borrow()
             .get(base_ref)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn log_file_commit(&self, path: &Path) -> Result<Option<String>> {
+        Ok(self.file_commits.borrow().get(path).cloned())
+    }
+
+    fn log_commit_message(&self, commit: &str) -> Result<String> {
+        Ok(self
+            .commit_metadata
+            .borrow()
+            .get(commit)
+            .map(|c| c.message.clone())
+            .unwrap_or_default())
+    }
+
+    fn log_commit_subject(&self, commit: &str) -> Result<String> {
+        Ok(self
+            .commit_metadata
+            .borrow()
+            .get(commit)
+            .map(|c| c.subject.clone())
+            .unwrap_or_default())
+    }
+
+    fn log_commit_author_email(&self, commit: &str) -> Result<String> {
+        Ok(self
+            .commit_metadata
+            .borrow()
+            .get(commit)
+            .map(|c| c.author_email.clone())
+            .unwrap_or_default())
+    }
+
+    fn log_commit_author_name(&self, commit: &str) -> Result<String> {
+        Ok(self
+            .commit_metadata
+            .borrow()
+            .get(commit)
+            .map(|c| c.author_name.clone())
+            .unwrap_or_default())
+    }
+
+    fn log_file_date(&self, path: &Path) -> Result<Option<String>> {
+        Ok(self.file_dates.borrow().get(path).cloned())
+    }
+
+    fn log_commits(&self, _base_ref: &str) -> Result<Vec<(String, String)>> {
+        Ok(self.log_commits_data.borrow().clone())
+    }
+
+    fn log_commits_with_files(
+        &self,
+        _base_ref: &str,
+        _limit: usize,
+    ) -> Result<Vec<(String, String, Vec<String>)>> {
+        Ok(self.log_commits_with_files_data.borrow().clone())
+    }
+
+    fn tags_sorted(&self, pattern: &str) -> Result<Vec<String>> {
+        Ok(self
+            .sorted_tags
+            .borrow()
+            .get(pattern)
             .cloned()
             .unwrap_or_default())
     }

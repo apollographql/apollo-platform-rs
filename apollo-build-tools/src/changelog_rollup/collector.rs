@@ -3,26 +3,42 @@
 use super::entry::{ChangelogEntry, PrMetadata};
 use crate::core::changeset;
 use crate::core::commit_types::ChangeType;
-use crate::core::services::FileOps;
+use crate::core::services::{Context, FileOps, GitOps, GithubOps};
 use chrono::{DateTime, Utc};
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Collector for changelog entries from a crate's changelog directory
-pub struct ChangelogCollector {
+pub struct ChangelogCollector<'a> {
     workspace_root: PathBuf,
+    git: &'a dyn GitOps,
+    github: &'a dyn GithubOps,
     /// Precompiled regex for cherry-pick detection
     cherry_pick_regex: Regex,
     /// Precompiled regex for PR number extraction
     pr_number_regex: Regex,
 }
 
-impl ChangelogCollector {
+impl<'a> ChangelogCollector<'a> {
     pub fn new(workspace_root: &Path) -> Self {
+        // Legacy constructor for backwards compatibility - uses no-op stubs
+        // that will fail gracefully (returning None/empty for PR metadata)
         Self {
             workspace_root: workspace_root.to_path_buf(),
+            git: &NoOpGitOps,
+            github: &NoOpGithubOps,
+            cherry_pick_regex: Regex::new(r"cherry picked from commit ([a-f0-9]+)").unwrap(),
+            pr_number_regex: Regex::new(r"\(#(\d+)\)").unwrap(),
+        }
+    }
+
+    /// Create a collector with full context for git/github operations
+    pub fn with_context(ctx: &'a Context) -> Self {
+        Self {
+            workspace_root: ctx.workspace_root().to_path_buf(),
+            git: &*ctx.git,
+            github: &*ctx.github,
             cherry_pick_regex: Regex::new(r"cherry picked from commit ([a-f0-9]+)").unwrap(),
             pr_number_regex: Regex::new(r"\(#(\d+)\)").unwrap(),
         }
@@ -100,32 +116,10 @@ impl ChangelogCollector {
     /// Find the PR that added a file by tracing git history
     fn find_pr_for_file(&self, file_path: &Path) -> Result<PrMetadata> {
         // Get the commit that added this file
-        let output = Command::new("git")
-            .args([
-                "log",
-                "--follow",
-                "--diff-filter=A",
-                "--format=%H",
-                "-1",
-                "--",
-            ])
-            .arg(file_path)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            bail!(
-                "Failed to find commit for file: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-
-        let commit_hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
-
-        if commit_hash.is_empty() {
-            bail!("No commit found that added file: {}", file_path.display());
-        }
+        let commit_hash = self
+            .git
+            .log_file_commit(file_path)?
+            .ok_or_else(|| miette::miette!("No commit found that added file: {}", file_path.display()))?;
 
         self.build_pr_metadata(&commit_hash, file_path)
     }
@@ -175,24 +169,12 @@ impl ChangelogCollector {
 
     /// Get the commit subject line
     fn get_commit_subject(&self, commit_hash: &str) -> Result<String> {
-        let output = Command::new("git")
-            .args(["log", "-1", "--format=%s", commit_hash])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+        self.git.log_commit_subject(commit_hash)
     }
 
     /// Check if a commit is a cherry-pick and find the original commit
     fn check_cherry_pick(&self, commit_hash: &str) -> Result<(bool, Option<String>)> {
-        let output = Command::new("git")
-            .args(["log", "-1", "--format=%B", commit_hash])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        let message = String::from_utf8_lossy(&output.stdout);
+        let message = self.git.log_commit_message(commit_hash)?;
 
         // Look for "(cherry picked from commit <hash>)" pattern
         if let Some(line) = message
@@ -210,13 +192,7 @@ impl ChangelogCollector {
     /// Extract PR number, title, and authors from a commit message or GitHub API
     /// Returns (pr_number, title, authors)
     fn extract_pr_from_commit(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
-        let output = Command::new("git")
-            .args(["log", "-1", "--format=%s", commit_hash])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        let subject = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let subject = self.git.log_commit_subject(commit_hash)?;
 
         // Try to extract PR number from subject line (e.g., "feat: something (#123)")
         if let Some(captures) = self.pr_number_regex.captures(&subject) {
@@ -239,7 +215,7 @@ impl ChangelogCollector {
             return Ok((pr_number, title, authors));
         }
 
-        // Try using gh CLI to find PR for this commit (returns authors too)
+        // Try using GitHub API to find PR for this commit (returns authors too)
         if let Ok((pr_number, pr_title, authors)) = self.find_pr_via_gh(commit_hash) {
             return Ok((pr_number, pr_title, authors));
         }
@@ -252,90 +228,39 @@ impl ChangelogCollector {
         );
     }
 
-    /// Find PR for a commit using gh CLI, returns (number, title, authors)
+    /// Find PR for a commit using GitHub API, returns (number, title, authors)
     pub fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
-        let output = Command::new("gh")
-            .args([
-                "pr",
-                "list",
-                "--search",
-                commit_hash,
-                "--state",
-                "merged",
-                "--json",
-                "number,title,author",
-                "--limit",
-                "1",
-            ])
-            .current_dir(&self.workspace_root)
-            .output()
-            .map_err(|e| miette::miette!("Failed to execute gh CLI: {} (is gh installed?)", e))?;
+        let result = self
+            .github
+            .pr_search_by_commit(commit_hash)?
+            .ok_or_else(|| {
+                miette::miette!(
+                    "No merged PR found for commit {}",
+                    &commit_hash[..8.min(commit_hash.len())]
+                )
+            })?;
 
-        if !output.status.success() {
-            bail!(
-                "gh pr list failed with status {}: {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-        }
+        let authors = if result.author.is_empty() {
+            vec![]
+        } else {
+            vec![format!("@{}", result.author)]
+        };
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let prs: Vec<serde_json::Value> = serde_json::from_str(&stdout).into_diagnostic()?;
-
-        if let Some(pr) = prs.first() {
-            let number = pr["number"]
-                .as_u64()
-                .ok_or_else(|| miette::miette!("PR JSON missing 'number' field"))?;
-            let title = pr["title"].as_str().unwrap_or("").to_string();
-            let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
-            let authors = if author.is_empty() {
-                vec![]
-            } else {
-                vec![format!("@{}", author)]
-            };
-            return Ok((number as u32, title, authors));
-        }
-
-        bail!(
-            "No merged PR found for commit {}",
-            &commit_hash[..8.min(commit_hash.len())]
-        );
+        Ok((result.number, result.title, authors))
     }
 
     /// Get PR author from GitHub by PR number
     fn get_pr_authors(&self, pr_number: u32) -> Result<Vec<String>> {
-        let output = Command::new("gh")
-            .args(["pr", "view", &pr_number.to_string(), "--json", "author"])
-            .current_dir(&self.workspace_root)
-            .output()
-            .map_err(|e| miette::miette!("Failed to execute gh CLI: {}", e))?;
-
-        if !output.status.success() {
-            // Fall back to empty if we can't get PR info
-            return Ok(vec![]);
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let pr: serde_json::Value = serde_json::from_str(&stdout).into_diagnostic()?;
-
-        let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
-        if author.is_empty() {
-            Ok(vec![])
-        } else {
-            Ok(vec![format!("@{}", author)])
+        match self.github.pr_author(pr_number)? {
+            Some(author) if !author.is_empty() => Ok(vec![format!("@{}", author)]),
+            _ => Ok(vec![]),
         }
     }
 
     /// Get author from git commit (fallback when PR info not available)
     fn get_commit_author(&self, commit_hash: &str) -> Result<Vec<String>> {
         // Try to get GitHub username from commit email
-        let output = Command::new("git")
-            .args(["log", "-1", "--format=%ae", commit_hash])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        let email = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let email = self.git.log_commit_author_email(commit_hash)?;
 
         // Try to extract GitHub username from noreply email patterns:
         // - username@users.noreply.github.com
@@ -361,13 +286,7 @@ impl ChangelogCollector {
         }
 
         // Fall back to git author name (without @ prefix since it's not a GitHub username)
-        let output = Command::new("git")
-            .args(["log", "-1", "--format=%an", commit_hash])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        let author = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let author = self.git.log_commit_author_name(commit_hash)?;
         if author.is_empty() || author == "GitHub" {
             Ok(vec![])
         } else {
@@ -378,61 +297,192 @@ impl ChangelogCollector {
 
     /// Look up GitHub username by email using the GitHub API
     fn lookup_github_username(&self, email: &str) -> Result<String> {
-        let output = Command::new("gh")
-            .args([
-                "api",
-                &format!("search/users?q={}+in:email", email),
-                "--jq",
-                ".items[0].login",
-            ])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            bail!("GitHub API lookup failed");
-        }
-
-        let username = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if username.is_empty() {
-            bail!("No GitHub user found for email");
-        }
-
-        Ok(username)
+        self.github
+            .user_search_by_email(email)?
+            .ok_or_else(|| miette::miette!("No GitHub user found for email"))
     }
 
     /// Get when a file was added to git
     fn get_file_added_date(&self, file_path: &Path) -> Result<DateTime<Utc>> {
-        let output = Command::new("git")
-            .args([
-                "log",
-                "--follow",
-                "--diff-filter=A",
-                "--format=%aI",
-                "-1",
-                "--",
-            ])
-            .arg(file_path)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
+        let date_str = self.git.log_file_date(file_path)?;
 
-        let date_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-
-        if date_str.is_empty() {
-            return Ok(Utc::now());
+        match date_str {
+            Some(s) if !s.is_empty() => DateTime::parse_from_rfc3339(&s)
+                .map(|dt| dt.with_timezone(&Utc))
+                .into_diagnostic(),
+            _ => Ok(Utc::now()),
         }
+    }
+}
 
-        DateTime::parse_from_rfc3339(&date_str)
-            .map(|dt| dt.with_timezone(&Utc))
-            .into_diagnostic()
+/// No-op GitOps for legacy constructor
+struct NoOpGitOps;
+
+impl GitOps for NoOpGitOps {
+    fn diff(&self, _base_ref: &str) -> Result<String> {
+        Ok(String::new())
+    }
+    fn log_file_commit(&self, _path: &Path) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn log_commit_message(&self, _commit: &str) -> Result<String> {
+        Ok(String::new())
+    }
+    fn log_commit_subject(&self, _commit: &str) -> Result<String> {
+        Ok(String::new())
+    }
+    fn log_commit_author_email(&self, _commit: &str) -> Result<String> {
+        Ok(String::new())
+    }
+    fn log_commit_author_name(&self, _commit: &str) -> Result<String> {
+        Ok(String::new())
+    }
+    fn log_file_date(&self, _path: &Path) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn log_commits(&self, _base_ref: &str) -> Result<Vec<(String, String)>> {
+        Ok(vec![])
+    }
+    fn log_commits_with_files(
+        &self,
+        _base_ref: &str,
+        _limit: usize,
+    ) -> Result<Vec<(String, String, Vec<String>)>> {
+        Ok(vec![])
+    }
+    fn tags_sorted(&self, _pattern: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+    fn diff_path(&self, _base_ref: &str, _path: &Path) -> Result<String> {
+        Ok(String::new())
+    }
+    fn log(&self, _base_ref: &str, _path: Option<&Path>) -> Result<String> {
+        Ok(String::new())
+    }
+    fn status_porcelain(&self) -> Result<String> {
+        Ok(String::new())
+    }
+    fn tags(&self, _pattern: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+    fn branches(&self, _pattern: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+    fn remote_branches(&self, _pattern: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+    fn current_branch(&self) -> Result<String> {
+        Ok(String::new())
+    }
+    fn branch_exists(&self, _name: &str) -> Result<bool> {
+        Ok(false)
+    }
+    fn remote_branch_exists(&self, _name: &str) -> Result<bool> {
+        Ok(false)
+    }
+    fn tag_exists(&self, _tag: &str) -> Result<bool> {
+        Ok(false)
+    }
+    fn changed_files(&self, _base_ref: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+    fn config_get(&self, _key: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn checkout(&self, _branch: &str) -> Result<()> {
+        Ok(())
+    }
+    fn create_branch(&self, _name: &str) -> Result<()> {
+        Ok(())
+    }
+    fn delete_branch(&self, _name: &str) -> Result<()> {
+        Ok(())
+    }
+    fn add(&self, _path: &Path) -> Result<()> {
+        Ok(())
+    }
+    fn add_all(&self) -> Result<()> {
+        Ok(())
+    }
+    fn commit(&self, _message: &str) -> Result<()> {
+        Ok(())
+    }
+    fn commit_empty(&self, _message: &str) -> Result<()> {
+        Ok(())
+    }
+    fn create_tag(&self, _tag: &str) -> Result<()> {
+        Ok(())
+    }
+    fn merge(&self, _source: &str, _message: &str) -> Result<()> {
+        Ok(())
+    }
+    fn config_set(&self, _key: &str, _value: &str) -> Result<()> {
+        Ok(())
+    }
+    fn fetch(&self) -> Result<()> {
+        Ok(())
+    }
+    fn fetch_branch(&self, _name: &str) -> Result<()> {
+        Ok(())
+    }
+    fn push(&self, _dry_run: bool) -> Result<()> {
+        Ok(())
+    }
+    fn force_push(&self, _dry_run: bool) -> Result<()> {
+        Ok(())
+    }
+    fn push_tag(&self, _tag: &str, _dry_run: bool) -> Result<()> {
+        Ok(())
+    }
+    fn delete_remote_branch(&self, _name: &str, _dry_run: bool) -> Result<()> {
+        Ok(())
+    }
+    fn push_ref_as_branch(&self, _git_ref: &str, _branch_name: &str, _dry_run: bool) -> Result<()> {
+        Ok(())
+    }
+    fn configure_url_redirect(&self, _local_url: &str, _remote_url: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// No-op GithubOps for legacy constructor
+struct NoOpGithubOps;
+
+impl GithubOps for NoOpGithubOps {
+    fn repo_url(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn pr_view(&self, _pr_number: Option<u32>) -> Result<String> {
+        Ok(String::new())
+    }
+    fn pr_list(&self, _base: &str, _head: &str) -> Result<String> {
+        Ok(String::new())
+    }
+    fn pr_create(&self, _base: &str, _head: &str, _title: &str, _body: &str) -> Result<String> {
+        Ok(String::new())
+    }
+    fn workflow_run(&self, _workflow: &str, _inputs: &[(&str, &str)]) -> Result<()> {
+        Ok(())
+    }
+    fn pr_search_by_commit(&self, _commit_hash: &str) -> Result<Option<crate::core::services::PrSearchResult>> {
+        Ok(None)
+    }
+    fn pr_author(&self, _pr_number: u32) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn user_search_by_email(&self, _email: &str) -> Result<Option<String>> {
+        Ok(None)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::FakeFileOps;
+    use crate::core::services::{
+        Context, FakeCargoOps, FakeCommit, FakeFileOps, FakeGitOps, FakeGithubOps,
+        FakeMetadataOps, FakeSemverOps, PrSearchResult,
+    };
+    use std::path::PathBuf;
 
     #[test]
     fn test_changesets_dir_absolute_path() {
@@ -583,5 +633,129 @@ description: breaking change
         // Only the valid changeset should be collected
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].description, "valid");
+    }
+
+    #[test]
+    fn test_with_context_collects_entries() {
+        let git = FakeGitOps::new();
+        let github = FakeGithubOps::new();
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(), // Context gets its own fs
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        );
+
+        // Use /test/workspace to match Context::test_with_all_fakes workspace_root
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            "---\ntype: feat\ndescription: new feature\n---\n",
+        )]);
+
+        let collector = ChangelogCollector::with_context(&ctx);
+        let entries = collector.collect(Path::new("my-crate"), &fs).unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].description, "new feature");
+    }
+
+    #[test]
+    fn test_with_context_finds_pr_for_file() {
+        // Use /test/workspace to match Context::test_with_all_fakes workspace_root
+        let file_path = PathBuf::from("/test/workspace/my-crate/changesets/feature.md");
+
+        let git = FakeGitOps::new()
+            .with_file_commit(&file_path, "abc123def456")
+            .with_file_date(&file_path, "2024-01-15T10:30:00Z")
+            .with_commit(
+                "abc123def456",
+                FakeCommit {
+                    message: "feat: add feature (#42)\n\nSome body".to_string(),
+                    subject: "feat: add feature (#42)".to_string(),
+                    author_email: "author@example.com".to_string(),
+                    author_name: "Author Name".to_string(),
+                },
+            );
+
+        let github = FakeGithubOps::new()
+            .with_pr_author(42, "authorname");
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        );
+
+        let fs = FakeFileOps::with_files([(
+            file_path.to_str().unwrap(),
+            "---\ntype: feat\ndescription: add feature\n---\n",
+        )]);
+
+        let collector = ChangelogCollector::with_context(&ctx);
+        let entries = collector.collect(Path::new("my-crate"), &fs).unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].description, "add feature");
+        // PR metadata should be populated from the git/github fakes
+        assert!(entries[0].pr.is_some());
+        let pr = entries[0].pr.as_ref().unwrap();
+        assert_eq!(pr.number, Some(42));
+        assert_eq!(pr.authors, vec!["@authorname"]);
+    }
+
+    #[test]
+    fn test_with_context_finds_pr_via_github_search() {
+        // Use /test/workspace to match Context::test_with_all_fakes workspace_root
+        let file_path = PathBuf::from("/test/workspace/my-crate/changesets/feature.md");
+
+        // No PR number in commit subject - will fall back to GitHub search
+        let git = FakeGitOps::new()
+            .with_file_commit(&file_path, "abc123def456")
+            .with_file_date(&file_path, "2024-01-15T10:30:00Z")
+            .with_commit(
+                "abc123def456",
+                FakeCommit {
+                    message: "feat: add feature".to_string(),
+                    subject: "feat: add feature".to_string(),
+                    author_email: "author@example.com".to_string(),
+                    author_name: "Author Name".to_string(),
+                },
+            );
+
+        let github = FakeGithubOps::new()
+            .with_pr_for_commit("abc123def456", PrSearchResult {
+                number: 99,
+                title: "feat: add feature".to_string(),
+                author: "searchauthor".to_string(),
+            });
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        );
+
+        let fs = FakeFileOps::with_files([(
+            file_path.to_str().unwrap(),
+            "---\ntype: feat\ndescription: add feature\n---\n",
+        )]);
+
+        let collector = ChangelogCollector::with_context(&ctx);
+        let entries = collector.collect(Path::new("my-crate"), &fs).unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].pr.is_some());
+        let pr = entries[0].pr.as_ref().unwrap();
+        assert_eq!(pr.number, Some(99));
+        assert_eq!(pr.authors, vec!["@searchauthor"]);
     }
 }

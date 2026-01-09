@@ -92,7 +92,7 @@ impl UpdateCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
         // Use the version from the branch name (set by release start --version)
         plan.override_primary_version(info.version.clone());

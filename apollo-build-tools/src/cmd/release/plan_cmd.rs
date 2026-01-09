@@ -29,7 +29,7 @@ impl PlanCmd {
             },
         };
 
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let release_plan = create_release_plan(&workspace, &crate_name)?;
 
         match self.format.as_str() {

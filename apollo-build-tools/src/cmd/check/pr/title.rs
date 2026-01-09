@@ -58,6 +58,7 @@ pub fn validate(
     Ok(())
 }
 
+/// Validate breaking flag against semver analysis
 fn validate_breaking(
     crate_path: &Option<String>,
     ctx: &Context,
@@ -182,4 +183,221 @@ fn validate_breaking(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::{
+        CrateMeta, Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
+        FakeSemverOps,
+    };
+
+    fn make_pr_info(title: &str) -> github::PrInfo {
+        github::PrInfo {
+            number: 123,
+            title: title.to_string(),
+            base_ref_name: "main".to_string(),
+            body: String::new(),
+        }
+    }
+
+    fn test_context(
+        git: FakeGitOps,
+        metadata: FakeMetadataOps,
+        semver: FakeSemverOps,
+    ) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            metadata,
+            semver,
+        )
+    }
+
+    #[test]
+    fn test_invalid_conventional_commit_format() {
+        let ctx = test_context(FakeGitOps::new(), FakeMetadataOps::new(), FakeSemverOps::new());
+        let pr_info = make_pr_info("not a conventional commit");
+
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("not a valid conventional commit"));
+    }
+
+    #[test]
+    fn test_release_commit_type_skips_breaking_check() {
+        let ctx = test_context(FakeGitOps::new(), FakeMetadataOps::new(), FakeSemverOps::new());
+        let pr_info = make_pr_info("release: v1.0.0");
+
+        // Should pass even without any crate setup
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_merge_commit_type_skips_breaking_check() {
+        let ctx = test_context(FakeGitOps::new(), FakeMetadataOps::new(), FakeSemverOps::new());
+        let pr_info = make_pr_info("merge: branch into main");
+
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_unreleased_crate_passes_breaking_check() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_unreleased("my-crate");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat!: add breaking change");
+
+        // Should pass because crate is not released yet
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_breaking_flag_matches_semver_no_error() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat!: remove deprecated API");
+
+        // Title has breaking flag, semver detects breaking changes - should pass
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_breaking_flag_without_breaking_changes_errors() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat!: add feature");
+
+        // Title has breaking flag but semver says no breaking changes
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("NO breaking API changes"));
+    }
+
+    #[test]
+    fn test_missing_breaking_flag_with_breaking_changes_errors() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat: add feature");
+
+        // Title has no breaking flag but semver detects breaking changes
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("missing `!`"));
+    }
+
+    #[test]
+    fn test_multiple_crates_changed_without_scope_errors() {
+        let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs", "bar/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("foo", "foo"))
+            .with_crate(CrateMeta::library("bar", "bar"));
+        let semver = FakeSemverOps::new();
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat: add feature");
+
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("Multiple crates changed"));
+    }
+
+    #[test]
+    fn test_multiple_crates_with_scope_uses_scope() {
+        let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs", "bar/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("foo", "foo"))
+            .with_crate(CrateMeta::library("bar", "bar"));
+        let semver = FakeSemverOps::new()
+            .with_released("foo", "foo@1.0.0")
+            .with_released("bar", "bar@1.0.0");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat(foo): add feature");
+
+        // Scope specifies "foo", and foo has no breaking changes
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_crate_path_overrides_scope() {
+        let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("foo", "foo"))
+            .with_crate(CrateMeta::library("bar", "bar"));
+        let semver = FakeSemverOps::new()
+            .with_released("foo", "foo@1.0.0")
+            .with_breaking("bar", "bar@1.0.0");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat(bar): add feature");
+
+        // Scope says "bar" which has breaking changes, but crate_path says "foo"
+        let crate_path = Some("foo".to_string());
+        let result = validate(&crate_path, &ctx, &pr_info);
+
+        // Should use foo (no breaking changes) not bar
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_no_changed_crates_warns_but_passes() {
+        let git = FakeGitOps::new().with_changed_files(["README.md"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "foo"));
+        let semver = FakeSemverOps::new();
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("docs: update readme");
+
+        // No crate detected, should warn but pass
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_auto_detection_with_single_changed_crate() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("fix: resolve bug");
+
+        // Should auto-detect my-crate and validate against it
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_non_breaking_commit_with_released_crate_passes() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("feat: add new feature");
+
+        // No breaking flag, no breaking changes - should pass
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(result.is_ok());
+    }
 }

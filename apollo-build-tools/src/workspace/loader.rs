@@ -1,8 +1,8 @@
 //! Workspace loader - loads workspace state from disk
 
 use super::{Commit, CrateInfo, DependencyState, Workspace};
-use crate::commits::{CommitValidator, ConventionalCommit};
-use crate::core::services::FileOps;
+use crate::commits::ConventionalCommit;
+use crate::core::services::{Context, FileOps, GitOps};
 use cargo_metadata::{Dependency, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
 use semver::Version;
@@ -13,6 +13,7 @@ use std::path::Path;
 struct WorkspaceLoader<'a> {
     workspace_root: std::path::PathBuf,
     fs: &'a dyn FileOps,
+    git: Option<&'a dyn GitOps>,
 }
 
 impl<'a> WorkspaceLoader<'a> {
@@ -21,6 +22,16 @@ impl<'a> WorkspaceLoader<'a> {
         Self {
             workspace_root: workspace_root.to_path_buf(),
             fs,
+            git: None,
+        }
+    }
+
+    /// Create a new loader with GitOps for commit information
+    fn with_git(workspace_root: &Path, fs: &'a dyn FileOps, git: &'a dyn GitOps) -> Self {
+        Self {
+            workspace_root: workspace_root.to_path_buf(),
+            fs,
+            git: Some(git),
         }
     }
 
@@ -34,7 +45,6 @@ impl<'a> WorkspaceLoader<'a> {
 
         let repository = self.get_repository_url(&metadata)?;
         let workspace_members = self.get_workspace_members(&metadata);
-        let commit_validator = CommitValidator::new(&self.workspace_root).ok();
 
         let mut crates = Vec::new();
 
@@ -58,16 +68,15 @@ impl<'a> WorkspaceLoader<'a> {
             let internal_deps =
                 self.parse_internal_dependencies(&package.dependencies, &workspace_members);
 
-            // Get commits since last tag
-            let last_tag = commit_validator
-                .as_ref()
-                .and_then(|v| v.get_last_tag(&package.name).ok().flatten());
-
-            let commits_since_tag = if let Some(ref validator) = commit_validator {
+            // Get commits since last tag (only if GitOps is available)
+            let (last_tag, commits_since_tag) = if let Some(git) = self.git {
+                let pattern = format!("{}@*", package.name);
+                let last_tag = git.tags_sorted(&pattern).ok().and_then(|tags| tags.into_iter().next());
                 let crate_path_str = crate_path.to_str();
-                self.get_commits_for_crate(validator, &package.name, crate_path_str, &last_tag)?
+                let commits = self.get_commits_for_crate(git, &package.name, crate_path_str, &last_tag)?;
+                (last_tag, commits)
             } else {
-                Vec::new()
+                (None, Vec::new())
             };
 
             let version = Version::parse(&package.version.to_string()).into_diagnostic()?;
@@ -214,18 +223,27 @@ impl<'a> WorkspaceLoader<'a> {
     /// Get commits for a crate since its last tag
     fn get_commits_for_crate(
         &self,
-        validator: &CommitValidator,
+        git: &dyn GitOps,
         crate_name: &str,
         crate_path: Option<&str>,
         last_tag: &Option<String>,
     ) -> Result<Vec<Commit>> {
-        let conventional_commits =
-            validator.get_crate_commits(crate_name, crate_path, last_tag.as_deref())?;
+        use crate::commits::CommitParser;
 
-        Ok(conventional_commits
-            .into_iter()
-            .map(|c| self.convert_commit(c))
-            .collect())
+        let base = last_tag.as_deref().unwrap_or("HEAD~100");
+        let commit_data = git.log_commits_with_files(base, 100)?;
+        let parser = CommitParser::new();
+
+        let mut commits = Vec::new();
+        for (hash, message, files) in commit_data {
+            if let Ok(commit) = parser.parse_with_files(&hash, &message, files)
+                && commit.affects_crate(crate_name, crate_path)
+            {
+                commits.push(self.convert_commit(commit));
+            }
+        }
+
+        Ok(commits)
     }
 
     /// Convert a ConventionalCommit to our Commit type
@@ -249,8 +267,18 @@ impl<'a> WorkspaceLoader<'a> {
 /// Extension trait for loading workspace
 impl Workspace {
     /// Load workspace from the given root directory
+    ///
+    /// This loads workspace metadata but does NOT populate commit information.
+    /// Use `load_with_context` if you need commit history for release planning.
     pub fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
         WorkspaceLoader::new(workspace_root, fs).load()
+    }
+
+    /// Load workspace with full commit information from Context
+    ///
+    /// This includes commit history since last tag, needed for release planning.
+    pub fn load_with_context(ctx: &Context) -> Result<Self> {
+        WorkspaceLoader::with_git(ctx.workspace_root(), &*ctx.fs, &*ctx.git).load()
     }
 }
 

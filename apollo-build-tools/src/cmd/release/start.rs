@@ -122,7 +122,7 @@ impl StartCmd {
         ctx.git.fetch()?;
 
         // Load workspace from current state to determine version info
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let mut plan = create_release_plan(&workspace, &crate_name)?;
 
         // Override version if specified

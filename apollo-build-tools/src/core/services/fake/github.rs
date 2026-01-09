@@ -1,8 +1,9 @@
 //! Fake GitHub operations for testing
 
-use crate::core::services::GithubOps;
+use crate::core::services::{GithubOps, PrSearchResult};
 use miette::Result;
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// In-memory GitHub operations for testing
 #[derive(Default)]
@@ -17,6 +18,12 @@ pub struct FakeGithubOps {
     created_prs: RefCell<Vec<(String, String, String, String)>>,
     /// Triggered workflows (workflow, inputs)
     triggered_workflows: RefCell<Vec<(String, Vec<(String, String)>)>>,
+    /// PR search results by commit hash
+    pr_search_results: RefCell<HashMap<String, PrSearchResult>>,
+    /// PR authors by PR number
+    pr_authors: RefCell<HashMap<u32, String>>,
+    /// User search results by email
+    user_emails: RefCell<HashMap<String, String>>,
 }
 
 impl FakeGithubOps {
@@ -50,6 +57,32 @@ impl FakeGithubOps {
     /// Get workflows triggered during the test
     pub fn triggered_workflows(&self) -> Vec<(String, Vec<(String, String)>)> {
         self.triggered_workflows.borrow().clone()
+    }
+
+    /// Set a PR search result for a commit hash
+    pub fn with_pr_for_commit(
+        self,
+        commit: impl Into<String>,
+        result: PrSearchResult,
+    ) -> Self {
+        self.pr_search_results
+            .borrow_mut()
+            .insert(commit.into(), result);
+        self
+    }
+
+    /// Set a PR author for a PR number
+    pub fn with_pr_author(self, pr_number: u32, author: impl Into<String>) -> Self {
+        self.pr_authors.borrow_mut().insert(pr_number, author.into());
+        self
+    }
+
+    /// Set a GitHub username for an email
+    pub fn with_user_email(self, email: impl Into<String>, username: impl Into<String>) -> Self {
+        self.user_emails
+            .borrow_mut()
+            .insert(email.into(), username.into());
+        self
     }
 }
 
@@ -85,6 +118,18 @@ impl GithubOps for FakeGithubOps {
                 .collect(),
         ));
         Ok(())
+    }
+
+    fn pr_search_by_commit(&self, commit_hash: &str) -> Result<Option<PrSearchResult>> {
+        Ok(self.pr_search_results.borrow().get(commit_hash).cloned())
+    }
+
+    fn pr_author(&self, pr_number: u32) -> Result<Option<String>> {
+        Ok(self.pr_authors.borrow().get(&pr_number).cloned())
+    }
+
+    fn user_search_by_email(&self, email: &str) -> Result<Option<String>> {
+        Ok(self.user_emails.borrow().get(email).cloned())
     }
 }
 

@@ -14,7 +14,7 @@ pub struct CommitsCmd {
 
 impl CommitsCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let validator = CommitValidator::new(ctx.workspace_root())?;
+        let validator = CommitValidator::with_context(ctx);
         validator.validate_commits(&self.base, &*ctx.fs)?;
         println!("All commits follow conventional commit format.");
         Ok(())

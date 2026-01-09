@@ -2,6 +2,14 @@
 
 use miette::Result;
 
+/// PR search result for changelog collection
+#[derive(Debug, Clone, Default)]
+pub struct PrSearchResult {
+    pub number: u32,
+    pub title: String,
+    pub author: String,
+}
+
 /// GitHub CLI operations abstraction
 ///
 /// This trait abstracts gh CLI subprocess calls, enabling testing without
@@ -21,4 +29,13 @@ pub trait GithubOps {
 
     /// Trigger a workflow
     fn workflow_run(&self, workflow: &str, inputs: &[(&str, &str)]) -> Result<()>;
+
+    /// Search for merged PRs containing a commit hash
+    fn pr_search_by_commit(&self, commit_hash: &str) -> Result<Option<PrSearchResult>>;
+
+    /// Get PR author by PR number
+    fn pr_author(&self, pr_number: u32) -> Result<Option<String>>;
+
+    /// Search for GitHub username by email
+    fn user_search_by_email(&self, email: &str) -> Result<Option<String>>;
 }

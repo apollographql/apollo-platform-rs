@@ -51,6 +51,193 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
 
+    fn log_file_commit(&self, path: &Path) -> Result<Option<String>> {
+        let path_str = path.to_string_lossy();
+        let output = Command::new("git")
+            .args([
+                "log",
+                "--follow",
+                "--diff-filter=A",
+                "--format=%H",
+                "-1",
+                "--",
+                &path_str,
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if hash.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(hash))
+        }
+    }
+
+    fn log_commit_message(&self, commit: &str) -> Result<String> {
+        let output = self.run(&["log", "-1", "--format=%B", commit])?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn log_commit_subject(&self, commit: &str) -> Result<String> {
+        let output = self.run(&["log", "-1", "--format=%s", commit])?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn log_commit_author_email(&self, commit: &str) -> Result<String> {
+        let output = self.run(&["log", "-1", "--format=%ae", commit])?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn log_commit_author_name(&self, commit: &str) -> Result<String> {
+        let output = self.run(&["log", "-1", "--format=%an", commit])?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn log_file_date(&self, path: &Path) -> Result<Option<String>> {
+        let path_str = path.to_string_lossy();
+        let output = Command::new("git")
+            .args([
+                "log",
+                "--follow",
+                "--diff-filter=A",
+                "--format=%aI",
+                "-1",
+                "--",
+                &path_str,
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        let date = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if date.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(date))
+        }
+    }
+
+    fn log_commits(&self, base_ref: &str) -> Result<Vec<(String, String)>> {
+        let range = format!("{}..HEAD", base_ref);
+        let output = self.run(&[
+            "log",
+            "--format=%H%n%B%n---COMMIT_SEPARATOR---",
+            &range,
+        ])?;
+
+        if !output.status.success() {
+            bail!(
+                "Failed to get git log: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut commits = Vec::new();
+
+        for commit_block in stdout.split("---COMMIT_SEPARATOR---") {
+            let commit_block = commit_block.trim();
+            if commit_block.is_empty() {
+                continue;
+            }
+
+            let mut lines = commit_block.lines();
+            if let Some(hash) = lines.next() {
+                let message: String = lines.collect::<Vec<_>>().join("\n");
+                if !message.is_empty() {
+                    commits.push((hash.to_string(), message));
+                }
+            }
+        }
+
+        Ok(commits)
+    }
+
+    fn log_commits_with_files(
+        &self,
+        base_ref: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, Vec<String>)>> {
+        let range = format!("{}..HEAD", base_ref);
+        let mut output = self.run(&[
+            "log",
+            "--format=---COMMIT_START---%n%H%n%B---FILES_START---",
+            "--name-only",
+            &range,
+        ])?;
+
+        if !output.status.success() {
+            // If the base doesn't exist, try without range
+            let limit_str = format!("-{}", limit);
+            output = self.run(&[
+                "log",
+                "--format=---COMMIT_START---%n%H%n%B---FILES_START---",
+                "--name-only",
+                &limit_str,
+            ])?;
+
+            if !output.status.success() {
+                bail!(
+                    "Failed to get git log: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut commits = Vec::new();
+
+        for commit_block in stdout.split("---COMMIT_START---") {
+            let commit_block = commit_block.trim();
+            if commit_block.is_empty() {
+                continue;
+            }
+
+            // Split into message part and files part
+            let parts: Vec<&str> = commit_block.splitn(2, "---FILES_START---").collect();
+            let message_part = parts[0].trim();
+            let files_part = parts.get(1).map(|s| s.trim()).unwrap_or("");
+
+            // First line is the hash
+            let mut lines = message_part.lines();
+            let hash = match lines.next() {
+                Some(h) if h.len() >= 40 && h.chars().all(|c| c.is_ascii_hexdigit()) => h,
+                _ => continue, // Skip if no valid hash
+            };
+
+            // Rest is the commit message
+            let message: String = lines.collect::<Vec<_>>().join("\n").trim().to_string();
+            if message.is_empty() {
+                continue;
+            }
+
+            // Parse file names (non-empty lines)
+            let files: Vec<String> = files_part
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect();
+
+            commits.push((hash.to_string(), message, files));
+        }
+
+        Ok(commits)
+    }
+
+    fn tags_sorted(&self, pattern: &str) -> Result<Vec<String>> {
+        let output = self.run(&["tag", "-l", pattern, "--sort=-v:refname"])?;
+        if !output.status.success() {
+            return Ok(Vec::new());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect())
+    }
+
     fn diff_path(&self, base_ref: &str, path: &Path) -> Result<String> {
         let path_str = path.to_string_lossy();
         let output = self.run(&["diff", base_ref, "--", &path_str])?;

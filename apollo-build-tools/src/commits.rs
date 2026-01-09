@@ -1,11 +1,10 @@
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{Result, bail};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
-use std::process::Command;
 
 // Re-export BumpLevel for backwards compatibility
 pub use crate::core::commit_types::BumpLevel;
+use crate::core::services::{Context, GitOps};
 use crate::core::{ci, conventional};
 
 /// A parsed conventional commit with full metadata
@@ -140,17 +139,13 @@ impl Default for CommitParser {
     }
 }
 
-pub(crate) struct CommitValidator {
-    workspace_root: std::path::PathBuf,
-    parser: CommitParser,
+pub(crate) struct CommitValidator<'a> {
+    git: &'a dyn GitOps,
 }
 
-impl CommitValidator {
-    pub fn new(workspace_root: &Path) -> Result<Self> {
-        Ok(Self {
-            workspace_root: workspace_root.to_path_buf(),
-            parser: CommitParser::new(),
-        })
+impl<'a> CommitValidator<'a> {
+    pub fn with_context(ctx: &'a Context) -> Self {
+        Self { git: &*ctx.git }
     }
 
     /// Validate all commits between base and HEAD
@@ -159,7 +154,7 @@ impl CommitValidator {
         base: &str,
         fs: &dyn crate::core::services::FileOps,
     ) -> Result<()> {
-        let commits = self.get_commits_since(base)?;
+        let commits = self.git.log_commits(base)?;
 
         let mut invalid_commits = Vec::new();
 
@@ -204,155 +199,6 @@ impl CommitValidator {
                 conventional::CONVENTIONAL_COMMIT_HELP
             );
         }
-    }
-
-    /// Get commits since a given ref
-    pub fn get_commits_since(&self, base: &str) -> Result<Vec<(String, String)>> {
-        let output = Command::new("git")
-            .args([
-                "log",
-                "--format=%H%n%B%n---COMMIT_SEPARATOR---",
-                &format!("{base}..HEAD"),
-            ])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            bail!(
-                "Failed to get git log: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let mut commits = Vec::new();
-
-        for commit_block in stdout.split("---COMMIT_SEPARATOR---") {
-            let commit_block = commit_block.trim();
-            if commit_block.is_empty() {
-                continue;
-            }
-
-            let mut lines = commit_block.lines();
-            if let Some(hash) = lines.next() {
-                let message: String = lines.collect::<Vec<_>>().join("\n");
-                if !message.is_empty() {
-                    commits.push((hash.to_string(), message));
-                }
-            }
-        }
-
-        Ok(commits)
-    }
-
-    /// Get commits that affect a specific crate since its last tag
-    pub fn get_crate_commits(
-        &self,
-        crate_name: &str,
-        crate_path: Option<&str>,
-        since_tag: Option<&str>,
-    ) -> Result<Vec<ConventionalCommit>> {
-        let base = since_tag.unwrap_or("HEAD~100"); // Default to last 100 commits if no tag
-
-        // Use COMMIT_START as delimiter. Git outputs: FORMAT + FILES for each commit.
-        // Format: ---COMMIT_START---\nHASH\nBODY---FILES_START---\nFILES
-        // We split on COMMIT_START to get each commit block
-        let mut output = Command::new("git")
-            .args([
-                "log",
-                "--format=---COMMIT_START---%n%H%n%B---FILES_START---",
-                "--name-only",
-                &format!("{base}..HEAD"),
-            ])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            // If the base doesn't exist, try without range
-            output = Command::new("git")
-                .args([
-                    "log",
-                    "--format=---COMMIT_START---%n%H%n%B---FILES_START---",
-                    "--name-only",
-                    "-100",
-                ])
-                .current_dir(&self.workspace_root)
-                .output()
-                .into_diagnostic()?;
-
-            if !output.status.success() {
-                bail!(
-                    "Failed to get git log: {}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-            }
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let mut commits = Vec::new();
-
-        // Split by the unique commit delimiter
-        for commit_block in stdout.split("---COMMIT_START---") {
-            let commit_block = commit_block.trim();
-            if commit_block.is_empty() {
-                continue;
-            }
-
-            // Split into message part and files part
-            let parts: Vec<&str> = commit_block.splitn(2, "---FILES_START---").collect();
-            let message_part = parts[0].trim();
-            let files_part = parts.get(1).map(|s| s.trim()).unwrap_or("");
-
-            // First line is the hash
-            let mut lines = message_part.lines();
-            let hash = match lines.next() {
-                Some(h) if h.len() >= 40 && h.chars().all(|c| c.is_ascii_hexdigit()) => h,
-                _ => continue, // Skip if no valid hash
-            };
-
-            // Rest is the commit message
-            let message: String = lines.collect::<Vec<_>>().join("\n").trim().to_string();
-            if message.is_empty() {
-                continue;
-            }
-
-            // Parse file names (non-empty lines)
-            let changed_files: Vec<String> = files_part
-                .lines()
-                .filter(|l| !l.is_empty())
-                .map(String::from)
-                .collect();
-
-            // Try to parse as conventional commit
-            if let Ok(commit) = self.parser.parse_with_files(hash, &message, changed_files) {
-                // Check if commit affects this crate
-                if commit.affects_crate(crate_name, crate_path) {
-                    commits.push(commit);
-                }
-            }
-        }
-
-        Ok(commits)
-    }
-
-    /// Get the last tag for a crate
-    pub fn get_last_tag(&self, crate_name: &str) -> Result<Option<String>> {
-        let pattern = format!("{crate_name}@*");
-
-        let output = Command::new("git")
-            .args(["tag", "-l", &pattern, "--sort=-v:refname"])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            return Ok(None);
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        Ok(stdout.lines().next().map(String::from))
     }
 }
 

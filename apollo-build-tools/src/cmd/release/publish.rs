@@ -57,7 +57,6 @@ impl PublishCmd {
 
     /// Publish from a final branch
     fn publish_final_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         // Parse the final branch name to get the base release info
         // release/apollo-errors@0.2.0-final -> release/apollo-errors@0.2.0
         let base_branch = branch
@@ -76,7 +75,7 @@ impl PublishCmd {
         ctx.git.checkout(branch)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
 
         self.handle_tags(ctx, &workspace, &plan.releases, |release| {
@@ -86,7 +85,6 @@ impl PublishCmd {
 
     /// Publish an RC release
     fn publish_rc(&self, ctx: &Context, branch: &str) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         // Parse the RC branch name to get the base release info
         // release/apollo-errors@0.2.0-rc -> release/apollo-errors@0.2.0
         let base_branch = branch
@@ -113,7 +111,7 @@ impl PublishCmd {
         ctx.git.checkout(branch)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
 
         // Get the current RC number from the Cargo.toml version on the RC branch
@@ -134,7 +132,6 @@ impl PublishCmd {
 
     /// Publish a final release
     fn publish_final(&self, ctx: &Context, branch: &str) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -155,7 +152,7 @@ impl PublishCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and create release plan (skip change validation - release was already decided)
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
 
         println!("Publishing final release for '{}'...", info.branch_name);

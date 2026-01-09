@@ -1,6 +1,6 @@
 //! Real GitHub CLI operations using subprocess calls
 
-use super::super::GithubOps;
+use super::super::{GithubOps, PrSearchResult};
 use miette::{IntoDiagnostic, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
@@ -122,5 +122,93 @@ impl GithubOps for RealGithubOps {
         }
 
         Ok(())
+    }
+
+    fn pr_search_by_commit(&self, commit_hash: &str) -> Result<Option<PrSearchResult>> {
+        let output = Command::new("gh")
+            .args([
+                "pr",
+                "list",
+                "--search",
+                commit_hash,
+                "--state",
+                "merged",
+                "--json",
+                "number,title,author",
+                "--limit",
+                "1",
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let prs: Vec<serde_json::Value> = serde_json::from_str(&stdout).into_diagnostic()?;
+
+        if let Some(pr) = prs.first() {
+            let number = pr["number"].as_u64().unwrap_or(0) as u32;
+            let title = pr["title"].as_str().unwrap_or("").to_string();
+            let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
+
+            if number > 0 {
+                return Ok(Some(PrSearchResult {
+                    number,
+                    title,
+                    author,
+                }));
+            }
+        }
+
+        Ok(None)
+    }
+
+    fn pr_author(&self, pr_number: u32) -> Result<Option<String>> {
+        let output = Command::new("gh")
+            .args(["pr", "view", &pr_number.to_string(), "--json", "author"])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let pr: serde_json::Value = serde_json::from_str(&stdout).into_diagnostic()?;
+
+        let author = pr["author"]["login"].as_str().unwrap_or("").to_string();
+        if author.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(author))
+        }
+    }
+
+    fn user_search_by_email(&self, email: &str) -> Result<Option<String>> {
+        let output = Command::new("gh")
+            .args([
+                "api",
+                &format!("search/users?q={}+in:email", email),
+                "--jq",
+                ".items[0].login",
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let username = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if username.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(username))
+        }
     }
 }

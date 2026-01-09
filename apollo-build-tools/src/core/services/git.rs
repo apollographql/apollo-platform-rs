@@ -13,6 +13,37 @@ pub trait GitOps {
     /// Get diff between base ref and working tree
     fn diff(&self, base_ref: &str) -> Result<String>;
 
+    // Commit log operations
+
+    /// Get the commit hash that added a file (follows renames)
+    fn log_file_commit(&self, path: &Path) -> Result<Option<String>>;
+
+    /// Get full commit message body
+    fn log_commit_message(&self, commit: &str) -> Result<String>;
+
+    /// Get commit subject line (first line)
+    fn log_commit_subject(&self, commit: &str) -> Result<String>;
+
+    /// Get commit author email
+    fn log_commit_author_email(&self, commit: &str) -> Result<String>;
+
+    /// Get commit author name
+    fn log_commit_author_name(&self, commit: &str) -> Result<String>;
+
+    /// Get ISO date when file was added (follows renames)
+    fn log_file_date(&self, path: &Path) -> Result<Option<String>>;
+
+    /// Get commits in range as (hash, message) pairs
+    fn log_commits(&self, base_ref: &str) -> Result<Vec<(String, String)>>;
+
+    /// Get commits in range with file changes as (hash, message, files) tuples
+    /// If base_ref returns an error (e.g. invalid ref), falls back to last `limit` commits
+    fn log_commits_with_files(&self, base_ref: &str, limit: usize)
+        -> Result<Vec<(String, String, Vec<String>)>>;
+
+    /// List tags matching pattern, sorted by version (most recent first)
+    fn tags_sorted(&self, pattern: &str) -> Result<Vec<String>>;
+
     /// Get diff for a specific path
     fn diff_path(&self, base_ref: &str, path: &Path) -> Result<String>;
 
