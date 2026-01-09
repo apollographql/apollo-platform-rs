@@ -123,6 +123,17 @@ pub fn is_reconciliation_pr(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::services::FakeFileOps;
+
+    /// Helper to create a PrInfo for testing
+    fn make_pr(title: &str, body: &str) -> github::PrInfo {
+        github::PrInfo {
+            number: 123,
+            title: title.to_string(),
+            base_ref_name: "main".to_string(),
+            body: body.to_string(),
+        }
+    }
 
     /// Check if the body contains all required sections
     fn has_all_required_sections(body: &str) -> bool {
@@ -194,5 +205,69 @@ mod tests {
     fn test_is_reconciliation_pr_false() {
         assert!(!is_reconciliation_pr("feat: add new feature"));
         assert!(!is_reconciliation_pr("chore: update something"));
+    }
+
+    #[test]
+    fn test_validate_with_all_sections() {
+        let fs = FakeFileOps::new();
+        let body = "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview";
+        let pr = make_pr("feat: add feature", body);
+
+        let result = validate(&fs, &pr);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_validate_missing_section() {
+        let fs = FakeFileOps::new();
+        let body = "## Change\nSome change\n\n## Impact\nSome impact";
+        let pr = make_pr("feat: add feature", body);
+
+        let result = validate(&fs, &pr);
+        assert!(result.is_err());
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("## Review Strategy"));
+    }
+
+    #[test]
+    fn test_validate_missing_all_sections() {
+        let fs = FakeFileOps::new();
+        let pr = make_pr("feat: add feature", "Just some text without sections");
+
+        let result = validate(&fs, &pr);
+        assert!(result.is_err());
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("## Change"));
+        assert!(err.contains("## Impact"));
+        assert!(err.contains("## Review Strategy"));
+    }
+
+    #[test]
+    fn test_validate_skips_release_pr() {
+        let fs = FakeFileOps::new();
+        // Release PR has no body sections but should pass
+        let pr = make_pr("release: apollo-errors v1.0.0", "");
+
+        let result = validate(&fs, &pr);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_validate_skips_reconciliation_pr() {
+        let fs = FakeFileOps::new();
+        // Reconciliation PR has no body sections but should pass
+        let pr = make_pr("chore(reconcile): apollo-errors v1.0.0 release", "");
+
+        let result = validate(&fs, &pr);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_validate_empty_body() {
+        let fs = FakeFileOps::new();
+        let pr = make_pr("feat: add feature", "");
+
+        let result = validate(&fs, &pr);
+        assert!(result.is_err());
     }
 }

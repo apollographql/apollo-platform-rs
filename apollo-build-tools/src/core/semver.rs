@@ -1,112 +1,28 @@
 //! Semver checking using cargo-semver-checks
 
-use crate::core::git;
 use crate::core::services::Context;
-use cargo_metadata::MetadataCommand;
-use miette::{IntoDiagnostic, Result};
-use std::process::Command;
+use miette::Result;
 
-/// Result of semver checking
-#[derive(Debug)]
-pub struct SemverResult {
-    /// Whether the crate has been released
-    pub is_released: bool,
-    /// Latest release tag (if released)
-    pub latest_tag: Option<String>,
-    /// Whether breaking changes were detected
-    pub has_breaking_changes: bool,
-    /// Output from cargo-semver-checks
-    pub output: Option<String>,
-}
+// Re-export the result type from services
+pub use crate::core::services::SemverCheckResult as SemverResult;
 
 /// Check a crate for semver violations
 pub fn check_crate(ctx: &Context, crate_name: &str) -> Result<SemverResult> {
-    let workspace_root = ctx.workspace_root();
-    // Get latest tag
-    let latest_tag = git::get_latest_tag(&*ctx.git, crate_name)?;
-
-    let Some(tag) = latest_tag else {
-        println!(
-            "No release tags found for {} - skipping semver check",
-            crate_name
-        );
-        return Ok(SemverResult {
-            is_released: false,
-            latest_tag: None,
-            has_breaking_changes: false,
-            output: None,
-        });
-    };
-
-    println!("Running cargo-semver-checks against {}...", tag);
-
-    let output = Command::new("cargo")
-        .args([
-            "semver-checks",
-            "--package",
-            crate_name,
-            "--baseline-rev",
-            &tag,
-        ])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    let semver_output = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    let has_breaking = !output.status.success();
-
-    if has_breaking {
-        println!("  ⚠️  Breaking changes detected!");
-    } else {
-        println!("  ✓ No breaking changes");
-    }
-
-    Ok(SemverResult {
-        is_released: true,
-        latest_tag: Some(tag),
-        has_breaking_changes: has_breaking,
-        output: Some(semver_output),
-    })
+    ctx.semver.check_crate(crate_name)
 }
 
-/// Detect changed crates from diff using cargo_metadata
+/// Detect changed crates from diff using metadata
 pub fn detect_changed_crates(ctx: &Context, base_ref: &str) -> Result<Vec<String>> {
-    let workspace_root = ctx.workspace_root();
     let changed_files = ctx.git.changed_files(base_ref)?;
-
-    // Load workspace metadata to get crate paths
-    let metadata = MetadataCommand::new()
-        .manifest_path(workspace_root.join("Cargo.toml"))
-        .exec()
-        .into_diagnostic()?;
-
-    // Build a map of crate paths to crate names
-    let mut crate_paths: Vec<(String, String)> = Vec::new();
-    for member_id in &metadata.workspace_members {
-        if let Some(package) = metadata.packages.iter().find(|p| &p.id == member_id)
-            && let Some(manifest_dir) = package.manifest_path.parent()
-        {
-            // Get path relative to workspace root
-            if let Ok(rel_path) = manifest_dir.strip_prefix(&metadata.workspace_root) {
-                crate_paths.push((rel_path.to_string(), package.name.clone()));
-            }
-        }
-    }
-
-    // Sort by path length descending so we match the most specific path first
-    crate_paths.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    let crate_paths = ctx.metadata.crate_paths()?;
 
     let mut changed_crates = std::collections::HashSet::new();
 
     for file in &changed_files {
         // Find which crate this file belongs to
-        for (crate_path, crate_name) in &crate_paths {
-            if file.starts_with(crate_path) {
+        for (crate_name, crate_path) in &crate_paths {
+            let crate_path_str = crate_path.to_string_lossy();
+            if file.starts_with(crate_path_str.as_ref()) {
                 changed_crates.insert(crate_name.clone());
                 break;
             }
@@ -114,4 +30,142 @@ pub fn detect_changed_crates(ctx: &Context, base_ref: &str) -> Result<Vec<String
     }
 
     Ok(changed_crates.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::{
+        CrateMeta, Context, FakeGitOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    #[test]
+    fn test_check_crate_unreleased() {
+        let semver = FakeSemverOps::new().with_unreleased("my-crate");
+        let ctx = Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            crate::core::services::FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            semver,
+        );
+
+        let result = check_crate(&ctx, "my-crate").unwrap();
+        assert!(!result.is_released);
+        assert!(!result.has_breaking_changes);
+    }
+
+    #[test]
+    fn test_check_crate_released_no_breaking() {
+        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let ctx = Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            crate::core::services::FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            semver,
+        );
+
+        let result = check_crate(&ctx, "my-crate").unwrap();
+        assert!(result.is_released);
+        assert!(!result.has_breaking_changes);
+        assert_eq!(result.latest_tag, Some("my-crate@1.0.0".to_string()));
+    }
+
+    #[test]
+    fn test_check_crate_with_breaking_changes() {
+        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let ctx = Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            crate::core::services::FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            semver,
+        );
+
+        let result = check_crate(&ctx, "my-crate").unwrap();
+        assert!(result.is_released);
+        assert!(result.has_breaking_changes);
+    }
+
+    #[test]
+    fn test_detect_changed_crates_single_crate() {
+        let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs", "foo/Cargo.toml"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "foo"));
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            crate::core::services::FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        );
+
+        let changed = detect_changed_crates(&ctx, "origin/main").unwrap();
+        assert_eq!(changed, vec!["foo"]);
+    }
+
+    #[test]
+    fn test_detect_changed_crates_multiple_crates() {
+        let git = FakeGitOps::new()
+            .with_changed_files(["foo/src/lib.rs", "bar/src/main.rs", "bar/tests/test.rs"]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("foo", "foo"))
+            .with_crate(CrateMeta::library("bar", "bar"));
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            crate::core::services::FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        );
+
+        let mut changed = detect_changed_crates(&ctx, "origin/main").unwrap();
+        changed.sort();
+        assert_eq!(changed, vec!["bar", "foo"]);
+    }
+
+    #[test]
+    fn test_detect_changed_crates_no_matches() {
+        let git = FakeGitOps::new().with_changed_files(["README.md", ".github/workflows/ci.yml"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "foo"));
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            crate::core::services::FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        );
+
+        let changed = detect_changed_crates(&ctx, "origin/main").unwrap();
+        assert!(changed.is_empty());
+    }
+
+    #[test]
+    fn test_detect_changed_crates_nested_paths() {
+        // Files in crates/foo should match the foo crate
+        let git = FakeGitOps::new().with_changed_files(["crates/foo/src/lib.rs"]);
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "crates/foo"));
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            crate::core::services::FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        );
+
+        let changed = detect_changed_crates(&ctx, "origin/main").unwrap();
+        assert_eq!(changed, vec!["foo"]);
+    }
 }

@@ -6,7 +6,6 @@ use crate::core::services::Context;
 use crate::core::{changeset, ci, conventional, github, semver};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
-use cargo_metadata::MetadataCommand;
 use miette::{Result, bail};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -79,11 +78,11 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
     let new_changesets = find_new_changeset_files(ctx, &base_ref)?;
 
     // Get proc macro to parent crate mappings
-    let proc_macro_parents = get_proc_macro_parents();
+    let proc_macro_parents = get_proc_macro_parents_from_metadata(ctx);
 
     // Check for changesets incorrectly placed in proc macro crates
     let misplaced_changesets =
-        find_misplaced_proc_macro_changesets(&new_changesets, &proc_macro_parents);
+        find_misplaced_proc_macro_changesets(ctx, &new_changesets, &proc_macro_parents);
     if !misplaced_changesets.is_empty() {
         let details: Vec<String> = misplaced_changesets
             .iter()
@@ -124,7 +123,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
         bail!("{}", error_msg);
     }
 
-    let changesets_by_crate = map_changesets_to_crates(&new_changesets, &changed_crates);
+    let changesets_by_crate = map_changesets_to_crates(ctx, &new_changesets, &changed_crates);
 
     // Find crates that are missing changesets
     // For proc macro crates, a changeset in the parent crate counts
@@ -482,10 +481,11 @@ fn find_new_changeset_files(ctx: &Context, base_ref: &str) -> Result<Vec<PathBuf
 }
 
 fn map_changesets_to_crates(
+    ctx: &Context,
     changeset_files: &[PathBuf],
     changed_crates: &[String],
 ) -> HashMap<String, Vec<PathBuf>> {
-    let crate_paths = get_crate_paths(changed_crates);
+    let crate_paths = get_crate_paths_from_metadata(ctx, changed_crates);
     map_changesets_to_crates_with_paths(changeset_files, &crate_paths)
 }
 
@@ -516,10 +516,11 @@ fn map_changesets_to_crates_with_paths(
 ///
 /// Returns a list of (filename, proc_macro_crate, parent_crate) tuples.
 fn find_misplaced_proc_macro_changesets(
+    ctx: &Context,
     changeset_files: &[PathBuf],
     proc_macro_parents: &HashMap<String, String>,
 ) -> Vec<(String, String, String)> {
-    let proc_macro_paths = get_proc_macro_paths(proc_macro_parents);
+    let proc_macro_paths = get_proc_macro_paths_from_metadata(ctx, proc_macro_parents);
     find_misplaced_changesets_with_paths(changeset_files, proc_macro_parents, &proc_macro_paths)
 }
 
@@ -545,96 +546,52 @@ fn find_misplaced_changesets_with_paths(
         .collect()
 }
 
-/// Get paths for proc macro crates that have parent mappings.
-fn get_proc_macro_paths(proc_macro_parents: &HashMap<String, String>) -> Vec<(String, PathBuf)> {
-    let Ok(metadata) = MetadataCommand::new().exec() else {
+/// Get paths for proc macro crates that have parent mappings using metadata ops.
+fn get_proc_macro_paths_from_metadata(
+    ctx: &Context,
+    proc_macro_parents: &HashMap<String, String>,
+) -> Vec<(String, PathBuf)> {
+    let Ok(all_paths) = ctx.metadata.crate_paths() else {
         return Vec::new();
     };
 
-    metadata
-        .workspace_members
-        .iter()
-        .filter_map(|member_id| {
-            metadata
-                .packages
-                .iter()
-                .find(|p| &p.id == member_id)
-                .filter(|p| proc_macro_parents.contains_key(&p.name))
-                .and_then(|p| {
-                    p.manifest_path
-                        .parent()
-                        .map(|path| (p.name.clone(), path.as_std_path().to_path_buf()))
-                })
-        })
+    let workspace_root = ctx.workspace_root();
+    all_paths
+        .into_iter()
+        .filter(|(name, _)| proc_macro_parents.contains_key(name))
+        .map(|(name, rel_path)| (name, workspace_root.join(rel_path)))
         .collect()
 }
 
-fn get_crate_paths(crate_names: &[String]) -> Vec<(String, PathBuf)> {
-    let Ok(metadata) = MetadataCommand::new().exec() else {
+fn get_crate_paths_from_metadata(ctx: &Context, crate_names: &[String]) -> Vec<(String, PathBuf)> {
+    let Ok(all_paths) = ctx.metadata.crate_paths() else {
         return Vec::new();
     };
 
     let crate_set: HashSet<_> = crate_names.iter().collect();
+    let workspace_root = ctx.workspace_root();
 
-    metadata
-        .workspace_members
-        .iter()
-        .filter_map(|member_id| {
-            metadata
-                .packages
-                .iter()
-                .find(|p| &p.id == member_id)
-                .filter(|p| crate_set.contains(&p.name))
-                .and_then(|p| {
-                    p.manifest_path
-                        .parent()
-                        .map(|path| (p.name.clone(), path.as_std_path().to_path_buf()))
-                })
-        })
+    all_paths
+        .into_iter()
+        .filter(|(name, _)| crate_set.contains(name))
+        .map(|(name, rel_path)| (name, workspace_root.join(rel_path)))
         .collect()
 }
 
-/// Get proc macro crates and their parent crate mappings.
+/// Get proc macro crates and their parent crate mappings using metadata ops.
 ///
 /// Returns a map of proc macro crate names to their parent crate names.
 /// Uses naming convention: `{name}-derive` or `{name}-macro` → `{name}`
-fn get_proc_macro_parents() -> HashMap<String, String> {
-    let Ok(metadata) = MetadataCommand::new().exec() else {
+fn get_proc_macro_parents_from_metadata(ctx: &Context) -> HashMap<String, String> {
+    let Ok(proc_macro_crates) = ctx.metadata.proc_macro_crates() else {
         return HashMap::new();
     };
 
-    // First, find all proc macro crates
-    let proc_macro_crates: HashSet<String> = metadata
-        .workspace_members
-        .iter()
-        .filter_map(|member_id| {
-            metadata
-                .packages
-                .iter()
-                .find(|p| &p.id == member_id)
-                .filter(|p| {
-                    p.targets.iter().any(|t| {
-                        t.kind
-                            .iter()
-                            .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
-                    })
-                })
-                .map(|p| p.name.clone())
-        })
-        .collect();
+    let Ok(all_paths) = ctx.metadata.crate_paths() else {
+        return HashMap::new();
+    };
 
-    // Build set of all workspace crate names for validation
-    let workspace_crates: HashSet<String> = metadata
-        .workspace_members
-        .iter()
-        .filter_map(|member_id| {
-            metadata
-                .packages
-                .iter()
-                .find(|p| &p.id == member_id)
-                .map(|p| p.name.clone())
-        })
-        .collect();
+    let workspace_crates: HashSet<String> = all_paths.into_iter().map(|(name, _)| name).collect();
 
     map_proc_macro_to_parents(&proc_macro_crates, &workspace_crates)
 }
@@ -664,6 +621,88 @@ fn map_proc_macro_to_parents(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::github;
+    use crate::core::services::{Context, FakeFileOps, FakeGitOps};
+
+    /// Helper to create a PrInfo for testing
+    fn make_pr(title: &str, body: &str) -> github::PrInfo {
+        github::PrInfo {
+            number: 123,
+            title: title.to_string(),
+            base_ref_name: "main".to_string(),
+            body: body.to_string(),
+        }
+    }
+
+    #[test]
+    fn test_validate_skips_dependency_update_pr() {
+        let git = FakeGitOps::new();
+        let fs = FakeFileOps::new();
+        let ctx = Context::test_with_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            fs,
+        );
+        let pr = make_pr("chore(deps): bump serde to 1.0.200", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_ok(), "Dependency update PRs should be skipped");
+    }
+
+    #[test]
+    fn test_validate_skips_reconciliation_pr() {
+        let git = FakeGitOps::new();
+        let fs = FakeFileOps::new();
+        let ctx = Context::test_with_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            fs,
+        );
+        let pr = make_pr("chore(reconcile): apollo-errors v1.0.0 release", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_ok(), "Reconciliation PRs should be skipped");
+    }
+
+    #[test]
+    fn test_validate_skips_bypass_checkbox() {
+        let git = FakeGitOps::new();
+        let fs = FakeFileOps::new();
+        let ctx = Context::test_with_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            fs,
+        );
+        let pr = make_pr(
+            "feat: add feature",
+            "Some description\n\n- [x] No changeset required\n\nMore text",
+        );
+
+        let result = validate(&ctx, &pr);
+        assert!(
+            result.is_ok(),
+            "PRs with bypass checkbox should be skipped"
+        );
+    }
+
+    #[test]
+    fn test_validate_no_unprocessed_skips_non_release_pr() {
+        let git = FakeGitOps::new();
+        let fs = FakeFileOps::new();
+        let ctx = Context::test_with_fakes(
+            git,
+            crate::core::services::FakeCargoOps::new(),
+            crate::core::services::FakeGithubOps::new(),
+            fs,
+        );
+        let pr = make_pr("feat: add feature", "Some body");
+
+        let result = validate_no_unprocessed(&ctx, &pr);
+        assert!(result.is_ok(), "Non-release PRs should be skipped");
+    }
 
     #[test]
     fn test_bypass_checkbox_checked() {
