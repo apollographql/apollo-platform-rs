@@ -50,4 +50,4 @@ pathdiff = "0.2"
 glob = "0.3"
 
 [dev-dependencies]
-insta = "1.44"
+insta = "=1.44.1"
