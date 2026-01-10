@@ -82,7 +82,7 @@ wasmtime = "36"
 schemars = "1"
 
 # LRU Cache
-lru = "0.12"
+lru = "0.16"
 
 # Proc macro
 syn = { version = "2.0", features = ["full", "extra-traits"] }
