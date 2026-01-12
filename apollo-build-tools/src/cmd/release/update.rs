@@ -17,7 +17,6 @@ use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
 use std::collections::HashMap;
-use std::path::Path;
 use std::process::Command;
 
 /// Update final branch from current release branch state
@@ -41,7 +40,6 @@ pub struct UpdateCmd {
 
 impl UpdateCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         let info = ReleaseBranchInfo::parse(&self.branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
 
@@ -61,7 +59,7 @@ impl UpdateCmd {
 
         // Check if the final PR has been merged (release is being finalized)
         let final_branch = info.final_branch_name();
-        if is_final_pr_merged(workspace_root, &final_branch)? {
+        if is_final_pr_merged(ctx, &final_branch)? {
             println!(
                 "{}",
                 "Final PR has been merged. Run 'release finish' to complete the release.".green()
@@ -389,29 +387,9 @@ The Release Publish workflow will:
 }
 
 /// Check if the final PR for this release has been merged
-fn is_final_pr_merged(workspace_root: &Path, final_branch: &str) -> Result<bool> {
-    let output = Command::new("gh")
-        .args([
-            "pr",
-            "list",
-            "--head",
-            final_branch,
-            "--state",
-            "merged",
-            "--json",
-            "number",
-            "--limit",
-            "1",
-        ])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        // If gh command fails, assume not merged (don't block the flow)
-        return Ok(false);
+fn is_final_pr_merged(ctx: &Context, final_branch: &str) -> Result<bool> {
+    match ctx.github.pr_list_by_head(final_branch, "merged")? {
+        Some(_) => Ok(true),
+        None => Ok(false),
     }
-
-    let prs: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    Ok(!prs.is_empty())
 }

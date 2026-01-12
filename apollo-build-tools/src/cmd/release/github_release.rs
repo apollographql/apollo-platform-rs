@@ -121,9 +121,18 @@ impl GithubReleaseCmd {
 
     /// Find all release tags for a given version (excluding RC tags)
     fn find_release_tags(&self, ctx: &Context, version: &str) -> Result<Vec<String>> {
+        self.find_release_tags_internal(&*ctx.git, version)
+    }
+
+    /// Internal helper for finding release tags (used by tests)
+    fn find_release_tags_internal(
+        &self,
+        git: &dyn crate::core::services::GitOps,
+        version: &str,
+    ) -> Result<Vec<String>> {
         // Tags use format: crate-name@version (e.g., apollo-errors@0.2.0)
         let pattern = format!("*@{}", version);
-        let tags = ctx.git.tags(&pattern)?;
+        let tags = git.tags(&pattern)?;
 
         let filtered_tags: Vec<String> = tags
             .into_iter()
@@ -158,5 +167,66 @@ impl GithubReleaseCmd {
         };
 
         extract_version_section(&content, version).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd::release::start::ReleaseBranchInfo;
+    use crate::core::services::fake::FakeGitOps;
+
+    #[test]
+    fn test_github_release_cmd_parses_branch() {
+        let branch = "release/apollo-errors@0.2.0";
+        let info = ReleaseBranchInfo::parse(branch).unwrap();
+
+        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.version, semver::Version::new(0, 2, 0));
+    }
+
+    #[test]
+    fn test_github_release_tag_pattern() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let version_str = info.version.to_string();
+
+        // Tags use format: crate-name@version
+        let expected_tag = format!("{}@{}", "apollo-errors", version_str);
+        assert_eq!(expected_tag, "apollo-errors@0.2.0");
+    }
+
+    #[test]
+    fn test_find_release_tags_filters_rc() {
+        let cmd = GithubReleaseCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: true,
+        };
+
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors@0.2.0".to_string(),
+            "other-crate@0.2.0".to_string(),
+            "apollo-errors@0.2.0-rc.1".to_string(), // Should be filtered out
+        ]);
+
+        let tags = cmd.find_release_tags_internal(&git, "0.2.0").unwrap();
+
+        // RC tags should be filtered out
+        assert_eq!(tags.len(), 2);
+        assert!(tags.contains(&"apollo-errors@0.2.0".to_string()));
+        assert!(tags.contains(&"other-crate@0.2.0".to_string()));
+        assert!(!tags.iter().any(|t| t.contains("-rc.")));
+    }
+
+    #[test]
+    fn test_find_release_tags_empty() {
+        let cmd = GithubReleaseCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: true,
+        };
+
+        let git = FakeGitOps::new();
+
+        let tags = cmd.find_release_tags_internal(&git, "0.2.0").unwrap();
+        assert!(tags.is_empty());
     }
 }

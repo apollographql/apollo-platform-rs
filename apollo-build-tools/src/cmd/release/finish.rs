@@ -191,3 +191,96 @@ fn select_finishable_release(ctx: &Context) -> Result<Option<String>> {
         None => Ok(None),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd::release::start::ReleaseBranchInfo;
+    use crate::core::services::fake::{FakeGitOps, FakeGithubOps};
+    use crate::core::services::{GitOps, GithubOps, PrState};
+
+    #[test]
+    fn test_finish_cmd_parses_branch() {
+        let cmd = FinishCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
+        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.version, semver::Version::new(0, 2, 0));
+    }
+
+    #[test]
+    fn test_finish_cmd_final_branch_name() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let final_branch = info.final_branch_name();
+        assert_eq!(final_branch, "release/apollo-errors@0.2.0-final");
+    }
+
+    #[test]
+    fn test_pr_state_merged() {
+        let state = PrState {
+            number: 123,
+            state: "closed".to_string(),
+            merged_at: Some("2024-01-15T10:00:00Z".to_string()),
+        };
+
+        // PR with merged_at is merged
+        assert!(state.merged_at.is_some());
+    }
+
+    #[test]
+    fn test_pr_state_open() {
+        let state = PrState {
+            number: 123,
+            state: "open".to_string(),
+            merged_at: None,
+        };
+
+        // PR without merged_at is not merged
+        assert!(state.merged_at.is_none());
+    }
+
+    #[test]
+    fn test_fake_github_pr_list_by_head() {
+        let github = FakeGithubOps::new().with_pr_state_for_head(
+            "release/apollo-errors@0.2.0-final",
+            PrState {
+                number: 42,
+                state: "closed".to_string(),
+                merged_at: Some("2024-01-15T10:00:00Z".to_string()),
+            },
+        );
+
+        let result = github
+            .pr_list_by_head("release/apollo-errors@0.2.0-final", "all")
+            .unwrap();
+        assert!(result.is_some());
+
+        let pr = result.unwrap();
+        assert_eq!(pr.number, 42);
+        assert!(pr.merged_at.is_some());
+    }
+
+    #[test]
+    fn test_fake_github_pr_list_by_head_not_found() {
+        let github = FakeGithubOps::new();
+
+        let result = github
+            .pr_list_by_head("release/nonexistent@1.0.0-final", "all")
+            .unwrap();
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_fake_git_branches() {
+        let git = FakeGitOps::new().with_branches(vec![
+            "release/apollo-errors@0.2.0".to_string(),
+            "release/other-crate@1.0.0".to_string(),
+        ]);
+
+        let branches = git.branches("release/*").unwrap();
+        assert_eq!(branches.len(), 2);
+    }
+}

@@ -221,3 +221,128 @@ impl StartCmd {
 fn is_commit_hash(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::fake::FakeGitOps;
+
+    #[test]
+    fn test_release_branch_info_parse_valid() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
+        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.version, Version::new(0, 2, 0));
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_with_dashes() {
+        let info = ReleaseBranchInfo::parse("release/my-cool-crate@1.0.0").unwrap();
+        assert_eq!(info.primary_crate, "my-cool-crate");
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_no_version() {
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_rc_suffix() {
+        // RC branches shouldn't match the base pattern
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors@0.2.0-rc").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_final_suffix() {
+        // Final branches shouldn't match the base pattern
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors@0.2.0-final").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_prefix() {
+        assert!(ReleaseBranchInfo::parse("feature/apollo-errors@0.2.0").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_version() {
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors@invalid").is_none());
+    }
+
+    #[test]
+    fn test_rc_branch_name() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(info.rc_branch_name(), "release/apollo-errors@0.2.0-rc");
+    }
+
+    #[test]
+    fn test_final_branch_name() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(info.final_branch_name(), "release/apollo-errors@0.2.0-final");
+    }
+
+    #[test]
+    fn test_next_rc_number_no_existing_tags() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new();
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 1);
+    }
+
+    #[test]
+    fn test_next_rc_number_with_existing_tags() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors-v0.2.0-rc.1".to_string(),
+            "apollo-errors-v0.2.0-rc.2".to_string(),
+            "apollo-errors-v0.2.0-rc.3".to_string(),
+        ]);
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 4);
+    }
+
+    #[test]
+    fn test_next_rc_number_ignores_other_crate_tags() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors-v0.2.0-rc.1".to_string(),
+            "other-crate-v0.2.0-rc.5".to_string(), // Different crate
+            "apollo-errors-v0.3.0-rc.10".to_string(), // Different version
+        ]);
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 2);
+    }
+
+    #[test]
+    fn test_is_commit_hash_valid() {
+        assert!(is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcd"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_uppercase() {
+        assert!(is_commit_hash("A1B2C3D4E5F6789012345678901234567890ABCD"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_too_short() {
+        assert!(!is_commit_hash("abc123"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_too_long() {
+        assert!(!is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcde"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_invalid_chars() {
+        assert!(!is_commit_hash("g1b2c3d4e5f6789012345678901234567890abcd"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_not_a_hash() {
+        assert!(!is_commit_hash("main"));
+        assert!(!is_commit_hash("origin/main"));
+    }
+}
