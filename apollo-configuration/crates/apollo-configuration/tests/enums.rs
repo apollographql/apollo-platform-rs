@@ -233,6 +233,99 @@ fn enum_struct_variant_validation() {
 }
 
 #[test]
+fn enum_with_cfg_gated_variants() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum Exporter {
+        #[config(default)]
+        Stdout,
+        // cfg(test) is always true during tests
+        #[cfg(test)]
+        Enabled { endpoint: String },
+        // cfg(not(test)) is always false during tests
+        #[cfg(not(test))]
+        Disabled { endpoint: String },
+    }
+
+    assert_eq!(Exporter::default(), Exporter::Stdout);
+
+    // Enabled variant is available
+    let exporter: Exporter = parse_yaml(
+        r#"enabled: { endpoint: "http://localhost:4317" }"#,
+        &Default::default(),
+    )
+    .expect("should parse cfg-enabled variant");
+    assert_eq!(
+        exporter,
+        Exporter::Enabled {
+            endpoint: "http://localhost:4317".to_string()
+        }
+    );
+
+    // Disabled variant should fail (unknown variant)
+    let result: Result<Exporter, _> = parse_yaml(
+        r#"disabled: { endpoint: "http://localhost" }"#,
+        &Default::default(),
+    );
+    assert!(
+        result.is_err(),
+        "cfg-disabled variant should not be accepted"
+    );
+}
+
+#[test]
+fn enum_struct_variant_with_cfg_gated_fields() {
+    #[configuration]
+    #[derive(PartialEq, Eq)]
+    enum Endpoint {
+        #[config(default)]
+        Http {
+            #[config(default = "http://localhost".to_string())]
+            url: String,
+            // cfg(test) is always true during tests
+            #[cfg(test)]
+            #[config(default = 30)]
+            enabled_timeout: u64,
+            // cfg(not(test)) is always false during tests
+            #[cfg(not(test))]
+            #[config(default = 60)]
+            disabled_timeout: u64,
+        },
+    }
+
+    // Default includes enabled field, excludes disabled field
+    let default = Endpoint::default();
+    assert_eq!(
+        default,
+        Endpoint::Http {
+            url: "http://localhost".to_string(),
+            enabled_timeout: 30,
+        }
+    );
+
+    // Parsing works with enabled field
+    let endpoint: Endpoint = parse_yaml(
+        r#"http: { url: "http://example.com", enabled_timeout: 60 }"#,
+        &Default::default(),
+    )
+    .expect("should parse");
+    assert_eq!(
+        endpoint,
+        Endpoint::Http {
+            url: "http://example.com".to_string(),
+            enabled_timeout: 60,
+        }
+    );
+
+    // Disabled field should fail (unknown field)
+    let result: Result<Endpoint, _> = parse_yaml(
+        r#"http: { url: "http://example.com", disabled_timeout: 60 }"#,
+        &Default::default(),
+    );
+    assert!(result.is_err(), "cfg-disabled field should not be accepted");
+}
+
+#[test]
 #[ignore = "the helpful error message is not yet implemented"]
 fn enum_of_structs_gives_helpful_error() {
     #[configuration]
