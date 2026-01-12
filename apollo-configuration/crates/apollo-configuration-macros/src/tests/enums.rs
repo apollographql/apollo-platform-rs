@@ -347,3 +347,23 @@ fn enum_struct_variant_with_cfg_attributes() {
 
     insta::assert_snapshot!(pretty_print(output));
 }
+
+#[test]
+fn enum_with_cfg_gated_variants() {
+    let output = derive_configuration_enum(
+        Default::default(),
+        syn::parse_quote! {
+            enum Exporter {
+                #[config(default)]
+                Stdout,
+                #[cfg(feature = "otlp")]
+                Otlp { endpoint: String },
+                #[cfg(feature = "datadog")]
+                Datadog { api_key: String },
+            }
+        },
+    )
+    .unwrap();
+
+    insta::assert_snapshot!(pretty_print(output));
+}

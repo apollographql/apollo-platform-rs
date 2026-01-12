@@ -13,6 +13,35 @@ use crate::ir::FieldValidator;
 
 pub(crate) use enums::parse_variant;
 
+/// Attributes partitioned by their role in code generation.
+pub(crate) struct PartitionedAttrs {
+    /// `#[config(...)]` attributes that configure the macro behavior.
+    pub(crate) config: Vec<syn::Attribute>,
+    /// `#[cfg(...)]` attributes that must be propagated to generated code.
+    pub(crate) cfg: Vec<syn::Attribute>,
+    /// All other attributes to pass through unchanged.
+    pub(crate) other: Vec<syn::Attribute>,
+}
+
+/// Partition attributes by their role in code generation.
+pub(crate) fn partition_attrs(attrs: Vec<syn::Attribute>) -> PartitionedAttrs {
+    let mut config = Vec::new();
+    let mut cfg = Vec::new();
+    let mut other = Vec::new();
+
+    for attr in attrs {
+        if attr.path().is_ident("config") {
+            config.push(attr);
+        } else if attr.path().is_ident("cfg") {
+            cfg.push(attr);
+        } else {
+            other.push(attr);
+        }
+    }
+
+    PartitionedAttrs { config, cfg, other }
+}
+
 /// The arguments to a `#[config]` field attribute.
 #[derive(Default)]
 pub(crate) struct ItemArgs {
@@ -147,15 +176,11 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
 
     let ident = ident.expect("must be a named field");
 
-    // Separate #[config] attributes from other attributes
-    let (config_attrs, other_attrs): (Vec<_>, Vec<_>) = attrs
-        .into_iter()
-        .partition(|attr| attr.path().is_ident("config"));
-
-    // Separate #[cfg] attributes - these need to be applied to generated code
-    let (cfg_attrs, attrs): (Vec<_>, Vec<_>) = other_attrs
-        .into_iter()
-        .partition(|attr| attr.path().is_ident("cfg"));
+    let PartitionedAttrs {
+        config: config_attrs,
+        cfg: cfg_attrs,
+        other: attrs,
+    } = partition_attrs(attrs);
 
     let args = match config_attrs.as_slice() {
         [] => Default::default(),

@@ -1,0 +1,45 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/enums.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Exporter {
+    Stdout,
+    #[cfg(feature = "otlp")]
+    Otlp { #[serde(default)] endpoint: String },
+    #[cfg(feature = "datadog")]
+    Datadog { #[serde(default)] api_key: String },
+}
+#[automatically_derived]
+impl ::core::default::Default for Exporter {
+    fn default() -> Self {
+        Self::Stdout
+    }
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Exporter {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Stdout => {}
+            #[cfg(feature = "otlp")]
+            Self::Otlp { endpoint } => {
+                let mut errors = errors.nest("otlp");
+                endpoint.validate(errors.nest("endpoint"));
+            }
+            #[cfg(feature = "datadog")]
+            Self::Datadog { api_key } => {
+                let mut errors = errors.nest("datadog");
+                api_key.validate(errors.nest("api_key"));
+            }
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for Exporter {}
