@@ -7,10 +7,9 @@ mod body;
 mod changeset;
 mod title;
 
-use crate::support::github::PrInfo;
-use crate::services::Context;
+use crate::services::{Context, PrInfo};
 use clap::Args;
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{Result, bail};
 
 #[derive(Args)]
 pub struct PrCmd {
@@ -119,8 +118,7 @@ impl PrCmd {
 
 /// Fetch PR information using the context's GitHub service
 fn get_pr_info(ctx: &Context, pr_number: Option<u32>) -> Result<PrInfo> {
-    let json = ctx.github.pr_view(pr_number)?;
-    serde_json::from_str(&json).into_diagnostic()
+    ctx.github.pr_view(pr_number)
 }
 
 #[cfg(test)]
@@ -131,14 +129,13 @@ mod tests {
         FakeSemverOps,
     };
 
-    fn make_pr_json(number: u32, title: &str, body: &str, base: &str) -> String {
-        serde_json::json!({
-            "number": number,
-            "title": title,
-            "body": body,
-            "baseRefName": base
-        })
-        .to_string()
+    fn make_pr_info(number: u32, title: &str, body: &str, base: &str) -> PrInfo {
+        PrInfo {
+            number,
+            title: title.to_string(),
+            body: body.to_string(),
+            base_ref_name: base.to_string(),
+        }
     }
 
     fn test_context(github: FakeGithubOps, fs: FakeFileOps, metadata: FakeMetadataOps) -> Context {
@@ -172,8 +169,8 @@ mod tests {
 
     #[test]
     fn test_run_title_validation_passes() {
-        let pr_json = make_pr_json(123, "feat(my-crate): add feature", "Body", "main");
-        let github = FakeGithubOps::new().with_pr_view(pr_json);
+        let pr_info = make_pr_info(123, "feat(my-crate): add feature", "Body", "main");
+        let github = FakeGithubOps::new().with_pr_info(pr_info);
         let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = test_context(github, FakeFileOps::new(), metadata);
@@ -192,8 +189,8 @@ mod tests {
 
     #[test]
     fn test_run_title_validation_fails_invalid_format() {
-        let pr_json = make_pr_json(123, "invalid title without type", "Body", "main");
-        let github = FakeGithubOps::new().with_pr_view(pr_json);
+        let pr_info = make_pr_info(123, "invalid title without type", "Body", "main");
+        let github = FakeGithubOps::new().with_pr_info(pr_info);
 
         let ctx = test_context(github, FakeFileOps::new(), FakeMetadataOps::new());
         let cmd = PrCmd {
@@ -212,8 +209,8 @@ mod tests {
     #[test]
     fn test_run_body_validation_passes() {
         let body = "## Change\nWhat changed\n\n## Impact\nImpact info\n\n## Review Strategy\nHow to review";
-        let pr_json = make_pr_json(123, "feat: test", body, "main");
-        let github = FakeGithubOps::new().with_pr_view(pr_json);
+        let pr_info = make_pr_info(123, "feat: test", body, "main");
+        let github = FakeGithubOps::new().with_pr_info(pr_info);
 
         let ctx = test_context(github, FakeFileOps::new(), FakeMetadataOps::new());
         let cmd = PrCmd {
@@ -231,8 +228,8 @@ mod tests {
 
     #[test]
     fn test_run_body_validation_fails_missing_sections() {
-        let pr_json = make_pr_json(123, "feat: test", "No sections here", "main");
-        let github = FakeGithubOps::new().with_pr_view(pr_json);
+        let pr_info = make_pr_info(123, "feat: test", "No sections here", "main");
+        let github = FakeGithubOps::new().with_pr_info(pr_info);
 
         let ctx = test_context(github, FakeFileOps::new(), FakeMetadataOps::new());
         let cmd = PrCmd {
@@ -251,8 +248,8 @@ mod tests {
     #[test]
     fn test_run_all_validations_pass() {
         let body = "## Change\nWhat changed\n\n## Impact\nImpact info\n\n## Review Strategy\nHow to review\n\n- [x] No changeset required";
-        let pr_json = make_pr_json(123, "docs: update readme", body, "main");
-        let github = FakeGithubOps::new().with_pr_view(pr_json);
+        let pr_info = make_pr_info(123, "docs: update readme", body, "main");
+        let github = FakeGithubOps::new().with_pr_info(pr_info);
         // No changed crates, so changeset validation passes
 
         let ctx = test_context(github, FakeFileOps::new(), FakeMetadataOps::new());

@@ -1,9 +1,7 @@
 //! Create PR with AI-generated title and body (with manual fallback)
 
-use crate::support::git;
-use crate::support::github::PrInfo;
-use crate::services::Context;
-use crate::support::{ai, conventional, semver};
+use crate::services::{Context, PrInfo};
+use crate::support::{ai, conventional, git, semver};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::fs;
@@ -83,10 +81,7 @@ impl CreateCmd {
 fn get_existing_pr(ctx: &Context) -> Result<Option<PrInfo>> {
     // Try to get PR for current branch; returns error if no PR exists
     match ctx.github.pr_view(None) {
-        Ok(json) => {
-            let pr: PrInfo = serde_json::from_str(&json).into_diagnostic()?;
-            Ok(Some(pr))
-        }
+        Ok(pr) => Ok(Some(pr)),
         Err(_) => Ok(None),
     }
 }

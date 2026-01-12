@@ -127,11 +127,7 @@ impl UpdateCmd {
         println!("{}", "Managing final PR:".bold());
 
         // Check if PR already exists
-        if let Ok(pr_number) = ctx
-            .github
-            .pr_list(&info.branch_name, &final_branch)?
-            .parse::<u32>()
-        {
+        if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)? {
             println!(
                 "  PR #{} already exists for {} → {}",
                 pr_number.to_string().cyan(),

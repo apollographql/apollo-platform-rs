@@ -452,11 +452,11 @@ impl GithubOps for NoOpGithubOps {
     fn repo_url(&self) -> Result<Option<String>> {
         Ok(None)
     }
-    fn pr_view(&self, _pr_number: Option<u32>) -> Result<String> {
-        Ok(String::new())
+    fn pr_view(&self, _pr_number: Option<u32>) -> Result<crate::services::PrInfo> {
+        Ok(crate::services::PrInfo::default())
     }
-    fn pr_list(&self, _base: &str, _head: &str) -> Result<String> {
-        Ok(String::new())
+    fn pr_list(&self, _base: &str, _head: &str) -> Result<Option<u32>> {
+        Ok(None)
     }
     fn pr_create(&self, _base: &str, _head: &str, _title: &str, _body: &str) -> Result<String> {
         Ok(String::new())

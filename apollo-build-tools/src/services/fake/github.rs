@@ -1,6 +1,6 @@
 //! Fake GitHub operations for testing
 
-use crate::services::{GithubOps, PrSearchResult, PrState};
+use crate::services::{GithubOps, PrInfo, PrSearchResult, PrState};
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,10 +11,10 @@ type WorkflowInputs = Vec<(String, String)>;
 /// In-memory GitHub operations for testing
 #[derive(Default)]
 pub struct FakeGithubOps {
-    /// PR view JSON to return
-    pr_view_json: RefCell<String>,
-    /// PR list JSON to return
-    pr_list_json: RefCell<String>,
+    /// PR info to return from pr_view
+    pr_info: RefCell<Option<PrInfo>>,
+    /// PR number to return from pr_list
+    pr_list_result: RefCell<Option<u32>>,
     /// PR state by head branch
     pr_states_by_head: RefCell<HashMap<String, PrState>>,
     /// Created PRs (base, head, title, body)
@@ -38,15 +38,15 @@ impl FakeGithubOps {
         Self::default()
     }
 
-    /// Set the PR view JSON to return
-    pub fn with_pr_view(self, json: impl Into<String>) -> Self {
-        *self.pr_view_json.borrow_mut() = json.into();
+    /// Set the PR info to return from pr_view
+    pub fn with_pr_info(self, pr: PrInfo) -> Self {
+        *self.pr_info.borrow_mut() = Some(pr);
         self
     }
 
-    /// Set the PR list JSON to return
-    pub fn with_pr_list(self, json: impl Into<String>) -> Self {
-        *self.pr_list_json.borrow_mut() = json.into();
+    /// Set the PR number to return from pr_list
+    pub fn with_pr_list_result(self, pr_number: u32) -> Self {
+        *self.pr_list_result.borrow_mut() = Some(pr_number);
         self
     }
 
@@ -90,17 +90,15 @@ impl GithubOps for FakeGithubOps {
         Ok(None)
     }
 
-    fn pr_view(&self, _pr_number: Option<u32>) -> Result<String> {
-        let json = self.pr_view_json.borrow();
-        if json.is_empty() {
-            Err(miette::miette!("no pull requests found for branch"))
-        } else {
-            Ok(json.clone())
-        }
+    fn pr_view(&self, _pr_number: Option<u32>) -> Result<PrInfo> {
+        self.pr_info
+            .borrow()
+            .clone()
+            .ok_or_else(|| miette::miette!("no pull requests found for branch"))
     }
 
-    fn pr_list(&self, _base: &str, _head: &str) -> Result<String> {
-        Ok(self.pr_list_json.borrow().clone())
+    fn pr_list(&self, _base: &str, _head: &str) -> Result<Option<u32>> {
+        Ok(*self.pr_list_result.borrow())
     }
 
     fn pr_create(&self, base: &str, head: &str, title: &str, body: &str) -> Result<String> {
@@ -179,10 +177,38 @@ mod tests {
 
     #[test]
     fn test_pr_view() {
-        let github = FakeGithubOps::new().with_pr_view(r#"{"number": 42, "title": "test"}"#);
+        let pr = PrInfo {
+            number: 42,
+            title: "test".to_string(),
+            base_ref_name: "main".to_string(),
+            body: String::new(),
+        };
+        let github = FakeGithubOps::new().with_pr_info(pr);
 
-        let json = github.pr_view(Some(42)).unwrap();
-        assert!(json.contains("42"));
+        let result = github.pr_view(Some(42)).unwrap();
+        assert_eq!(result.number, 42);
+        assert_eq!(result.title, "test");
+    }
+
+    #[test]
+    fn test_pr_view_not_found() {
+        let github = FakeGithubOps::new();
+        let result = github.pr_view(None);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_pr_list() {
+        let github = FakeGithubOps::new().with_pr_list_result(123);
+        let result = github.pr_list("main", "feature").unwrap();
+        assert_eq!(result, Some(123));
+    }
+
+    #[test]
+    fn test_pr_list_empty() {
+        let github = FakeGithubOps::new();
+        let result = github.pr_list("main", "feature").unwrap();
+        assert_eq!(result, None);
     }
 
     #[test]

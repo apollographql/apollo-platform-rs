@@ -8,6 +8,5 @@ pub(crate) mod commit_types;
 pub(crate) mod config;
 pub(crate) mod conventional;
 pub(crate) mod git;
-pub(crate) mod github;
 pub(crate) mod interactive;
 pub(crate) mod semver;

@@ -1,7 +1,7 @@
 //! PR body validation
 
-use crate::services::FileOps;
-use crate::support::{ci, github};
+use crate::services::{FileOps, PrInfo};
+use crate::support::ci;
 use miette::{Result, bail};
 
 /// Required sections in PR body
@@ -33,7 +33,7 @@ Are there specific test scenarios to verify?
 "#;
 
 /// Validate PR body contains required sections
-pub fn validate(fs: &dyn FileOps, pr_info: &github::PrInfo) -> Result<()> {
+pub fn validate(fs: &dyn FileOps, pr_info: &PrInfo) -> Result<()> {
     println!("Validating body...");
 
     // Skip validation for release PRs
@@ -126,8 +126,8 @@ mod tests {
     use crate::services::FakeFileOps;
 
     /// Helper to create a PrInfo for testing
-    fn make_pr(title: &str, body: &str) -> github::PrInfo {
-        github::PrInfo {
+    fn make_pr(title: &str, body: &str) -> PrInfo {
+        PrInfo {
             number: 123,
             title: title.to_string(),
             base_ref_name: "main".to_string(),

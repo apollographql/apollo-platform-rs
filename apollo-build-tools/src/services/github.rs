@@ -1,6 +1,25 @@
 //! GitHub CLI operations trait
 
 use miette::Result;
+use serde::Deserialize;
+
+/// Information about a Pull Request
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct PrInfo {
+    pub number: u32,
+    pub title: String,
+    #[serde(rename = "baseRefName", default)]
+    pub base_ref_name: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+impl PrInfo {
+    /// Get the base ref with origin prefix for git operations
+    pub fn base_ref(&self) -> String {
+        format!("origin/{}", self.base_ref_name)
+    }
+}
 
 /// PR search result for changelog collection
 #[derive(Debug, Clone, Default)]
@@ -26,11 +45,11 @@ pub trait GithubOps {
     /// Get repository URL
     fn repo_url(&self) -> Result<Option<String>>;
 
-    /// Get PR info as JSON
-    fn pr_view(&self, pr_number: Option<u32>) -> Result<String>;
+    /// Get PR info for current branch or specific PR number
+    fn pr_view(&self, pr_number: Option<u32>) -> Result<PrInfo>;
 
-    /// List PRs matching base and head, return JSON
-    fn pr_list(&self, base: &str, head: &str) -> Result<String>;
+    /// Find PR number matching base and head branches
+    fn pr_list(&self, base: &str, head: &str) -> Result<Option<u32>>;
 
     /// List PRs by head branch with state filter, returns first match
     fn pr_list_by_head(&self, head: &str, state: &str) -> Result<Option<PrState>>;

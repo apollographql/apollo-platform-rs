@@ -51,8 +51,7 @@ impl ReconcileCmd {
         println!();
 
         // Check if PR already exists
-        let pr_result = ctx.github.pr_list("main", &info.branch_name)?;
-        if let Ok(pr_number) = pr_result.parse::<u32>() {
+        if let Some(pr_number) = ctx.github.pr_list("main", &info.branch_name)? {
             println!(
                 "{} Reconciliation PR #{} already exists",
                 "✓".green(),
@@ -165,7 +164,7 @@ mod tests {
     fn test_reconcile_pr_already_exists() {
         let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
         // Return a PR number indicating PR already exists
-        let github = FakeGithubOps::new().with_pr_list("123");
+        let github = FakeGithubOps::new().with_pr_list_result(123);
         let ctx = test_context(git, github);
 
         let cmd = ReconcileCmd {
@@ -181,8 +180,8 @@ mod tests {
     #[test]
     fn test_reconcile_dry_run() {
         let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
-        // Return non-numeric to indicate no PR exists
-        let github = FakeGithubOps::new().with_pr_list("");
+        // No PR exists (None is the default)
+        let github = FakeGithubOps::new();
         let ctx = test_context(git, github);
 
         let cmd = ReconcileCmd {
@@ -199,7 +198,7 @@ mod tests {
     fn test_reconcile_with_explicit_branch() {
         let git = FakeGitOps::new().with_current_branch("main");
         // Return a PR number indicating PR already exists
-        let github = FakeGithubOps::new().with_pr_list("456");
+        let github = FakeGithubOps::new().with_pr_list_result(456);
         let ctx = test_context(git, github);
 
         let cmd = ReconcileCmd {

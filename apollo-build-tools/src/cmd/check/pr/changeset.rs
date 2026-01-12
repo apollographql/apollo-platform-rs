@@ -2,8 +2,8 @@
 
 use crate::changelog_rollup::ChangelogCollector;
 use crate::cmd::release::ReleaseBranchInfo;
-use crate::services::Context;
-use crate::support::{changeset, ci, conventional, github, semver};
+use crate::services::{Context, PrInfo};
+use crate::support::{changeset, ci, conventional, semver};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use miette::{Result, bail};
@@ -16,7 +16,7 @@ const BYPASS_CHECKBOX_CHECKED: &str = "- [x] No changeset required";
 const BYPASS_CHECKBOX_UNCHECKED: &str = "- [ ] No changeset required";
 
 /// Validate changeset files exist for changed crates
-pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
+pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let base_ref = pr_info.base_ref();
 
     println!("Validating changesets...");
@@ -358,7 +358,7 @@ pub fn validate(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
 /// all changesets should have been rolled up into CHANGELOG.md.
 /// If any changesets remain, it means someone accidentally cherry-picked
 /// a commit directly onto the final branch instead of the release branch.
-pub fn validate_no_unprocessed(ctx: &Context, pr_info: &github::PrInfo) -> Result<()> {
+pub fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let workspace_root = ctx.workspace_root();
     println!("Validating no unprocessed changesets...");
 
@@ -621,15 +621,14 @@ fn map_proc_macro_to_parents(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::support::github;
     use crate::services::{
         CrateMeta, Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps,
     };
 
     /// Helper to create a PrInfo for testing
-    fn make_pr(title: &str, body: &str) -> github::PrInfo {
-        github::PrInfo {
+    fn make_pr(title: &str, body: &str) -> PrInfo {
+        PrInfo {
             number: 123,
             title: title.to_string(),
             base_ref_name: "main".to_string(),

@@ -1,7 +1,7 @@
 //! PR title validation
 
-use crate::services::Context;
-use crate::support::{ci, conventional, github, semver};
+use crate::services::{Context, PrInfo};
+use crate::support::{ci, conventional, semver};
 use miette::{Result, bail};
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use std::path::Path;
 pub fn validate(
     crate_path: &Option<String>,
     ctx: &Context,
-    pr_info: &github::PrInfo,
+    pr_info: &PrInfo,
 ) -> Result<()> {
     println!("Validating title: {}", pr_info.title);
 
@@ -63,7 +63,7 @@ fn validate_breaking(
     crate_path: &Option<String>,
     ctx: &Context,
     parsed: &conventional::ConventionalCommit,
-    pr_info: &github::PrInfo,
+    pr_info: &PrInfo,
 ) -> Result<()> {
     // Skip validation for automated commit types that don't need scope
     if matches!(parsed.commit_type.as_str(), "release" | "merge") {
@@ -193,8 +193,8 @@ mod tests {
         FakeSemverOps,
     };
 
-    fn make_pr_info(title: &str) -> github::PrInfo {
-        github::PrInfo {
+    fn make_pr_info(title: &str) -> PrInfo {
+        PrInfo {
             number: 123,
             title: title.to_string(),
             base_ref_name: "main".to_string(),

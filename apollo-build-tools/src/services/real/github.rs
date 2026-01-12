@@ -1,6 +1,6 @@
 //! Real GitHub CLI operations using subprocess calls
 
-use super::super::{GithubOps, PrSearchResult, PrState};
+use super::super::{GithubOps, PrInfo, PrSearchResult, PrState};
 use miette::{IntoDiagnostic, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
@@ -33,8 +33,8 @@ impl GithubOps for RealGithubOps {
         Ok(None)
     }
 
-    fn pr_view(&self, pr_number: Option<u32>) -> Result<String> {
-        let mut args = vec!["pr", "view", "--json", "number,title,baseRefName,body,url"];
+    fn pr_view(&self, pr_number: Option<u32>) -> Result<PrInfo> {
+        let mut args = vec!["pr", "view", "--json", "number,title,baseRefName,body"];
 
         let pr_arg = pr_number.map(|n| n.to_string());
         if let Some(ref n) = pr_arg {
@@ -55,10 +55,11 @@ impl GithubOps for RealGithubOps {
             bail!("Failed to get PR info: {}", stderr);
         }
 
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+        let json = String::from_utf8_lossy(&output.stdout);
+        serde_json::from_str(&json).into_diagnostic()
     }
 
-    fn pr_list(&self, base: &str, head: &str) -> Result<String> {
+    fn pr_list(&self, base: &str, head: &str) -> Result<Option<u32>> {
         let output = Command::new("gh")
             .args([
                 "pr",
@@ -77,10 +78,11 @@ impl GithubOps for RealGithubOps {
             .into_diagnostic()?;
 
         if !output.status.success() {
-            return Ok(String::new());
+            return Ok(None);
         }
 
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        Ok(stdout.trim().parse().ok())
     }
 
     fn pr_create(&self, base: &str, head: &str, title: &str, body: &str) -> Result<String> {
