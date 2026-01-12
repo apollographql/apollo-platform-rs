@@ -1,6 +1,7 @@
 //! Create PR with AI-generated title and body (with manual fallback)
 
 use crate::core::git;
+use crate::core::github::PrInfo;
 use crate::core::services::Context;
 use crate::core::{ai, conventional, semver};
 use clap::Args;
@@ -8,7 +9,6 @@ use miette::{IntoDiagnostic, Result, bail};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Args)]
 pub struct CreateCmd {
@@ -37,7 +37,7 @@ impl CreateCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         // Check if there's already a PR for this branch
-        if let Some(existing_pr) = get_existing_pr(workspace_root)? {
+        if let Some(existing_pr) = get_existing_pr(ctx)? {
             return validate_and_fix_pr(ctx, &existing_pr, self.crate_path.as_deref());
         }
 
@@ -80,34 +80,18 @@ impl CreateCmd {
     }
 }
 
-struct ExistingPr {
-    number: u32,
-    title: String,
-    url: String,
-}
-
-fn get_existing_pr(workspace_root: &Path) -> Result<Option<ExistingPr>> {
-    let output = Command::new("gh")
-        .args(["pr", "view", "--json", "number,title,url"])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        return Ok(None);
+fn get_existing_pr(ctx: &Context) -> Result<Option<PrInfo>> {
+    // Try to get PR for current branch; returns error if no PR exists
+    match ctx.github.pr_view(None) {
+        Ok(json) => {
+            let pr: PrInfo = serde_json::from_str(&json).into_diagnostic()?;
+            Ok(Some(pr))
+        }
+        Err(_) => Ok(None),
     }
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).into_diagnostic()?;
-
-    Ok(Some(ExistingPr {
-        number: json["number"].as_u64().unwrap_or(0) as u32,
-        title: json["title"].as_str().unwrap_or("").to_string(),
-        url: json["url"].as_str().unwrap_or("").to_string(),
-    }))
 }
 
-fn validate_and_fix_pr(ctx: &Context, pr: &ExistingPr, crate_path: Option<&str>) -> Result<()> {
-    let workspace_root = ctx.workspace_root();
+fn validate_and_fix_pr(ctx: &Context, pr: &PrInfo, crate_path: Option<&str>) -> Result<()> {
     println!("Found existing PR #{}: {}", pr.number, pr.title);
 
     // Parse the title
@@ -169,27 +153,10 @@ fn validate_and_fix_pr(ctx: &Context, pr: &ExistingPr, crate_path: Option<&str>)
         println!("  Old: {}", pr.title);
         println!("  New: {}", new_title);
 
-        update_pr_title(workspace_root, pr.number, &new_title)?;
-        println!("\n✅ PR title updated: {}", pr.url);
+        ctx.github.pr_edit_title(pr.number, &new_title)?;
+        println!("\n✅ PR title updated");
     } else {
         println!("\n✅ PR title is valid and breaking flag is correct");
-    }
-
-    Ok(())
-}
-
-fn update_pr_title(workspace_root: &Path, pr_number: u32, new_title: &str) -> Result<()> {
-    let output = Command::new("gh")
-        .args(["pr", "edit", &pr_number.to_string(), "--title", new_title])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        bail!(
-            "Failed to update PR title: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
     }
 
     Ok(())
@@ -486,42 +453,12 @@ fn validate_and_fix_title(title: &str, semver_result: &semver::SemverResult) -> 
 }
 
 fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: bool) -> Result<()> {
-    let workspace_root = ctx.workspace_root();
     // Push current branch
     println!("Pushing current branch...");
     ctx.git.push(false)?;
 
-    // Create PR with the generated body
-    let mut args = vec![
-        "pr".to_string(),
-        "create".to_string(),
-        "--title".to_string(),
-        title.to_string(),
-        "--body".to_string(),
-        body.to_string(),
-        "--base".to_string(),
-        base.to_string(),
-    ];
-
-    if draft {
-        args.push("--draft".to_string());
-    }
-
     println!("Creating PR...");
-    let output = Command::new("gh")
-        .args(&args)
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        bail!(
-            "Failed to create PR: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    let pr_url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let pr_url = ctx.github.pr_create_with_options(base, title, body, draft)?;
     println!("\n✅ PR created: {}", pr_url);
 
     Ok(())

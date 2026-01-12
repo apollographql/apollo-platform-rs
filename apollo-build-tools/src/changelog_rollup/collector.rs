@@ -473,6 +473,28 @@ impl GithubOps for NoOpGithubOps {
     fn user_search_by_email(&self, _email: &str) -> Result<Option<String>> {
         Ok(None)
     }
+    fn pr_list_by_head(
+        &self,
+        _head: &str,
+        _state: &str,
+    ) -> Result<Option<crate::core::services::PrState>> {
+        Ok(None)
+    }
+    fn pr_create_with_options(
+        &self,
+        _base: &str,
+        _title: &str,
+        _body: &str,
+        _draft: bool,
+    ) -> Result<String> {
+        Ok(String::new())
+    }
+    fn pr_edit_title(&self, _pr_number: u32, _title: &str) -> Result<()> {
+        Ok(())
+    }
+    fn release_create(&self, _tag: &str, _title: &str, _notes: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

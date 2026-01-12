@@ -474,7 +474,7 @@ fn find_new_changeset_files(ctx: &Context, base_ref: &str) -> Result<Vec<PathBuf
         .into_iter()
         .filter(|f| f.contains("/changesets/") && f.ends_with(".md"))
         .map(|f| workspace_root.join(f))
-        .filter(|p| p.exists())
+        .filter(|p| ctx.fs.exists(p))
         .collect();
 
     Ok(changeset_files)
@@ -1003,5 +1003,176 @@ mod tests {
         // Should match the first path that matches (parent, not parent-child)
         // because the iteration order matters
         assert_eq!(result.len(), 1);
+    }
+
+    #[test]
+    fn test_validate_valid_changeset_passes() {
+        let changeset_content = "---\ntype: feat\ndescription: add feature\n---\n";
+
+        let git = FakeGitOps::new()
+            .with_changed_files(["my-crate/src/lib.rs", "my-crate/changesets/feature.md"]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset_content,
+        )]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat: add feature", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_ok(), "Valid changeset should pass: {:?}", result);
+    }
+
+    #[test]
+    fn test_validate_invalid_changeset_format_errors() {
+        // Missing type field
+        let changeset_content = "---\ndescription: add feature\n---\n";
+
+        let git = FakeGitOps::new()
+            .with_changed_files(["my-crate/src/lib.rs", "my-crate/changesets/feature.md"]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset_content,
+        )]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat: add feature", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_err());
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("Invalid changeset format") || err_msg.contains("type"),
+            "Expected type error, got: {}",
+            err_msg
+        );
+    }
+
+    #[test]
+    fn test_validate_title_breaking_changeset_not_breaking_errors() {
+        // PR title has ! but changeset doesn't
+        let changeset_content = "---\ntype: feat\ndescription: add feature\n---\n";
+
+        let git = FakeGitOps::new()
+            .with_changed_files(["my-crate/src/lib.rs", "my-crate/changesets/feature.md"]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset_content,
+        )]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat!: breaking change", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_err());
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("breaking") || err_msg.contains("!"),
+            "Expected breaking flag mismatch error, got: {}",
+            err_msg
+        );
+    }
+
+    #[test]
+    fn test_validate_changeset_breaking_title_not_breaking_errors() {
+        // Changeset has ! but PR title doesn't
+        let changeset_content = "---\ntype: feat!\ndescription: breaking change\n---\n";
+
+        let git = FakeGitOps::new()
+            .with_changed_files(["my-crate/src/lib.rs", "my-crate/changesets/feature.md"]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset_content,
+        )]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat: non-breaking change", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_err());
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("breaking") || err_msg.contains("!"),
+            "Expected breaking flag mismatch error, got: {}",
+            err_msg
+        );
+    }
+
+    #[test]
+    fn test_validate_both_breaking_passes() {
+        // Both title and changeset are breaking
+        let changeset_content = "---\ntype: feat!\ndescription: breaking change\n---\n";
+
+        let git = FakeGitOps::new()
+            .with_changed_files(["my-crate/src/lib.rs", "my-crate/changesets/feature.md"]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset_content,
+        )]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat!: breaking change", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_ok(), "Both breaking should pass: {:?}", result);
+    }
+
+    #[test]
+    fn test_validate_multiple_changesets() {
+        let changeset1 = "---\ntype: feat\ndescription: feature one\n---\n";
+        let changeset2 = "---\ntype: fix\ndescription: bug fix\n---\n";
+
+        let git = FakeGitOps::new().with_changed_files([
+            "my-crate/src/lib.rs",
+            "my-crate/changesets/feature.md",
+            "my-crate/changesets/fix.md",
+        ]);
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/my-crate/changesets/feature.md", changeset1),
+            ("/test/workspace/my-crate/changesets/fix.md", changeset2),
+        ]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat: add features", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(
+            result.is_ok(),
+            "Multiple valid changesets should pass: {:?}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_validate_misplaced_proc_macro_changeset_errors() {
+        let changeset_content = "---\ntype: feat\ndescription: add feature\n---\n";
+
+        let git = FakeGitOps::new()
+            .with_changed_files(["foo-derive/src/lib.rs", "foo-derive/changesets/feature.md"]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/foo-derive/changesets/feature.md",
+            changeset_content,
+        )]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("foo", "foo"))
+            .with_crate(CrateMeta::proc_macro("foo-derive", "foo-derive"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat: add feature", "Some body");
+
+        let result = validate(&ctx, &pr);
+        assert!(result.is_err());
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("proc macro") || err_msg.contains("foo-derive"),
+            "Expected proc macro error, got: {}",
+            err_msg
+        );
     }
 }

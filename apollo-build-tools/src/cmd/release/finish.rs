@@ -6,12 +6,9 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::services::Context;
 use clap::Args;
 use colored::Colorize;
-use miette::{IntoDiagnostic, Result, bail};
-use serde::Deserialize;
+use miette::{Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
-use std::path::Path;
-use std::process::Command;
 
 /// Finish a release by triggering the publish workflow
 #[derive(Args)]
@@ -24,18 +21,8 @@ pub struct FinishCmd {
     pub dry_run: bool,
 }
 
-/// PR state information from GitHub
-#[derive(Debug, Deserialize)]
-struct PrState {
-    state: String,
-    #[serde(rename = "mergedAt")]
-    merged_at: Option<String>,
-    number: u32,
-}
-
 impl FinishCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace_root = ctx.workspace_root();
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => match select_finishable_release(ctx)? {
@@ -60,7 +47,7 @@ impl FinishCmd {
 
         // Check if the final PR exists and is merged
         let final_branch = info.final_branch_name();
-        let pr_state = get_pr_for_branch(workspace_root, &final_branch)?;
+        let pr_state = ctx.github.pr_list_by_head(&final_branch, "all")?;
 
         match pr_state {
             Some(pr) => {
@@ -122,41 +109,11 @@ impl FinishCmd {
     }
 }
 
-/// Get the PR associated with a branch (as head ref)
-fn get_pr_for_branch(workspace_root: &Path, branch: &str) -> Result<Option<PrState>> {
-    let output = Command::new("gh")
-        .args([
-            "pr",
-            "list",
-            "--head",
-            branch,
-            "--state",
-            "all",
-            "--json",
-            "state,mergedAt,number",
-            "--limit",
-            "1",
-        ])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("Failed to get PR info: {}", stderr);
-    }
-
-    let prs: Vec<PrState> = serde_json::from_slice(&output.stdout).into_diagnostic()?;
-    Ok(prs.into_iter().next())
-}
-
 /// Select a release branch that is ready to finish (has merged final PR)
 fn select_finishable_release(ctx: &Context) -> Result<Option<String>> {
     if !std::io::stdin().is_terminal() {
         return Ok(None);
     }
-
-    let workspace_root = ctx.workspace_root();
 
     // Fetch latest remote refs
     let _ = ctx.git.fetch();
@@ -186,7 +143,7 @@ fn select_finishable_release(ctx: &Context) -> Result<Option<String>> {
     for branch in &branches {
         if let Some(info) = ReleaseBranchInfo::parse(branch) {
             let final_branch = info.final_branch_name();
-            let pr_state = get_pr_for_branch(workspace_root, &final_branch)?;
+            let pr_state = ctx.github.pr_list_by_head(&final_branch, "all")?;
 
             let (is_merged, pr_num) = match &pr_state {
                 Some(pr) => (pr.merged_at.is_some(), Some(pr.number)),

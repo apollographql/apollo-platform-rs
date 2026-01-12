@@ -1,6 +1,6 @@
 //! Real GitHub CLI operations using subprocess calls
 
-use super::super::{GithubOps, PrSearchResult};
+use super::super::{GithubOps, PrSearchResult, PrState};
 use miette::{IntoDiagnostic, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
@@ -210,5 +210,112 @@ impl GithubOps for RealGithubOps {
         } else {
             Ok(Some(username))
         }
+    }
+
+    fn pr_list_by_head(&self, head: &str, state: &str) -> Result<Option<PrState>> {
+        let output = Command::new("gh")
+            .args([
+                "pr",
+                "list",
+                "--head",
+                head,
+                "--state",
+                state,
+                "--json",
+                "state,mergedAt,number",
+                "--limit",
+                "1",
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!("Failed to list PRs: {}", stderr);
+        }
+
+        let prs: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).into_diagnostic()?;
+
+        if let Some(pr) = prs.first() {
+            Ok(Some(PrState {
+                number: pr["number"].as_u64().unwrap_or(0) as u32,
+                state: pr["state"].as_str().unwrap_or("").to_string(),
+                merged_at: pr["mergedAt"].as_str().map(|s| s.to_string()),
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn pr_create_with_options(
+        &self,
+        base: &str,
+        title: &str,
+        body: &str,
+        draft: bool,
+    ) -> Result<String> {
+        let mut args = vec![
+            "pr", "create", "--base", base, "--title", title, "--body", body,
+        ];
+
+        if draft {
+            args.push("--draft");
+        }
+
+        let output = Command::new("gh")
+            .args(&args)
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!("Failed to create PR: {}", stderr);
+        }
+
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn pr_edit_title(&self, pr_number: u32, title: &str) -> Result<()> {
+        let output = Command::new("gh")
+            .args(["pr", "edit", &pr_number.to_string(), "--title", title])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!("Failed to edit PR title: {}", stderr);
+        }
+
+        Ok(())
+    }
+
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
+        let output = Command::new("gh")
+            .args([
+                "release",
+                "create",
+                tag,
+                "--title",
+                title,
+                "--notes",
+                notes,
+                "--latest=false",
+            ])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("already exists") {
+                bail!("Release already exists");
+            }
+            bail!("Failed to create release: {}", stderr);
+        }
+
+        Ok(())
     }
 }

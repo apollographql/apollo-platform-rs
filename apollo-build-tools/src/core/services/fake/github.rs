@@ -1,6 +1,6 @@
 //! Fake GitHub operations for testing
 
-use crate::core::services::{GithubOps, PrSearchResult};
+use crate::core::services::{GithubOps, PrSearchResult, PrState};
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,8 +14,16 @@ pub struct FakeGithubOps {
     pr_view_json: RefCell<String>,
     /// PR list JSON to return
     pr_list_json: RefCell<String>,
+    /// PR state by head branch
+    pr_states_by_head: RefCell<HashMap<String, PrState>>,
     /// Created PRs (base, head, title, body)
     created_prs: RefCell<Vec<(String, String, String, String)>>,
+    /// Created PRs with options (base, title, body, draft)
+    created_prs_with_options: RefCell<Vec<(String, String, String, bool)>>,
+    /// Edited PR titles (pr_number, new_title)
+    edited_pr_titles: RefCell<Vec<(u32, String)>>,
+    /// Created releases (tag, title, notes)
+    created_releases: RefCell<Vec<(String, String, String)>>,
     /// Triggered workflows (workflow, inputs)
     triggered_workflows: RefCell<Vec<(String, Vec<(String, String)>)>>,
     /// PR search results by commit hash
@@ -84,6 +92,27 @@ impl FakeGithubOps {
             .insert(email.into(), username.into());
         self
     }
+
+    /// Set a PR state for a head branch
+    pub fn with_pr_state_for_head(self, head: impl Into<String>, state: PrState) -> Self {
+        self.pr_states_by_head.borrow_mut().insert(head.into(), state);
+        self
+    }
+
+    /// Get PRs created with options during the test
+    pub fn created_prs_with_options(&self) -> Vec<(String, String, String, bool)> {
+        self.created_prs_with_options.borrow().clone()
+    }
+
+    /// Get edited PR titles during the test
+    pub fn edited_pr_titles(&self) -> Vec<(u32, String)> {
+        self.edited_pr_titles.borrow().clone()
+    }
+
+    /// Get created releases during the test
+    pub fn created_releases(&self) -> Vec<(String, String, String)> {
+        self.created_releases.borrow().clone()
+    }
 }
 
 impl GithubOps for FakeGithubOps {
@@ -130,6 +159,42 @@ impl GithubOps for FakeGithubOps {
 
     fn user_search_by_email(&self, email: &str) -> Result<Option<String>> {
         Ok(self.user_emails.borrow().get(email).cloned())
+    }
+
+    fn pr_list_by_head(&self, head: &str, _state: &str) -> Result<Option<PrState>> {
+        Ok(self.pr_states_by_head.borrow().get(head).cloned())
+    }
+
+    fn pr_create_with_options(
+        &self,
+        base: &str,
+        title: &str,
+        body: &str,
+        draft: bool,
+    ) -> Result<String> {
+        self.created_prs_with_options.borrow_mut().push((
+            base.to_string(),
+            title.to_string(),
+            body.to_string(),
+            draft,
+        ));
+        Ok("https://github.com/test/repo/pull/1".to_string())
+    }
+
+    fn pr_edit_title(&self, pr_number: u32, title: &str) -> Result<()> {
+        self.edited_pr_titles
+            .borrow_mut()
+            .push((pr_number, title.to_string()));
+        Ok(())
+    }
+
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
+        self.created_releases.borrow_mut().push((
+            tag.to_string(),
+            title.to_string(),
+            notes.to_string(),
+        ));
+        Ok(())
     }
 }
 
