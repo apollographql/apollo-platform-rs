@@ -1,6 +1,6 @@
 //! Changelog entry types
 
-use crate::core::commit_types::ChangeType;
+use crate::support::commit_types::ChangeType;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

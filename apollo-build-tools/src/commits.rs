@@ -3,9 +3,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 // Re-export BumpLevel for backwards compatibility
-pub use crate::core::commit_types::BumpLevel;
+pub use crate::support::commit_types::BumpLevel;
 use crate::services::{Context, GitOps};
-use crate::core::{ci, conventional};
+use crate::support::{ci, conventional};
 
 /// A parsed conventional commit with full metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]

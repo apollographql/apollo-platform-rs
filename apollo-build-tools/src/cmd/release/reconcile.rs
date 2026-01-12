@@ -5,7 +5,7 @@
 //! changelog updates.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::git;
+use crate::support::git;
 use crate::services::Context;
 use clap::Args;
 use colored::Colorize;

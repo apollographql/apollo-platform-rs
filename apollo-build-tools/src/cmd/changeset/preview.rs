@@ -1,7 +1,7 @@
 //! Preview changelog rollup
 
 use crate::changelog_rollup::ChangelogRollup;
-use crate::core::interactive;
+use crate::support::interactive;
 use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;

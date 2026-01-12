@@ -1,6 +1,6 @@
 //! Real implementation of semver checking using cargo-semver-checks
 
-use crate::core::git;
+use crate::support::git;
 use crate::services::{GitOps, SemverCheckResult, SemverOps};
 use miette::{IntoDiagnostic, Result};
 use std::path::PathBuf;

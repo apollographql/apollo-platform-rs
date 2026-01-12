@@ -7,7 +7,7 @@ mod body;
 mod changeset;
 mod title;
 
-use crate::core::github::PrInfo;
+use crate::support::github::PrInfo;
 use crate::services::Context;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};

@@ -3,7 +3,7 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
-use crate::core::interactive;
+use crate::support::interactive;
 use crate::services::{Context, GitOps};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;

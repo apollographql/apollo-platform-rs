@@ -4,7 +4,7 @@
 //! Any open PRs will be automatically closed by GitHub when their branches are deleted.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::interactive;
+use crate::support::interactive;
 use crate::services::Context;
 use clap::Args;
 use colored::Colorize;

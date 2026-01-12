@@ -1,7 +1,7 @@
 //! List pending changesets
 
 use crate::changelog_rollup::ChangelogCollector;
-use crate::core::interactive;
+use crate::support::interactive;
 use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;

@@ -6,8 +6,8 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::config::ReleaseConfig;
-use crate::core::git;
+use crate::support::config::ReleaseConfig;
+use crate::support::git;
 use crate::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};

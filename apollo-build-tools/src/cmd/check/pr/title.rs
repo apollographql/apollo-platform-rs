@@ -1,7 +1,7 @@
 //! PR title validation
 
 use crate::services::Context;
-use crate::core::{ci, conventional, github, semver};
+use crate::support::{ci, conventional, github, semver};
 use miette::{Result, bail};
 use std::path::Path;
 

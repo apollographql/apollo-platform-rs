@@ -3,7 +3,7 @@
 use super::collector::ChangelogCollector;
 use super::entry::{ChangelogEntry, PrMetadata};
 use super::rollup::ChangelogRollup;
-use crate::core::commit_types::ChangeType;
+use crate::support::commit_types::ChangeType;
 use chrono::Utc;
 use std::path::{Path, PathBuf};
 

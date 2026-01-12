@@ -1,9 +1,9 @@
 //! Create PR with AI-generated title and body (with manual fallback)
 
-use crate::core::git;
-use crate::core::github::PrInfo;
+use crate::support::git;
+use crate::support::github::PrInfo;
 use crate::services::Context;
-use crate::core::{ai, conventional, semver};
+use crate::support::{ai, conventional, semver};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::fs;

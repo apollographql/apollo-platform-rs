@@ -1,6 +1,6 @@
 //! Extract a specific version's section from CHANGELOG.md
 
-use crate::core::interactive;
+use crate::support::interactive;
 use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;

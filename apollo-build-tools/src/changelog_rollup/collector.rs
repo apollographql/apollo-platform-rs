@@ -1,8 +1,8 @@
 //! Changelog entry collector
 
 use super::entry::{ChangelogEntry, PrMetadata};
-use crate::core::changeset;
-use crate::core::commit_types::ChangeType;
+use crate::support::changeset;
+use crate::support::commit_types::ChangeType;
 use crate::services::{Context, FileOps, GitOps, GithubOps};
 use chrono::{DateTime, Utc};
 use miette::{IntoDiagnostic, Result, bail};

@@ -1,11 +1,11 @@
 mod changelog_rollup;
 mod cmd;
 mod commits;
-mod core;
 mod release_plan;
+mod services;
+mod support;
 mod version;
 mod workspace;
-mod services;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use miette::Result;
@@ -101,7 +101,7 @@ fn main() -> Result<()> {
     };
 
     // Initialize CI module with config
-    core::ci::init(ci_config.clone());
+    support::ci::init(ci_config.clone());
 
     let publish_config = PublishConfig {
         strategy: cli.publish_strategy,

@@ -1,6 +1,6 @@
 //! Generate release plan
 
-use crate::core::interactive;
+use crate::support::interactive;
 use crate::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;

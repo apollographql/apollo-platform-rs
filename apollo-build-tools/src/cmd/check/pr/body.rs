@@ -1,7 +1,7 @@
 //! PR body validation
 
 use crate::services::FileOps;
-use crate::core::{ci, github};
+use crate::support::{ci, github};
 use miette::{Result, bail};
 
 /// Required sections in PR body

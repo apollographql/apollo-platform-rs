@@ -4,7 +4,7 @@
 //! It reads the RC version from the RC branch's Cargo.toml files.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::git;
+use crate::support::git;
 use crate::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::version::tag_name;

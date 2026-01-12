@@ -3,8 +3,8 @@
 //! This command is primarily used by CI to tag releases after the final PR is merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::config::ReleaseConfig;
-use crate::core::git;
+use crate::support::config::ReleaseConfig;
+use crate::support::git;
 use crate::services::Context;
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::version::{ResolvedPublish, tag_name};
