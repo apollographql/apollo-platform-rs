@@ -393,3 +393,83 @@ fn is_final_pr_merged(ctx: &Context, final_branch: &str) -> Result<bool> {
         None => Ok(false),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_update_invalid_branch_name() {
+        let git = FakeGitOps::new();
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = UpdateCmd {
+            branch: "not-a-release-branch".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_update_release_already_complete() {
+        let git = FakeGitOps::new().with_tags(vec!["my-crate@1.0.0"]);
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = UpdateCmd {
+            branch: "release/my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        // Should succeed early since tag exists
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_update_final_pr_already_merged() {
+        use crate::core::services::PrState;
+
+        let git = FakeGitOps::new();
+        let github = FakeGithubOps::new().with_pr_state_for_head(
+            "release/my-crate@1.0.0-final",
+            PrState {
+                number: 42,
+                state: "closed".to_string(),
+                merged_at: Some("2024-01-01T00:00:00Z".to_string()),
+            },
+        );
+        let ctx = test_context(git, github);
+
+        let cmd = UpdateCmd {
+            branch: "release/my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        // Should succeed early since final PR is merged
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+}

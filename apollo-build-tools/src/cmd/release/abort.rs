@@ -139,7 +139,87 @@ impl AbortCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::release::start::ReleaseBranchInfo;
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_abort_invalid_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("not-a-release-branch".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_abort_dry_run_no_branches_exist() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: true,
+        };
+
+        // Should succeed in dry-run mode even if branches don't exist
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_abort_dry_run_branches_exist() {
+        let git = FakeGitOps::new()
+            .with_current_branch("main")
+            .with_branches(vec!["release/my-crate@1.0.0", "release/my-crate@1.0.0-rc"]);
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: true,
+        };
+
+        // Should succeed in dry-run mode
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_abort_switches_off_release_branch() {
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(vec!["main", "release/my-crate@1.0.0"]);
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        // Should switch to main and then delete the release branch
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
 
     #[test]
     fn test_abort_cmd_parses_branch() {
@@ -160,25 +240,5 @@ mod tests {
         assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
         assert_eq!(info.rc_branch_name(), "release/apollo-errors@0.2.0-rc");
         assert_eq!(info.final_branch_name(), "release/apollo-errors@0.2.0-final");
-    }
-
-    #[test]
-    fn test_abort_cmd_dry_run_flag() {
-        let cmd = AbortCmd {
-            branch: Some("release/apollo-errors@0.2.0".to_string()),
-            dry_run: true,
-        };
-
-        assert!(cmd.dry_run);
-    }
-
-    #[test]
-    fn test_abort_cmd_no_branch() {
-        let cmd = AbortCmd {
-            branch: None,
-            dry_run: false,
-        };
-
-        assert!(cmd.branch.is_none());
     }
 }

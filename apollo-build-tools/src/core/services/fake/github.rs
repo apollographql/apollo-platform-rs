@@ -121,7 +121,12 @@ impl GithubOps for FakeGithubOps {
     }
 
     fn pr_view(&self, _pr_number: Option<u32>) -> Result<String> {
-        Ok(self.pr_view_json.borrow().clone())
+        let json = self.pr_view_json.borrow();
+        if json.is_empty() {
+            Err(miette::miette!("no pull requests found for branch"))
+        } else {
+            Ok(json.clone())
+        }
     }
 
     fn pr_list(&self, _base: &str, _head: &str) -> Result<String> {

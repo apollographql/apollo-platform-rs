@@ -53,7 +53,7 @@ impl NewCmd {
         };
 
         // Validate crate exists and get its path
-        let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let crate_info = workspace
             .get_crate(&crate_name)
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;

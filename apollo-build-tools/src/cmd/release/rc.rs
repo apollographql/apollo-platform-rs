@@ -166,7 +166,69 @@ fn select_release_for_rc(ctx: &Context) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::FakeGitOps;
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_rc_invalid_branch_name() {
+        let git = FakeGitOps::new();
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = RcCmd {
+            branch: Some("not-a-release-branch".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_rc_branch_not_on_remote() {
+        let git = FakeGitOps::new();
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = RcCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn test_rc_dry_run() {
+        let git = FakeGitOps::new()
+            .with_remote_branches(vec!["release/my-crate@1.0.0"]);
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = RcCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: true,
+        };
+
+        // Should succeed in dry-run mode without triggering workflow
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
 
     #[test]
     fn test_rc_cmd_parses_branch() {
@@ -211,21 +273,11 @@ mod tests {
     fn test_next_rc_number_increments() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors-v0.2.0-rc.1".to_string(),
-            "apollo-errors-v0.2.0-rc.2".to_string(),
+            "apollo-errors-v0.2.0-rc.1",
+            "apollo-errors-v0.2.0-rc.2",
         ]);
 
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 3);
-    }
-
-    #[test]
-    fn test_rc_cmd_dry_run() {
-        let cmd = RcCmd {
-            branch: Some("release/apollo-errors@0.2.0".to_string()),
-            dry_run: true,
-        };
-
-        assert!(cmd.dry_run);
     }
 }

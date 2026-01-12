@@ -196,8 +196,102 @@ fn select_finishable_release(ctx: &Context) -> Result<Option<String>> {
 mod tests {
     use super::*;
     use crate::cmd::release::start::ReleaseBranchInfo;
-    use crate::core::services::fake::{FakeGitOps, FakeGithubOps};
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
     use crate::core::services::{GitOps, GithubOps, PrState};
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_finish_invalid_branch_name() {
+        let git = FakeGitOps::new();
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = FinishCmd {
+            branch: Some("not-a-release-branch".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_finish_no_pr_found() {
+        let git = FakeGitOps::new();
+        // No PR state configured = no PR exists
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = FinishCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("No PR found"));
+    }
+
+    #[test]
+    fn test_finish_pr_not_merged() {
+        let git = FakeGitOps::new();
+        let github = FakeGithubOps::new().with_pr_state_for_head(
+            "release/my-crate@1.0.0-final",
+            PrState {
+                number: 42,
+                state: "open".to_string(),
+                merged_at: None,
+            },
+        );
+        let ctx = test_context(git, github);
+
+        let cmd = FinishCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        // Should succeed but print message about PR not being merged
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_finish_dry_run_merged_pr() {
+        let git = FakeGitOps::new();
+        let github = FakeGithubOps::new().with_pr_state_for_head(
+            "release/my-crate@1.0.0-final",
+            PrState {
+                number: 42,
+                state: "closed".to_string(),
+                merged_at: Some("2024-01-15T10:00:00Z".to_string()),
+            },
+        );
+        let ctx = test_context(git, github);
+
+        let cmd = FinishCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: true,
+        };
+
+        // Should succeed in dry-run mode without triggering workflow
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
 
     #[test]
     fn test_finish_cmd_parses_branch() {
@@ -276,8 +370,8 @@ mod tests {
     #[test]
     fn test_fake_git_branches() {
         let git = FakeGitOps::new().with_branches(vec![
-            "release/apollo-errors@0.2.0".to_string(),
-            "release/other-crate@1.0.0".to_string(),
+            "release/apollo-errors@0.2.0",
+            "release/other-crate@1.0.0",
         ]);
 
         let branches = git.branches("release/*").unwrap();

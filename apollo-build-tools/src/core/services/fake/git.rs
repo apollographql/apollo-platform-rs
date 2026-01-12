@@ -49,6 +49,8 @@ pub struct FakeGitOps {
     commit_metadata: RefCell<HashMap<String, FakeCommit>>,
     /// File to date mapping (for log_file_date)
     file_dates: RefCell<HashMap<PathBuf, String>>,
+    /// Status porcelain output (non-empty means uncommitted changes)
+    status_output: RefCell<String>,
 }
 
 impl FakeGitOps {
@@ -97,6 +99,12 @@ impl FakeGitOps {
         self.diffs
             .borrow_mut()
             .insert(base_ref.into(), diff.into());
+        self
+    }
+
+    /// Set status porcelain output (non-empty means uncommitted changes)
+    pub fn with_status(self, status: impl Into<String>) -> Self {
+        *self.status_output.borrow_mut() = status.into();
         self
     }
 
@@ -262,7 +270,7 @@ impl GitOps for FakeGitOps {
     }
 
     fn status_porcelain(&self) -> Result<String> {
-        Ok(String::new())
+        Ok(self.status_output.borrow().clone())
     }
 
     fn tags(&self, pattern: &str) -> Result<Vec<String>> {

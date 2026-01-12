@@ -467,6 +467,20 @@ fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
 
     fn no_semver() -> semver::SemverResult {
         semver::SemverResult {
@@ -493,6 +507,47 @@ mod tests {
             has_breaking_changes: true,
             output: Some("Breaking change detected".to_string()),
         }
+    }
+
+    #[test]
+    fn test_create_uncommitted_changes() {
+        // Non-empty status means uncommitted changes
+        let git = FakeGitOps::new().with_status("M src/lib.rs");
+        // Return error to indicate no PR exists
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: None,
+            no_ai: true,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("uncommitted"));
+    }
+
+    #[test]
+    fn test_create_no_changes() {
+        // Empty status (no uncommitted changes), empty diff
+        let git = FakeGitOps::new().with_diff("main", "");
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: None,
+            no_ai: true,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("No changes"));
     }
 
     #[test]

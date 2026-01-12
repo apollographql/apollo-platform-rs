@@ -5,7 +5,7 @@ use crate::core::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{bail, IntoDiagnostic, Result};
 
 #[derive(Args)]
 pub struct PlanCmd {
@@ -45,5 +45,46 @@ impl PlanCmd {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_plan_cmd_default_format() {
+        let cmd = PlanCmd {
+            crate_name: Some("my-crate".to_string()),
+            format: "text".to_string(),
+        };
+        assert_eq!(cmd.format, "text");
+    }
+
+    #[test]
+    fn test_plan_cmd_json_format() {
+        let cmd = PlanCmd {
+            crate_name: Some("my-crate".to_string()),
+            format: "json".to_string(),
+        };
+        assert_eq!(cmd.format, "json");
+    }
+
+    #[test]
+    fn test_plan_cmd_with_crate_name() {
+        let cmd = PlanCmd {
+            crate_name: Some("apollo-errors".to_string()),
+            format: "text".to_string(),
+        };
+        assert_eq!(cmd.crate_name, Some("apollo-errors".to_string()));
+    }
+
+    #[test]
+    fn test_plan_cmd_no_crate_name() {
+        let cmd = PlanCmd {
+            crate_name: None,
+            format: "text".to_string(),
+        };
+        assert!(cmd.crate_name.is_none());
     }
 }

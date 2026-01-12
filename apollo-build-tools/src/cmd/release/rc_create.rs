@@ -168,7 +168,71 @@ impl RcCreateCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
     use crate::version::make_rc_version;
+
+    fn test_context(git: FakeGitOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_rc_create_invalid_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
+        let ctx = test_context(git);
+
+        let cmd = RcCreateCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_rc_create_branch_not_exists() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        let ctx = test_context(git);
+
+        let cmd = RcCreateCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn test_rc_create_normalizes_rc_suffix() {
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0-rc");
+        let ctx = test_context(git);
+
+        let cmd = RcCreateCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        // Should normalize -rc suffix and fail because branch doesn't exist
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        // The error should be about branch not existing (after normalization)
+        assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
 
     #[test]
     fn test_rc_create_cmd_parses_branch() {

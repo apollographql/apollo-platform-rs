@@ -103,7 +103,54 @@ impl RcTagCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
     use crate::version::tag_name;
+
+    fn test_context(git: FakeGitOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_rc_tag_invalid_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
+        let ctx = test_context(git);
+
+        let cmd = RcTagCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_rc_tag_branch_not_exists() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        let ctx = test_context(git);
+
+        let cmd = RcTagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
 
     #[test]
     fn test_rc_tag_cmd_parses_branch() {

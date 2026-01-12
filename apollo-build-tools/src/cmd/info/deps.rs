@@ -18,7 +18,7 @@ pub struct DepsCmd {
 
 impl DepsCmd {
     pub fn run(&self, ctx: &Context) -> Result<()> {
-        let workspace = Workspace::load(ctx.workspace_root(), &*ctx.fs)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
 
         if let Some(name) = &self.crate_name {
             let crate_info = workspace
@@ -64,5 +64,102 @@ impl DepsCmd {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::fake::{FakeFileOps, FakeGitOps, FakeGithubOps, FakeCargoOps, FakeMetadataOps, FakeSemverOps};
+    use crate::core::services::CrateMeta;
+
+    fn test_context(metadata: FakeMetadataOps) -> Context {
+        Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_deps_all_crates() {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("crate-a", "crate-a"))
+            .with_crate(CrateMeta::library("crate-b", "crate-b").with_dep("crate-a"));
+
+        let ctx = test_context(metadata);
+        let cmd = DepsCmd {
+            crate_name: None,
+            reverse: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_deps_specific_crate() {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("crate-a", "crate-a"))
+            .with_crate(CrateMeta::library("crate-b", "crate-b").with_dep("crate-a"));
+
+        let ctx = test_context(metadata);
+        let cmd = DepsCmd {
+            crate_name: Some("crate-b".to_string()),
+            reverse: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_deps_reverse() {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("crate-a", "crate-a"))
+            .with_crate(CrateMeta::library("crate-b", "crate-b").with_dep("crate-a"));
+
+        let ctx = test_context(metadata);
+        let cmd = DepsCmd {
+            crate_name: Some("crate-a".to_string()),
+            reverse: true,
+        };
+
+        // Should show crate-b as a dependent of crate-a
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_deps_crate_not_found() {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("existing", "existing"));
+
+        let ctx = test_context(metadata);
+        let cmd = DepsCmd {
+            crate_name: Some("nonexistent".to_string()),
+            reverse: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("not found"));
+    }
+
+    #[test]
+    fn test_deps_empty_workspace() {
+        let metadata = FakeMetadataOps::new();
+
+        let ctx = test_context(metadata);
+        let cmd = DepsCmd {
+            crate_name: None,
+            reverse: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
     }
 }

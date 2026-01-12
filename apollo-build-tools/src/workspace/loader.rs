@@ -280,6 +280,51 @@ impl Workspace {
     pub fn load_with_context(ctx: &Context) -> Result<Self> {
         WorkspaceLoader::with_git(ctx.workspace_root(), &*ctx.fs, &*ctx.git).load()
     }
+
+    /// Load a minimal workspace from Context's metadata service
+    ///
+    /// This creates a workspace from the injected MetadataOps, allowing tests
+    /// to use FakeMetadataOps. Does NOT include commit history.
+    pub fn load_from_metadata(ctx: &Context) -> Result<Self> {
+        use super::CrateInfo;
+
+        let crate_metas = ctx.metadata.all_crates()?;
+        let repo_url = ctx
+            .metadata
+            .repository_url()?
+            .unwrap_or_else(|| "https://github.com/test/repo".to_string());
+
+        let crates: Vec<CrateInfo> = crate_metas
+            .into_iter()
+            .map(|meta| {
+                let internal_deps = meta
+                    .internal_deps
+                    .into_iter()
+                    .map(|dep| {
+                        let state = if let Some(source) = dep.source {
+                            DependencyState::Pinned { tag: source }
+                        } else {
+                            DependencyState::Unpinned
+                        };
+                        (dep.name, state)
+                    })
+                    .collect();
+
+                CrateInfo {
+                    name: meta.name,
+                    version: semver::Version::parse(&meta.version).unwrap_or(semver::Version::new(0, 1, 0)),
+                    path: meta.path,
+                    internal_deps,
+                    commits_since_tag: Vec::new(),
+                    last_tag: None,
+                    is_binary: meta.is_binary,
+                    is_proc_macro: meta.is_proc_macro,
+                }
+            })
+            .collect();
+
+        Ok(Workspace::from_crates(repo_url, crates))
+    }
 }
 
 #[cfg(test)]

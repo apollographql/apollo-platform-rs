@@ -9,7 +9,7 @@ use crate::core::git;
 use crate::core::services::Context;
 use clap::Args;
 use colored::Colorize;
-use miette::{Result, bail};
+use miette::{bail, Result};
 
 /// Create reconciliation PR to merge release branch into main (CI only)
 ///
@@ -125,5 +125,90 @@ If there are conflicts, resolve them carefully to preserve both main and release
         println!("  {}", pr_url.cyan());
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_reconcile_invalid_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_reconcile_pr_already_exists() {
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
+        // Return a PR number indicating PR already exists
+        let github = FakeGithubOps::new().with_pr_list("123");
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        // Should succeed without creating a new PR
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_reconcile_dry_run() {
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
+        // Return non-numeric to indicate no PR exists
+        let github = FakeGithubOps::new().with_pr_list("");
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: true,
+        };
+
+        // Should succeed without creating PR in dry-run mode
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_reconcile_with_explicit_branch() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        // Return a PR number indicating PR already exists
+        let github = FakeGithubOps::new().with_pr_list("456");
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: Some("release/other-crate@2.0.0".to_string()),
+            dry_run: false,
+        };
+
+        // Should use the explicit branch instead of current branch
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
     }
 }
