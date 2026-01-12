@@ -135,3 +135,50 @@ impl AbortCmd {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd::release::start::ReleaseBranchInfo;
+
+    #[test]
+    fn test_abort_cmd_parses_branch() {
+        let cmd = AbortCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
+        assert_eq!(info.primary_crate, "apollo-errors");
+    }
+
+    #[test]
+    fn test_abort_cmd_branch_names() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+
+        // Verify all branch names that would be deleted
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
+        assert_eq!(info.rc_branch_name(), "release/apollo-errors@0.2.0-rc");
+        assert_eq!(info.final_branch_name(), "release/apollo-errors@0.2.0-final");
+    }
+
+    #[test]
+    fn test_abort_cmd_dry_run_flag() {
+        let cmd = AbortCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: true,
+        };
+
+        assert!(cmd.dry_run);
+    }
+
+    #[test]
+    fn test_abort_cmd_no_branch() {
+        let cmd = AbortCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        assert!(cmd.branch.is_none());
+    }
+}

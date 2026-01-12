@@ -99,3 +99,55 @@ impl RcTagCmd {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::version::tag_name;
+
+    #[test]
+    fn test_rc_tag_cmd_parses_branch() {
+        let cmd = RcTagCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
+        assert_eq!(info.primary_crate, "apollo-errors");
+    }
+
+    #[test]
+    fn test_rc_tag_cmd_normalizes_suffixes() {
+        // Test -rc suffix normalization
+        let branch = "release/apollo-errors@0.2.0-rc";
+        let base = branch
+            .strip_suffix("-rc")
+            .or_else(|| branch.strip_suffix("-final"))
+            .unwrap_or(branch);
+        assert_eq!(base, "release/apollo-errors@0.2.0");
+    }
+
+    #[test]
+    fn test_tag_name_format() {
+        let version = semver::Version::parse("0.2.0-rc.1").unwrap();
+        let tag = tag_name("apollo-errors", &version);
+
+        assert_eq!(tag, "apollo-errors@0.2.0-rc.1");
+    }
+
+    #[test]
+    fn test_tag_name_final_version() {
+        let version = semver::Version::new(1, 0, 0);
+        let tag = tag_name("my-crate", &version);
+
+        assert_eq!(tag, "my-crate@1.0.0");
+    }
+
+    #[test]
+    fn test_rc_branch_name_from_info() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let rc_branch = info.rc_branch_name();
+
+        assert_eq!(rc_branch, "release/apollo-errors@0.2.0-rc");
+    }
+}

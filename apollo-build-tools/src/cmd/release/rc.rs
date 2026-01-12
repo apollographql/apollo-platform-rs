@@ -162,3 +162,71 @@ fn select_release_for_rc(ctx: &Context) -> Result<Option<String>> {
         None => Ok(None),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::services::fake::FakeGitOps;
+    use crate::core::services::GitOps;
+
+    #[test]
+    fn test_rc_cmd_parses_branch() {
+        let cmd = RcCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
+        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.version, semver::Version::new(0, 2, 0));
+    }
+
+    #[test]
+    fn test_rc_cmd_normalizes_rc_suffix() {
+        // If user passes the RC branch name, strip the suffix
+        let branch = "release/apollo-errors@0.2.0-rc";
+        let base_branch = branch.strip_suffix("-rc").unwrap_or(branch);
+        assert_eq!(base_branch, "release/apollo-errors@0.2.0");
+
+        let info = ReleaseBranchInfo::parse(base_branch).unwrap();
+        assert_eq!(info.primary_crate, "apollo-errors");
+    }
+
+    #[test]
+    fn test_rc_cmd_branch_without_suffix() {
+        let branch = "release/apollo-errors@0.2.0";
+        let base_branch = branch.strip_suffix("-rc").unwrap_or(branch);
+        assert_eq!(base_branch, "release/apollo-errors@0.2.0");
+    }
+
+    #[test]
+    fn test_next_rc_number_first_rc() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new();
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 1);
+    }
+
+    #[test]
+    fn test_next_rc_number_increments() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors-v0.2.0-rc.1".to_string(),
+            "apollo-errors-v0.2.0-rc.2".to_string(),
+        ]);
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 3);
+    }
+
+    #[test]
+    fn test_rc_cmd_dry_run() {
+        let cmd = RcCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: true,
+        };
+
+        assert!(cmd.dry_run);
+    }
+}

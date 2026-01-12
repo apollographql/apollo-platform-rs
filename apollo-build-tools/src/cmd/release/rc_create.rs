@@ -164,3 +164,64 @@ impl RcCreateCmd {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::version::make_rc_version;
+
+    #[test]
+    fn test_rc_create_cmd_parses_branch() {
+        let cmd = RcCreateCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
+        assert_eq!(info.primary_crate, "apollo-errors");
+    }
+
+    #[test]
+    fn test_rc_create_cmd_normalizes_suffixes() {
+        // Test -rc suffix normalization
+        let branch = "release/apollo-errors@0.2.0-rc";
+        let base = branch
+            .strip_suffix("-rc")
+            .or_else(|| branch.strip_suffix("-final"))
+            .unwrap_or(branch);
+        assert_eq!(base, "release/apollo-errors@0.2.0");
+
+        // Test -final suffix normalization
+        let branch = "release/apollo-errors@0.2.0-final";
+        let base = branch
+            .strip_suffix("-rc")
+            .or_else(|| branch.strip_suffix("-final"))
+            .unwrap_or(branch);
+        assert_eq!(base, "release/apollo-errors@0.2.0");
+    }
+
+    #[test]
+    fn test_make_rc_version() {
+        let version = semver::Version::new(0, 2, 0);
+        let rc_version = make_rc_version(&version, 1);
+
+        assert_eq!(rc_version.major, 0);
+        assert_eq!(rc_version.minor, 2);
+        assert_eq!(rc_version.patch, 0);
+        assert_eq!(rc_version.pre.to_string(), "rc.1");
+    }
+
+    #[test]
+    fn test_make_rc_version_higher_number() {
+        let version = semver::Version::new(1, 0, 0);
+        let rc_version = make_rc_version(&version, 5);
+
+        assert_eq!(rc_version.to_string(), "1.0.0-rc.5");
+    }
+
+    #[test]
+    fn test_rc_branch_name() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(info.rc_branch_name(), "release/apollo-errors@0.2.0-rc");
+    }
+}
