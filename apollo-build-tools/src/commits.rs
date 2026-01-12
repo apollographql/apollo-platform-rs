@@ -287,4 +287,130 @@ mod tests {
             .unwrap();
         assert_eq!(breaking.bump_level(), BumpLevel::Major);
     }
+
+    #[test]
+    fn test_parse_invalid_commit_format() {
+        let parser = CommitParser::new();
+        let result = parser.parse_with_files("abc123", "This is not conventional", Vec::new());
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_parse_empty_message() {
+        let parser = CommitParser::new();
+        let result = parser.parse_with_files("abc123", "", Vec::new());
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_parse_breaking_change_in_body() {
+        let parser = CommitParser::new();
+        let message = "feat: add new api\n\nSome details\n\nBREAKING CHANGE: removes old api";
+        let commit = parser.parse_with_files("abc123", message, Vec::new()).unwrap();
+
+        assert!(commit.breaking);
+        assert!(commit.body.is_some());
+    }
+
+    #[test]
+    fn test_parse_breaking_change_hyphen_in_body() {
+        let parser = CommitParser::new();
+        let message = "feat: update api\n\nInfo\n\nBREAKING-CHANGE: old method removed";
+        let commit = parser.parse_with_files("abc123", message, Vec::new()).unwrap();
+
+        assert!(commit.breaking);
+    }
+
+    #[test]
+    fn test_affects_crate_by_scope() {
+        let parser = CommitParser::new();
+        let commit = parser
+            .parse_with_files("abc", "feat(apollo-cache): add feature", Vec::new())
+            .unwrap();
+
+        assert!(commit.affects_crate("apollo-cache", None));
+        assert!(!commit.affects_crate("other-crate", None));
+    }
+
+    #[test]
+    fn test_affects_crate_by_file_path() {
+        let parser = CommitParser::new();
+        let commit = parser
+            .parse_with_files(
+                "abc",
+                "feat: add feature",
+                vec!["apollo-cache/src/lib.rs".to_string()],
+            )
+            .unwrap();
+
+        assert!(commit.affects_crate("apollo-cache", Some("apollo-cache")));
+        assert!(!commit.affects_crate("other-crate", Some("other-crate")));
+    }
+
+    #[test]
+    fn test_affects_crate_no_scope_no_files() {
+        let parser = CommitParser::new();
+        let commit = parser
+            .parse_with_files("abc", "feat: add feature", Vec::new())
+            .unwrap();
+
+        // No scope and no files means it affects all crates
+        assert!(commit.affects_crate("any-crate", None));
+    }
+
+    #[test]
+    fn test_affects_crate_file_contains_name() {
+        let parser = CommitParser::new();
+        let commit = parser
+            .parse_with_files(
+                "abc",
+                "feat: change",
+                vec!["path/to/apollo-errors/file.rs".to_string()],
+            )
+            .unwrap();
+
+        // Without crate_path, falls back to checking if file contains crate name
+        assert!(commit.affects_crate("apollo-errors", None));
+    }
+
+    #[test]
+    fn test_parser_default() {
+        let parser = CommitParser::default();
+        let commit = parser
+            .parse_with_files("abc123", "fix: something", Vec::new())
+            .unwrap();
+        assert_eq!(commit.commit_type, "fix");
+    }
+
+    #[test]
+    fn test_commit_types() {
+        let parser = CommitParser::new();
+
+        // Test various commit types
+        let types = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "chore"];
+        for t in types {
+            let msg = format!("{}: some description", t);
+            let commit = parser.parse_with_files("abc", &msg, Vec::new()).unwrap();
+            assert_eq!(commit.commit_type, t);
+        }
+    }
+
+    #[test]
+    fn test_body_extraction() {
+        let parser = CommitParser::new();
+        let message = "feat: title\n\nThis is the body\nWith multiple lines";
+        let commit = parser.parse_with_files("abc", message, Vec::new()).unwrap();
+
+        assert_eq!(commit.body, Some("This is the body\nWith multiple lines".to_string()));
+    }
+
+    #[test]
+    fn test_no_body() {
+        let parser = CommitParser::new();
+        let commit = parser
+            .parse_with_files("abc", "feat: just a title", Vec::new())
+            .unwrap();
+
+        assert_eq!(commit.body, None);
+    }
 }
