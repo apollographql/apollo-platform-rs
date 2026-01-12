@@ -17,6 +17,9 @@ pub(crate) struct VariantDefinition {
     /// Non-apollo-configuration variant attributes to pass through to the output.
     pub(crate) attrs: Vec<syn::Attribute>,
 
+    /// `#[cfg(...)]` attributes that should be applied to generated code for this variant.
+    pub(crate) cfg_attrs: Vec<syn::Attribute>,
+
     pub(crate) fields: VariantFields,
 
     /// Whether this variant is marked as the default.

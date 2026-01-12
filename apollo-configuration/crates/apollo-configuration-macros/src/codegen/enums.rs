@@ -62,14 +62,22 @@ fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> Varia
     let VariantDefinition {
         name: variant_name,
         attrs,
+        cfg_attrs,
         fields,
         is_default: _,
     } = variant;
 
+    // Combine cfg_attrs with other attrs - cfg_attrs go first so they apply to the variant
+    let combined_attrs = {
+        let mut combined = cfg_attrs;
+        combined.extend(attrs);
+        combined
+    };
+
     match fields {
         VariantFields::Unit => VariantOutput {
             variant: syn::Variant {
-                attrs,
+                attrs: combined_attrs,
                 ident: variant_name,
                 fields: syn::Fields::Unit,
                 discriminant: None,
@@ -78,7 +86,7 @@ fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> Varia
         },
         VariantFields::Tuple(fields) => VariantOutput {
             variant: syn::Variant {
-                attrs,
+                attrs: combined_attrs,
                 ident: variant_name,
                 fields: syn::Fields::Unnamed(fields),
                 discriminant: None,
@@ -132,7 +140,7 @@ fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> Varia
 
             VariantOutput {
                 variant: syn::Variant {
-                    attrs,
+                    attrs: combined_attrs,
                     ident: variant_name,
                     fields: syn::Fields::Named(syn::FieldsNamed {
                         brace_token: Default::default(),
@@ -191,6 +199,7 @@ fn generate_validate_impl<'a>(
 ) -> proc_macro2::TokenStream {
     let branches = variants.map(|variant| {
         let name = &variant.name;
+        let cfg_attrs = &variant.cfg_attrs;
         // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
         // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
         // then this is wrong.
@@ -198,11 +207,13 @@ fn generate_validate_impl<'a>(
 
         match &variant.fields {
             VariantFields::Unit => quote::quote! {
+                #( #cfg_attrs )*
                 Self::#name => {}
             },
             // Single-element tuple means there's no nesting in the YAML representation
             VariantFields::Tuple(unnamed) if unnamed.unnamed.len() == 1 => {
                 quote::quote! {
+                    #( #cfg_attrs )*
                     Self::#name ( inner ) => inner.validate(errors.nest(#serde_variant_name)),
                 }
             }
@@ -224,6 +235,7 @@ fn generate_validate_impl<'a>(
                     .unzip();
 
                 quote::quote! {
+                    #( #cfg_attrs )*
                     Self::#name ( #( #destructure ),* ) => {
                         let mut errors = errors.nest(#serde_variant_name);
                         #( #validators )*
@@ -238,7 +250,7 @@ fn generate_validate_impl<'a>(
                 // future.
                 let validators = fields.iter().flat_map(|field| {
                     let field_name = &field.name;
-                    let cfg_attrs = &field.cfg_attrs;
+                    let field_cfg_attrs = &field.cfg_attrs;
                     // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
                     // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
                     // then this is wrong.
@@ -246,11 +258,11 @@ fn generate_validate_impl<'a>(
                     match &field.validator {
                         Some(crate::ir::FieldValidator::Skip) => None,
                         Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
-                            #( #cfg_attrs )*
+                            #( #field_cfg_attrs )*
                             #path(#field_name, errors.nest(#serde_field_name));
                         }),
                         None => Some(quote! {
-                            #( #cfg_attrs )*
+                            #( #field_cfg_attrs )*
                             #field_name.validate(errors.nest(#serde_field_name));
                         }),
                     }
@@ -258,10 +270,11 @@ fn generate_validate_impl<'a>(
 
                 let destructure = fields.iter().map(|field| {
                     let field_name = &field.name;
-                    let cfg_attrs = &field.cfg_attrs;
-                    quote! { #( #cfg_attrs )* #field_name }
+                    let field_cfg_attrs = &field.cfg_attrs;
+                    quote! { #( #field_cfg_attrs )* #field_name }
                 });
                 quote::quote! {
+                    #( #cfg_attrs )*
                     Self::#name { #( #destructure ),* } => {
                         let mut errors = errors.nest(#serde_variant_name);
                         #( #validators )*
