@@ -2,7 +2,7 @@
 
 use super::{Commit, CrateInfo, DependencyState, Workspace};
 use crate::commits::ConventionalCommit;
-use crate::core::services::{Context, FileOps, GitOps};
+use crate::services::{Context, FileOps, GitOps};
 use cargo_metadata::{Dependency, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
 use semver::Version;

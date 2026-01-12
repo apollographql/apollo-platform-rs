@@ -1,6 +1,6 @@
 //! Fake git operations for testing
 
-use crate::core::services::GitOps;
+use crate::services::GitOps;
 use miette::{Result, miette};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

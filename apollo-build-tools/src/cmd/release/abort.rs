@@ -5,7 +5,7 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::interactive;
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
@@ -139,7 +139,7 @@ impl AbortCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 

@@ -1,6 +1,6 @@
 //! Fake metadata operations for testing
 
-use crate::core::services::{CrateMeta, MetadataOps};
+use crate::services::{CrateMeta, MetadataOps};
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -128,7 +128,7 @@ impl CrateMeta {
 
     /// Add an internal dependency
     pub fn with_dep(mut self, name: impl Into<String>) -> Self {
-        self.internal_deps.push(crate::core::services::InternalDep {
+        self.internal_deps.push(crate::services::InternalDep {
             name: name.into(),
             is_dev: false,
             source: None,

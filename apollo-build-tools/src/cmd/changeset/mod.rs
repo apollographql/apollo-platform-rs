@@ -10,7 +10,7 @@ use new::NewCmd;
 use preview::PreviewCmd;
 use rollup::RollupCmd;
 
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Subcommand;
 use miette::Result;
 

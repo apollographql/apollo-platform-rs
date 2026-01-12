@@ -2,7 +2,7 @@
 
 use crate::changelog_rollup::ChangelogCollector;
 use crate::cmd::release::ReleaseBranchInfo;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::core::{changeset, ci, conventional, github, semver};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
@@ -622,7 +622,7 @@ fn map_proc_macro_to_parents(
 mod tests {
     use super::*;
     use crate::core::github;
-    use crate::core::services::{
+    use crate::services::{
         CrateMeta, Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps,
     };

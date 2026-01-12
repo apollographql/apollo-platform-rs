@@ -1,6 +1,6 @@
 //! Fake cargo operations for testing
 
-use crate::core::services::CargoOps;
+use crate::services::CargoOps;
 use miette::Result;
 use std::cell::RefCell;
 

@@ -6,7 +6,7 @@
 
 use crate::cmd::info::extract_version_section;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -127,7 +127,7 @@ impl GithubReleaseCmd {
     /// Internal helper for finding release tags (used by tests)
     fn find_release_tags_internal(
         &self,
-        git: &dyn crate::core::services::GitOps,
+        git: &dyn crate::services::GitOps,
         version: &str,
     ) -> Result<Vec<String>> {
         // Tags use format: crate-name@version (e.g., apollo-errors@0.2.0)
@@ -174,7 +174,7 @@ impl GithubReleaseCmd {
 mod tests {
     use super::*;
     use crate::cmd::release::start::ReleaseBranchInfo;
-    use crate::core::services::fake::FakeGitOps;
+    use crate::services::fake::FakeGitOps;
 
     #[test]
     fn test_github_release_cmd_parses_branch() {

@@ -1,6 +1,6 @@
 //! Real implementation of metadata operations using cargo_metadata
 
-use crate::core::services::{CrateMeta, InternalDep, MetadataOps};
+use crate::services::{CrateMeta, InternalDep, MetadataOps};
 use cargo_metadata::{DependencyKind, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
 use std::collections::HashSet;
@@ -18,7 +18,7 @@ impl RealMetadataOps {
 
     fn load_metadata(&self) -> Result<Metadata> {
         MetadataCommand::new()
-            .manifest_path(self.workspace_root.join("Cargo.toml"))
+            .manifest_path(self.workspace_root.join("../../../../Cargo.toml"))
             .no_deps()
             .exec()
             .into_diagnostic()

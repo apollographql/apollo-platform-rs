@@ -1,6 +1,6 @@
 //! PR body validation
 
-use crate::core::services::FileOps;
+use crate::services::FileOps;
 use crate::core::{ci, github};
 use miette::{Result, bail};
 
@@ -123,7 +123,7 @@ pub fn is_reconciliation_pr(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::FakeFileOps;
+    use crate::services::FakeFileOps;
 
     /// Helper to create a PrInfo for testing
     fn make_pr(title: &str, body: &str) -> github::PrInfo {

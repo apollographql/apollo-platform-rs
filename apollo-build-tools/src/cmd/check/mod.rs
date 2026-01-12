@@ -6,7 +6,7 @@ mod pr;
 use commits::CommitsCmd;
 use pr::PrCmd;
 
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Subcommand;
 use miette::Result;
 

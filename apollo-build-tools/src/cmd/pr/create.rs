@@ -2,7 +2,7 @@
 
 use crate::core::git;
 use crate::core::github::PrInfo;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::core::{ai, conventional, semver};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -467,7 +467,7 @@ fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 

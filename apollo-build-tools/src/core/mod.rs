@@ -11,4 +11,3 @@ pub(crate) mod git;
 pub(crate) mod github;
 pub(crate) mod interactive;
 pub(crate) mod semver;
-pub(crate) mod services;

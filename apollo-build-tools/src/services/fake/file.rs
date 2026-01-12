@@ -1,6 +1,6 @@
 //! Fake file system for testing
 
-use crate::core::services::FileOps;
+use crate::services::FileOps;
 use miette::{Result, miette};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

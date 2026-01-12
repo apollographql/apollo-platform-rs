@@ -487,7 +487,7 @@ fn test_merge_preserves_h4_entries_with_body() {
 
 mod file_ops_tests {
     use super::*;
-    use crate::core::services::{FakeFileOps, FileOps};
+    use crate::services::{FakeFileOps, FileOps};
 
     #[test]
     fn test_preview_no_entries() {

@@ -1,6 +1,6 @@
 //! PR title validation
 
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::core::{ci, conventional, github, semver};
 use miette::{Result, bail};
 use std::path::Path;
@@ -188,7 +188,7 @@ fn validate_breaking(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::{
+    use crate::services::{
         CrateMeta, Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps,
     };

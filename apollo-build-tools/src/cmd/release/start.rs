@@ -4,7 +4,7 @@
 //! automatically create the RC and final branches and open the PR.
 
 use crate::core::interactive;
-use crate::core::services::{Context, GitOps};
+use crate::services::{Context, GitOps};
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -225,7 +225,7 @@ fn is_commit_hash(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::FakeGitOps;
+    use crate::services::fake::FakeGitOps;
 
     #[test]
     fn test_release_branch_info_parse_valid() {

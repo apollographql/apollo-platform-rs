@@ -1,7 +1,7 @@
 //! Validate commits
 
 use crate::commits::CommitValidator;
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Args;
 use miette::Result;
 
@@ -24,7 +24,7 @@ impl CommitsCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 

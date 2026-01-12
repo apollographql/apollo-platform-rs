@@ -1,7 +1,7 @@
 //! Generate release plan
 
 use crate::core::interactive;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use clap::Args;

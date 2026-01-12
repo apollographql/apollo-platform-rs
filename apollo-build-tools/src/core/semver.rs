@@ -1,10 +1,10 @@
 //! Semver checking using cargo-semver-checks
 
-use crate::core::services::Context;
+use crate::services::Context;
 use miette::Result;
 
 // Re-export the result type from services
-pub use crate::core::services::SemverCheckResult as SemverResult;
+pub use crate::services::SemverCheckResult as SemverResult;
 
 /// Check a crate for semver violations
 pub fn check_crate(ctx: &Context, crate_name: &str) -> Result<SemverResult> {
@@ -35,7 +35,7 @@ pub fn detect_changed_crates(ctx: &Context, base_ref: &str) -> Result<Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::{
+    use crate::services::{
         CrateMeta, Context, FakeGitOps, FakeMetadataOps, FakeSemverOps,
     };
 
@@ -44,9 +44,9 @@ mod tests {
         let semver = FakeSemverOps::new().with_unreleased("my-crate");
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
-            crate::core::services::FakeCargoOps::new(),
-            crate::core::services::FakeGithubOps::new(),
-            crate::core::services::FakeFileOps::new(),
+            crate::services::FakeCargoOps::new(),
+            crate::services::FakeGithubOps::new(),
+            crate::services::FakeFileOps::new(),
             FakeMetadataOps::new(),
             semver,
         );
@@ -61,9 +61,9 @@ mod tests {
         let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
-            crate::core::services::FakeCargoOps::new(),
-            crate::core::services::FakeGithubOps::new(),
-            crate::core::services::FakeFileOps::new(),
+            crate::services::FakeCargoOps::new(),
+            crate::services::FakeGithubOps::new(),
+            crate::services::FakeFileOps::new(),
             FakeMetadataOps::new(),
             semver,
         );
@@ -79,9 +79,9 @@ mod tests {
         let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
-            crate::core::services::FakeCargoOps::new(),
-            crate::core::services::FakeGithubOps::new(),
-            crate::core::services::FakeFileOps::new(),
+            crate::services::FakeCargoOps::new(),
+            crate::services::FakeGithubOps::new(),
+            crate::services::FakeFileOps::new(),
             FakeMetadataOps::new(),
             semver,
         );
@@ -98,9 +98,9 @@ mod tests {
 
         let ctx = Context::test_with_all_fakes(
             git,
-            crate::core::services::FakeCargoOps::new(),
-            crate::core::services::FakeGithubOps::new(),
-            crate::core::services::FakeFileOps::new(),
+            crate::services::FakeCargoOps::new(),
+            crate::services::FakeGithubOps::new(),
+            crate::services::FakeFileOps::new(),
             metadata,
             FakeSemverOps::new(),
         );
@@ -119,9 +119,9 @@ mod tests {
 
         let ctx = Context::test_with_all_fakes(
             git,
-            crate::core::services::FakeCargoOps::new(),
-            crate::core::services::FakeGithubOps::new(),
-            crate::core::services::FakeFileOps::new(),
+            crate::services::FakeCargoOps::new(),
+            crate::services::FakeGithubOps::new(),
+            crate::services::FakeFileOps::new(),
             metadata,
             FakeSemverOps::new(),
         );
@@ -138,9 +138,9 @@ mod tests {
 
         let ctx = Context::test_with_all_fakes(
             git,
-            crate::core::services::FakeCargoOps::new(),
-            crate::core::services::FakeGithubOps::new(),
-            crate::core::services::FakeFileOps::new(),
+            crate::services::FakeCargoOps::new(),
+            crate::services::FakeGithubOps::new(),
+            crate::services::FakeFileOps::new(),
             metadata,
             FakeSemverOps::new(),
         );
@@ -158,9 +158,9 @@ mod tests {
 
         let ctx = Context::test_with_all_fakes(
             git,
-            crate::core::services::FakeCargoOps::new(),
-            crate::core::services::FakeGithubOps::new(),
-            crate::core::services::FakeFileOps::new(),
+            crate::services::FakeCargoOps::new(),
+            crate::services::FakeGithubOps::new(),
+            crate::services::FakeFileOps::new(),
             metadata,
             FakeSemverOps::new(),
         );

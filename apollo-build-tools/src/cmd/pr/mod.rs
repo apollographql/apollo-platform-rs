@@ -4,7 +4,7 @@ mod create;
 
 use create::CreateCmd;
 
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Subcommand;
 use miette::Result;
 

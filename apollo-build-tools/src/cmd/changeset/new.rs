@@ -1,6 +1,6 @@
 //! AI-powered changeset generation with template fallback
 
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::core::{ai, interactive, semver};
 use crate::workspace::Workspace;
 use clap::Args;

@@ -1,6 +1,6 @@
 //! Fake GitHub operations for testing
 
-use crate::core::services::{GithubOps, PrSearchResult, PrState};
+use crate::services::{GithubOps, PrSearchResult, PrState};
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;

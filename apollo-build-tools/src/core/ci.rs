@@ -3,7 +3,7 @@
 //! All CI functionality is controlled by the `--ci` flag and `--summary-file` option,
 //! which can be set via environment variables `CI` and `GITHUB_STEP_SUMMARY`.
 
-use super::services::{CiConfig, FileOps};
+use crate::services::{CiConfig, FileOps};
 use std::sync::OnceLock;
 
 /// Global CI configuration set at startup
@@ -81,7 +81,7 @@ pub fn format_success_summary(title: &str, details: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::FakeFileOps;
+    use crate::services::FakeFileOps;
     use std::path::PathBuf;
 
     #[test]

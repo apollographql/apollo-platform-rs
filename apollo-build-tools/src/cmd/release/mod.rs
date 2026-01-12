@@ -27,7 +27,7 @@ use rc_tag::RcTagCmd;
 use reconcile::ReconcileCmd;
 use update::UpdateCmd;
 
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Subcommand;
 use miette::Result;
 

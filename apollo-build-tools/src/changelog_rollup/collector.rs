@@ -3,7 +3,7 @@
 use super::entry::{ChangelogEntry, PrMetadata};
 use crate::core::changeset;
 use crate::core::commit_types::ChangeType;
-use crate::core::services::{Context, FileOps, GitOps, GithubOps};
+use crate::services::{Context, FileOps, GitOps, GithubOps};
 use chrono::{DateTime, Utc};
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
@@ -464,7 +464,7 @@ impl GithubOps for NoOpGithubOps {
     fn workflow_run(&self, _workflow: &str, _inputs: &[(&str, &str)]) -> Result<()> {
         Ok(())
     }
-    fn pr_search_by_commit(&self, _commit_hash: &str) -> Result<Option<crate::core::services::PrSearchResult>> {
+    fn pr_search_by_commit(&self, _commit_hash: &str) -> Result<Option<crate::services::PrSearchResult>> {
         Ok(None)
     }
     fn pr_author(&self, _pr_number: u32) -> Result<Option<String>> {
@@ -477,7 +477,7 @@ impl GithubOps for NoOpGithubOps {
         &self,
         _head: &str,
         _state: &str,
-    ) -> Result<Option<crate::core::services::PrState>> {
+    ) -> Result<Option<crate::services::PrState>> {
         Ok(None)
     }
     fn pr_create_with_options(
@@ -500,7 +500,7 @@ impl GithubOps for NoOpGithubOps {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::{
+    use crate::services::{
         Context, FakeCargoOps, FakeCommit, FakeFileOps, FakeGitOps, FakeGithubOps,
         FakeMetadataOps, FakeSemverOps, PrSearchResult,
     };

@@ -6,7 +6,7 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::version::{make_rc_version, update_cargo_toml_version, update_dependency_versions};
 use crate::workspace::Workspace;
@@ -168,7 +168,7 @@ impl RcCreateCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::version::make_rc_version;

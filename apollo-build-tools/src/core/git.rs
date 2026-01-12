@@ -3,7 +3,7 @@
 //! This module provides helper functions that combine multiple GitOps trait methods.
 //! Simple operations should be called directly on ctx.git.
 
-use super::services::GitOps;
+use crate::services::GitOps;
 use colored::Colorize;
 use miette::Result;
 

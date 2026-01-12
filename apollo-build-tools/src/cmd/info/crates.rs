@@ -1,6 +1,6 @@
 //! List workspace crates
 
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::Result;
@@ -46,8 +46,8 @@ impl CratesCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{FakeFileOps, FakeGitOps, FakeGithubOps, FakeCargoOps, FakeMetadataOps, FakeSemverOps};
-    use crate::core::services::CrateMeta;
+    use crate::services::fake::{FakeFileOps, FakeGitOps, FakeGithubOps, FakeCargoOps, FakeMetadataOps, FakeSemverOps};
+    use crate::services::CrateMeta;
 
     fn test_context(metadata: FakeMetadataOps) -> Context {
         Context::test_with_all_fakes(

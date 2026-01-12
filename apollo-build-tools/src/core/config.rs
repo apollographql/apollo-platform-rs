@@ -3,7 +3,7 @@
 //! Configuration can come from `.release.toml` or CLI arguments.
 //! CLI arguments take precedence when set.
 
-use super::services::{FileOps, PublishConfig};
+use crate::services::{FileOps, PublishConfig};
 use crate::PublishStrategy;
 use crate::version::ResolvedPublish;
 use miette::{IntoDiagnostic, Result};
@@ -113,7 +113,7 @@ impl ReleaseConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::FakeFileOps;
+    use crate::services::FakeFileOps;
     use std::path::PathBuf;
 
     fn workspace() -> PathBuf {

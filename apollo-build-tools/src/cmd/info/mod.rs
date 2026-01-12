@@ -11,7 +11,7 @@ use crates::CratesCmd;
 use deps::DepsCmd;
 use select::{SelectCmd, SelectPathCmd};
 
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Subcommand;
 use miette::Result;
 

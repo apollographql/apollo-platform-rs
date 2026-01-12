@@ -4,7 +4,7 @@
 //! runs CI, and then tags the release if CI passes.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
@@ -166,7 +166,7 @@ fn select_release_for_rc(ctx: &Context) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 

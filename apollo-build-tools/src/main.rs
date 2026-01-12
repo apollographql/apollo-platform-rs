@@ -5,12 +5,16 @@ mod core;
 mod release_plan;
 mod version;
 mod workspace;
+mod services;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use core::services::{CiConfig, Context, PublishConfig};
 use miette::Result;
 use serde::Deserialize;
 use std::path::PathBuf;
+
+use crate::services::Context;
+use crate::services::PublishConfig;
+use crate::services::CiConfig;
 
 /// Publishing strategy for crate dependencies
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default, Deserialize)]

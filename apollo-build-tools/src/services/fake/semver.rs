@@ -1,6 +1,6 @@
 //! Fake semver operations for testing
 
-use crate::core::services::{SemverCheckResult, SemverOps};
+use crate::services::{SemverCheckResult, SemverOps};
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;

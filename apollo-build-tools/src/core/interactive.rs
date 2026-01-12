@@ -2,7 +2,7 @@
 //!
 //! Provides utilities for interactive crate selection when running in a TTY.
 
-use crate::core::services::{Context, FileOps};
+use crate::services::{Context, FileOps};
 use crate::workspace::Workspace;
 use dialoguer::FuzzySelect;
 use miette::{Result, bail};

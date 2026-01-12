@@ -5,7 +5,7 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::git;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::version::tag_name;
 use crate::workspace::Workspace;
@@ -103,7 +103,7 @@ impl RcTagCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::version::tag_name;

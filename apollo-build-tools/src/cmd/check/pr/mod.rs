@@ -8,7 +8,7 @@ mod changeset;
 mod title;
 
 use crate::core::github::PrInfo;
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 
@@ -126,7 +126,7 @@ fn get_pr_info(ctx: &Context, pr_number: Option<u32>) -> Result<PrInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::{
+    use crate::services::{
         CrateMeta, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps,
     };

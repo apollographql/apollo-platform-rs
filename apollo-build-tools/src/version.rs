@@ -1,5 +1,5 @@
 use crate::commits::BumpLevel;
-use crate::core::services::FileOps;
+use crate::services::FileOps;
 use miette::{IntoDiagnostic, Result};
 use semver::{Prerelease, Version};
 use std::collections::HashMap;
@@ -232,7 +232,7 @@ pub(crate) fn is_rc_version(version: &Version) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::FakeFileOps;
+    use crate::services::FakeFileOps;
     use std::path::PathBuf;
 
     fn cargo_toml_path() -> PathBuf {

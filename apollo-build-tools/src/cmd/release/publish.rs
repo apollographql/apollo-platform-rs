@@ -5,7 +5,7 @@
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::config::ReleaseConfig;
 use crate::core::git;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::version::{ResolvedPublish, tag_name};
 use crate::workspace::Workspace;
@@ -321,7 +321,7 @@ impl PublishCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 // Re-export BumpLevel for backwards compatibility
 pub use crate::core::commit_types::BumpLevel;
-use crate::core::services::{Context, GitOps};
+use crate::services::{Context, GitOps};
 use crate::core::{ci, conventional};
 
 /// A parsed conventional commit with full metadata
@@ -152,7 +152,7 @@ impl<'a> CommitValidator<'a> {
     pub fn validate_commits(
         &self,
         base: &str,
-        fs: &dyn crate::core::services::FileOps,
+        fs: &dyn crate::services::FileOps,
     ) -> Result<()> {
         let commits = self.git.log_commits(base)?;
 

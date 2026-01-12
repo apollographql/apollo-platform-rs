@@ -8,7 +8,7 @@ use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::core::config::ReleaseConfig;
 use crate::core::git;
-use crate::core::services::Context;
+use crate::services::Context;
 use crate::release_plan::create_release_plan;
 use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
 use crate::workspace::Workspace;
@@ -397,7 +397,7 @@ fn is_final_pr_merged(ctx: &Context, final_branch: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 
@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn test_update_final_pr_already_merged() {
-        use crate::core::services::PrState;
+        use crate::services::PrState;
 
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new().with_pr_state_for_head(

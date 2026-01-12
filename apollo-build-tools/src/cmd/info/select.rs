@@ -1,7 +1,7 @@
 //! Interactive crate selection for shell integration
 
 use crate::core::interactive;
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Args;
 use miette::{Result, bail};
 

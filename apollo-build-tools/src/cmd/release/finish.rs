@@ -3,7 +3,7 @@
 //! Triggers the release-publish workflow after the final PR has been merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::services::Context;
+use crate::services::Context;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
@@ -196,10 +196,10 @@ fn select_finishable_release(ctx: &Context) -> Result<Option<String>> {
 mod tests {
     use super::*;
     use crate::cmd::release::start::ReleaseBranchInfo;
-    use crate::core::services::fake::{
+    use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::core::services::{GitOps, GithubOps, PrState};
+    use crate::services::{GitOps, GithubOps, PrState};
 
     fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
         Context::test_with_all_fakes(
