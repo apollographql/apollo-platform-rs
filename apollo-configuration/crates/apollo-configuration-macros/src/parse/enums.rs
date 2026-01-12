@@ -2,7 +2,9 @@ use syn::spanned::Spanned as _;
 
 use crate::ir::VariantDefinition;
 use crate::ir::VariantFields;
+use crate::parse::PartitionedAttrs;
 use crate::parse::parse_named_field;
+use crate::parse::partition_attrs;
 
 /// The arguments to a `#[config]` variant attribute.
 #[derive(Default)]
@@ -42,15 +44,11 @@ pub(crate) fn parse_variant(input: syn::Variant) -> syn::Result<VariantDefinitio
         discriminant: _,
     } = input;
 
-    // Separate #[config] attributes from other attributes
-    let (config_attrs, other_attrs): (Vec<_>, Vec<_>) = attrs
-        .into_iter()
-        .partition(|attr| attr.path().is_ident("config"));
-
-    // Separate #[cfg] attributes - these need to be applied to generated code
-    let (cfg_attrs, attrs): (Vec<_>, Vec<_>) = other_attrs
-        .into_iter()
-        .partition(|attr| attr.path().is_ident("cfg"));
+    let PartitionedAttrs {
+        config: config_attrs,
+        cfg: cfg_attrs,
+        other: attrs,
+    } = partition_attrs(attrs);
 
     let args = match config_attrs.as_slice() {
         [] => Default::default(),
