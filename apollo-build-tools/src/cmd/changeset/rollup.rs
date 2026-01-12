@@ -50,3 +50,58 @@ impl RollupCmd {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rollup_cmd_with_crate_name() {
+        let cmd = RollupCmd {
+            crate_name: Some("test-crate".to_string()),
+            version: "1.0.0".to_string(),
+            dry_run: false,
+        };
+
+        assert_eq!(cmd.crate_name, Some("test-crate".to_string()));
+        assert_eq!(cmd.version, "1.0.0");
+        assert!(!cmd.dry_run);
+    }
+
+    #[test]
+    fn test_rollup_cmd_dry_run() {
+        let cmd = RollupCmd {
+            crate_name: Some("test-crate".to_string()),
+            version: "1.0.0".to_string(),
+            dry_run: true,
+        };
+
+        assert!(cmd.dry_run);
+    }
+
+    #[test]
+    fn test_rollup_cmd_no_crate_name() {
+        let cmd = RollupCmd {
+            crate_name: None,
+            version: "0.2.0".to_string(),
+            dry_run: false,
+        };
+
+        assert!(cmd.crate_name.is_none());
+    }
+
+    #[test]
+    fn test_rollup_cmd_version_formats() {
+        // Test various version formats
+        let versions = ["1.0.0", "0.1.0-rc.1", "2.0.0-beta.1"];
+
+        for v in versions {
+            let cmd = RollupCmd {
+                crate_name: Some("test".to_string()),
+                version: v.to_string(),
+                dry_run: false,
+            };
+            assert_eq!(cmd.version, v);
+        }
+    }
+}

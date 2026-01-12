@@ -463,3 +463,139 @@ fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: b
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn no_semver() -> semver::SemverResult {
+        semver::SemverResult {
+            is_released: false,
+            latest_tag: None,
+            has_breaking_changes: false,
+            output: None,
+        }
+    }
+
+    fn released_no_breaking() -> semver::SemverResult {
+        semver::SemverResult {
+            is_released: true,
+            latest_tag: Some("v1.0.0".to_string()),
+            has_breaking_changes: false,
+            output: None,
+        }
+    }
+
+    fn released_with_breaking() -> semver::SemverResult {
+        semver::SemverResult {
+            is_released: true,
+            latest_tag: Some("v1.0.0".to_string()),
+            has_breaking_changes: true,
+            output: Some("Breaking change detected".to_string()),
+        }
+    }
+
+    #[test]
+    fn test_validate_title_basic() {
+        let title = "feat(cache): add TTL support";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_removes_double_quotes() {
+        let title = "\"feat(cache): add TTL support\"";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_removes_single_quotes() {
+        let title = "'feat(cache): add TTL support'";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_trims_whitespace() {
+        let title = "  feat(cache): add TTL support  ";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_adds_breaking_flag() {
+        // Title without breaking flag, but semver says it's breaking
+        let title = "feat(api): change return type";
+        let result = validate_and_fix_title(title, &released_with_breaking()).unwrap();
+        assert_eq!(result, "feat(api)!: change return type");
+    }
+
+    #[test]
+    fn test_validate_title_removes_breaking_flag() {
+        // Title with breaking flag, but semver says it's not breaking
+        let title = "feat(api)!: add new method";
+        let result = validate_and_fix_title(title, &released_no_breaking()).unwrap();
+        assert_eq!(result, "feat(api): add new method");
+    }
+
+    #[test]
+    fn test_validate_title_keeps_breaking_when_matched() {
+        // Title and semver both agree it's breaking
+        let title = "feat(api)!: change return type";
+        let result = validate_and_fix_title(title, &released_with_breaking()).unwrap();
+        assert_eq!(result, "feat(api)!: change return type");
+    }
+
+    #[test]
+    fn test_validate_title_unreleased_no_breaking() {
+        // Unreleased crates should never have breaking flag
+        let title = "feat(api)!: change api";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        // Unreleased crate, so breaking flag should be removed
+        assert_eq!(result, "feat(api): change api");
+    }
+
+    #[test]
+    fn test_validate_title_invalid_format() {
+        let title = "This is not a valid conventional commit";
+        let result = validate_and_fix_title(title, &no_semver());
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_create_cmd_default_base() {
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: None,
+            no_ai: false,
+        };
+        assert_eq!(cmd.base, "main");
+    }
+
+    #[test]
+    fn test_create_cmd_with_title() {
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: Some("feat: custom title".to_string()),
+            no_ai: false,
+        };
+        assert_eq!(cmd.title, Some("feat: custom title".to_string()));
+    }
+
+    #[test]
+    fn test_create_cmd_draft_flag() {
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: true,
+            title: None,
+            no_ai: false,
+        };
+        assert!(cmd.draft);
+    }
+}

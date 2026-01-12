@@ -251,3 +251,95 @@ fn extract_description_from_frontmatter(entry: &str) -> Option<String> {
 
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_description_from_frontmatter_valid() {
+        let entry = "---\ntype: feat\ndescription: add new feature\n---\n\nBody";
+        let desc = extract_description_from_frontmatter(entry);
+        assert_eq!(desc, Some("add new feature".to_string()));
+    }
+
+    #[test]
+    fn test_extract_description_from_frontmatter_no_frontmatter() {
+        let entry = "No frontmatter here";
+        let desc = extract_description_from_frontmatter(entry);
+        assert!(desc.is_none());
+    }
+
+    #[test]
+    fn test_extract_description_from_frontmatter_no_description() {
+        let entry = "---\ntype: fix\n---\n\nBody";
+        let desc = extract_description_from_frontmatter(entry);
+        assert!(desc.is_none());
+    }
+
+    #[test]
+    fn test_extract_description_with_spaces() {
+        let entry = "---\ntype: feat\ndescription:   spaced description  \n---\n";
+        let desc = extract_description_from_frontmatter(entry);
+        assert_eq!(desc, Some("spaced description".to_string()));
+    }
+
+    #[test]
+    fn test_generate_filename_from_description() {
+        let entry = "---\ntype: feat\ndescription: Add TTL support\n---\n";
+        let filename = generate_filename(entry);
+        assert_eq!(filename, "add-ttl-support");
+    }
+
+    #[test]
+    fn test_generate_filename_sanitizes_special_chars() {
+        let entry = "---\ntype: fix\ndescription: Fix bug #123!\n---\n";
+        let filename = generate_filename(entry);
+        // Special characters should be removed
+        assert!(filename.chars().all(|c| c.is_alphanumeric() || c == '-'));
+    }
+
+    #[test]
+    fn test_generate_filename_truncates_long_descriptions() {
+        let entry = "---\ntype: feat\ndescription: This is a very long description that should be truncated to fifty characters\n---\n";
+        let filename = generate_filename(entry);
+        assert!(filename.len() <= 50);
+    }
+
+    #[test]
+    fn test_generate_filename_empty_fallback() {
+        let entry = "---\ntype: feat\n---\n";
+        let filename = generate_filename(entry);
+        // Should start with "change-" followed by timestamp
+        assert!(filename.starts_with("change-"));
+    }
+
+    #[test]
+    fn test_changeset_template_has_valid_frontmatter() {
+        assert!(CHANGESET_TEMPLATE.starts_with("---"));
+        assert!(CHANGESET_TEMPLATE.contains("type:"));
+        assert!(CHANGESET_TEMPLATE.contains("description:"));
+    }
+
+    #[test]
+    fn test_new_cmd_default_base() {
+        let cmd = NewCmd {
+            crate_name: Some("test-crate".to_string()),
+            base: "origin/main".to_string(),
+            filename: None,
+            no_ai: false,
+        };
+        assert_eq!(cmd.base, "origin/main");
+    }
+
+    #[test]
+    fn test_new_cmd_no_ai_flag() {
+        let cmd = NewCmd {
+            crate_name: Some("test-crate".to_string()),
+            base: "origin/main".to_string(),
+            filename: None,
+            no_ai: true,
+        };
+        assert!(cmd.no_ai);
+    }
+}
