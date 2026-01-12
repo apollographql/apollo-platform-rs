@@ -9,7 +9,7 @@ A comprehensive Rust error handling library that provides structured error types
 ## Features
 
 - 🎯 **Multi-format rendering** - JSON, GraphQL, HTML, and plain text
-- 🔄 **Dynamic dispatch** - Error registry with wrapper type support (Box, Arc, Box<Arc>)
+- 🔄 **Dynamic dispatch** - Error registry with wrapper type support (`Box`, `Arc`, `Box<Arc>`)
 - 📊 **Diagnostic codes** - Integration with miette for rich diagnostics
 - 🌐 **HTTP integration** - Tower HTTP middleware for automatic error response formatting
 - 🔍 **Type introspection** - Runtime error catalog and metadata query
