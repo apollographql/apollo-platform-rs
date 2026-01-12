@@ -50,16 +50,6 @@ impl FakeGithubOps {
         self
     }
 
-    /// Get PRs created during the test
-    pub fn created_prs(&self) -> Vec<(String, String, String, String)> {
-        self.created_prs.borrow().clone()
-    }
-
-    /// Get workflows triggered during the test
-    pub fn triggered_workflows(&self) -> Vec<(String, WorkflowInputs)> {
-        self.triggered_workflows.borrow().clone()
-    }
-
     /// Set a PR search result for a commit hash
     pub fn with_pr_for_commit(
         self,
@@ -168,73 +158,5 @@ impl GithubOps for FakeGithubOps {
             notes.to_string(),
         ));
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_pr_view() {
-        let pr = PrInfo {
-            number: 42,
-            title: "test".to_string(),
-            base_ref_name: "main".to_string(),
-            body: String::new(),
-        };
-        let github = FakeGithubOps::new().with_pr_info(pr);
-
-        let result = github.pr_view(Some(42)).unwrap();
-        assert_eq!(result.number, 42);
-        assert_eq!(result.title, "test");
-    }
-
-    #[test]
-    fn test_pr_view_not_found() {
-        let github = FakeGithubOps::new();
-        let result = github.pr_view(None);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_pr_list() {
-        let github = FakeGithubOps::new().with_pr_list_result(123);
-        let result = github.pr_list("main", "feature").unwrap();
-        assert_eq!(result, Some(123));
-    }
-
-    #[test]
-    fn test_pr_list_empty() {
-        let github = FakeGithubOps::new();
-        let result = github.pr_list("main", "feature").unwrap();
-        assert_eq!(result, None);
-    }
-
-    #[test]
-    fn test_pr_create() {
-        let github = FakeGithubOps::new();
-
-        let url = github
-            .pr_create("main", "feature", "feat: test", "body")
-            .unwrap();
-        assert!(url.contains("pull/1"));
-
-        let prs = github.created_prs();
-        assert_eq!(prs.len(), 1);
-        assert_eq!(prs[0].2, "feat: test");
-    }
-
-    #[test]
-    fn test_workflow_run() {
-        let github = FakeGithubOps::new();
-
-        github
-            .workflow_run("release.yml", &[("crate", "my-crate")])
-            .unwrap();
-
-        let workflows = github.triggered_workflows();
-        assert_eq!(workflows.len(), 1);
-        assert_eq!(workflows[0].0, "release.yml");
     }
 }

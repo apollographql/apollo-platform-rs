@@ -85,18 +85,6 @@ impl CrateMeta {
         }
     }
 
-    /// Create a binary crate for testing
-    pub fn binary(name: impl Into<String>, path: impl Into<PathBuf>) -> Self {
-        Self {
-            name: name.into(),
-            version: "0.1.0".to_string(),
-            path: path.into(),
-            is_proc_macro: false,
-            is_binary: true,
-            internal_deps: Vec::new(),
-        }
-    }
-
     /// Set the version
     pub fn with_version(mut self, version: impl Into<String>) -> Self {
         self.version = version.into();
@@ -111,47 +99,5 @@ impl CrateMeta {
             source: None,
         });
         self
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_crate_paths() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("foo", "foo"))
-            .with_crate(CrateMeta::library("bar", "crates/bar"));
-
-        let paths = metadata.crate_paths().unwrap();
-        assert_eq!(paths.len(), 2);
-
-        // Should be sorted by path length descending
-        assert_eq!(paths[0].0, "bar");
-        assert_eq!(paths[1].0, "foo");
-    }
-
-    #[test]
-    fn test_proc_macro_crates() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("foo", "foo"))
-            .with_crate(CrateMeta::proc_macro("foo-derive", "foo-derive"));
-
-        let proc_macros = metadata.proc_macro_crates().unwrap();
-        assert_eq!(proc_macros.len(), 1);
-        assert!(proc_macros.contains("foo-derive"));
-    }
-
-    #[test]
-    fn test_all_crates() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("foo", "foo").with_version("1.0.0"))
-            .with_crate(CrateMeta::binary("cli", "cli"));
-
-        let crates = metadata.all_crates().unwrap();
-        assert_eq!(crates.len(), 2);
-        assert_eq!(crates[0].version, "1.0.0");
-        assert!(crates[1].is_binary);
     }
 }

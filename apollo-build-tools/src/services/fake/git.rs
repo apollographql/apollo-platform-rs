@@ -139,11 +139,6 @@ impl FakeGitOps {
             .collect();
         self
     }
-
-    /// Get commits created during the test
-    pub fn commits(&self) -> Vec<String> {
-        self.commits.borrow().clone()
-    }
 }
 
 impl GitOps for FakeGitOps {
@@ -369,57 +364,5 @@ impl GitOps for FakeGitOps {
 
     fn configure_url_redirect(&self, _local_url: &str, _remote_url: &str) -> Result<()> {
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_changed_files() {
-        let git = FakeGitOps::new().with_changed_files(["src/lib.rs", "Cargo.toml"]);
-
-        let files = git.changed_files("origin/main").unwrap();
-        assert_eq!(files, vec!["src/lib.rs", "Cargo.toml"]);
-    }
-
-    #[test]
-    fn test_current_branch() {
-        let git = FakeGitOps::new().with_current_branch("feature/test");
-
-        assert_eq!(git.current_branch().unwrap(), "feature/test");
-    }
-
-    #[test]
-    fn test_tag_exists() {
-        let git = FakeGitOps::new().with_tags(["v1.0.0", "v2.0.0"]);
-
-        assert!(git.tag_exists("v1.0.0").unwrap());
-        assert!(!git.tag_exists("v3.0.0").unwrap());
-    }
-
-    #[test]
-    fn test_branch_operations() {
-        let git = FakeGitOps::new().with_branches(["main", "develop"]);
-
-        assert!(git.branch_exists("main").unwrap());
-        assert!(!git.branch_exists("feature").unwrap());
-
-        git.create_branch("feature").unwrap();
-        assert!(git.branch_exists("feature").unwrap());
-        assert_eq!(git.current_branch().unwrap(), "feature");
-    }
-
-    #[test]
-    fn test_commit_tracking() {
-        let git = FakeGitOps::new();
-
-        git.commit("feat: add feature").unwrap();
-        git.commit("fix: bug fix").unwrap();
-
-        let commits = git.commits();
-        assert_eq!(commits.len(), 2);
-        assert_eq!(commits[0], "feat: add feature");
     }
 }

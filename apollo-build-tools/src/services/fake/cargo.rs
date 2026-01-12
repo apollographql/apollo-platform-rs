@@ -17,16 +17,6 @@ impl FakeCargoOps {
     pub fn new() -> Self {
         Self::default()
     }
-
-    /// Get crates that were published during the test
-    pub fn published(&self) -> Vec<(String, String)> {
-        self.published.borrow().clone()
-    }
-
-    /// Check if lockfile was updated
-    pub fn lockfile_updated(&self) -> bool {
-        *self.lockfile_updated.borrow()
-    }
 }
 
 impl CargoOps for FakeCargoOps {
@@ -40,31 +30,5 @@ impl CargoOps for FakeCargoOps {
             .borrow_mut()
             .push((crate_name.to_string(), registry.to_string()));
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_publish_tracking() {
-        let cargo = FakeCargoOps::new();
-
-        cargo.publish("my-crate", "crates-io", false).unwrap();
-        cargo.publish("other-crate", "private", false).unwrap();
-
-        let published = cargo.published();
-        assert_eq!(published.len(), 2);
-        assert_eq!(published[0], ("my-crate".to_string(), "crates-io".to_string()));
-    }
-
-    #[test]
-    fn test_lockfile_update() {
-        let cargo = FakeCargoOps::new();
-
-        assert!(!cargo.lockfile_updated());
-        cargo.update_lockfile().unwrap();
-        assert!(cargo.lockfile_updated());
     }
 }

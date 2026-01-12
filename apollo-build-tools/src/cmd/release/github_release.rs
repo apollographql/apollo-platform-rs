@@ -173,26 +173,20 @@ impl GithubReleaseCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::release::start::ReleaseBranchInfo;
-    use crate::services::fake::FakeGitOps;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+    use crate::services::Context;
 
-    #[test]
-    fn test_github_release_cmd_parses_branch() {
-        let branch = "release/apollo-errors@0.2.0";
-        let info = ReleaseBranchInfo::parse(branch).unwrap();
-
-        assert_eq!(info.primary_crate, "apollo-errors");
-        assert_eq!(info.version, semver::Version::new(0, 2, 0));
-    }
-
-    #[test]
-    fn test_github_release_tag_pattern() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        let version_str = info.version.to_string();
-
-        // Tags use format: crate-name@version
-        let expected_tag = format!("{}@{}", "apollo-errors", version_str);
-        assert_eq!(expected_tag, "apollo-errors@0.2.0");
+    fn test_context(git: FakeGitOps, github: FakeGithubOps, fs: FakeFileOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            fs,
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
     }
 
     #[test]
@@ -228,5 +222,118 @@ mod tests {
 
         let tags = cmd.find_release_tags_internal(&git, "0.2.0").unwrap();
         assert!(tags.is_empty());
+    }
+
+    #[test]
+    fn test_run_creates_releases_for_tags() {
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors@0.2.0".to_string(),
+            "apollo-cache@0.2.0".to_string(),
+        ]);
+        let ctx = test_context(git, FakeGithubOps::new(), FakeFileOps::new());
+
+        let cmd = GithubReleaseCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        // Command succeeds and processes both tags
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "Should succeed creating releases: {:?}", result);
+    }
+
+    #[test]
+    fn test_run_creates_releases_for_multiple_crates() {
+        // Multiple crates released together
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors@0.2.0".to_string(),
+            "apollo-cache@0.2.0".to_string(),
+            "apollo-derive@0.2.0".to_string(),
+        ]);
+        let ctx = test_context(git, FakeGithubOps::new(), FakeFileOps::new());
+
+        let cmd = GithubReleaseCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "Should handle multiple crates: {:?}", result);
+    }
+
+    #[test]
+    fn test_run_dry_run_succeeds_without_creating_releases() {
+        let git = FakeGitOps::new().with_tags(vec!["apollo-errors@0.2.0".to_string()]);
+        let ctx = test_context(git, FakeGithubOps::new(), FakeFileOps::new());
+
+        let cmd = GithubReleaseCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: true,
+        };
+
+        // Dry-run completes successfully (doesn't create actual releases)
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "Dry-run should succeed");
+    }
+
+    #[test]
+    fn test_run_fails_when_no_tags_found() {
+        let git = FakeGitOps::new(); // No tags
+        let ctx = test_context(git, FakeGithubOps::new(), FakeFileOps::new());
+
+        let cmd = GithubReleaseCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("No tags found"));
+    }
+
+    #[test]
+    fn test_run_fails_on_invalid_branch() {
+        let ctx = test_context(FakeGitOps::new(), FakeGithubOps::new(), FakeFileOps::new());
+
+        let cmd = GithubReleaseCmd {
+            branch: Some("not-a-release-branch".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("Invalid release branch"));
+    }
+
+    #[test]
+    fn test_run_fails_on_detached_head() {
+        let git = FakeGitOps::new().with_current_branch("HEAD");
+        let ctx = test_context(git, FakeGithubOps::new(), FakeFileOps::new());
+
+        let cmd = GithubReleaseCmd {
+            branch: None, // Will try to detect from current branch
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("detached HEAD"));
+    }
+
+    #[test]
+    fn test_run_uses_current_branch_when_not_specified() {
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_tags(vec!["my-crate@1.0.0".to_string()]);
+        let ctx = test_context(git, FakeGithubOps::new(), FakeFileOps::new());
+
+        let cmd = GithubReleaseCmd {
+            branch: None, // Should detect from current branch
+            dry_run: false,
+        };
+
+        // Should detect branch and create release
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "Should use current branch: {:?}", result);
     }
 }

@@ -210,4 +210,23 @@ mod tests {
         let result = cmd.run(&ctx);
         assert!(result.is_ok());
     }
+
+    #[test]
+    fn test_reconcile_creates_pr_when_none_exists() {
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(["release/my-crate@1.0.0"]);
+        // No existing PR (default behavior - pr_list returns None)
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        // Should complete the full flow: checkout, commit, push, create PR
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "PR creation should succeed: {:?}", result);
+    }
 }
