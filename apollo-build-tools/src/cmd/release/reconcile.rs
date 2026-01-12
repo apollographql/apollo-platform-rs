@@ -5,11 +5,11 @@
 //! changelog updates.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::support::git;
 use crate::services::Context;
+use crate::support::git;
 use clap::Args;
 use colored::Colorize;
-use miette::{bail, Result};
+use miette::{Result, bail};
 
 /// Create reconciliation PR to merge release branch into main (CI only)
 ///
@@ -157,7 +157,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]

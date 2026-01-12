@@ -71,9 +71,13 @@ impl<'a> WorkspaceLoader<'a> {
             // Get commits since last tag (only if GitOps is available)
             let (last_tag, commits_since_tag) = if let Some(git) = self.git {
                 let pattern = format!("{}@*", package.name);
-                let last_tag = git.tags_sorted(&pattern).ok().and_then(|tags| tags.into_iter().next());
+                let last_tag = git
+                    .tags_sorted(&pattern)
+                    .ok()
+                    .and_then(|tags| tags.into_iter().next());
                 let crate_path_str = crate_path.to_str();
-                let commits = self.get_commits_for_crate(git, &package.name, crate_path_str, &last_tag)?;
+                let commits =
+                    self.get_commits_for_crate(git, &package.name, crate_path_str, &last_tag)?;
                 (last_tag, commits)
             } else {
                 (None, Vec::new())
@@ -312,7 +316,8 @@ impl Workspace {
 
                 CrateInfo {
                     name: meta.name,
-                    version: semver::Version::parse(&meta.version).unwrap_or(semver::Version::new(0, 1, 0)),
+                    version: semver::Version::parse(&meta.version)
+                        .unwrap_or(semver::Version::new(0, 1, 0)),
                     path: meta.path,
                     internal_deps,
                     commits_since_tag: Vec::new(),

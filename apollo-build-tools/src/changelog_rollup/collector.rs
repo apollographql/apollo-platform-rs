@@ -1,9 +1,9 @@
 //! Changelog entry collector
 
 use super::entry::{ChangelogEntry, PrMetadata};
+use crate::services::{Context, FileOps, GitOps, GithubOps};
 use crate::support::changeset;
 use crate::support::commit_types::ChangeType;
-use crate::services::{Context, FileOps, GitOps, GithubOps};
 use chrono::{DateTime, Utc};
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
@@ -116,10 +116,9 @@ impl<'a> ChangelogCollector<'a> {
     /// Find the PR that added a file by tracing git history
     fn find_pr_for_file(&self, file_path: &Path) -> Result<PrMetadata> {
         // Get the commit that added this file
-        let commit_hash = self
-            .git
-            .log_file_commit(file_path)?
-            .ok_or_else(|| miette::miette!("No commit found that added file: {}", file_path.display()))?;
+        let commit_hash = self.git.log_file_commit(file_path)?.ok_or_else(|| {
+            miette::miette!("No commit found that added file: {}", file_path.display())
+        })?;
 
         self.build_pr_metadata(&commit_hash, file_path)
     }
@@ -464,7 +463,10 @@ impl GithubOps for NoOpGithubOps {
     fn workflow_run(&self, _workflow: &str, _inputs: &[(&str, &str)]) -> Result<()> {
         Ok(())
     }
-    fn pr_search_by_commit(&self, _commit_hash: &str) -> Result<Option<crate::services::PrSearchResult>> {
+    fn pr_search_by_commit(
+        &self,
+        _commit_hash: &str,
+    ) -> Result<Option<crate::services::PrSearchResult>> {
         Ok(None)
     }
     fn pr_author(&self, _pr_number: u32) -> Result<Option<String>> {
@@ -501,8 +503,8 @@ impl GithubOps for NoOpGithubOps {
 mod tests {
     use super::*;
     use crate::services::{
-        Context, FakeCargoOps, FakeCommit, FakeFileOps, FakeGitOps, FakeGithubOps,
-        FakeMetadataOps, FakeSemverOps, PrSearchResult,
+        Context, FakeCargoOps, FakeCommit, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
+        FakeSemverOps, PrSearchResult,
     };
     use std::path::PathBuf;
 
@@ -702,8 +704,7 @@ description: breaking change
                 },
             );
 
-        let github = FakeGithubOps::new()
-            .with_pr_author(42, "authorname");
+        let github = FakeGithubOps::new().with_pr_author(42, "authorname");
 
         let ctx = Context::test_with_all_fakes(
             git,
@@ -750,12 +751,14 @@ description: breaking change
                 },
             );
 
-        let github = FakeGithubOps::new()
-            .with_pr_for_commit("abc123def456", PrSearchResult {
+        let github = FakeGithubOps::new().with_pr_for_commit(
+            "abc123def456",
+            PrSearchResult {
                 number: 99,
                 title: "feat: add feature".to_string(),
                 author: "searchauthor".to_string(),
-            });
+            },
+        );
 
         let ctx = Context::test_with_all_fakes(
             git,

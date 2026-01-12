@@ -193,10 +193,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]
@@ -216,8 +218,7 @@ mod tests {
 
     #[test]
     fn test_rc_dry_run() {
-        let git = FakeGitOps::new()
-            .with_remote_branches(vec!["release/my-crate@1.0.0"]);
+        let git = FakeGitOps::new().with_remote_branches(vec!["release/my-crate@1.0.0"]);
         let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = RcCmd {

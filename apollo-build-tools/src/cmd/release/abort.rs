@@ -4,8 +4,8 @@
 //! Any open PRs will be automatically closed by GitHub when their branches are deleted.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::support::interactive;
 use crate::services::Context;
+use crate::support::interactive;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
@@ -166,10 +166,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]

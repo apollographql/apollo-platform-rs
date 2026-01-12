@@ -4,9 +4,9 @@
 //! It reads the RC version from the RC branch's Cargo.toml files.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::support::git;
-use crate::services::Context;
 use crate::release_plan::create_release_plan;
+use crate::services::Context;
+use crate::support::git;
 use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -131,10 +131,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]

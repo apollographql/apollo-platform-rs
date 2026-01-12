@@ -1,8 +1,8 @@
 //! List pending changesets
 
 use crate::changelog_rollup::ChangelogCollector;
-use crate::support::interactive;
 use crate::services::Context;
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{Result, bail};
@@ -70,8 +70,10 @@ impl ListCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::fake::{FakeFileOps, FakeGitOps, FakeGithubOps, FakeCargoOps, FakeMetadataOps, FakeSemverOps};
     use crate::services::CrateMeta;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
 
     fn test_context(metadata: FakeMetadataOps, fs: FakeFileOps) -> Context {
         Context::test_with_all_fakes(
@@ -86,8 +88,8 @@ mod tests {
 
     #[test]
     fn test_list_no_changesets() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let fs = FakeFileOps::new();
 
         let ctx = test_context(metadata, fs);
@@ -102,8 +104,8 @@ mod tests {
 
     #[test]
     fn test_list_crate_not_found() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("other-crate", "other-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("other-crate", "other-crate"));
         let fs = FakeFileOps::new();
 
         let ctx = test_context(metadata, fs);
@@ -118,14 +120,15 @@ mod tests {
 
     #[test]
     fn test_list_with_changesets() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         // Create a changeset file in the fake filesystem
         let changeset_content = "---\ntype: feat\ndescription: add feature\n---\n\nDetails";
-        let fs = FakeFileOps::with_files([
-            ("/test/workspace/my-crate/changesets/feature.md", changeset_content),
-        ]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset_content,
+        )]);
 
         let ctx = test_context(metadata, fs);
         let cmd = ListCmd {

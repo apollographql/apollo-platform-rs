@@ -171,7 +171,8 @@ mod tests {
     fn test_run_title_validation_passes() {
         let pr_info = make_pr_info(123, "feat(my-crate): add feature", "Body", "main");
         let github = FakeGithubOps::new().with_pr_info(pr_info);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = test_context(github, FakeFileOps::new(), metadata);
         let cmd = PrCmd {

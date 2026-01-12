@@ -2,9 +2,9 @@
 
 use crate::changelog_rollup::ChangelogCollector;
 use crate::cmd::release::ReleaseBranchInfo;
+use crate::release_plan::create_release_plan;
 use crate::services::{Context, PrInfo};
 use crate::support::{changeset, ci, conventional, semver};
-use crate::release_plan::create_release_plan;
 use crate::workspace::Workspace;
 use miette::{Result, bail};
 use std::collections::{HashMap, HashSet};
@@ -622,7 +622,7 @@ fn map_proc_macro_to_parents(
 mod tests {
     use super::*;
     use crate::services::{
-        CrateMeta, Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
+        Context, CrateMeta, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps,
     };
 
@@ -637,11 +637,7 @@ mod tests {
     }
 
     /// Helper to create a full test context with all fakes
-    fn full_test_context(
-        git: FakeGitOps,
-        fs: FakeFileOps,
-        metadata: FakeMetadataOps,
-    ) -> Context {
+    fn full_test_context(git: FakeGitOps, fs: FakeFileOps, metadata: FakeMetadataOps) -> Context {
         Context::test_with_all_fakes(
             git,
             FakeCargoOps::new(),
@@ -654,7 +650,11 @@ mod tests {
 
     #[test]
     fn test_validate_skips_dependency_update_pr() {
-        let ctx = full_test_context(FakeGitOps::new(), FakeFileOps::new(), FakeMetadataOps::new());
+        let ctx = full_test_context(
+            FakeGitOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+        );
         let pr = make_pr("chore(deps): bump serde to 1.0.200", "Some body");
 
         let result = validate(&ctx, &pr);
@@ -663,8 +663,15 @@ mod tests {
 
     #[test]
     fn test_validate_skips_reconciliation_pr() {
-        let ctx = full_test_context(FakeGitOps::new(), FakeFileOps::new(), FakeMetadataOps::new());
-        let pr = make_pr("chore(reconcile): apollo-errors v1.0.0 release", "Some body");
+        let ctx = full_test_context(
+            FakeGitOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+        );
+        let pr = make_pr(
+            "chore(reconcile): apollo-errors v1.0.0 release",
+            "Some body",
+        );
 
         let result = validate(&ctx, &pr);
         assert!(result.is_ok(), "Reconciliation PRs should be skipped");
@@ -672,24 +679,26 @@ mod tests {
 
     #[test]
     fn test_validate_skips_bypass_checkbox() {
-        let ctx = full_test_context(FakeGitOps::new(), FakeFileOps::new(), FakeMetadataOps::new());
+        let ctx = full_test_context(
+            FakeGitOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+        );
         let pr = make_pr(
             "feat: add feature",
             "Some description\n\n- [x] No changeset required\n\nMore text",
         );
 
         let result = validate(&ctx, &pr);
-        assert!(
-            result.is_ok(),
-            "PRs with bypass checkbox should be skipped"
-        );
+        assert!(result.is_ok(), "PRs with bypass checkbox should be skipped");
     }
 
     #[test]
     fn test_validate_no_changed_crates_passes() {
         // Change files that don't belong to any crate
         let git = FakeGitOps::new().with_changed_files(["README.md", ".github/workflows/ci.yml"]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, FakeFileOps::new(), metadata);
         let pr = make_pr("docs: update readme", "Some body");
@@ -702,7 +711,8 @@ mod tests {
     fn test_validate_missing_changeset_errors() {
         // Change a crate's files but don't provide changeset
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, FakeFileOps::new(), metadata);
         let pr = make_pr("feat: add feature", "Some body");
@@ -718,7 +728,8 @@ mod tests {
     fn test_validate_missing_changeset_with_checkbox_present() {
         // Change a crate but have unchecked checkbox (not checked)
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, FakeFileOps::new(), metadata);
         let pr = make_pr(
@@ -735,7 +746,11 @@ mod tests {
 
     #[test]
     fn test_validate_no_unprocessed_skips_non_release_pr() {
-        let ctx = full_test_context(FakeGitOps::new(), FakeFileOps::new(), FakeMetadataOps::new());
+        let ctx = full_test_context(
+            FakeGitOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+        );
         let pr = make_pr("feat: add feature", "Some body");
 
         let result = validate_no_unprocessed(&ctx, &pr);
@@ -745,10 +760,8 @@ mod tests {
     #[test]
     fn test_validate_proc_macro_covered_by_parent() {
         // Proc macro crate changed, but parent has changeset - should pass
-        let git = FakeGitOps::new().with_changed_files([
-            "foo-derive/src/lib.rs",
-            "foo/changesets/feature.md",
-        ]);
+        let git = FakeGitOps::new()
+            .with_changed_files(["foo-derive/src/lib.rs", "foo/changesets/feature.md"]);
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::proc_macro("foo-derive", "foo-derive"));
@@ -767,7 +780,10 @@ mod tests {
                 .collect(),
         );
 
-        assert_eq!(proc_macro_parents.get("foo-derive"), Some(&"foo".to_string()));
+        assert_eq!(
+            proc_macro_parents.get("foo-derive"),
+            Some(&"foo".to_string())
+        );
     }
 
     #[test]
@@ -1014,7 +1030,8 @@ mod tests {
             "/test/workspace/my-crate/changesets/feature.md",
             changeset_content,
         )]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, fs, metadata);
         let pr = make_pr("feat: add feature", "Some body");
@@ -1034,7 +1051,8 @@ mod tests {
             "/test/workspace/my-crate/changesets/feature.md",
             changeset_content,
         )]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, fs, metadata);
         let pr = make_pr("feat: add feature", "Some body");
@@ -1060,7 +1078,8 @@ mod tests {
             "/test/workspace/my-crate/changesets/feature.md",
             changeset_content,
         )]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, fs, metadata);
         let pr = make_pr("feat!: breaking change", "Some body");
@@ -1086,7 +1105,8 @@ mod tests {
             "/test/workspace/my-crate/changesets/feature.md",
             changeset_content,
         )]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, fs, metadata);
         let pr = make_pr("feat: non-breaking change", "Some body");
@@ -1112,7 +1132,8 @@ mod tests {
             "/test/workspace/my-crate/changesets/feature.md",
             changeset_content,
         )]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, fs, metadata);
         let pr = make_pr("feat!: breaking change", "Some body");
@@ -1135,7 +1156,8 @@ mod tests {
             ("/test/workspace/my-crate/changesets/feature.md", changeset1),
             ("/test/workspace/my-crate/changesets/fix.md", changeset2),
         ]);
-        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let ctx = full_test_context(git, fs, metadata);
         let pr = make_pr("feat: add features", "Some body");

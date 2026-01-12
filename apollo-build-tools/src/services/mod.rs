@@ -21,7 +21,9 @@ pub use file::FileOps;
 pub use git::GitOps;
 pub use github::{GithubOps, PrInfo, PrSearchResult, PrState};
 pub use metadata::{CrateMeta, InternalDep, MetadataOps};
-pub use real::{RealCargoOps, RealFileOps, RealGitOps, RealGithubOps, RealMetadataOps, RealSemverOps};
+pub use real::{
+    RealCargoOps, RealFileOps, RealGitOps, RealGithubOps, RealMetadataOps, RealSemverOps,
+};
 pub use semver::{SemverCheckResult, SemverOps};
 
 #[cfg(test)]

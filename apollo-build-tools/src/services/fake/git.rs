@@ -92,9 +92,7 @@ impl FakeGitOps {
 
     /// Set diff output for a specific base ref
     pub fn with_diff(self, base_ref: impl Into<String>, diff: impl Into<String>) -> Self {
-        self.diffs
-            .borrow_mut()
-            .insert(base_ref.into(), diff.into());
+        self.diffs.borrow_mut().insert(base_ref.into(), diff.into());
         self
     }
 

@@ -1,7 +1,7 @@
 //! Real implementation of semver checking using cargo-semver-checks
 
-use crate::support::git;
 use crate::services::{GitOps, SemverCheckResult, SemverOps};
+use crate::support::git;
 use miette::{IntoDiagnostic, Result};
 use std::path::PathBuf;
 use std::process::Command;
@@ -14,7 +14,10 @@ pub struct RealSemverOps {
 
 impl RealSemverOps {
     pub fn new(workspace_root: PathBuf, git: Box<dyn GitOps>) -> Self {
-        Self { workspace_root, git }
+        Self {
+            workspace_root,
+            git,
+        }
     }
 }
 

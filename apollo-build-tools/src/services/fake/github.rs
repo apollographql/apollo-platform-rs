@@ -51,11 +51,7 @@ impl FakeGithubOps {
     }
 
     /// Set a PR search result for a commit hash
-    pub fn with_pr_for_commit(
-        self,
-        commit: impl Into<String>,
-        result: PrSearchResult,
-    ) -> Self {
+    pub fn with_pr_for_commit(self, commit: impl Into<String>, result: PrSearchResult) -> Self {
         self.pr_search_results
             .borrow_mut()
             .insert(commit.into(), result);
@@ -64,13 +60,17 @@ impl FakeGithubOps {
 
     /// Set a PR author for a PR number
     pub fn with_pr_author(self, pr_number: u32, author: impl Into<String>) -> Self {
-        self.pr_authors.borrow_mut().insert(pr_number, author.into());
+        self.pr_authors
+            .borrow_mut()
+            .insert(pr_number, author.into());
         self
     }
 
     /// Set a PR state for a head branch
     pub fn with_pr_state_for_head(self, head: impl Into<String>, state: PrState) -> Self {
-        self.pr_states_by_head.borrow_mut().insert(head.into(), state);
+        self.pr_states_by_head
+            .borrow_mut()
+            .insert(head.into(), state);
         self
     }
 }

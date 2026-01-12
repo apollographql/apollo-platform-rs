@@ -29,9 +29,7 @@ impl FakeSemverOps {
 
     /// Set the result for a specific crate
     pub fn with_result(self, crate_name: impl Into<String>, result: SemverCheckResult) -> Self {
-        self.results
-            .borrow_mut()
-            .insert(crate_name.into(), result);
+        self.results.borrow_mut().insert(crate_name.into(), result);
         self
     }
 

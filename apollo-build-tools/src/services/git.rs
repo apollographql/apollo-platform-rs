@@ -38,8 +38,11 @@ pub trait GitOps {
 
     /// Get commits in range with file changes as (hash, message, files) tuples
     /// If base_ref returns an error (e.g. invalid ref), falls back to last `limit` commits
-    fn log_commits_with_files(&self, base_ref: &str, limit: usize)
-        -> Result<Vec<(String, String, Vec<String>)>>;
+    fn log_commits_with_files(
+        &self,
+        base_ref: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, Vec<String>)>>;
 
     /// List tags matching pattern, sorted by version (most recent first)
     fn tags_sorted(&self, pattern: &str) -> Result<Vec<String>>;

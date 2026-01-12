@@ -46,8 +46,10 @@ impl CratesCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::fake::{FakeFileOps, FakeGitOps, FakeGithubOps, FakeCargoOps, FakeMetadataOps, FakeSemverOps};
     use crate::services::CrateMeta;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
 
     fn test_context(metadata: FakeMetadataOps) -> Context {
         Context::test_with_all_fakes(

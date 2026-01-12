@@ -3,8 +3,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 // Re-export BumpLevel for backwards compatibility
-pub use crate::support::commit_types::BumpLevel;
 use crate::services::{Context, GitOps};
+pub use crate::support::commit_types::BumpLevel;
 use crate::support::{ci, conventional};
 
 /// A parsed conventional commit with full metadata
@@ -149,11 +149,7 @@ impl<'a> CommitValidator<'a> {
     }
 
     /// Validate all commits between base and HEAD
-    pub fn validate_commits(
-        &self,
-        base: &str,
-        fs: &dyn crate::services::FileOps,
-    ) -> Result<()> {
+    pub fn validate_commits(&self, base: &str, fs: &dyn crate::services::FileOps) -> Result<()> {
         let commits = self.git.log_commits(base)?;
 
         let mut invalid_commits = Vec::new();
@@ -306,7 +302,9 @@ mod tests {
     fn test_parse_breaking_change_in_body() {
         let parser = CommitParser::new();
         let message = "feat: add new api\n\nSome details\n\nBREAKING CHANGE: removes old api";
-        let commit = parser.parse_with_files("abc123", message, Vec::new()).unwrap();
+        let commit = parser
+            .parse_with_files("abc123", message, Vec::new())
+            .unwrap();
 
         assert!(commit.breaking);
         assert!(commit.body.is_some());
@@ -316,7 +314,9 @@ mod tests {
     fn test_parse_breaking_change_hyphen_in_body() {
         let parser = CommitParser::new();
         let message = "feat: update api\n\nInfo\n\nBREAKING-CHANGE: old method removed";
-        let commit = parser.parse_with_files("abc123", message, Vec::new()).unwrap();
+        let commit = parser
+            .parse_with_files("abc123", message, Vec::new())
+            .unwrap();
 
         assert!(commit.breaking);
     }
@@ -387,7 +387,9 @@ mod tests {
         let parser = CommitParser::new();
 
         // Test various commit types
-        let types = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "chore"];
+        let types = [
+            "feat", "fix", "docs", "style", "refactor", "perf", "test", "chore",
+        ];
         for t in types {
             let msg = format!("{}: some description", t);
             let commit = parser.parse_with_files("abc", &msg, Vec::new()).unwrap();
@@ -401,7 +403,10 @@ mod tests {
         let message = "feat: title\n\nThis is the body\nWith multiple lines";
         let commit = parser.parse_with_files("abc", message, Vec::new()).unwrap();
 
-        assert_eq!(commit.body, Some("This is the body\nWith multiple lines".to_string()));
+        assert_eq!(
+            commit.body,
+            Some("This is the body\nWith multiple lines".to_string())
+        );
     }
 
     #[test]

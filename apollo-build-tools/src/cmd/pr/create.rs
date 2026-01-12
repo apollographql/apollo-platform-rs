@@ -453,7 +453,9 @@ fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: b
     ctx.git.push(false)?;
 
     println!("Creating PR...");
-    let pr_url = ctx.github.pr_create_with_options(base, title, body, draft)?;
+    let pr_url = ctx
+        .github
+        .pr_create_with_options(base, title, body, draft)?;
     println!("\n✅ PR created: {}", pr_url);
 
     Ok(())

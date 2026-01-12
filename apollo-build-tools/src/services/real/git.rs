@@ -121,11 +121,7 @@ impl GitOps for RealGitOps {
 
     fn log_commits(&self, base_ref: &str) -> Result<Vec<(String, String)>> {
         let range = format!("{}..HEAD", base_ref);
-        let output = self.run(&[
-            "log",
-            "--format=%H%n%B%n---COMMIT_SEPARATOR---",
-            &range,
-        ])?;
+        let output = self.run(&["log", "--format=%H%n%B%n---COMMIT_SEPARATOR---", &range])?;
 
         if !output.status.success() {
             bail!(

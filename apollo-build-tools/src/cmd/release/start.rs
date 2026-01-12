@@ -3,9 +3,9 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
-use crate::support::interactive;
-use crate::services::{Context, GitOps};
 use crate::release_plan::create_release_plan;
+use crate::services::{Context, GitOps};
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -277,7 +277,10 @@ mod tests {
     #[test]
     fn test_final_branch_name() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        assert_eq!(info.final_branch_name(), "release/apollo-errors@0.2.0-final");
+        assert_eq!(
+            info.final_branch_name(),
+            "release/apollo-errors@0.2.0-final"
+        );
     }
 
     #[test]

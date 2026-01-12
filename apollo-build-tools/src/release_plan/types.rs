@@ -338,7 +338,11 @@ mod tests {
         assert_eq!(plan.primary_version, Version::new(0, 1, 0));
 
         // Crate with HasChanges should keep its calculated version
-        let dep = plan.releases.iter().find(|r| r.name == "dep-with-changes").unwrap();
+        let dep = plan
+            .releases
+            .iter()
+            .find(|r| r.name == "dep-with-changes")
+            .unwrap();
         assert_eq!(dep.new_version, Version::new(1, 1, 0));
 
         // Primary should be updated
@@ -375,11 +379,19 @@ mod tests {
         plan.override_primary_version(Version::new(0, 1, 0));
 
         // Repin for primary should be updated
-        let primary_repin = plan.repin_only.iter().find(|r| r.dependency == "primary").unwrap();
+        let primary_repin = plan
+            .repin_only
+            .iter()
+            .find(|r| r.dependency == "primary")
+            .unwrap();
         assert_eq!(primary_repin.new_tag, "primary@0.1.0");
 
         // Repin for unrelated should be unchanged
-        let other_repin = plan.repin_only.iter().find(|r| r.dependency == "unrelated").unwrap();
+        let other_repin = plan
+            .repin_only
+            .iter()
+            .find(|r| r.dependency == "unrelated")
+            .unwrap();
         assert_eq!(other_repin.new_tag, "unrelated@1.0.0");
     }
 
@@ -399,7 +411,11 @@ mod tests {
     #[test]
     fn test_release_reason_description_breaking() {
         let reason = ReleaseReason::HasChanges {
-            commits: vec![Commit::new("abc", "feat!: breaking change", BumpLevel::Major)],
+            commits: vec![Commit::new(
+                "abc",
+                "feat!: breaking change",
+                BumpLevel::Major,
+            )],
         };
 
         assert_eq!(reason.description(), "breaking changes");

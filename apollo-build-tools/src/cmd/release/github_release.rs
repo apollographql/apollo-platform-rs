@@ -173,10 +173,10 @@ impl GithubReleaseCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::Context;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::services::Context;
 
     fn test_context(git: FakeGitOps, github: FakeGithubOps, fs: FakeFileOps) -> Context {
         Context::test_with_all_fakes(
@@ -239,7 +239,11 @@ mod tests {
 
         // Command succeeds and processes both tags
         let result = cmd.run(&ctx);
-        assert!(result.is_ok(), "Should succeed creating releases: {:?}", result);
+        assert!(
+            result.is_ok(),
+            "Should succeed creating releases: {:?}",
+            result
+        );
     }
 
     #[test]
@@ -258,7 +262,11 @@ mod tests {
         };
 
         let result = cmd.run(&ctx);
-        assert!(result.is_ok(), "Should handle multiple crates: {:?}", result);
+        assert!(
+            result.is_ok(),
+            "Should handle multiple crates: {:?}",
+            result
+        );
     }
 
     #[test]
@@ -302,7 +310,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]

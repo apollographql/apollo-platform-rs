@@ -1,8 +1,8 @@
 //! Roll up changelog entries into CHANGELOG.md
 
 use crate::changelog_rollup::ChangelogRollup;
-use crate::support::interactive;
 use crate::services::Context;
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{Result, bail};

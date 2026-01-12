@@ -1,7 +1,7 @@
 //! Extract a specific version's section from CHANGELOG.md
 
-use crate::support::interactive;
 use crate::services::Context;
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{Result, bail};

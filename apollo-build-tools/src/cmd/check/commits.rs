@@ -69,7 +69,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("conventional commit"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("conventional commit")
+        );
     }
 
     #[test]
@@ -104,8 +109,7 @@ mod tests {
 
     #[test]
     fn test_commits_breaking_change() {
-        let git = FakeGitOps::new()
-            .with_log_commits(vec![("abc123", "feat!: breaking change")]);
+        let git = FakeGitOps::new().with_log_commits(vec![("abc123", "feat!: breaking change")]);
 
         let ctx = test_context(git);
         let cmd = CommitsCmd {

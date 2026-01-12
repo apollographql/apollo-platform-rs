@@ -3,10 +3,10 @@
 //! This command is primarily used by CI to tag releases after the final PR is merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
+use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
-use crate::services::Context;
-use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::version::{ResolvedPublish, tag_name};
 use crate::workspace::Workspace;
 use clap::Args;
@@ -349,10 +349,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]
@@ -368,10 +370,7 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid"));
+        assert!(result.unwrap_err().to_string().contains("Invalid"));
     }
 
     #[test]
@@ -387,9 +386,6 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid"));
+        assert!(result.unwrap_err().to_string().contains("Invalid"));
     }
 }

@@ -3,8 +3,8 @@
 use super::collector::ChangelogCollector;
 use super::entry::ChangelogEntry;
 use super::markdown::{extract_heading_text, extract_list_items, node_to_markdown};
-use crate::support::commit_types::ChangeType;
 use crate::services::FileOps;
+use crate::support::commit_types::ChangeType;
 use miette::{Result, bail};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

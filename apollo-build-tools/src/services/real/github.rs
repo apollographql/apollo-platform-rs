@@ -237,7 +237,8 @@ impl GithubOps for RealGithubOps {
             bail!("Failed to list PRs: {}", stderr);
         }
 
-        let prs: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).into_diagnostic()?;
+        let prs: Vec<serde_json::Value> =
+            serde_json::from_slice(&output.stdout).into_diagnostic()?;
 
         if let Some(pr) = prs.first() {
             Ok(Some(PrState {

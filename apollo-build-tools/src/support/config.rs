@@ -3,8 +3,8 @@
 //! Configuration can come from `.release.toml` or CLI arguments.
 //! CLI arguments take precedence when set.
 
-use crate::services::{FileOps, PublishConfig};
 use crate::PublishStrategy;
+use crate::services::{FileOps, PublishConfig};
 use crate::version::ResolvedPublish;
 use miette::{IntoDiagnostic, Result};
 use serde::Deserialize;

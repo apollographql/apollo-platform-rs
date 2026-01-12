@@ -1,11 +1,11 @@
 //! Generate release plan
 
-use crate::support::interactive;
-use crate::services::Context;
 use crate::release_plan::create_release_plan;
+use crate::services::Context;
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{bail, IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail};
 
 #[derive(Args)]
 pub struct PlanCmd {
@@ -47,4 +47,3 @@ impl PlanCmd {
         Ok(())
     }
 }
-

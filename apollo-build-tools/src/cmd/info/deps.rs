@@ -70,8 +70,10 @@ impl DepsCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::fake::{FakeFileOps, FakeGitOps, FakeGithubOps, FakeCargoOps, FakeMetadataOps, FakeSemverOps};
     use crate::services::CrateMeta;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
 
     fn test_context(metadata: FakeMetadataOps) -> Context {
         Context::test_with_all_fakes(
@@ -135,8 +137,8 @@ mod tests {
 
     #[test]
     fn test_deps_crate_not_found() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("existing", "existing"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("existing", "existing"));
 
         let ctx = test_context(metadata);
         let cmd = DepsCmd {

@@ -1,8 +1,8 @@
 //! Preview changelog rollup
 
 use crate::changelog_rollup::ChangelogRollup;
-use crate::support::interactive;
 use crate::services::Context;
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{Result, bail};
@@ -46,8 +46,10 @@ impl PreviewCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::fake::{FakeFileOps, FakeGitOps, FakeGithubOps, FakeCargoOps, FakeMetadataOps, FakeSemverOps};
     use crate::services::CrateMeta;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
 
     fn test_context(metadata: FakeMetadataOps, fs: FakeFileOps) -> Context {
         Context::test_with_all_fakes(
@@ -62,8 +64,8 @@ mod tests {
 
     #[test]
     fn test_preview_no_changesets() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let fs = FakeFileOps::new();
 
         let ctx = test_context(metadata, fs);
@@ -95,13 +97,14 @@ mod tests {
 
     #[test]
     fn test_preview_with_changesets() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
 
         let changeset = "---\ntype: feat\ndescription: new feature\n---\n";
-        let fs = FakeFileOps::with_files([
-            ("/test/workspace/my-crate/changesets/feature.md", changeset),
-        ]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset,
+        )]);
 
         let ctx = test_context(metadata, fs);
         let cmd = PreviewCmd {

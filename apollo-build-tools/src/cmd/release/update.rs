@@ -6,10 +6,10 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::release_plan::create_release_plan;
+use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
-use crate::services::Context;
-use crate::release_plan::create_release_plan;
 use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
 use crate::workspace::Workspace;
 use clap::Args;
@@ -421,10 +421,12 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]

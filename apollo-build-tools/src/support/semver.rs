@@ -35,9 +35,7 @@ pub fn detect_changed_crates(ctx: &Context, base_ref: &str) -> Result<Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::{
-        CrateMeta, Context, FakeGitOps, FakeMetadataOps, FakeSemverOps,
-    };
+    use crate::services::{Context, CrateMeta, FakeGitOps, FakeMetadataOps, FakeSemverOps};
 
     #[test]
     fn test_check_crate_unreleased() {
@@ -111,8 +109,11 @@ mod tests {
 
     #[test]
     fn test_detect_changed_crates_multiple_crates() {
-        let git = FakeGitOps::new()
-            .with_changed_files(["foo/src/lib.rs", "bar/src/main.rs", "bar/tests/test.rs"]);
+        let git = FakeGitOps::new().with_changed_files([
+            "foo/src/lib.rs",
+            "bar/src/main.rs",
+            "bar/tests/test.rs",
+        ]);
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
@@ -153,8 +154,7 @@ mod tests {
     fn test_detect_changed_crates_nested_paths() {
         // Files in crates/foo should match the foo crate
         let git = FakeGitOps::new().with_changed_files(["crates/foo/src/lib.rs"]);
-        let metadata =
-            FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "crates/foo"));
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "crates/foo"));
 
         let ctx = Context::test_with_all_fakes(
             git,
