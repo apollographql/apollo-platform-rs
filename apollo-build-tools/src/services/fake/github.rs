@@ -5,11 +5,12 @@ use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+/// Workflow inputs as key-value pairs
+type WorkflowInputs = Vec<(String, String)>;
+
 /// In-memory GitHub operations for testing
 #[derive(Default)]
 pub struct FakeGithubOps {
-    /// Repository URL to return
-    repo_url: RefCell<Option<String>>,
     /// PR view JSON to return
     pr_view_json: RefCell<String>,
     /// PR list JSON to return
@@ -25,24 +26,16 @@ pub struct FakeGithubOps {
     /// Created releases (tag, title, notes)
     created_releases: RefCell<Vec<(String, String, String)>>,
     /// Triggered workflows (workflow, inputs)
-    triggered_workflows: RefCell<Vec<(String, Vec<(String, String)>)>>,
+    triggered_workflows: RefCell<Vec<(String, WorkflowInputs)>>,
     /// PR search results by commit hash
     pr_search_results: RefCell<HashMap<String, PrSearchResult>>,
     /// PR authors by PR number
     pr_authors: RefCell<HashMap<u32, String>>,
-    /// User search results by email
-    user_emails: RefCell<HashMap<String, String>>,
 }
 
 impl FakeGithubOps {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Set the repository URL to return
-    pub fn with_repo_url(self, url: impl Into<String>) -> Self {
-        *self.repo_url.borrow_mut() = Some(url.into());
-        self
     }
 
     /// Set the PR view JSON to return
@@ -63,7 +56,7 @@ impl FakeGithubOps {
     }
 
     /// Get workflows triggered during the test
-    pub fn triggered_workflows(&self) -> Vec<(String, Vec<(String, String)>)> {
+    pub fn triggered_workflows(&self) -> Vec<(String, WorkflowInputs)> {
         self.triggered_workflows.borrow().clone()
     }
 
@@ -85,39 +78,16 @@ impl FakeGithubOps {
         self
     }
 
-    /// Set a GitHub username for an email
-    pub fn with_user_email(self, email: impl Into<String>, username: impl Into<String>) -> Self {
-        self.user_emails
-            .borrow_mut()
-            .insert(email.into(), username.into());
-        self
-    }
-
     /// Set a PR state for a head branch
     pub fn with_pr_state_for_head(self, head: impl Into<String>, state: PrState) -> Self {
         self.pr_states_by_head.borrow_mut().insert(head.into(), state);
         self
     }
-
-    /// Get PRs created with options during the test
-    pub fn created_prs_with_options(&self) -> Vec<(String, String, String, bool)> {
-        self.created_prs_with_options.borrow().clone()
-    }
-
-    /// Get edited PR titles during the test
-    pub fn edited_pr_titles(&self) -> Vec<(u32, String)> {
-        self.edited_pr_titles.borrow().clone()
-    }
-
-    /// Get created releases during the test
-    pub fn created_releases(&self) -> Vec<(String, String, String)> {
-        self.created_releases.borrow().clone()
-    }
 }
 
 impl GithubOps for FakeGithubOps {
     fn repo_url(&self) -> Result<Option<String>> {
-        Ok(self.repo_url.borrow().clone())
+        Ok(None)
     }
 
     fn pr_view(&self, _pr_number: Option<u32>) -> Result<String> {
@@ -162,8 +132,8 @@ impl GithubOps for FakeGithubOps {
         Ok(self.pr_authors.borrow().get(&pr_number).cloned())
     }
 
-    fn user_search_by_email(&self, email: &str) -> Result<Option<String>> {
-        Ok(self.user_emails.borrow().get(email).cloned())
+    fn user_search_by_email(&self, _email: &str) -> Result<Option<String>> {
+        Ok(None)
     }
 
     fn pr_list_by_head(&self, head: &str, _state: &str) -> Result<Option<PrState>> {

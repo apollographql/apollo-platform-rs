@@ -35,12 +35,6 @@ impl FakeSemverOps {
         self
     }
 
-    /// Set the default result for crates not explicitly configured
-    pub fn with_default(self, result: SemverCheckResult) -> Self {
-        *self.default_result.borrow_mut() = result;
-        self
-    }
-
     /// Configure a crate as unreleased (no tags)
     pub fn with_unreleased(self, crate_name: impl Into<String>) -> Self {
         self.with_result(

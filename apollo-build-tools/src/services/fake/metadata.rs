@@ -9,23 +9,12 @@ use std::path::PathBuf;
 /// In-memory metadata operations for testing
 #[derive(Default)]
 pub struct FakeMetadataOps {
-    workspace_root: RefCell<PathBuf>,
     crates: RefCell<Vec<CrateMeta>>,
-    repository_url: RefCell<Option<String>>,
 }
 
 impl FakeMetadataOps {
     pub fn new() -> Self {
-        Self {
-            workspace_root: RefCell::new(PathBuf::from("/test/workspace")),
-            ..Default::default()
-        }
-    }
-
-    /// Set the workspace root
-    pub fn with_workspace_root(self, root: impl Into<PathBuf>) -> Self {
-        *self.workspace_root.borrow_mut() = root.into();
-        self
+        Self::default()
     }
 
     /// Add a crate to the fake workspace
@@ -33,23 +22,11 @@ impl FakeMetadataOps {
         self.crates.borrow_mut().push(meta);
         self
     }
-
-    /// Add multiple crates to the fake workspace
-    pub fn with_crates(self, crates: impl IntoIterator<Item = CrateMeta>) -> Self {
-        self.crates.borrow_mut().extend(crates);
-        self
-    }
-
-    /// Set the repository URL
-    pub fn with_repository_url(self, url: impl Into<String>) -> Self {
-        *self.repository_url.borrow_mut() = Some(url.into());
-        self
-    }
 }
 
 impl MetadataOps for FakeMetadataOps {
     fn workspace_root(&self) -> Result<PathBuf> {
-        Ok(self.workspace_root.borrow().clone())
+        Ok(PathBuf::from("/test/workspace"))
     }
 
     fn crate_paths(&self) -> Result<Vec<(String, PathBuf)>> {
@@ -78,7 +55,7 @@ impl MetadataOps for FakeMetadataOps {
     }
 
     fn repository_url(&self) -> Result<Option<String>> {
-        Ok(self.repository_url.borrow().clone())
+        Ok(None)
     }
 }
 

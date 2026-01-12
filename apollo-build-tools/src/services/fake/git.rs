@@ -27,8 +27,6 @@ pub struct FakeGitOps {
     current_branch: RefCell<String>,
     /// Tags that exist
     tags: RefCell<HashSet<String>>,
-    /// Sorted tags by pattern (for tags_sorted)
-    sorted_tags: RefCell<HashMap<String, Vec<String>>>,
     /// Branches that exist locally
     branches: RefCell<HashSet<String>>,
     /// Branches that exist on remote
@@ -41,8 +39,6 @@ pub struct FakeGitOps {
     commits: RefCell<Vec<String>>,
     /// Log commits (hash, message) pairs for log_commits
     log_commits_data: RefCell<Vec<(String, String)>>,
-    /// Log commits with files (hash, message, files) for log_commits_with_files
-    log_commits_with_files_data: RefCell<Vec<(String, String, Vec<String>)>>,
     /// File to commit hash mapping (for log_file_commit)
     file_commits: RefCell<HashMap<PathBuf, String>>,
     /// Commit metadata by hash
@@ -144,42 +140,6 @@ impl FakeGitOps {
         self
     }
 
-    /// Set log commits with files data for log_commits_with_files()
-    pub fn with_log_commits_with_files(
-        self,
-        commits: impl IntoIterator<
-            Item = (
-                impl Into<String>,
-                impl Into<String>,
-                impl IntoIterator<Item = impl Into<String>>,
-            ),
-        >,
-    ) -> Self {
-        *self.log_commits_with_files_data.borrow_mut() = commits
-            .into_iter()
-            .map(|(h, m, f)| {
-                (
-                    h.into(),
-                    m.into(),
-                    f.into_iter().map(Into::into).collect(),
-                )
-            })
-            .collect();
-        self
-    }
-
-    /// Set sorted tags for a pattern (for tags_sorted())
-    pub fn with_sorted_tags(
-        self,
-        pattern: impl Into<String>,
-        tags: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        self.sorted_tags
-            .borrow_mut()
-            .insert(pattern.into(), tags.into_iter().map(Into::into).collect());
-        self
-    }
-
     /// Get commits created during the test
     pub fn commits(&self) -> Vec<String> {
         self.commits.borrow().clone()
@@ -249,16 +209,11 @@ impl GitOps for FakeGitOps {
         _base_ref: &str,
         _limit: usize,
     ) -> Result<Vec<(String, String, Vec<String>)>> {
-        Ok(self.log_commits_with_files_data.borrow().clone())
+        Ok(Vec::new())
     }
 
-    fn tags_sorted(&self, pattern: &str) -> Result<Vec<String>> {
-        Ok(self
-            .sorted_tags
-            .borrow()
-            .get(pattern)
-            .cloned()
-            .unwrap_or_default())
+    fn tags_sorted(&self, _pattern: &str) -> Result<Vec<String>> {
+        Ok(Vec::new())
     }
 
     fn diff_path(&self, base_ref: &str, _path: &Path) -> Result<String> {

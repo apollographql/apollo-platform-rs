@@ -126,26 +126,6 @@ impl Context {
         )
     }
 
-    /// Create a test context with specific fake implementations (legacy)
-    ///
-    /// Use this when you need to configure the fakes with specific
-    /// responses or state. For new tests, prefer test_with_all_fakes.
-    pub fn test_with_fakes(
-        git: FakeGitOps,
-        cargo: FakeCargoOps,
-        github: FakeGithubOps,
-        fs: FakeFileOps,
-    ) -> Self {
-        Self::test_with_all_fakes(
-            git,
-            cargo,
-            github,
-            fs,
-            FakeMetadataOps::new(),
-            FakeSemverOps::new(),
-        )
-    }
-
     /// Create a test context with all fake implementations
     ///
     /// Use this when you need full control over all fakes.
@@ -171,19 +151,4 @@ impl Context {
         }
     }
 
-    /// Create a test context with custom workspace root
-    pub fn test_with_root(workspace_root: PathBuf) -> Self {
-        Self {
-            git: Box::new(FakeGitOps::new()),
-            cargo: Box::new(FakeCargoOps::new()),
-            github: Box::new(FakeGithubOps::new()),
-            fs: Box::new(FakeFileOps::new()),
-            metadata: Box::new(FakeMetadataOps::new()),
-            semver: Box::new(FakeSemverOps::new()),
-            workspace_root,
-            ci: CiConfig::default(),
-            publish: PublishConfig::default(),
-            github_repo: None,
-        }
-    }
 }
