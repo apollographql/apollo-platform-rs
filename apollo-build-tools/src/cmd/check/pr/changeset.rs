@@ -754,8 +754,8 @@ mod tests {
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::proc_macro("foo-derive", "foo-derive"));
 
-        let ctx = full_test_context(git, FakeFileOps::new(), metadata);
-        let pr = make_pr("feat: add feature", "Some body");
+        let _ctx = full_test_context(git, FakeFileOps::new(), metadata);
+        let _pr = make_pr("feat: add feature", "Some body");
 
         // Note: This test will fail because find_new_changeset_files uses p.exists()
         // which checks the real filesystem. This is a known limitation that requires

@@ -167,7 +167,6 @@ fn select_release_for_rc(ctx: &Context) -> Result<Option<String>> {
 mod tests {
     use super::*;
     use crate::core::services::fake::FakeGitOps;
-    use crate::core::services::GitOps;
 
     #[test]
     fn test_rc_cmd_parses_branch() {
