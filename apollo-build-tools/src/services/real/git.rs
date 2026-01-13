@@ -411,7 +411,10 @@ impl GitOps for RealGitOps {
     }
 
     fn fetch(&self) -> Result<()> {
-        self.run_check(&["fetch", "origin"], "Failed to fetch from origin")
+        self.run_check(
+            &["fetch", "--prune", "origin"],
+            "Failed to fetch from origin",
+        )
     }
 
     fn fetch_branch(&self, name: &str) -> Result<()> {
