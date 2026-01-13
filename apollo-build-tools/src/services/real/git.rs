@@ -499,12 +499,4 @@ impl GitOps for RealGitOps {
             &format!("Failed to push {} as branch '{}'", git_ref, branch_name),
         )
     }
-
-    fn configure_url_redirect(&self, local_url: &str, remote_url: &str) -> Result<()> {
-        let key = format!("url.{}.insteadOf", local_url);
-        self.run_check(
-            &["config", "--global", &key, remote_url],
-            "Failed to configure git redirect",
-        )
-    }
 }

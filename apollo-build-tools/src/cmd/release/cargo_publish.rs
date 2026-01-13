@@ -42,14 +42,6 @@ impl CargoPublishCmd {
             ResolvedPublish::CratesIo => {
                 bail!("crates-io publishing is not yet implemented. Use registry strategy.");
             }
-            ResolvedPublish::Git { .. } => {
-                println!(
-                    "{}",
-                    "Git publish strategy does not publish to a registry.".yellow()
-                );
-                println!("Tags have already been pushed. No further action needed.");
-                return Ok(());
-            }
         };
 
         // Get branch from argument or detect from current checkout

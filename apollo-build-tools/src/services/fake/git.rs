@@ -365,8 +365,4 @@ impl GitOps for FakeGitOps {
             .insert(branch_name.to_string());
         Ok(())
     }
-
-    fn configure_url_redirect(&self, _local_url: &str, _remote_url: &str) -> Result<()> {
-        Ok(())
-    }
 }

@@ -140,7 +140,4 @@ pub trait GitOps {
 
     /// Push ref as new remote branch
     fn push_ref_as_branch(&self, git_ref: &str, branch_name: &str, dry_run: bool) -> Result<()>;
-
-    /// Configure git URL redirect (for local dep resolution)
-    fn configure_url_redirect(&self, local_url: &str, remote_url: &str) -> Result<()>;
 }

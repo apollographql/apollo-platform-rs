@@ -31,14 +31,6 @@ impl DependencyState {
     pub fn is_unpinned(&self) -> bool {
         matches!(self, DependencyState::Unpinned)
     }
-
-    /// Returns the tag if pinned, None otherwise
-    pub fn tag(&self) -> Option<&str> {
-        match self {
-            DependencyState::Pinned { tag } => Some(tag),
-            DependencyState::Unpinned => None,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -46,6 +38,14 @@ impl DependencyState {
     /// Returns true if this dependency is pinned to a specific version (test helper)
     pub fn is_pinned(&self) -> bool {
         matches!(self, DependencyState::Pinned { .. })
+    }
+
+    /// Returns the tag if pinned, None otherwise (test helper)
+    pub fn tag(&self) -> Option<&str> {
+        match self {
+            DependencyState::Pinned { tag } => Some(tag),
+            DependencyState::Unpinned => None,
+        }
     }
 }
 

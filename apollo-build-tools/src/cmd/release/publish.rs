@@ -5,9 +5,8 @@
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
 use crate::services::Context;
-use crate::support::config::ReleaseConfig;
 use crate::support::git;
-use crate::version::{ResolvedPublish, tag_name};
+use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -177,51 +176,18 @@ impl PublishCmd {
     /// Handle tag creation based on flags
     ///
     /// - Default: Create tags locally only (safe for CI pre-build)
-    /// - `--push`: Create and push tags to remote, and publish to registry if configured
+    /// - `--push`: Create and push tags to remote
     fn handle_tags<F>(
         &self,
         ctx: &Context,
-        workspace: &Workspace,
+        _workspace: &Workspace,
         releases: &[CrateRelease],
         tag_fn: F,
     ) -> Result<()>
     where
         F: Fn(&CrateRelease) -> String,
     {
-        let workspace_root = ctx.workspace_root();
-        // Load release configuration
-        let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
-        let publish = config.publish();
-
-        let mut tags: Vec<String> = releases.iter().map(&tag_fn).collect();
-
-        // For git strategy only: collect pinned dependency tags that don't exist yet
-        // This handles first-release scenarios where the dependency tag hasn't been created
-        // For registry/crates-io, deps resolve from the registry, not git tags
-        if matches!(publish, ResolvedPublish::Git { .. }) {
-            let releasing: std::collections::HashSet<_> =
-                releases.iter().map(|r| r.name.as_str()).collect();
-
-            for release in releases {
-                if let Some(crate_info) = workspace.get_crate(&release.name) {
-                    for (dep_name, state) in &crate_info.internal_deps {
-                        if let Some(tag) = state.tag() {
-                            // This is a pinned dependency
-                            // Check if the dependency is in the workspace and being released
-                            if !releasing.contains(dep_name.as_str()) {
-                                // Check if this tag already exists
-                                if !ctx.git.tag_exists(tag)? {
-                                    // Tag doesn't exist, add it to the list
-                                    if !tags.contains(&tag.to_string()) {
-                                        tags.push(tag.to_string());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let tags: Vec<String> = releases.iter().map(&tag_fn).collect();
 
         if self.push {
             // Create and push tags (skip any that already exist)
@@ -243,19 +209,18 @@ impl PublishCmd {
                 println!("{}", "All tags already exist, nothing to push.".yellow());
             }
         } else {
-            // For git strategy, create tags locally and configure git redirect for CI
-            // For registry strategy, no local workaround is needed since deps resolve from registry
-            if let ResolvedPublish::Git { repo_url } = publish {
-                git::create_local_tags_for_deps(&*ctx.git, workspace_root, &tags, repo_url)?;
-            } else {
-                // For registry/crates.io, just create local tags without redirect
-                for tag in &tags {
-                    if !ctx.git.tag_exists(tag)? {
-                        ctx.git.create_tag(tag)?;
-                    }
+            // Create local tags for CI verification
+            println!("{}", "Creating local tags:".bold());
+            for tag in &tags {
+                if ctx.git.tag_exists(tag)? {
+                    println!("  {} {}", tag.cyan(), "(already exists)".dimmed());
+                } else {
+                    println!("  {}", tag.cyan());
+                    ctx.git.create_tag(tag)?;
                 }
             }
 
+            println!();
             println!(
                 "{}",
                 "Ready for build. Use --push after CI passes."
