@@ -12,7 +12,7 @@ use std::path::Path;
 
 /// Strategy configuration (from file)
 #[derive(Debug, Deserialize)]
-pub struct StrategyConfig {
+pub(crate) struct StrategyConfig {
     /// Publishing strategy
     pub publish: PublishStrategy,
 }
@@ -29,7 +29,7 @@ struct ReleaseConfigFile {
 /// - `--publish-strategy`: crates-io or registry
 /// - `--registry-name`: Registry name for publishing
 #[derive(Debug)]
-pub struct ReleaseConfig {
+pub(crate) struct ReleaseConfig {
     publish: ResolvedPublish,
 }
 
@@ -37,7 +37,7 @@ impl ReleaseConfig {
     /// Load release configuration
     ///
     /// Tries `.release.toml` first, CLI arguments override file values.
-    pub fn load(
+    pub(crate) fn load(
         workspace_root: &Path,
         cli_config: &PublishConfig,
         fs: &dyn FileOps,
@@ -82,7 +82,7 @@ impl ReleaseConfig {
     }
 
     /// Get the resolved publish configuration
-    pub fn publish(&self) -> &ResolvedPublish {
+    pub(crate) fn publish(&self) -> &ResolvedPublish {
         &self.publish
     }
 }

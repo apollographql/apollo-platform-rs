@@ -12,7 +12,7 @@ use clap::Args;
 use miette::{Result, bail};
 
 #[derive(Args)]
-pub struct PrCmd {
+pub(crate) struct PrCmd {
     /// PR number to validate (uses current branch's PR if not specified)
     #[arg(value_name = "PR_NUMBER")]
     pub pr_number: Option<u32>,
@@ -39,7 +39,7 @@ pub struct PrCmd {
 }
 
 impl PrCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         // Require at least one validation flag
         if !self.title && !self.body && !self.changesets && !self.no_unprocessed_changesets {
             bail!(
@@ -76,7 +76,7 @@ impl PrCmd {
 
         // Body validation
         if check_body {
-            match body::validate(&*ctx.fs, &pr_info) {
+            match body::validate(ctx, &pr_info) {
                 Ok(()) => println!("Body validation passed\n"),
                 Err(e) => {
                     all_passed = false;

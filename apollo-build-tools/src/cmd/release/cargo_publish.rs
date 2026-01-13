@@ -19,7 +19,7 @@ use miette::{Result, bail};
 ///
 /// Only applicable for `registry` or `crates-io` publish strategies.
 #[derive(Args)]
-pub struct CargoPublishCmd {
+pub(crate) struct CargoPublishCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -29,7 +29,7 @@ pub struct CargoPublishCmd {
 }
 
 impl CargoPublishCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
 
         // Load release configuration

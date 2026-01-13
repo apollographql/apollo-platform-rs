@@ -20,7 +20,7 @@ struct ParsedChangelog {
 }
 
 /// Generator for beautiful CHANGELOG.md files
-pub struct ChangelogRollup<'a> {
+pub(crate) struct ChangelogRollup<'a> {
     workspace_root: PathBuf,
     collector: ChangelogCollector<'a>,
     /// GitHub repository in "owner/repo" format
@@ -29,7 +29,7 @@ pub struct ChangelogRollup<'a> {
 
 impl<'a> ChangelogRollup<'a> {
     /// Create a new ChangelogRollup from a Context
-    pub fn new(ctx: &'a Context) -> Self {
+    pub(crate) fn new(ctx: &'a Context) -> Self {
         let github_repo = ctx
             .github_repo
             .clone()
@@ -47,7 +47,11 @@ impl<'a> ChangelogRollup<'a> {
     }
 
     /// Generate a changelog section for a version
-    pub fn generate_version_changelog(&self, entries: &[ChangelogEntry], version: &str) -> String {
+    pub(crate) fn generate_version_changelog(
+        &self,
+        entries: &[ChangelogEntry],
+        version: &str,
+    ) -> String {
         let mut output = String::new();
 
         // Version header (no date - release date is unknown at rollup time)
@@ -80,7 +84,7 @@ impl<'a> ChangelogRollup<'a> {
     }
 
     /// Format a single changelog entry as a level-4 heading with PR link
-    pub fn format_entry(&self, entry: &ChangelogEntry) -> String {
+    pub(crate) fn format_entry(&self, entry: &ChangelogEntry) -> String {
         let mut output = String::new();
         let github_url = self.github_url();
 
@@ -142,7 +146,7 @@ impl<'a> ChangelogRollup<'a> {
     }
 
     /// Roll up changelog entries into CHANGELOG.md
-    pub fn rollup(
+    pub(crate) fn rollup(
         &self,
         crate_path: &Path,
         version: &str,
@@ -225,7 +229,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     }
 
     /// Preview what the rollup would look like
-    pub fn preview(&self, crate_path: &Path, version: &str, fs: &dyn FileOps) -> Result<String> {
+    pub(crate) fn preview(
+        &self,
+        crate_path: &Path,
+        version: &str,
+        fs: &dyn FileOps,
+    ) -> Result<String> {
         let entries = self.collector.collect(crate_path, fs)?;
 
         if entries.is_empty() {
@@ -245,7 +254,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ///
     /// The key difference from `rollup` is that this preserves manually curated
     /// changelog text while adding new entries.
-    pub fn smart_merge(&self, crate_path: &Path, version: &str, fs: &dyn FileOps) -> Result<()> {
+    pub(crate) fn smart_merge(
+        &self,
+        crate_path: &Path,
+        version: &str,
+        fs: &dyn FileOps,
+    ) -> Result<()> {
         let entries = self.collector.collect(crate_path, fs)?;
 
         if entries.is_empty() {
@@ -284,7 +298,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     }
 
     /// Merge new entries into an existing changelog, preserving existing content
-    pub fn merge_entries_into_changelog(
+    pub(crate) fn merge_entries_into_changelog(
         &self,
         existing: &str,
         new_entries: &[ChangelogEntry],

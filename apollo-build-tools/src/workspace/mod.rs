@@ -12,8 +12,8 @@ mod dependency;
 mod loader;
 mod model;
 
-pub use dependency::DependencyState;
-pub use model::{Commit, CrateInfo, Workspace};
+pub(crate) use dependency::{DependencyState, ExternalGitDep};
+pub(crate) use model::{Commit, CrateInfo, Workspace};
 
 #[cfg(test)]
 pub mod fixtures;

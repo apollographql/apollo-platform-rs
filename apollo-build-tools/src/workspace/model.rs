@@ -1,6 +1,6 @@
 //! Core workspace model types
 
-use super::DependencyState;
+use super::{DependencyState, ExternalGitDep};
 use crate::commits::BumpLevel;
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 /// A commit affecting a crate
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Commit {
+pub(crate) struct Commit {
     /// Git commit hash
     pub hash: String,
     /// Full commit message (first line)
@@ -36,7 +36,7 @@ impl Commit {
 
 /// Information about a crate in the workspace
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CrateInfo {
+pub(crate) struct CrateInfo {
     /// Crate name (e.g., "apollo-errors-core")
     pub name: String,
     /// Current version in Cargo.toml
@@ -45,6 +45,8 @@ pub struct CrateInfo {
     pub path: PathBuf,
     /// Internal workspace dependencies and their states
     pub internal_deps: HashMap<String, DependencyState>,
+    /// External git dependencies that may need publishing
+    pub external_git_deps: Vec<ExternalGitDep>,
     /// Commits affecting this crate since its last release tag
     pub commits_since_tag: Vec<Commit>,
     /// Last release tag for this crate (if any)
@@ -57,17 +59,17 @@ pub struct CrateInfo {
 
 impl CrateInfo {
     /// Returns true if this crate has any commits since its last tag
-    pub fn has_changes(&self) -> bool {
+    pub(crate) fn has_changes(&self) -> bool {
         !self.commits_since_tag.is_empty()
     }
 
     /// Returns true if this crate has never been released (no last_tag)
-    pub fn is_first_release(&self) -> bool {
+    pub(crate) fn is_first_release(&self) -> bool {
         self.last_tag.is_none()
     }
 
     /// Calculate the version bump type based on commits
-    pub fn calculate_bump(&self) -> BumpLevel {
+    pub(crate) fn calculate_bump(&self) -> BumpLevel {
         self.commits_since_tag
             .iter()
             .map(|c| c.bump_type)
@@ -85,6 +87,7 @@ impl CrateInfo {
             version,
             path: path.into(),
             internal_deps: HashMap::new(),
+            external_git_deps: Vec::new(),
             commits_since_tag: Vec::new(),
             last_tag: None,
             is_binary: false,
@@ -95,7 +98,7 @@ impl CrateInfo {
 
 /// The workspace model - represents the complete state of the workspace
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Workspace {
+pub(crate) struct Workspace {
     /// Repository URL for pinned dependencies
     pub repository: String,
     /// All crates in the workspace, keyed by name
@@ -104,7 +107,7 @@ pub struct Workspace {
 
 impl Workspace {
     /// Create a workspace from a list of crates
-    pub fn from_crates(repository: impl Into<String>, crates: Vec<CrateInfo>) -> Self {
+    pub(crate) fn from_crates(repository: impl Into<String>, crates: Vec<CrateInfo>) -> Self {
         let crates_map = crates.into_iter().map(|c| (c.name.clone(), c)).collect();
         Self {
             repository: repository.into(),
@@ -113,12 +116,15 @@ impl Workspace {
     }
 
     /// Get a crate by name
-    pub fn get_crate(&self, name: &str) -> Option<&CrateInfo> {
+    pub(crate) fn get_crate(&self, name: &str) -> Option<&CrateInfo> {
         self.crates.get(name)
     }
 
     /// Sort crates in topological order (dependencies before dependents)
-    pub fn topological_sort(&self, crate_names: &[&str]) -> Result<Vec<String>, TopologicalError> {
+    pub(crate) fn topological_sort(
+        &self,
+        crate_names: &[&str],
+    ) -> Result<Vec<String>, TopologicalError> {
         use std::collections::HashSet;
 
         let crate_set: HashSet<_> = crate_names.iter().cloned().collect();
@@ -185,7 +191,7 @@ impl Workspace {
 
 /// Error during topological sort
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, miette::Diagnostic)]
-pub enum TopologicalError {
+pub(crate) enum TopologicalError {
     #[error("Cycle detected in dependencies")]
     #[diagnostic(help("Check for circular unpinned dependencies between crates"))]
     CycleDetected,

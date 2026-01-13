@@ -12,7 +12,7 @@ use miette::{Result, bail};
 
 /// Abort an in-progress release by deleting all associated branches
 #[derive(Args)]
-pub struct AbortCmd {
+pub(crate) struct AbortCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     pub branch: Option<String>,
 
@@ -22,7 +22,7 @@ pub struct AbortCmd {
 }
 
 impl AbortCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => match interactive::select_release_branch(ctx)? {

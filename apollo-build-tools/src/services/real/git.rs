@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Real git operations using subprocess calls
-pub struct RealGitOps {
+pub(crate) struct RealGitOps {
     workspace_root: PathBuf,
 }
 
 impl RealGitOps {
-    pub fn new(workspace_root: PathBuf) -> Self {
+    pub(crate) fn new(workspace_root: PathBuf) -> Self {
         Self { workspace_root }
     }
 

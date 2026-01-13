@@ -1,6 +1,6 @@
 //! PR body validation
 
-use crate::services::{FileOps, PrInfo};
+use crate::services::{Context, PrInfo};
 use crate::support::ci;
 use miette::{Result, bail};
 
@@ -15,7 +15,7 @@ const REQUIRED_SECTIONS: &[(&str, &str)] = &[
 ];
 
 /// Help text for PR body format
-pub const PR_BODY_HELP: &str = r#"
+pub(super) const PR_BODY_HELP: &str = r#"
 PR body must contain the following sections:
 
 ## Change
@@ -33,14 +33,15 @@ Are there specific test scenarios to verify?
 "#;
 
 /// Validate PR body contains required sections
-pub fn validate(fs: &dyn FileOps, pr_info: &PrInfo) -> Result<()> {
+pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     println!("Validating body...");
 
     // Skip validation for release PRs
     if pr_info.title.starts_with("release:") {
         println!("  Skipping body validation for release PR");
         ci::write_success_summary(
-            fs,
+            &ctx.ci,
+            &*ctx.fs,
             "PR Body Validation Skipped",
             "Release PRs use a different format and are exempt from body validation.",
         );
@@ -51,7 +52,8 @@ pub fn validate(fs: &dyn FileOps, pr_info: &PrInfo) -> Result<()> {
     if is_reconciliation_pr(&pr_info.title) {
         println!("  Skipping body validation for reconciliation PR");
         ci::write_success_summary(
-            fs,
+            &ctx.ci,
+            &*ctx.fs,
             "PR Body Validation Skipped",
             "Reconciliation PRs are auto-generated and exempt from body validation.",
         );
@@ -73,7 +75,8 @@ pub fn validate(fs: &dyn FileOps, pr_info: &PrInfo) -> Result<()> {
 
     if missing_sections.is_empty() {
         ci::write_success_summary(
-            fs,
+            &ctx.ci,
+            &*ctx.fs,
             "PR Body Validation Passed",
             &format!(
                 "All required sections present:\n{}",
@@ -100,9 +103,10 @@ pub fn validate(fs: &dyn FileOps, pr_info: &PrInfo) -> Result<()> {
                 .join(", ")
         );
 
-        ci::error(&error_msg);
+        ci::error(&ctx.ci, &error_msg);
         ci::write_failure_summary(
-            fs,
+            &ctx.ci,
+            &*ctx.fs,
             "PR Body Validation Failed",
             &format!(
                 "The following required sections are missing:\n\n{}\n\n### Template\n\nAdd these sections to your PR description:\n\n```markdown\n## Change\n\n<!-- Describe what this PR changes -->\n\n## Impact\n\n<!-- Who is affected? What are the risks? -->\n\n## Review Strategy\n\n<!-- How should reviewers approach this? -->\n```",
@@ -116,14 +120,27 @@ pub fn validate(fs: &dyn FileOps, pr_info: &PrInfo) -> Result<()> {
 }
 
 /// Check if this is a reconciliation PR (merging release back to main)
-pub fn is_reconciliation_pr(title: &str) -> bool {
+pub(super) fn is_reconciliation_pr(title: &str) -> bool {
     title.contains("chore(reconcile)")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::FakeFileOps;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context() -> Context {
+        Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
 
     /// Helper to create a PrInfo for testing
     fn make_pr(title: &str, body: &str) -> PrInfo {
@@ -209,21 +226,21 @@ mod tests {
 
     #[test]
     fn test_validate_with_all_sections() {
-        let fs = FakeFileOps::new();
+        let ctx = test_context();
         let body = "## Change\nSome change\n\n## Impact\nSome impact\n\n## Review Strategy\nReview";
         let pr = make_pr("feat: add feature", body);
 
-        let result = validate(&fs, &pr);
+        let result = validate(&ctx, &pr);
         assert!(result.is_ok());
     }
 
     #[test]
     fn test_validate_missing_section() {
-        let fs = FakeFileOps::new();
+        let ctx = test_context();
         let body = "## Change\nSome change\n\n## Impact\nSome impact";
         let pr = make_pr("feat: add feature", body);
 
-        let result = validate(&fs, &pr);
+        let result = validate(&ctx, &pr);
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
         assert!(err.contains("## Review Strategy"));
@@ -231,10 +248,10 @@ mod tests {
 
     #[test]
     fn test_validate_missing_all_sections() {
-        let fs = FakeFileOps::new();
+        let ctx = test_context();
         let pr = make_pr("feat: add feature", "Just some text without sections");
 
-        let result = validate(&fs, &pr);
+        let result = validate(&ctx, &pr);
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
         assert!(err.contains("## Change"));
@@ -244,30 +261,30 @@ mod tests {
 
     #[test]
     fn test_validate_skips_release_pr() {
-        let fs = FakeFileOps::new();
+        let ctx = test_context();
         // Release PR has no body sections but should pass
         let pr = make_pr("release: apollo-errors v1.0.0", "");
 
-        let result = validate(&fs, &pr);
+        let result = validate(&ctx, &pr);
         assert!(result.is_ok());
     }
 
     #[test]
     fn test_validate_skips_reconciliation_pr() {
-        let fs = FakeFileOps::new();
+        let ctx = test_context();
         // Reconciliation PR has no body sections but should pass
         let pr = make_pr("chore(reconcile): apollo-errors v1.0.0 release", "");
 
-        let result = validate(&fs, &pr);
+        let result = validate(&ctx, &pr);
         assert!(result.is_ok());
     }
 
     #[test]
     fn test_validate_empty_body() {
-        let fs = FakeFileOps::new();
+        let ctx = test_context();
         let pr = make_pr("feat: add feature", "");
 
-        let result = validate(&fs, &pr);
+        let result = validate(&ctx, &pr);
         assert!(result.is_err());
     }
 }

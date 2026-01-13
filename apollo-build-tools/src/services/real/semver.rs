@@ -7,13 +7,13 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// Real implementation using cargo-semver-checks
-pub struct RealSemverOps {
+pub(crate) struct RealSemverOps {
     workspace_root: PathBuf,
     git: Box<dyn GitOps>,
 }
 
 impl RealSemverOps {
-    pub fn new(workspace_root: PathBuf, git: Box<dyn GitOps>) -> Self {
+    pub(crate) fn new(workspace_root: PathBuf, git: Box<dyn GitOps>) -> Self {
         Self {
             workspace_root,
             git,

@@ -18,7 +18,7 @@ use miette::{Result, bail};
 /// This is called by CI after tests pass on the RC branch.
 /// It creates tags based on the versions in the RC branch's Cargo.toml files.
 #[derive(Args)]
-pub struct RcTagCmd {
+pub(crate) struct RcTagCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -28,7 +28,7 @@ pub struct RcTagCmd {
 }
 
 impl RcTagCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),

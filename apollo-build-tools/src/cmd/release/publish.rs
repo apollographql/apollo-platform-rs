@@ -23,7 +23,7 @@ use regex::Regex;
 /// By default, tags are created locally only (safe for CI pre-build).
 /// Use `--push` to also push tags to the remote after CI passes.
 #[derive(Args)]
-pub struct PublishCmd {
+pub(crate) struct PublishCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -37,7 +37,7 @@ pub struct PublishCmd {
 }
 
 impl PublishCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),

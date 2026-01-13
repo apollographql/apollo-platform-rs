@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// Metadata about a PR or commit that introduced a changelog entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PrMetadata {
+pub(crate) struct PrMetadata {
     /// PR number (None if commit couldn't be linked to a PR)
     pub number: Option<u32>,
     /// PR title (or commit subject if no PR)
@@ -24,7 +24,7 @@ pub struct PrMetadata {
 
 /// A single changelog entry parsed from a markdown file
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChangelogEntry {
+pub(crate) struct ChangelogEntry {
     /// Path to the original markdown file
     pub file_path: PathBuf,
     /// The short description from frontmatter

@@ -3,7 +3,7 @@
 use regex::Regex;
 
 /// Help text for conventional commit format
-pub const CONVENTIONAL_COMMIT_HELP: &str = r#"
+pub(crate) const CONVENTIONAL_COMMIT_HELP: &str = r#"
 PR/commit title must follow conventional commit format:
 
   <type>[(<scope>)][!]: <description>
@@ -33,7 +33,7 @@ Examples:
 
 /// Parsed conventional commit
 #[derive(Debug, Clone)]
-pub struct ConventionalCommit {
+pub(crate) struct ConventionalCommit {
     pub commit_type: String,
     pub scope: Option<String>,
     pub breaking: bool,
@@ -42,7 +42,7 @@ pub struct ConventionalCommit {
 
 impl ConventionalCommit {
     /// Parse a title into conventional commit parts
-    pub fn parse(title: &str) -> Option<Self> {
+    pub(crate) fn parse(title: &str) -> Option<Self> {
         let re =
             Regex::new(r"^(feat|fix|perf|docs|refactor|test|chore|ci|release|merge)(?:\(([^)]+)\))?(!)?: (.+)$")
                 .unwrap();
@@ -56,7 +56,7 @@ impl ConventionalCommit {
     }
 
     /// Format back to a title string
-    pub fn to_title(&self) -> String {
+    pub(crate) fn to_title(&self) -> String {
         let mut title = self.commit_type.clone();
         if let Some(ref scope) = self.scope {
             title.push_str(&format!("({})", scope));

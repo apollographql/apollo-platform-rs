@@ -6,8 +6,7 @@ use std::path::PathBuf;
 
 /// Simplified crate metadata for workspace operations
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub struct CrateMeta {
+pub(crate) struct CrateMeta {
     pub name: String,
     pub version: String,
     /// Path relative to workspace root
@@ -20,11 +19,8 @@ pub struct CrateMeta {
 
 /// Internal dependency info
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub struct InternalDep {
+pub(crate) struct InternalDep {
     pub name: String,
-    /// Whether this is a dev-dependency
-    pub is_dev: bool,
     /// Source info (None for path deps, Some("git+url?tag=...") for pinned)
     pub source: Option<String>,
 }
@@ -33,11 +29,7 @@ pub struct InternalDep {
 ///
 /// This trait abstracts cargo_metadata calls, enabling testing without
 /// actual cargo operations.
-#[allow(dead_code)]
-pub trait MetadataOps {
-    /// Get workspace root path
-    fn workspace_root(&self) -> Result<PathBuf>;
-
+pub(crate) trait MetadataOps {
     /// Get list of (crate_name, relative_path) for all workspace members
     fn crate_paths(&self) -> Result<Vec<(String, PathBuf)>>;
 

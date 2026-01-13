@@ -95,6 +95,9 @@ enum Commands {
     #[command(subcommand)]
     Pr(cmd::pr::PrCommands),
 
+    /// Publish external git dependencies to private registry
+    PublishExternal(cmd::publish_external::PublishExternalCmd),
+
     /// Release management
     #[command(subcommand)]
     Release(cmd::release::ReleaseCommands),
@@ -112,9 +115,6 @@ fn main() -> Result<()> {
         summary_file: cli.summary_file,
     };
 
-    // Initialize CI module with config
-    support::ci::init(ci_config.clone());
-
     let publish_config = PublishConfig {
         strategy: cli.publish_strategy,
         registry_name: cli.registry_name,
@@ -127,6 +127,7 @@ fn main() -> Result<()> {
         Commands::Check(cmd) => cmd.run(&ctx),
         Commands::Info(cmd) => cmd.run(&ctx),
         Commands::Pr(cmd) => cmd.run(&ctx),
+        Commands::PublishExternal(cmd) => cmd.run(&ctx),
         Commands::Release(cmd) => cmd.run(&ctx),
     }
 }

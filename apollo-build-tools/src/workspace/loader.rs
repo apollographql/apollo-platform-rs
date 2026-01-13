@@ -1,6 +1,6 @@
 //! Workspace loader - loads workspace state from disk
 
-use super::{Commit, CrateInfo, DependencyState, Workspace};
+use super::{Commit, CrateInfo, DependencyState, ExternalGitDep, Workspace};
 use crate::commits::ConventionalCommit;
 use crate::services::{Context, FileOps, GitOps};
 use cargo_metadata::{Dependency, Metadata, MetadataCommand};
@@ -68,6 +68,10 @@ impl<'a> WorkspaceLoader<'a> {
             let internal_deps =
                 self.parse_internal_dependencies(&package.dependencies, &workspace_members);
 
+            // Parse external git dependencies that may need publishing
+            let external_git_deps =
+                self.parse_external_git_dependencies(&package.dependencies, &workspace_members);
+
             // Get commits since last tag (only if GitOps is available)
             let (last_tag, commits_since_tag) = if let Some(git) = self.git {
                 let pattern = format!("{}@*", package.name);
@@ -104,6 +108,7 @@ impl<'a> WorkspaceLoader<'a> {
                 version,
                 path: crate_path,
                 internal_deps,
+                external_git_deps,
                 commits_since_tag,
                 last_tag,
                 is_binary,
@@ -181,6 +186,111 @@ impl<'a> WorkspaceLoader<'a> {
         }
 
         deps
+    }
+
+    /// Parse external git dependencies from cargo_metadata
+    ///
+    /// External git dependencies are those that use git references but are NOT
+    /// workspace members. These may need to be published to a registry before
+    /// the crate can be published.
+    fn parse_external_git_dependencies(
+        &self,
+        dependencies: &[Dependency],
+        workspace_members: &HashSet<String>,
+    ) -> Vec<ExternalGitDep> {
+        let mut deps = Vec::new();
+
+        for dep in dependencies {
+            // Only look at non-workspace members
+            if workspace_members.contains(&dep.name) {
+                continue;
+            }
+
+            // Skip dev-dependencies
+            if dep.kind == cargo_metadata::DependencyKind::Development {
+                continue;
+            }
+
+            // Check if this is a git dependency with a rev/commit
+            if let Some(ref source) = dep.source
+                && source.starts_with("git+")
+            {
+                // Extract git URL and commit from source
+                // Source format: "git+https://github.com/org/repo?rev=abc123#commit"
+                // or: "git+https://github.com/org/repo?branch=main#commit"
+                if let Some(git_dep) = self.parse_git_source(&dep.name, source, &dep.req) {
+                    deps.push(git_dep);
+                }
+            }
+        }
+
+        deps
+    }
+
+    /// Parse a git source string into an ExternalGitDep
+    ///
+    /// Source format examples:
+    /// - `git+https://github.com/org/repo?rev=abc123#fullcommit`
+    /// - `git+https://github.com/org/repo?branch=main#fullcommit`
+    /// - `git+https://github.com/org/repo?tag=v1.0.0#fullcommit`
+    fn parse_git_source(
+        &self,
+        name: &str,
+        source: &str,
+        version_req: &semver::VersionReq,
+    ) -> Option<ExternalGitDep> {
+        // Strip "git+" prefix
+        let url_part = source.strip_prefix("git+")?;
+
+        // Extract commit hash (after #)
+        let (url_with_params, commit) = url_part.rsplit_once('#')?;
+
+        // Extract base URL (before ?)
+        let git_url = url_with_params.split('?').next()?.to_string();
+
+        // Parse version requirement to get a base version
+        // If version is like "0.0.6", use the next minor as base
+        let base_version = self.extract_base_version(version_req);
+
+        Some(ExternalGitDep {
+            name: name.to_string(),
+            git_url,
+            commit: commit.to_string(),
+            base_version,
+            // For now, assume single crate - could be expanded later
+            crates: vec![name.to_string()],
+        })
+    }
+
+    /// Extract a base version from a version requirement
+    ///
+    /// If the requirement is "0.0.6", we'll use "0.0.7" as the base version
+    /// for the prerelease (since we're publishing a commit after 0.0.6).
+    fn extract_base_version(&self, req: &semver::VersionReq) -> semver::Version {
+        // Try to parse a simple version from the requirement
+        // Common patterns: "^0.0.6", "0.0.6", ">=0.0.6"
+        let req_str = req.to_string();
+
+        // Strip common prefixes
+        let version_str = req_str
+            .trim_start_matches('^')
+            .trim_start_matches('~')
+            .trim_start_matches(">=")
+            .trim_start_matches('>')
+            .trim_start_matches("<=")
+            .trim_start_matches('<')
+            .trim_start_matches('=')
+            .trim();
+
+        // Try to parse as version
+        if let Ok(mut version) = semver::Version::parse(version_str) {
+            // Bump patch version since we're at a commit after this release
+            version.patch += 1;
+            version
+        } else {
+            // Fallback to 0.1.0
+            semver::Version::new(0, 1, 0)
+        }
     }
 
     /// Determine if a dependency is pinned or unpinned from cargo_metadata
@@ -274,14 +384,14 @@ impl Workspace {
     ///
     /// This loads workspace metadata but does NOT populate commit information.
     /// Use `load_with_context` if you need commit history for release planning.
-    pub fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
+    pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
         WorkspaceLoader::new(workspace_root, fs).load()
     }
 
     /// Load workspace with full commit information from Context
     ///
     /// This includes commit history since last tag, needed for release planning.
-    pub fn load_with_context(ctx: &Context) -> Result<Self> {
+    pub(crate) fn load_with_context(ctx: &Context) -> Result<Self> {
         WorkspaceLoader::with_git(ctx.workspace_root(), &*ctx.fs, &*ctx.git).load()
     }
 
@@ -289,7 +399,7 @@ impl Workspace {
     ///
     /// This creates a workspace from the injected MetadataOps, allowing tests
     /// to use FakeMetadataOps. Does NOT include commit history.
-    pub fn load_from_metadata(ctx: &Context) -> Result<Self> {
+    pub(crate) fn load_from_metadata(ctx: &Context) -> Result<Self> {
         use super::CrateInfo;
 
         let crate_metas = ctx.metadata.all_crates()?;
@@ -320,6 +430,7 @@ impl Workspace {
                         .unwrap_or(semver::Version::new(0, 1, 0)),
                     path: meta.path,
                     internal_deps,
+                    external_git_deps: Vec::new(),
                     commits_since_tag: Vec::new(),
                     last_tag: None,
                     is_binary: meta.is_binary,

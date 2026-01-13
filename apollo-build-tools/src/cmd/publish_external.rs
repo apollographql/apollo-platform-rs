@@ -1,0 +1,540 @@
+//! Publish external git dependencies to private registry
+//!
+//! This command clones an external git repository, updates versions to a prerelease
+//! format, and publishes to the private registry. Useful for dependencies that need
+//! changes not yet released upstream.
+
+use crate::services::{Context, FileOps};
+use crate::workspace::ExternalGitDep;
+use clap::Args;
+use colored::Colorize;
+use miette::{IntoDiagnostic, Result, bail};
+use semver::{Prerelease, Version};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Publish external git dependencies to private registry
+///
+/// Clones a git repository at a specific commit and publishes specified crates
+/// to the private registry with commit-based prerelease versions.
+///
+/// Version format: `<base-version>-apollo.<short-commit>`
+/// Example: `0.0.7-apollo.001b7092`
+#[derive(Args)]
+pub(crate) struct PublishExternalCmd {
+    /// Git repository URL
+    #[arg(long)]
+    git: String,
+
+    /// Git commit hash to checkout
+    #[arg(long)]
+    commit: String,
+
+    /// Crate names to publish (comma-separated, in dependency order)
+    #[arg(long, value_delimiter = ',')]
+    crates: Vec<String>,
+
+    /// Base version for the prerelease (e.g., 0.0.7)
+    #[arg(long)]
+    base_version: Version,
+
+    /// Registry name to publish to
+    #[arg(long, env = "CARGO_REGISTRY_NAME")]
+    registry: String,
+
+    /// Dry-run mode: show what would happen without publishing
+    #[arg(long)]
+    dry_run: bool,
+}
+
+impl PublishExternalCmd {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        let short_commit = &self.commit[..8.min(self.commit.len())];
+
+        println!(
+            "{}",
+            format!("Publishing external crates from {}", self.git).bold()
+        );
+        println!("  Commit: {}", self.commit.cyan());
+        println!("  Base version: {}", self.base_version);
+        println!("  Registry: {}", self.registry.cyan());
+        println!("  Crates: {}", self.crates.join(", "));
+        println!();
+
+        if self.dry_run {
+            println!(
+                "{}",
+                "[dry-run] Preview mode - no changes will be made".yellow()
+            );
+            println!();
+        }
+
+        // Check if this version already exists in the registry
+        let new_version = build_version(&self.base_version, short_commit)?;
+        if self.version_exists(ctx, &new_version)? {
+            println!(
+                "{}",
+                format!(
+                    "Version {} already exists in registry, skipping publish",
+                    new_version
+                )
+                .yellow()
+            );
+            return Ok(());
+        }
+
+        // Clone repository to temp directory
+        let temp_dir = create_temp_dir()?;
+        let repo_path = &temp_dir;
+
+        println!("{}", "Cloning repository...".dimmed());
+        clone_repo(&self.git, repo_path)?;
+
+        println!("{}", "Checking out commit...".dimmed());
+        checkout_commit(repo_path, &self.commit)?;
+
+        println!();
+        println!("Generated version: {}", new_version.to_string().green());
+        println!();
+
+        // Publish each crate in order
+        for crate_name in &self.crates {
+            self.publish_crate(ctx, repo_path, crate_name, &new_version)?;
+        }
+
+        println!();
+        if self.dry_run {
+            println!("{}", "[dry-run] No crates were published.".yellow());
+        } else {
+            println!(
+                "{}",
+                "External crates published successfully!".green().bold()
+            );
+        }
+
+        println!();
+        println!("Update your Cargo.toml dependencies to:");
+        for crate_name in &self.crates {
+            // Use exact version requirement (=) to ensure this specific prerelease is used
+            println!(
+                r#"  {} = {{ version = "={}", registry = "{}" }}"#,
+                crate_name, new_version, self.registry
+            );
+        }
+
+        Ok(())
+    }
+
+    fn version_exists(&self, ctx: &Context, version: &Version) -> Result<bool> {
+        let first_crate = self
+            .crates
+            .first()
+            .ok_or_else(|| miette::miette!("No crates specified"))?;
+
+        let versions = ctx.cargo.search(first_crate, &self.registry)?;
+        let version_str = version.to_string();
+        Ok(versions.iter().any(|v| v == &version_str))
+    }
+
+    fn publish_crate(
+        &self,
+        ctx: &Context,
+        repo_path: &Path,
+        crate_name: &str,
+        new_version: &Version,
+    ) -> Result<()> {
+        println!("Publishing {} v{}...", crate_name.cyan(), new_version);
+
+        // Find the crate directory
+        let crate_path = find_crate_path(repo_path, crate_name, &*ctx.fs)?;
+
+        // Update Cargo.toml version
+        update_crate_version(&crate_path, new_version, &*ctx.fs)?;
+
+        // Update workspace dependencies if any
+        self.update_workspace_deps(&crate_path, new_version, &*ctx.fs)?;
+
+        if self.dry_run {
+            println!(
+                "  {} Would publish {} v{}",
+                "[dry-run]".yellow(),
+                crate_name,
+                new_version
+            );
+            return Ok(());
+        }
+
+        // Publish to registry
+        let manifest_path = crate_path.join("Cargo.toml");
+        ctx.cargo
+            .publish_at_path(&manifest_path, &self.registry, false)?;
+
+        println!("  {} Published successfully", "✓".green());
+        Ok(())
+    }
+
+    fn update_workspace_deps(
+        &self,
+        crate_path: &Path,
+        new_version: &Version,
+        fs: &dyn FileOps,
+    ) -> Result<()> {
+        let cargo_toml = crate_path.join("Cargo.toml");
+        let content = fs.read(&cargo_toml)?;
+        let mut doc = content
+            .parse::<toml_edit::DocumentMut>()
+            .into_diagnostic()?;
+
+        // Update any dependencies that match our crates list
+        for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
+                for crate_name in &self.crates {
+                    if let Some(dep) = deps.get_mut(crate_name) {
+                        if let Some(table) = dep.as_table_like_mut() {
+                            // Update version in table-style dependency
+                            table.insert(
+                                "version",
+                                toml_edit::Item::Value(toml_edit::Value::from(
+                                    new_version.to_string(),
+                                )),
+                            );
+                        } else if dep.is_str() {
+                            // Simple string version - replace with new version
+                            *dep = toml_edit::value(new_version.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        fs.write(&cargo_toml, &doc.to_string())?;
+        Ok(())
+    }
+}
+
+// ============================================================================
+// Helper functions
+// ============================================================================
+
+/// Clone a git repository to the target directory
+fn clone_repo(url: &str, target: &Path) -> Result<()> {
+    let output = Command::new("git")
+        .args(["clone", "--depth", "1", "--no-checkout", url])
+        .arg(target)
+        .output()
+        .into_diagnostic()?;
+
+    if !output.status.success() {
+        bail!(
+            "Failed to clone repository: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(())
+}
+
+/// Checkout a specific commit in the repository
+fn checkout_commit(repo_path: &Path, commit: &str) -> Result<()> {
+    // Fetch the specific commit (needed because we did shallow clone)
+    let fetch = Command::new("git")
+        .args(["fetch", "--depth", "1", "origin", commit])
+        .current_dir(repo_path)
+        .output()
+        .into_diagnostic()?;
+
+    if !fetch.status.success() {
+        bail!(
+            "Failed to fetch commit: {}",
+            String::from_utf8_lossy(&fetch.stderr)
+        );
+    }
+
+    // Checkout the commit
+    let checkout = Command::new("git")
+        .args(["checkout", commit])
+        .current_dir(repo_path)
+        .output()
+        .into_diagnostic()?;
+
+    if !checkout.status.success() {
+        bail!(
+            "Failed to checkout commit: {}",
+            String::from_utf8_lossy(&checkout.stderr)
+        );
+    }
+    Ok(())
+}
+
+/// Create a unique temporary directory
+fn create_temp_dir() -> Result<PathBuf> {
+    let base = std::env::temp_dir();
+    let unique_name = format!("apollo-publish-external-{}", std::process::id());
+    let path = base.join(unique_name);
+
+    if path.exists() {
+        std::fs::remove_dir_all(&path).into_diagnostic()?;
+    }
+    std::fs::create_dir_all(&path).into_diagnostic()?;
+
+    Ok(path)
+}
+
+/// Build a version with prerelease suffix based on commit hash
+pub(crate) fn build_version(base: &Version, short_commit: &str) -> Result<Version> {
+    let mut version = base.clone();
+    let prerelease_str = format!("apollo.{}", short_commit);
+    version.pre = Prerelease::new(&prerelease_str).into_diagnostic()?;
+    Ok(version)
+}
+
+/// Publish an external git dependency to the registry
+///
+/// This is the programmatic entry point for publishing external dependencies.
+/// Returns the version that was published (or would be published in dry-run mode).
+pub(crate) fn publish_external_dependency(
+    ctx: &Context,
+    dep: &ExternalGitDep,
+    registry: &str,
+    dry_run: bool,
+) -> Result<Version> {
+    let short_commit = dep.short_commit();
+
+    println!(
+        "{}",
+        format!("Publishing external crate: {}", dep.name).bold()
+    );
+    println!("  Git: {}", dep.git_url.dimmed());
+    println!("  Commit: {}", dep.commit.cyan());
+    println!("  Base version: {}", dep.base_version);
+    println!("  Registry: {}", registry.cyan());
+    println!();
+
+    // Build the version
+    let new_version = build_version(&dep.base_version, short_commit)?;
+
+    // Check if already published
+    let versions = ctx.cargo.search(&dep.name, registry)?;
+    let version_str = new_version.to_string();
+    if versions.iter().any(|v| v == &version_str) {
+        println!(
+            "  {} Version {} already exists in registry",
+            "✓".green(),
+            new_version
+        );
+        return Ok(new_version);
+    }
+
+    if dry_run {
+        println!(
+            "  {} Would publish {} v{}",
+            "[dry-run]".yellow(),
+            dep.name,
+            new_version
+        );
+        return Ok(new_version);
+    }
+
+    // Clone and publish
+    let temp_dir = create_temp_dir()?;
+    clone_repo(&dep.git_url, &temp_dir)?;
+    checkout_commit(&temp_dir, &dep.commit)?;
+
+    // Publish each crate in the dependency
+    for crate_name in &dep.crates {
+        let crate_path = find_crate_path(&temp_dir, crate_name, &*ctx.fs)?;
+        update_crate_version(&crate_path, &new_version, &*ctx.fs)?;
+
+        // Update any internal deps to the new version
+        update_internal_deps(&crate_path, &dep.crates, &new_version, &*ctx.fs)?;
+
+        let manifest_path = crate_path.join("Cargo.toml");
+        ctx.cargo.publish_at_path(&manifest_path, registry, false)?;
+        println!(
+            "  {} Published {} v{}",
+            "✓".green(),
+            crate_name,
+            new_version
+        );
+    }
+
+    Ok(new_version)
+}
+
+/// Update internal dependencies within a published set to use the new version
+fn update_internal_deps(
+    crate_path: &Path,
+    crates: &[String],
+    new_version: &Version,
+    fs: &dyn FileOps,
+) -> Result<()> {
+    let cargo_toml = crate_path.join("Cargo.toml");
+    let content = fs.read(&cargo_toml)?;
+    let mut doc = content
+        .parse::<toml_edit::DocumentMut>()
+        .into_diagnostic()?;
+
+    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
+            for crate_name in crates {
+                if let Some(dep) = deps.get_mut(crate_name) {
+                    if let Some(table) = dep.as_table_like_mut() {
+                        table.insert(
+                            "version",
+                            toml_edit::Item::Value(toml_edit::Value::from(new_version.to_string())),
+                        );
+                    } else if dep.is_str() {
+                        *dep = toml_edit::value(new_version.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    fs.write(&cargo_toml, &doc.to_string())?;
+    Ok(())
+}
+
+/// Find the path to a crate within the repository
+fn find_crate_path(repo_path: &Path, crate_name: &str, fs: &dyn FileOps) -> Result<PathBuf> {
+    // Common patterns: crate_name/, crates/crate_name/, packages/crate_name/
+    let candidates = [
+        repo_path.join(crate_name),
+        repo_path.join("crates").join(crate_name),
+        repo_path.join("packages").join(crate_name),
+        repo_path.join(crate_name.replace('-', "_")),
+    ];
+
+    for candidate in &candidates {
+        if fs.exists(&candidate.join("Cargo.toml")) {
+            return Ok(candidate.clone());
+        }
+    }
+
+    // Try to find via workspace Cargo.toml
+    let workspace_toml = repo_path.join("Cargo.toml");
+    if fs.exists(&workspace_toml) {
+        let content = fs.read(&workspace_toml)?;
+        if let Ok(doc) = content.parse::<toml_edit::DocumentMut>()
+            && let Some(members) = doc
+                .get("workspace")
+                .and_then(|w| w.get("members"))
+                .and_then(|m| m.as_array())
+        {
+            for member in members {
+                if let Some(member_str) = member.as_str() {
+                    let member_path = repo_path.join(member_str);
+                    let member_toml = member_path.join("Cargo.toml");
+                    if fs.exists(&member_toml) {
+                        let member_content = fs.read(&member_toml)?;
+                        if member_content.contains(&format!("name = \"{}\"", crate_name)) {
+                            return Ok(member_path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    bail!("Could not find crate '{}' in repository", crate_name)
+}
+
+/// Update the version in a crate's Cargo.toml
+fn update_crate_version(crate_path: &Path, new_version: &Version, fs: &dyn FileOps) -> Result<()> {
+    let cargo_toml = crate_path.join("Cargo.toml");
+    let content = fs.read(&cargo_toml)?;
+    let mut doc = content
+        .parse::<toml_edit::DocumentMut>()
+        .into_diagnostic()?;
+
+    doc["package"]["version"] = toml_edit::value(new_version.to_string());
+
+    fs.write(&cargo_toml, &doc.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(cargo: FakeCargoOps, fs: FakeFileOps) -> Context {
+        Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            cargo,
+            FakeGithubOps::new(),
+            fs,
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_build_version() {
+        let base = Version::new(0, 0, 7);
+        let version = build_version(&base, "abc12345").unwrap();
+        assert_eq!(version.to_string(), "0.0.7-apollo.abc12345");
+    }
+
+    #[test]
+    fn test_build_version_different_base() {
+        let base = Version::new(1, 2, 3);
+        let version = build_version(&base, "deadbeef").unwrap();
+        assert_eq!(version.to_string(), "1.2.3-apollo.deadbeef");
+    }
+
+    #[test]
+    fn test_version_exists_not_found() {
+        let cargo = FakeCargoOps::new();
+        let ctx = test_context(cargo, FakeFileOps::new());
+
+        let cmd = PublishExternalCmd {
+            git: "https://example.com/repo".to_string(),
+            commit: "abc12345".to_string(),
+            crates: vec!["test-crate".to_string()],
+            base_version: Version::new(0, 0, 7),
+            registry: "test-registry".to_string(),
+            dry_run: true,
+        };
+
+        let version = build_version(&Version::new(0, 0, 7), "abc12345").unwrap();
+        assert!(!cmd.version_exists(&ctx, &version).unwrap());
+    }
+
+    #[test]
+    fn test_version_exists_found() {
+        let cargo = FakeCargoOps::new()
+            .with_search_results("test-crate", vec!["0.0.7-apollo.abc12345".to_string()]);
+        let ctx = test_context(cargo, FakeFileOps::new());
+
+        let cmd = PublishExternalCmd {
+            git: "https://example.com/repo".to_string(),
+            commit: "abc12345".to_string(),
+            crates: vec!["test-crate".to_string()],
+            base_version: Version::new(0, 0, 7),
+            registry: "test-registry".to_string(),
+            dry_run: true,
+        };
+
+        let version = build_version(&Version::new(0, 0, 7), "abc12345").unwrap();
+        assert!(cmd.version_exists(&ctx, &version).unwrap());
+    }
+
+    #[test]
+    fn test_update_crate_version() {
+        let fs = FakeFileOps::with_files([(
+            "/repo/test-crate/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.0.6"
+"#,
+        )]);
+
+        let new_version = Version::parse("0.0.7-apollo.abc12345").unwrap();
+        update_crate_version(Path::new("/repo/test-crate"), &new_version, &fs).unwrap();
+
+        let result = fs.get(Path::new("/repo/test-crate/Cargo.toml")).unwrap();
+        assert!(result.contains(r#"version = "0.0.7-apollo.abc12345""#));
+    }
+}

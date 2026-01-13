@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// Real GitHub CLI operations using subprocess calls
-pub struct RealGithubOps {
+pub(crate) struct RealGithubOps {
     workspace_root: PathBuf,
 }
 
 impl RealGithubOps {
-    pub fn new(workspace_root: PathBuf) -> Self {
+    pub(crate) fn new(workspace_root: PathBuf) -> Self {
         Self { workspace_root }
     }
 }

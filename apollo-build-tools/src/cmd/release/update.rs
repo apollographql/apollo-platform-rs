@@ -5,12 +5,15 @@
 //! (preserving changelog curation).
 
 use crate::changelog_rollup::ChangelogRollup;
+use crate::cmd::publish_external::build_version;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
-use crate::version::{update_cargo_toml_version, update_dependency_versions};
+use crate::version::{
+    update_cargo_toml_version, update_dependency_versions, update_git_deps_to_registry,
+};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -25,7 +28,7 @@ use std::process::Command;
 /// CI calls this command to merge the release branch into the final branch
 /// (preserving changelog curation).
 #[derive(Args)]
-pub struct UpdateCmd {
+pub(crate) struct UpdateCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     pub branch: String,
 
@@ -39,7 +42,7 @@ pub struct UpdateCmd {
 }
 
 impl UpdateCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let info = ReleaseBranchInfo::parse(&self.branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
 
@@ -240,6 +243,17 @@ The Release Publish workflow will:
                 .map(|r| (r.name.clone(), r.new_version.clone()))
                 .collect();
 
+            // Build map of external git deps -> published versions
+            let external_versions: HashMap<String, Version> = plan
+                .external_deps
+                .iter()
+                .filter_map(|dep| {
+                    build_version(&dep.base_version, dep.short_commit())
+                        .ok()
+                        .map(|v| (dep.name.clone(), v))
+                })
+                .collect();
+
             // Update versions to final, update path dependencies, and roll up changelogs
             let rollup = ChangelogRollup::new(ctx);
             for release in &plan.releases {
@@ -256,6 +270,18 @@ The Release Publish workflow will:
                     Some(config.publish()),
                     &*ctx.fs,
                 )?;
+
+                // Update external git dependencies to registry versions
+                if !external_versions.is_empty()
+                    && let Some(registry_name) = &ctx.publish.registry_name
+                {
+                    update_git_deps_to_registry(
+                        &cargo_toml,
+                        &external_versions,
+                        registry_name,
+                        &*ctx.fs,
+                    )?;
+                }
 
                 // Roll up changelog
                 let crate_path = workspace_root.join(&crate_info.path);

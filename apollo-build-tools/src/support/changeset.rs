@@ -8,13 +8,13 @@ use miette::{Result, bail};
 use serde::Deserialize;
 
 /// Valid conventional commit types for changesets
-pub const VALID_TYPES: &[&str] = &[
+pub(crate) const VALID_TYPES: &[&str] = &[
     "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert",
 ];
 
 /// Parsed YAML frontmatter from a changeset file
 #[derive(Debug, Clone, Deserialize)]
-pub struct ChangesetFrontmatter {
+pub(crate) struct ChangesetFrontmatter {
     /// Conventional commit type (e.g., "feat", "fix!", "refactor")
     #[serde(rename = "type")]
     pub type_: String,
@@ -27,7 +27,7 @@ pub struct ChangesetFrontmatter {
 
 /// A fully parsed changeset file
 #[derive(Debug, Clone)]
-pub struct Changeset {
+pub(crate) struct Changeset {
     /// The parsed frontmatter
     pub frontmatter: ChangesetFrontmatter,
     /// The base type without `!` suffix (e.g., "feat" from "feat!")
@@ -40,7 +40,7 @@ pub struct Changeset {
 
 /// Result of validating a changeset file
 #[derive(Debug)]
-pub struct ChangesetValidation {
+pub(crate) struct ChangesetValidation {
     /// Whether this is a breaking change
     pub breaking: bool,
     /// Validation errors (if any)
@@ -62,7 +62,7 @@ fn parse_options() -> ParseOptions {
 ///
 /// Returns a parsed `Changeset` if the file is valid, or an error describing
 /// what went wrong.
-pub fn parse(content: &str) -> Result<Changeset> {
+pub(crate) fn parse(content: &str) -> Result<Changeset> {
     // Parse the markdown with frontmatter support
     let ast = markdown::to_mdast(content, &parse_options())
         .map_err(|e| miette::miette!("Failed to parse markdown: {}", e))?;
@@ -116,7 +116,7 @@ pub fn parse(content: &str) -> Result<Changeset> {
 ///
 /// This is used for PR validation where we want to collect all errors
 /// rather than failing on the first one.
-pub fn validate(content: &str) -> ChangesetValidation {
+pub(crate) fn validate(content: &str) -> ChangesetValidation {
     let mut errors = Vec::new();
 
     // Parse the markdown with frontmatter support

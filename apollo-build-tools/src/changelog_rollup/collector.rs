@@ -10,7 +10,7 @@ use regex::Regex;
 use std::path::{Path, PathBuf};
 
 /// Collector for changelog entries from a crate's changelog directory
-pub struct ChangelogCollector<'a> {
+pub(crate) struct ChangelogCollector<'a> {
     workspace_root: PathBuf,
     git: &'a dyn GitOps,
     github: &'a dyn GithubOps,
@@ -22,7 +22,7 @@ pub struct ChangelogCollector<'a> {
 
 impl<'a> ChangelogCollector<'a> {
     /// Create a collector with full context for git/github operations
-    pub fn with_context(ctx: &'a Context) -> Self {
+    pub(crate) fn with_context(ctx: &'a Context) -> Self {
         Self {
             workspace_root: ctx.workspace_root().to_path_buf(),
             git: &*ctx.git,
@@ -35,7 +35,7 @@ impl<'a> ChangelogCollector<'a> {
     /// Get the changesets directory for a crate
     ///
     /// `crate_path` can be either absolute or relative to workspace root
-    pub fn changesets_dir(&self, crate_path: &Path) -> PathBuf {
+    pub(crate) fn changesets_dir(&self, crate_path: &Path) -> PathBuf {
         if crate_path.is_absolute() {
             crate_path.join("changesets")
         } else {
@@ -46,7 +46,11 @@ impl<'a> ChangelogCollector<'a> {
     /// Collect all changeset entries for a crate
     ///
     /// `crate_path` can be either absolute or relative to workspace root
-    pub fn collect(&self, crate_path: &Path, fs: &dyn FileOps) -> Result<Vec<ChangelogEntry>> {
+    pub(crate) fn collect(
+        &self,
+        crate_path: &Path,
+        fs: &dyn FileOps,
+    ) -> Result<Vec<ChangelogEntry>> {
         let changesets_dir = self.changesets_dir(crate_path);
 
         if !fs.exists(&changesets_dir) {
@@ -216,7 +220,7 @@ impl<'a> ChangelogCollector<'a> {
     }
 
     /// Find PR for a commit using GitHub API, returns (number, title, authors)
-    pub fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
+    pub(crate) fn find_pr_via_gh(&self, commit_hash: &str) -> Result<(u32, String, Vec<String>)> {
         let result = self
             .github
             .pr_search_by_commit(commit_hash)?

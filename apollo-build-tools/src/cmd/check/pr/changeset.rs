@@ -16,7 +16,7 @@ const BYPASS_CHECKBOX_CHECKED: &str = "- [x] No changeset required";
 const BYPASS_CHECKBOX_UNCHECKED: &str = "- [ ] No changeset required";
 
 /// Validate changeset files exist for changed crates
-pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
+pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let base_ref = pr_info.base_ref();
 
     println!("Validating changesets...");
@@ -25,6 +25,7 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     if is_dependency_update_pr(&pr_info.title) {
         println!("  Skipping changeset validation for dependency update PR");
         ci::write_success_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Skipped",
             "Dependency update PRs (chore(deps) or fix(deps)) are exempt from changeset requirements.",
@@ -36,6 +37,7 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     if super::body::is_reconciliation_pr(&pr_info.title) {
         println!("  Skipping changeset validation for reconciliation PR");
         ci::write_success_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Skipped",
             "Reconciliation PRs merge released changes back to main and are exempt from changeset requirements.",
@@ -47,6 +49,7 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     if has_bypass_checkbox(&pr_info.body) {
         println!("  Changeset validation bypassed (checkbox checked)");
         ci::write_success_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Skipped",
             "The \"No changeset required\" checkbox was checked in the PR description.\n\n\
@@ -65,6 +68,7 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     if changed_crates.is_empty() {
         println!("  No library crates changed, changeset not required");
         ci::write_success_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Passed",
             "No library crates were changed in this PR, so no changeset is required.",
@@ -106,8 +110,9 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
                 .join(", ")
         );
 
-        ci::error(&error_msg);
+        ci::error(&ctx.ci, &error_msg);
         ci::write_failure_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Changesets in Proc Macro Crate",
             &format!(
@@ -231,8 +236,8 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
             )
         };
 
-        ci::error(&error_msg);
-        ci::write_failure_summary(&*ctx.fs, "Missing Changeset Files", &details, None);
+        ci::error(&ctx.ci, &error_msg);
+        ci::write_failure_summary(&ctx.ci, &*ctx.fs, "Missing Changeset Files", &details, None);
 
         bail!("{}", error_msg);
     }
@@ -273,8 +278,9 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
             error_details.join("\n\n")
         );
 
-        ci::error(&error_msg);
+        ci::error(&ctx.ci, &error_msg);
         ci::write_failure_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Invalid Changeset Format",
             &format!(
@@ -299,8 +305,9 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
         let error_msg = "PR title is marked as breaking (`!`) but changeset is not.\n\n\
             Add `!` after the type in your changeset file (e.g., `type: feat!` instead of `type: feat`)";
 
-        ci::error(error_msg);
+        ci::error(&ctx.ci, error_msg);
         ci::write_failure_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Changeset Breaking Flag Mismatch",
             "The PR title indicates a **breaking change** (`!`), but the changeset file is not marked as breaking.\n\n\
@@ -320,8 +327,9 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
         let error_msg = "Changeset is marked as breaking (`!`) but PR title is not.\n\n\
             Add `!` after the type in your PR title (e.g., `feat!:` instead of `feat:`)";
 
-        ci::error(error_msg);
+        ci::error(&ctx.ci, error_msg);
         ci::write_failure_summary(
+            &ctx.ci,
             &*ctx.fs,
             "PR Title Breaking Flag Mismatch",
             "The changeset file indicates a **breaking change** (`!`), but the PR title is not marked as breaking.\n\n\
@@ -340,6 +348,7 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     println!("  Breaking flag matches PR title");
 
     ci::write_success_summary(
+        &ctx.ci,
         &*ctx.fs,
         "Changeset Validation Passed",
         &format!(
@@ -358,7 +367,7 @@ pub fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
 /// all changesets should have been rolled up into CHANGELOG.md.
 /// If any changesets remain, it means someone accidentally cherry-picked
 /// a commit directly onto the final branch instead of the release branch.
-pub fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
+pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let workspace_root = ctx.workspace_root();
     println!("Validating no unprocessed changesets...");
 
@@ -423,8 +432,9 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
                 .join(", ")
         );
 
-        ci::error(&error_msg);
+        ci::error(&ctx.ci, &error_msg);
         ci::write_failure_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Unprocessed Changesets in Release PR",
             &format!(
@@ -445,6 +455,7 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
 
     println!("  No unprocessed changesets found");
     ci::write_success_summary(
+        &ctx.ci,
         &*ctx.fs,
         "Release PR Validation Passed",
         "All changesets have been properly rolled up into CHANGELOG.md.",
@@ -453,16 +464,16 @@ pub fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     Ok(())
 }
 
-pub fn has_bypass_checkbox(body: &str) -> bool {
+pub(super) fn has_bypass_checkbox(body: &str) -> bool {
     body.contains(BYPASS_CHECKBOX_CHECKED)
 }
 
-pub fn has_bypass_checkbox_present(body: &str) -> bool {
+pub(super) fn has_bypass_checkbox_present(body: &str) -> bool {
     body.contains(BYPASS_CHECKBOX_CHECKED) || body.contains(BYPASS_CHECKBOX_UNCHECKED)
 }
 
 /// Check if this is a dependency update PR (Renovate/Dependabot)
-pub fn is_dependency_update_pr(title: &str) -> bool {
+pub(super) fn is_dependency_update_pr(title: &str) -> bool {
     title.contains("chore(deps)") || title.contains("fix(deps)")
 }
 

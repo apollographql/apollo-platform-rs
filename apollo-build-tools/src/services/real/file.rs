@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Real file system operations
-pub struct RealFileOps;
+pub(crate) struct RealFileOps;
 
 impl FileOps for RealFileOps {
     fn read(&self, path: &Path) -> Result<String> {

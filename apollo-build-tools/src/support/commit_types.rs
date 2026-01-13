@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Semver bump level derived from commit type
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum BumpLevel {
+pub(crate) enum BumpLevel {
     None,
     Patch,
     Minor,
@@ -15,7 +15,7 @@ pub enum BumpLevel {
 
 impl BumpLevel {
     /// Determine bump level from commit type and breaking flag
-    pub fn from_commit(commit_type: &str, breaking: bool) -> Self {
+    pub(crate) fn from_commit(commit_type: &str, breaking: bool) -> Self {
         if breaking {
             BumpLevel::Major
         } else {
@@ -31,7 +31,7 @@ impl BumpLevel {
 
 /// Changelog change type for grouping entries
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ChangeType {
+pub(crate) enum ChangeType {
     Breaking,
     Feature,
     Fix,
@@ -42,7 +42,7 @@ pub enum ChangeType {
 
 impl ChangeType {
     /// Convert from conventional commit type
-    pub fn from_commit(commit_type: &str, breaking: bool) -> Self {
+    pub(crate) fn from_commit(commit_type: &str, breaking: bool) -> Self {
         if breaking {
             return ChangeType::Breaking;
         }
@@ -56,7 +56,7 @@ impl ChangeType {
     }
 
     /// Section title for changelog output
-    pub fn section_title(&self) -> &'static str {
+    pub(crate) fn section_title(&self) -> &'static str {
         match self {
             ChangeType::Breaking => "💥 Breaking Changes",
             ChangeType::Feature => "✨ Features",
@@ -68,7 +68,7 @@ impl ChangeType {
     }
 
     /// Sort order for changelog sections
-    pub fn order(&self) -> u8 {
+    pub(crate) fn order(&self) -> u8 {
         match self {
             ChangeType::Breaking => 0,
             ChangeType::Feature => 1,

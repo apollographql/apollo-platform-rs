@@ -7,7 +7,7 @@ use clap::Args;
 use miette::{Result, bail};
 
 #[derive(Args)]
-pub struct ChangelogCmd {
+pub(crate) struct ChangelogCmd {
     /// Name of the crate
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
@@ -18,7 +18,7 @@ pub struct ChangelogCmd {
 }
 
 impl ChangelogCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),

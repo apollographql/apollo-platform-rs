@@ -22,7 +22,7 @@ use miette::{Result, bail};
 /// This command is called by CI after tags have been pushed.
 /// It creates a GitHub release for each tag with the changelog as release notes.
 #[derive(Args)]
-pub struct GithubReleaseCmd {
+pub(crate) struct GithubReleaseCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
@@ -33,7 +33,7 @@ pub struct GithubReleaseCmd {
 }
 
 impl GithubReleaseCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => {

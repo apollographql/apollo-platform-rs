@@ -2,17 +2,28 @@
 
 use super::super::CargoOps;
 use miette::{IntoDiagnostic, Result, bail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Real cargo operations using subprocess calls
-pub struct RealCargoOps {
+pub(crate) struct RealCargoOps {
     workspace_root: PathBuf,
 }
 
 impl RealCargoOps {
-    pub fn new(workspace_root: PathBuf) -> Self {
+    pub(crate) fn new(workspace_root: PathBuf) -> Self {
         Self { workspace_root }
+    }
+
+    /// Set up registry token environment variable for a cargo command
+    fn setup_registry_token(cmd: &mut Command, registry: &str) {
+        if let Ok(token) = std::env::var("CARGO_REGISTRY_TOKEN") {
+            let registry_env_name = format!(
+                "CARGO_REGISTRIES_{}_TOKEN",
+                registry.to_uppercase().replace('-', "_")
+            );
+            cmd.env(&registry_env_name, token);
+        }
     }
 }
 
@@ -43,16 +54,7 @@ impl CargoOps for RealCargoOps {
 
         let mut cmd = Command::new("cargo");
         cmd.args(&args).current_dir(&self.workspace_root);
-
-        // If CARGO_REGISTRY_TOKEN is set, map it to the registry-specific env var
-        // Cargo expects: CARGO_REGISTRIES_<NAME>_TOKEN where <NAME> is uppercased with hyphens as underscores
-        if let Ok(token) = std::env::var("CARGO_REGISTRY_TOKEN") {
-            let registry_env_name = format!(
-                "CARGO_REGISTRIES_{}_TOKEN",
-                registry.to_uppercase().replace('-', "_")
-            );
-            cmd.env(&registry_env_name, token);
-        }
+        Self::setup_registry_token(&mut cmd, registry);
 
         let output = cmd.output().into_diagnostic()?;
 
@@ -66,5 +68,67 @@ impl CargoOps for RealCargoOps {
         }
 
         Ok(())
+    }
+
+    fn publish_at_path(&self, manifest_path: &Path, registry: &str, dry_run: bool) -> Result<()> {
+        let mut cmd = Command::new("cargo");
+        cmd.args(["publish", "--registry", registry, "--manifest-path"])
+            .arg(manifest_path)
+            .arg("--allow-dirty"); // Allow because we modify Cargo.toml
+
+        if dry_run {
+            cmd.arg("--dry-run");
+        }
+
+        Self::setup_registry_token(&mut cmd, registry);
+
+        let output = cmd.output().into_diagnostic()?;
+
+        if !output.status.success() {
+            bail!(
+                "Failed to publish from '{}' to registry '{}': {}",
+                manifest_path.display(),
+                registry,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        Ok(())
+    }
+
+    fn search(&self, crate_name: &str, registry: &str) -> Result<Vec<String>> {
+        let output = Command::new("cargo")
+            .args([
+                "search",
+                crate_name,
+                "--registry",
+                registry,
+                "--limit",
+                "100",
+            ])
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            // Search failing usually means crate doesn't exist yet
+            return Ok(Vec::new());
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+
+        // Parse lines like: saphyr = "0.0.7-apollo.1.abc123" # description
+        let versions: Vec<String> = stdout
+            .lines()
+            .filter_map(|line| {
+                if !line.starts_with(crate_name) {
+                    return None;
+                }
+                let version_part = line.split('=').nth(1)?.trim();
+                let version_str = version_part.split('#').next()?.trim();
+                Some(version_str.trim_matches('"').to_string())
+            })
+            .collect();
+
+        Ok(versions)
     }
 }

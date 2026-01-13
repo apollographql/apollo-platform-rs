@@ -11,7 +11,7 @@ use clap::Subcommand;
 use miette::Result;
 
 #[derive(Subcommand)]
-pub enum CheckCommands {
+pub(crate) enum CheckCommands {
     /// Validate commits follow conventional commit format
     Commits(CommitsCmd),
     /// Validate PR title, body, and changeset
@@ -19,7 +19,7 @@ pub enum CheckCommands {
 }
 
 impl CheckCommands {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         match self {
             Self::Commits(cmd) => cmd.run(ctx),
             Self::Pr(cmd) => cmd.run(ctx),

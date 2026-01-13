@@ -8,7 +8,7 @@ use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 
 #[derive(Args)]
-pub struct PlanCmd {
+pub(crate) struct PlanCmd {
     /// The crate to release (interactive selection if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
@@ -19,7 +19,7 @@ pub struct PlanCmd {
 }
 
 impl PlanCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),

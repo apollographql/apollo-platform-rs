@@ -6,7 +6,7 @@ use std::process::Command;
 
 /// Supported AI CLI tools
 #[derive(Debug, Clone, Copy)]
-pub enum AiCli {
+pub(crate) enum AiCli {
     /// Claude Code CLI
     Claude,
     /// OpenAI Codex CLI
@@ -17,7 +17,7 @@ pub enum AiCli {
 
 impl AiCli {
     /// Display name for the CLI
-    pub fn name(&self) -> &'static str {
+    pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
@@ -27,7 +27,7 @@ impl AiCli {
 }
 
 /// Detect which AI CLI is available
-pub fn detect_ai_cli() -> Result<AiCli> {
+pub(crate) fn detect_ai_cli() -> Result<AiCli> {
     // Check for Claude Code CLI
     if Command::new("claude")
         .arg("--version")
@@ -66,7 +66,7 @@ pub fn detect_ai_cli() -> Result<AiCli> {
 }
 
 /// Run AI CLI with a prompt and return the response
-pub fn run_prompt(workspace_root: &Path, prompt: &str) -> Result<String> {
+pub(crate) fn run_prompt(workspace_root: &Path, prompt: &str) -> Result<String> {
     let ai_cli = detect_ai_cli()?;
     println!("Using {} to generate content...", ai_cli.name());
 

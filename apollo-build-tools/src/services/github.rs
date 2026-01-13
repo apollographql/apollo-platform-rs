@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 /// Information about a Pull Request
 #[derive(Debug, Clone, Deserialize, Default)]
-pub struct PrInfo {
+pub(crate) struct PrInfo {
     pub number: u32,
     pub title: String,
     #[serde(rename = "baseRefName", default)]
@@ -16,14 +16,14 @@ pub struct PrInfo {
 
 impl PrInfo {
     /// Get the base ref with origin prefix for git operations
-    pub fn base_ref(&self) -> String {
+    pub(crate) fn base_ref(&self) -> String {
         format!("origin/{}", self.base_ref_name)
     }
 }
 
 /// PR search result for changelog collection
 #[derive(Debug, Clone, Default)]
-pub struct PrSearchResult {
+pub(crate) struct PrSearchResult {
     pub number: u32,
     pub title: String,
     pub author: String,
@@ -31,7 +31,7 @@ pub struct PrSearchResult {
 
 /// PR state information
 #[derive(Debug, Clone, Default)]
-pub struct PrState {
+pub(crate) struct PrState {
     pub number: u32,
     pub state: String,
     pub merged_at: Option<String>,
@@ -41,7 +41,7 @@ pub struct PrState {
 ///
 /// This trait abstracts gh CLI subprocess calls, enabling testing without
 /// actual GitHub operations.
-pub trait GithubOps {
+pub(crate) trait GithubOps {
     /// Get repository URL
     fn repo_url(&self) -> Result<Option<String>>;
 

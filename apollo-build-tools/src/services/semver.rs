@@ -4,7 +4,7 @@ use miette::Result;
 
 /// Result of semver checking
 #[derive(Debug, Clone, Default)]
-pub struct SemverCheckResult {
+pub(crate) struct SemverCheckResult {
     /// Whether the crate has been released
     pub is_released: bool,
     /// Latest release tag (if released)
@@ -19,7 +19,7 @@ pub struct SemverCheckResult {
 ///
 /// This trait abstracts cargo-semver-checks calls, enabling testing without
 /// the actual tool.
-pub trait SemverOps {
+pub(crate) trait SemverOps {
     /// Check a crate for semver violations against its latest release
     fn check_crate(&self, crate_name: &str) -> Result<SemverCheckResult>;
 }

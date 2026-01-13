@@ -6,10 +6,10 @@ use clap::Args;
 use miette::{Result, bail};
 
 #[derive(Args)]
-pub struct SelectCmd;
+pub(crate) struct SelectCmd;
 
 impl SelectCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         match interactive::select_crate(ctx.workspace_root(), &*ctx.fs)? {
             Some(name) => {
                 print!("{}", name);
@@ -21,10 +21,10 @@ impl SelectCmd {
 }
 
 #[derive(Args)]
-pub struct SelectPathCmd;
+pub(crate) struct SelectPathCmd;
 
 impl SelectPathCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         match interactive::select_crate_path(ctx.workspace_root(), &*ctx.fs)? {
             Some(path) => {
                 print!("{}", path);

@@ -59,7 +59,6 @@ impl CrateBuilder {
         self
     }
 
-    #[allow(dead_code)]
     pub fn proc_macro(mut self) -> Self {
         self.is_proc_macro = true;
         self
@@ -97,6 +96,7 @@ impl CrateBuilder {
             version: self.version,
             path: self.path.into(),
             internal_deps: self.internal_deps,
+            external_git_deps: Vec::new(),
             commits_since_tag: self.commits,
             last_tag: self.last_tag,
             is_binary: self.is_binary,

@@ -25,10 +25,6 @@ impl FakeMetadataOps {
 }
 
 impl MetadataOps for FakeMetadataOps {
-    fn workspace_root(&self) -> Result<PathBuf> {
-        Ok(PathBuf::from("/test/workspace"))
-    }
-
     fn crate_paths(&self) -> Result<Vec<(String, PathBuf)>> {
         let crates = self.crates.borrow();
         let mut paths: Vec<_> = crates
@@ -95,7 +91,6 @@ impl CrateMeta {
     pub fn with_dep(mut self, name: impl Into<String>) -> Self {
         self.internal_deps.push(crate::services::InternalDep {
             name: name.into(),
-            is_dev: false,
             source: None,
         });
         self

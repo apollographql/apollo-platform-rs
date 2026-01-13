@@ -6,16 +6,16 @@ use clap::Args;
 use miette::Result;
 
 #[derive(Args)]
-pub struct CommitsCmd {
+pub(crate) struct CommitsCmd {
     /// Base ref to compare against
     #[arg(long, default_value = "origin/main")]
     pub base: String,
 }
 
 impl CommitsCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let validator = CommitValidator::with_context(ctx);
-        validator.validate_commits(&self.base, &*ctx.fs)?;
+        validator.validate_commits(&self.base)?;
         println!("All commits follow conventional commit format.");
         Ok(())
     }

@@ -12,7 +12,7 @@ use std::io::IsTerminal;
 
 /// Finish a release by triggering the publish workflow
 #[derive(Args)]
-pub struct FinishCmd {
+pub(crate) struct FinishCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     pub branch: Option<String>,
 
@@ -22,7 +22,7 @@ pub struct FinishCmd {
 }
 
 impl FinishCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => match select_finishable_release(ctx)? {

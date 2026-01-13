@@ -4,29 +4,10 @@
 //! which can be set via environment variables `CI` and `GITHUB_STEP_SUMMARY`.
 
 use crate::services::{CiConfig, FileOps};
-use std::sync::OnceLock;
-
-/// Global CI configuration set at startup
-static CI_CONFIG: OnceLock<CiConfig> = OnceLock::new();
-
-/// Initialize CI configuration (called from main)
-pub fn init(config: CiConfig) {
-    let _ = CI_CONFIG.set(config);
-}
-
-/// Check if CI mode is enabled
-pub fn is_ci() -> bool {
-    CI_CONFIG.get().is_some_and(|c| c.enabled)
-}
-
-/// Get the summary file path if configured
-pub fn summary_file() -> Option<std::path::PathBuf> {
-    CI_CONFIG.get().and_then(|c| c.summary_file.clone())
-}
 
 /// Output an error annotation that appears on the PR
-pub fn error(message: &str) {
-    if is_ci() {
+pub(crate) fn error(ci: &CiConfig, message: &str) {
+    if ci.enabled {
         // Escape newlines for the annotation
         let escaped = message.replace('\n', "%0A");
         println!("::error::{}", escaped);
@@ -34,28 +15,34 @@ pub fn error(message: &str) {
 }
 
 /// Output a warning annotation
-pub fn warning(message: &str) {
-    if is_ci() {
+pub(crate) fn warning(ci: &CiConfig, message: &str) {
+    if ci.enabled {
         let escaped = message.replace('\n', "%0A");
         println!("::warning::{}", escaped);
     }
 }
 
 /// Write to the GitHub Actions job summary
-pub fn write_summary(fs: &dyn FileOps, markdown: &str) {
-    if let Some(ref summary_path) = summary_file() {
+pub(crate) fn write_summary(ci: &CiConfig, fs: &dyn FileOps, markdown: &str) {
+    if let Some(ref summary_path) = ci.summary_file {
         let _ = fs.append(summary_path, markdown);
     }
 }
 
 /// Write a failure summary with details
-pub fn write_failure_summary(fs: &dyn FileOps, title: &str, details: &str, help: Option<&str>) {
+pub(crate) fn write_failure_summary(
+    ci: &CiConfig,
+    fs: &dyn FileOps,
+    title: &str,
+    details: &str,
+    help: Option<&str>,
+) {
     let md = format_failure_summary(title, details, help);
-    write_summary(fs, &md);
+    write_summary(ci, fs, &md);
 }
 
 /// Format a failure summary (testable without filesystem)
-pub fn format_failure_summary(title: &str, details: &str, help: Option<&str>) -> String {
+pub(crate) fn format_failure_summary(title: &str, details: &str, help: Option<&str>) -> String {
     let mut md = format!("## ❌ {}\n\n", title);
     md.push_str(details);
 
@@ -68,13 +55,13 @@ pub fn format_failure_summary(title: &str, details: &str, help: Option<&str>) ->
 }
 
 /// Write a success summary
-pub fn write_success_summary(fs: &dyn FileOps, title: &str, details: &str) {
+pub(crate) fn write_success_summary(ci: &CiConfig, fs: &dyn FileOps, title: &str, details: &str) {
     let md = format_success_summary(title, details);
-    write_summary(fs, &md);
+    write_summary(ci, fs, &md);
 }
 
 /// Format a success summary (testable without filesystem)
-pub fn format_success_summary(title: &str, details: &str) -> String {
+pub(crate) fn format_success_summary(title: &str, details: &str) -> String {
     format!("## ✅ {}\n\n{}", title, details)
 }
 
@@ -114,17 +101,30 @@ mod tests {
 
     #[test]
     fn test_write_summary_appends_to_file() {
-        // Initialize CI config with a summary file
-        let _ = CI_CONFIG.set(CiConfig {
+        let ci = CiConfig {
             enabled: true,
             summary_file: Some(PathBuf::from("/tmp/summary.md")),
-        });
+        };
 
         let fs = FakeFileOps::new();
-        write_summary(&fs, "## Test\n\nContent");
+        write_summary(&ci, &fs, "## Test\n\nContent");
 
         let content = fs.read(&PathBuf::from("/tmp/summary.md")).unwrap();
         assert!(content.contains("## Test"));
         assert!(content.contains("Content"));
+    }
+
+    #[test]
+    fn test_write_summary_noop_when_no_summary_file() {
+        let ci = CiConfig {
+            enabled: true,
+            summary_file: None,
+        };
+
+        let fs = FakeFileOps::new();
+        write_summary(&ci, &fs, "## Test\n\nContent");
+
+        // Should not create any file
+        assert!(fs.read(&PathBuf::from("/tmp/summary.md")).is_err());
     }
 }

@@ -7,7 +7,7 @@ use std::path::Path;
 
 /// Resolved publish configuration with associated data
 #[derive(Debug, Clone)]
-pub enum ResolvedPublish {
+pub(crate) enum ResolvedPublish {
     /// Crates.io format: `{ version = "1.0.0" }`
     CratesIo,
     /// Private registry format: `{ version = "1.0.0", registry = "name" }`
@@ -104,6 +104,50 @@ pub(crate) fn update_dependency_versions(
     })
 }
 
+/// Update external git dependencies to use registry versions
+///
+/// This is called after external git dependencies have been published to the registry.
+/// It converts git dependencies like:
+///   `saphyr = { git = "https://...", rev = "abc123", version = "0.0.6" }`
+/// To registry dependencies like:
+///   `saphyr = { version = "=0.0.7-apollo.abc12345", registry = "my-registry" }`
+pub(crate) fn update_git_deps_to_registry(
+    cargo_toml_path: &Path,
+    published_versions: &HashMap<String, Version>,
+    registry_name: &str,
+    fs: &dyn FileOps,
+) -> Result<()> {
+    with_cargo_toml(cargo_toml_path, fs, |doc| {
+        for_each_dep_table(doc, |deps| {
+            for (dep_name, published_version) in published_versions {
+                if let Some(dep) = deps.get_mut(dep_name)
+                    && let Some(table) = dep.as_table_like_mut()
+                    && table.contains_key("git")
+                {
+                    // Remove git-related keys
+                    table.remove("git");
+                    table.remove("rev");
+                    table.remove("branch");
+                    table.remove("tag");
+
+                    // Set exact version requirement
+                    let exact_version = format!("={}", published_version);
+                    table.insert(
+                        "version",
+                        toml_edit::Item::Value(clean_value(&exact_version)),
+                    );
+
+                    // Add registry
+                    table.insert(
+                        "registry",
+                        toml_edit::Item::Value(clean_value(registry_name)),
+                    );
+                }
+            }
+        });
+    })
+}
+
 /// Calculate the next version based on current version and bump level
 pub(crate) fn bump_version(current: &Version, level: BumpLevel) -> Version {
     match level {
@@ -125,32 +169,6 @@ pub(crate) fn make_rc_version(base: &Version, rc_number: u32) -> Version {
     let mut rc = base.clone();
     rc.pre = Prerelease::new(&format!("rc.{}", rc_number)).unwrap();
     rc
-}
-
-/// Increment the RC number of an existing RC version
-/// e.g., 0.1.0-rc.1 -> 0.1.0-rc.2
-#[allow(dead_code)]
-pub(crate) fn increment_rc(version: &Version) -> Option<Version> {
-    let pre = version.pre.as_str();
-    if !pre.starts_with("rc.") {
-        return None;
-    }
-
-    let rc_num: u32 = pre.strip_prefix("rc.")?.parse().ok()?;
-    Some(make_rc_version(&strip_prerelease(version), rc_num + 1))
-}
-
-/// Strip the prerelease suffix from a version
-/// e.g., 0.1.0-rc.3 -> 0.1.0
-#[allow(dead_code)]
-pub(crate) fn strip_prerelease(version: &Version) -> Version {
-    Version::new(version.major, version.minor, version.patch)
-}
-
-/// Check if a version is an RC version
-#[allow(dead_code)]
-pub(crate) fn is_rc_version(version: &Version) -> bool {
-    version.pre.as_str().starts_with("rc.")
 }
 
 #[cfg(test)]
@@ -244,43 +262,6 @@ something = "1.0"
 
         let rc2 = make_rc_version(&v, 5);
         assert_eq!(rc2.to_string(), "0.1.0-rc.5");
-    }
-
-    #[test]
-    fn test_increment_rc() {
-        let rc1 = Version::parse("0.1.0-rc.1").unwrap();
-        let rc2 = increment_rc(&rc1).unwrap();
-        assert_eq!(rc2.to_string(), "0.1.0-rc.2");
-
-        let rc10 = Version::parse("1.2.3-rc.10").unwrap();
-        let rc11 = increment_rc(&rc10).unwrap();
-        assert_eq!(rc11.to_string(), "1.2.3-rc.11");
-    }
-
-    #[test]
-    fn test_increment_rc_non_rc() {
-        let v = Version::new(0, 1, 0);
-        assert!(increment_rc(&v).is_none());
-
-        let beta = Version::parse("0.1.0-beta.1").unwrap();
-        assert!(increment_rc(&beta).is_none());
-    }
-
-    #[test]
-    fn test_strip_prerelease() {
-        let rc = Version::parse("0.1.0-rc.3").unwrap();
-        assert_eq!(strip_prerelease(&rc), Version::new(0, 1, 0));
-
-        let v = Version::new(1, 2, 3);
-        assert_eq!(strip_prerelease(&v), Version::new(1, 2, 3));
-    }
-
-    #[test]
-    fn test_is_rc_version() {
-        assert!(is_rc_version(&Version::parse("0.1.0-rc.1").unwrap()));
-        assert!(is_rc_version(&Version::parse("1.0.0-rc.10").unwrap()));
-        assert!(!is_rc_version(&Version::new(0, 1, 0)));
-        assert!(!is_rc_version(&Version::parse("0.1.0-beta.1").unwrap()));
     }
 
     #[test]
@@ -378,6 +359,70 @@ external-crate = "1.0"
         assert!(
             result.contains(r#"external-crate = "1.0""#),
             "External crate should be untouched. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_git_deps_to_registry() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+saphyr = { git = "https://github.com/saphyr-rs/saphyr", rev = "001b7092", version = "0.0.6" }
+other-crate = "1.0"
+"#,
+        )]);
+
+        let mut published_versions = HashMap::new();
+        published_versions.insert(
+            "saphyr".to_string(),
+            Version::parse("0.0.7-apollo.001b7092").unwrap(),
+        );
+
+        update_git_deps_to_registry(
+            &cargo_toml_path(),
+            &published_versions,
+            "my-private-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Verify git and rev are removed
+        assert!(
+            !result.contains("git ="),
+            "git should be removed. Got:\n{}",
+            result
+        );
+        assert!(
+            !result.contains("rev ="),
+            "rev should be removed. Got:\n{}",
+            result
+        );
+
+        // Verify exact version is set
+        assert!(
+            result.contains(r#"version = "=0.0.7-apollo.001b7092""#),
+            "Exact version should be set. Got:\n{}",
+            result
+        );
+
+        // Verify registry is added
+        assert!(
+            result.contains(r#"registry = "my-private-registry""#),
+            "Registry should be added. Got:\n{}",
+            result
+        );
+
+        // Verify other-crate is untouched
+        assert!(
+            result.contains(r#"other-crate = "1.0""#),
+            "Other crate should be untouched. Got:\n{}",
             result
         );
     }

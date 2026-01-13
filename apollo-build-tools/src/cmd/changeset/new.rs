@@ -23,7 +23,7 @@ Add ! after the type for breaking changes (e.g., feat!)
 "#;
 
 #[derive(Args)]
-pub struct NewCmd {
+pub(crate) struct NewCmd {
     /// Name of the crate (interactive selection if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
@@ -42,7 +42,7 @@ pub struct NewCmd {
 }
 
 impl NewCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),

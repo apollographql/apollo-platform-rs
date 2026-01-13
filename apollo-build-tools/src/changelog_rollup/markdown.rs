@@ -3,7 +3,7 @@
 use markdown::mdast::Node;
 
 /// Extract plain text from a heading node
-pub fn extract_heading_text(node: &Node) -> String {
+pub(super) fn extract_heading_text(node: &Node) -> String {
     match node {
         Node::Heading(h) => h
             .children
@@ -16,7 +16,7 @@ pub fn extract_heading_text(node: &Node) -> String {
 }
 
 /// Extract plain text from any node
-pub fn extract_text(node: &Node) -> String {
+pub(super) fn extract_text(node: &Node) -> String {
     match node {
         Node::Text(t) => t.value.clone(),
         Node::InlineCode(c) => format!("`{}`", c.value),
@@ -43,7 +43,7 @@ pub fn extract_text(node: &Node) -> String {
 }
 
 /// Extract list items as formatted strings
-pub fn extract_list_items(node: &Node, entries: &mut Vec<String>) {
+pub(super) fn extract_list_items(node: &Node, entries: &mut Vec<String>) {
     if let Node::List(list) = node {
         for item in &list.children {
             if let Node::ListItem(_) = item {
@@ -56,7 +56,7 @@ pub fn extract_list_items(node: &Node, entries: &mut Vec<String>) {
 }
 
 /// Convert a node back to markdown text
-pub fn node_to_markdown(node: &Node) -> String {
+pub(super) fn node_to_markdown(node: &Node) -> String {
     match node {
         Node::Heading(h) => {
             let prefix = "#".repeat(h.depth as usize);

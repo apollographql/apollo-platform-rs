@@ -3,6 +3,8 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
+use crate::PublishStrategy;
+use crate::cmd::publish_external::publish_external_dependency;
 use crate::release_plan::create_release_plan;
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
@@ -15,7 +17,7 @@ use semver::Version;
 
 /// Information parsed from a release branch name
 #[derive(Debug, Clone)]
-pub struct ReleaseBranchInfo {
+pub(crate) struct ReleaseBranchInfo {
     /// The full branch name (e.g., "release/apollo-errors@0.2.0")
     pub branch_name: String,
     /// Primary crate name (e.g., "apollo-errors")
@@ -26,7 +28,7 @@ pub struct ReleaseBranchInfo {
 
 impl ReleaseBranchInfo {
     /// Parse a release branch name into its components
-    pub fn parse(branch_name: &str) -> Option<Self> {
+    pub(crate) fn parse(branch_name: &str) -> Option<Self> {
         // Match release/{crate}@{version} (base release branch, no -rc or -final suffix)
         let re = Regex::new(r"^release/(.+)@(\d+\.\d+\.\d+)$").ok()?;
         let caps = re.captures(branch_name)?;
@@ -43,17 +45,17 @@ impl ReleaseBranchInfo {
     }
 
     /// Get the RC branch name (single ephemeral branch, reset on each push)
-    pub fn rc_branch_name(&self) -> String {
+    pub(crate) fn rc_branch_name(&self) -> String {
         format!("{}-rc", self.branch_name)
     }
 
     /// Get the final branch name
-    pub fn final_branch_name(&self) -> String {
+    pub(crate) fn final_branch_name(&self) -> String {
         format!("{}-final", self.branch_name)
     }
 
     /// Find the next RC number by scanning existing RC tags
-    pub fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
+    pub(crate) fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
         // Check for existing RC tags (not branches - RC branch is now single/ephemeral)
         let pattern = format!("{}-v{}-rc.*", self.primary_crate, self.version);
         let tags = git.tags(&pattern)?;
@@ -83,7 +85,7 @@ impl ReleaseBranchInfo {
 /// This creates the main release branch and pushes it to origin.
 /// CI will automatically create the RC and final branches and open the PR.
 #[derive(Args)]
-pub struct StartCmd {
+pub(crate) struct StartCmd {
     /// Primary crate to release (interactive selection if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
@@ -102,7 +104,75 @@ pub struct StartCmd {
 }
 
 impl StartCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    /// Handle external git dependencies before release
+    ///
+    /// - If publish strategy is CratesIo: fail (git deps not allowed)
+    /// - If publish strategy is Registry: auto-publish to private registry
+    /// - If no strategy set: fail with guidance
+    fn handle_external_deps(
+        &self,
+        ctx: &Context,
+        plan: &crate::release_plan::ReleasePlan,
+    ) -> Result<()> {
+        let dep_names: Vec<_> = plan.external_deps.iter().map(|d| d.name.as_str()).collect();
+
+        match ctx.publish.strategy {
+            Some(PublishStrategy::CratesIo) => {
+                bail!(
+                    "Cannot release to crates.io with external git dependencies.\n\
+                     The following crates have git dependencies that must be resolved:\n  {}\n\n\
+                     Either:\n\
+                     - Wait for upstream releases and update to registry versions\n\
+                     - Switch to a private registry with CARGO_PUBLISH_STRATEGY=registry",
+                    dep_names.join(", ")
+                );
+            }
+            Some(PublishStrategy::Registry) => {
+                let registry = ctx.publish.registry_name.as_ref().ok_or_else(|| {
+                    miette::miette!("Registry strategy requires CARGO_REGISTRY_NAME to be set")
+                })?;
+
+                println!();
+                println!(
+                    "{}",
+                    "Publishing external git dependencies to registry...".bold()
+                );
+                println!();
+
+                for dep in &plan.external_deps {
+                    publish_external_dependency(ctx, dep, registry, self.dry_run)?;
+                }
+
+                println!();
+                println!(
+                    "{}",
+                    "External dependencies published successfully!"
+                        .green()
+                        .bold()
+                );
+                println!();
+                println!(
+                    "{}",
+                    "Note: Update Cargo.toml to use registry versions before finalizing release."
+                        .yellow()
+                );
+                println!();
+            }
+            None => {
+                bail!(
+                    "Release has external git dependencies but no publish strategy is configured.\n\
+                     The following crates have git dependencies:\n  {}\n\n\
+                     Set CARGO_PUBLISH_STRATEGY to 'registry' to auto-publish to a private registry,\n\
+                     or 'crates-io' if you need to resolve these dependencies first.",
+                    dep_names.join(", ")
+                );
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
@@ -130,6 +200,11 @@ impl StartCmd {
             let version = Version::parse(version_str)
                 .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
             plan.override_primary_version(version);
+        }
+
+        // Handle external git dependencies
+        if !plan.external_deps.is_empty() {
+            self.handle_external_deps(ctx, &plan)?;
         }
 
         // Check if release branch already exists

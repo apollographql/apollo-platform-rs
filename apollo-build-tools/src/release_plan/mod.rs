@@ -8,7 +8,7 @@
 mod plan;
 mod types;
 
-pub use plan::{create_release_plan, create_release_plan_for_publish};
-pub use types::CrateRelease;
+pub(crate) use plan::{create_release_plan, create_release_plan_for_publish};
+pub(crate) use types::CrateRelease;
 #[allow(unused_imports)]
-pub use types::ReleasePlan;
+pub(crate) use types::ReleasePlan;

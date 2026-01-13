@@ -4,15 +4,15 @@ use crate::services::Context;
 use miette::Result;
 
 // Re-export the result type from services
-pub use crate::services::SemverCheckResult as SemverResult;
+pub(crate) use crate::services::SemverCheckResult as SemverResult;
 
 /// Check a crate for semver violations
-pub fn check_crate(ctx: &Context, crate_name: &str) -> Result<SemverResult> {
+pub(crate) fn check_crate(ctx: &Context, crate_name: &str) -> Result<SemverResult> {
     ctx.semver.check_crate(crate_name)
 }
 
 /// Detect changed crates from diff using metadata
-pub fn detect_changed_crates(ctx: &Context, base_ref: &str) -> Result<Vec<String>> {
+pub(crate) fn detect_changed_crates(ctx: &Context, base_ref: &str) -> Result<Vec<String>> {
     let changed_files = ctx.git.changed_files(base_ref)?;
     let crate_paths = ctx.metadata.crate_paths()?;
 

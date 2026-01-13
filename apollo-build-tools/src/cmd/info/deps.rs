@@ -6,7 +6,7 @@ use clap::Args;
 use miette::Result;
 
 #[derive(Args)]
-pub struct DepsCmd {
+pub(crate) struct DepsCmd {
     /// The crate to show dependencies for (or all if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
@@ -17,7 +17,7 @@ pub struct DepsCmd {
 }
 
 impl DepsCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace = Workspace::load_from_metadata(ctx)?;
 
         if let Some(name) = &self.crate_name {

@@ -20,7 +20,7 @@ use plan_cmd::PlanCmd;
 use rc::RcCmd;
 use start::StartCmd;
 
-pub use start::ReleaseBranchInfo;
+pub(crate) use start::ReleaseBranchInfo;
 
 use github_release::GithubReleaseCmd;
 use publish::PublishCmd;
@@ -34,7 +34,7 @@ use clap::Subcommand;
 use miette::Result;
 
 #[derive(Subcommand)]
-pub enum ReleaseCommands {
+pub(crate) enum ReleaseCommands {
     /// Preview the release plan for a crate
     Plan(PlanCmd),
     /// Start a new release (creates release branch, CI creates final branch and PR)
@@ -69,7 +69,7 @@ pub enum ReleaseCommands {
 }
 
 impl ReleaseCommands {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         match self {
             Self::Plan(cmd) => cmd.run(ctx),
             Self::Start(cmd) => cmd.run(ctx),

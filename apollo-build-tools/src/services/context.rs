@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 /// CI-specific configuration
 #[derive(Debug, Clone, Default)]
-pub struct CiConfig {
+pub(crate) struct CiConfig {
     /// Whether CI mode is enabled
     pub enabled: bool,
     /// Path to write job summaries
@@ -22,7 +22,7 @@ pub struct CiConfig {
 
 /// Publishing configuration
 #[derive(Debug, Clone, Default)]
-pub struct PublishConfig {
+pub(crate) struct PublishConfig {
     /// Publishing strategy for dependencies
     pub strategy: Option<PublishStrategy>,
     /// Registry name (for registry strategy)
@@ -33,7 +33,7 @@ pub struct PublishConfig {
 ///
 /// This struct provides dependency injection for all I/O operations,
 /// enabling testing with mock implementations.
-pub struct Context {
+pub(crate) struct Context {
     pub git: Box<dyn GitOps>,
     pub cargo: Box<dyn CargoOps>,
     pub github: Box<dyn GithubOps>,
@@ -49,29 +49,8 @@ pub struct Context {
 }
 
 impl Context {
-    /// Create context with real implementations for production use
-    #[allow(dead_code)]
-    pub fn real(workspace_root: PathBuf) -> Self {
-        let git = Box::new(RealGitOps::new(workspace_root.clone()));
-        Self {
-            semver: Box::new(RealSemverOps::new(
-                workspace_root.clone(),
-                Box::new(RealGitOps::new(workspace_root.clone())),
-            )),
-            git,
-            cargo: Box::new(RealCargoOps::new(workspace_root.clone())),
-            github: Box::new(RealGithubOps::new(workspace_root.clone())),
-            fs: Box::new(RealFileOps),
-            metadata: Box::new(RealMetadataOps::new(workspace_root.clone())),
-            workspace_root,
-            ci: CiConfig::default(),
-            publish: PublishConfig::default(),
-            github_repo: None,
-        }
-    }
-
     /// Create context with configuration from CLI arguments
-    pub fn with_config(
+    pub(crate) fn with_config(
         workspace_root: PathBuf,
         ci: CiConfig,
         publish: PublishConfig,
@@ -95,14 +74,8 @@ impl Context {
     }
 
     /// Get workspace root path
-    pub fn workspace_root(&self) -> &PathBuf {
+    pub(crate) fn workspace_root(&self) -> &PathBuf {
         &self.workspace_root
-    }
-
-    /// Check if CI mode is enabled
-    #[allow(dead_code)]
-    pub fn is_ci(&self) -> bool {
-        self.ci.enabled
     }
 }
 

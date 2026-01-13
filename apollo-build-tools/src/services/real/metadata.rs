@@ -7,12 +7,12 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 /// Real implementation using cargo_metadata
-pub struct RealMetadataOps {
+pub(crate) struct RealMetadataOps {
     workspace_root: PathBuf,
 }
 
 impl RealMetadataOps {
-    pub fn new(workspace_root: PathBuf) -> Self {
+    pub(crate) fn new(workspace_root: PathBuf) -> Self {
         Self { workspace_root }
     }
 
@@ -26,11 +26,6 @@ impl RealMetadataOps {
 }
 
 impl MetadataOps for RealMetadataOps {
-    fn workspace_root(&self) -> Result<PathBuf> {
-        let metadata = self.load_metadata()?;
-        Ok(metadata.workspace_root.as_std_path().to_path_buf())
-    }
-
     fn crate_paths(&self) -> Result<Vec<(String, PathBuf)>> {
         let metadata = self.load_metadata()?;
         let workspace_root = &metadata.workspace_root;
@@ -114,7 +109,7 @@ impl MetadataOps for RealMetadataOps {
                     .any(|k| matches!(k, cargo_metadata::TargetKind::Bin))
             });
 
-            // Filter to internal dependencies only
+            // Filter to internal dependencies only (exclude dev dependencies)
             let internal_deps: Vec<InternalDep> = package
                 .dependencies
                 .iter()
@@ -122,7 +117,6 @@ impl MetadataOps for RealMetadataOps {
                 .filter(|d| d.kind != DependencyKind::Development)
                 .map(|d| InternalDep {
                     name: d.name.clone(),
-                    is_dev: d.kind == DependencyKind::Development,
                     source: d.source.clone(),
                 })
                 .collect();

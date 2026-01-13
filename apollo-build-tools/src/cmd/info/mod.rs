@@ -16,7 +16,7 @@ use clap::Subcommand;
 use miette::Result;
 
 #[derive(Subcommand)]
-pub enum InfoCommands {
+pub(crate) enum InfoCommands {
     /// List all crates in the workspace
     Crates(CratesCmd),
     /// Show dependency graph
@@ -30,7 +30,7 @@ pub enum InfoCommands {
 }
 
 impl InfoCommands {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         match self {
             Self::Crates(cmd) => cmd.run(ctx),
             Self::Deps(cmd) => cmd.run(ctx),

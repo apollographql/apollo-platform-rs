@@ -16,7 +16,7 @@ use miette::{Result, bail};
 /// After tags are pushed and GitHub releases created, this command
 /// creates a PR to merge the release branch back into main.
 #[derive(Args)]
-pub struct ReconcileCmd {
+pub(crate) struct ReconcileCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
@@ -27,7 +27,7 @@ pub struct ReconcileCmd {
 }
 
 impl ReconcileCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => ctx.git.current_branch()?,

@@ -6,7 +6,7 @@ use miette::{Result, bail};
 use std::path::Path;
 
 /// Validate PR title follows conventional commit format and breaking flag matches semver
-pub fn validate(crate_path: &Option<String>, ctx: &Context, pr_info: &PrInfo) -> Result<()> {
+pub(super) fn validate(crate_path: &Option<String>, ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     println!("Validating title: {}", pr_info.title);
 
     // Validate conventional commit format
@@ -21,8 +21,9 @@ pub fn validate(crate_path: &Option<String>, ctx: &Context, pr_info: &PrInfo) ->
                 pr_info.title
             );
 
-            ci::error(&error_msg);
+            ci::error(&ctx.ci, &error_msg);
             ci::write_failure_summary(
+                &ctx.ci,
                 &*ctx.fs,
                 "PR Title Validation Failed",
                 &format!(
@@ -40,6 +41,7 @@ pub fn validate(crate_path: &Option<String>, ctx: &Context, pr_info: &PrInfo) ->
     validate_breaking(crate_path, ctx, &parsed, pr_info)?;
 
     ci::write_success_summary(
+        &ctx.ci,
         &*ctx.fs,
         "PR Title Validation Passed",
         &format!(
@@ -100,8 +102,9 @@ fn validate_breaking(
                 parsed.commit_type
             );
 
-            ci::error(&error_msg);
+            ci::error(&ctx.ci, &error_msg);
             ci::write_failure_summary(
+                &ctx.ci,
                 &*ctx.fs,
                 "Missing Scope for Multi-Crate PR",
                 &format!(
@@ -117,7 +120,10 @@ fn validate_breaking(
         }
 
         println!("  Cannot verify breaking flag (no crate detected in changed files)");
-        ci::warning("Cannot verify breaking flag - no crate detected in changed files");
+        ci::warning(
+            &ctx.ci,
+            "Cannot verify breaking flag - no crate detected in changed files",
+        );
         return Ok(());
     }
 
@@ -137,8 +143,9 @@ fn validate_breaking(
             "Title has `!` (breaking) but cargo-semver-checks found NO breaking API changes.";
         let help = "Either:\n- Remove the `!` from the title, or\n- Explain why this is a breaking change (behavioral, not API)";
 
-        ci::error(error_msg);
+        ci::error(&ctx.ci, error_msg);
         ci::write_failure_summary(
+            &ctx.ci,
             &*ctx.fs,
             "Breaking Change Flag Incorrect",
             &format!(
@@ -170,8 +177,14 @@ fn validate_breaking(
             details.push_str("\n```");
         }
 
-        ci::error(&error_msg);
-        ci::write_failure_summary(&*ctx.fs, "Missing Breaking Change Flag", &details, None);
+        ci::error(&ctx.ci, &error_msg);
+        ci::write_failure_summary(
+            &ctx.ci,
+            &*ctx.fs,
+            "Missing Breaking Change Flag",
+            &details,
+            None,
+        );
 
         bail!("{}", error_msg);
     } else {

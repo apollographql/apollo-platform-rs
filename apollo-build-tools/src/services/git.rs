@@ -7,7 +7,7 @@ use std::path::Path;
 ///
 /// This trait abstracts git subprocess calls, enabling testing without
 /// actual git operations.
-pub trait GitOps {
+pub(crate) trait GitOps {
     // Query operations (read-only)
 
     /// Get diff between base ref and working tree

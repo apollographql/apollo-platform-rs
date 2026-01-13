@@ -18,7 +18,7 @@ use std::io::IsTerminal;
 /// 2. Runs CI on the RC branch
 /// 3. If CI passes, creates and pushes RC tags
 #[derive(Args)]
-pub struct RcCmd {
+pub(crate) struct RcCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     pub branch: Option<String>,
 
@@ -28,7 +28,7 @@ pub struct RcCmd {
 }
 
 impl RcCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
             None => match select_release_for_rc(ctx)? {

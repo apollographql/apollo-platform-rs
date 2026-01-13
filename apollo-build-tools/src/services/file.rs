@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 ///
 /// This trait abstracts filesystem calls, enabling testing without
 /// actual file I/O.
-pub trait FileOps {
+pub(crate) trait FileOps {
     /// Read file contents as string
     fn read(&self, path: &Path) -> Result<String>;
 

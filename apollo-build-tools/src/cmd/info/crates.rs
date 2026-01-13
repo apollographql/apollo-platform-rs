@@ -6,14 +6,14 @@ use clap::Args;
 use miette::Result;
 
 #[derive(Args)]
-pub struct CratesCmd {
+pub(crate) struct CratesCmd {
     /// Output format (text, json)
     #[arg(long, default_value = "text")]
     pub format: String,
 }
 
 impl CratesCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace = Workspace::load_from_metadata(ctx)?;
         let mut crates: Vec<_> = workspace.crates.values().collect();
         crates.sort_by(|a, b| a.name.cmp(&b.name));

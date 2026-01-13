@@ -15,16 +15,16 @@ mod semver;
 #[cfg(test)]
 pub mod fake;
 
-pub use cargo::CargoOps;
-pub use context::{CiConfig, Context, PublishConfig};
-pub use file::FileOps;
-pub use git::GitOps;
-pub use github::{GithubOps, PrInfo, PrSearchResult, PrState};
-pub use metadata::{CrateMeta, InternalDep, MetadataOps};
-pub use real::{
+pub(crate) use cargo::CargoOps;
+pub(crate) use context::{CiConfig, Context, PublishConfig};
+pub(crate) use file::FileOps;
+pub(crate) use git::GitOps;
+pub(crate) use github::{GithubOps, PrInfo, PrSearchResult, PrState};
+pub(crate) use metadata::{CrateMeta, InternalDep, MetadataOps};
+pub(crate) use real::{
     RealCargoOps, RealFileOps, RealGitOps, RealGithubOps, RealMetadataOps, RealSemverOps,
 };
-pub use semver::{SemverCheckResult, SemverOps};
+pub(crate) use semver::{SemverCheckResult, SemverOps};
 
 #[cfg(test)]
 pub use fake::{

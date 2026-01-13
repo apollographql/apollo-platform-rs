@@ -1,14 +1,14 @@
 //! Types for release planning
 
 use crate::commits::BumpLevel;
-use crate::workspace::Commit;
+use crate::workspace::{Commit, ExternalGitDep};
 use colored::Colorize;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
 /// A planned release for a single crate
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CrateRelease {
+pub(crate) struct CrateRelease {
     /// Name of the crate
     pub name: String,
     /// Current version in Cargo.toml
@@ -23,14 +23,14 @@ pub struct CrateRelease {
 
 impl CrateRelease {
     /// Get the git tag for this release
-    pub fn tag(&self) -> String {
+    pub(crate) fn tag(&self) -> String {
         format!("{}@{}", self.name, self.new_version)
     }
 }
 
 /// Reason why a crate is being released
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ReleaseReason {
+pub(crate) enum ReleaseReason {
     /// Has commits since last tag
     HasChanges {
         /// Commits that triggered this release
@@ -47,7 +47,7 @@ pub enum ReleaseReason {
 
 impl ReleaseReason {
     /// Get a short description of the reason
-    pub fn description(&self) -> String {
+    pub(crate) fn description(&self) -> String {
         match self {
             ReleaseReason::HasChanges { commits } => {
                 let has_breaking = commits.iter().any(|c| c.breaking);
@@ -80,7 +80,7 @@ impl ReleaseReason {
 
 /// Action to re-pin a dependency after release
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RepinAction {
+pub(crate) struct RepinAction {
     /// Crate containing the dependency to re-pin
     pub crate_name: String,
     /// Name of the dependency being re-pinned
@@ -91,7 +91,7 @@ pub struct RepinAction {
 
 /// A complete release plan
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ReleasePlan {
+pub(crate) struct ReleasePlan {
     /// Primary crate being released (the one user requested)
     pub primary_crate: String,
     /// Primary crate's new version
@@ -100,20 +100,22 @@ pub struct ReleasePlan {
     pub releases: Vec<CrateRelease>,
     /// Crates that will have dependencies re-pinned but won't be released
     pub repin_only: Vec<RepinAction>,
+    /// External git dependencies that must be published first
+    pub external_deps: Vec<ExternalGitDep>,
 }
 
 impl ReleasePlan {
     /// Get the branch name for this release
     ///
     /// Format: `release/{primary_crate}@{version}`
-    pub fn branch_name(&self) -> String {
+    pub(crate) fn branch_name(&self) -> String {
         format!("release/{}@{}", self.primary_crate, self.primary_version)
     }
 
     /// Override the primary version and update all release versions accordingly
     ///
     /// This recalculates versions for all crates based on the new primary version.
-    pub fn override_primary_version(&mut self, new_version: Version) {
+    pub(crate) fn override_primary_version(&mut self, new_version: Version) {
         // Update primary version
         self.primary_version = new_version.clone();
 
@@ -146,9 +148,31 @@ impl ReleasePlan {
     }
 
     /// Print a human-readable representation of the release plan
-    pub fn print(&self) {
+    pub(crate) fn print(&self) {
         println!("{}", "Release Plan".bold().underline());
         println!();
+
+        // Print external dependencies that must be published first
+        if !self.external_deps.is_empty() {
+            println!(
+                "{}",
+                "⚠️  External Git Dependencies (publish first):"
+                    .yellow()
+                    .bold()
+            );
+            println!();
+            for dep in &self.external_deps {
+                println!("  {} → {}", dep.name.cyan(), dep.publish_version().green());
+                println!("    git: {}", dep.git_url.dimmed());
+                println!("    commit: {}", dep.short_commit().dimmed());
+            }
+            println!();
+            println!(
+                "{}",
+                "Run `apollo-build-tools publish-external` for each before releasing.".dimmed()
+            );
+            println!();
+        }
 
         if self.releases.is_empty() {
             println!("No releases needed.");
@@ -243,6 +267,7 @@ mod tests {
             primary_version: Version::new(0, 2, 0),
             releases: vec![],
             repin_only: vec![],
+            external_deps: vec![],
         };
 
         assert_eq!(plan.branch_name(), "release/apollo-errors@0.2.0");
@@ -290,6 +315,7 @@ mod tests {
                 },
             ],
             repin_only: vec![],
+            external_deps: vec![],
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -330,6 +356,7 @@ mod tests {
                 },
             ],
             repin_only: vec![],
+            external_deps: vec![],
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -374,6 +401,7 @@ mod tests {
                     new_tag: "unrelated@1.0.0".to_string(),
                 },
             ],
+            external_deps: vec![],
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -449,6 +477,7 @@ mod tests {
             primary_version: Version::new(1, 0, 0),
             releases: vec![],
             repin_only: vec![],
+            external_deps: vec![],
         };
 
         // Just verify it doesn't panic
@@ -483,6 +512,7 @@ mod tests {
                 dependency: "primary".to_string(),
                 new_tag: "primary@1.0.0".to_string(),
             }],
+            external_deps: vec![],
         };
 
         // Just verify it doesn't panic and exercises all branches
@@ -527,6 +557,7 @@ mod tests {
                 },
             ],
             repin_only: vec![],
+            external_deps: vec![],
         };
 
         // Just verify it doesn't panic

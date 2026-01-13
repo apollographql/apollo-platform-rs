@@ -18,13 +18,16 @@ use std::collections::HashSet;
 /// 3. Sort in topological order (dependencies before dependents)
 /// 4. Calculate version bumps for each crate
 /// 5. Identify dependents that need re-pinning (but won't be released)
-pub fn create_release_plan(workspace: &Workspace, primary_crate: &str) -> Result<ReleasePlan> {
+pub(crate) fn create_release_plan(
+    workspace: &Workspace,
+    primary_crate: &str,
+) -> Result<ReleasePlan> {
     create_release_plan_impl(workspace, primary_crate, true)
 }
 
 /// Create a release plan without validating that changes exist.
 /// Used by publish commands where the release decision was already made.
-pub fn create_release_plan_for_publish(
+pub(crate) fn create_release_plan_for_publish(
     workspace: &Workspace,
     primary_crate: &str,
 ) -> Result<ReleasePlan> {
@@ -97,11 +100,15 @@ fn create_release_plan_impl(
     // Identify re-pin only actions (crates not in release set but with unpinned deps)
     let repin_only = find_repin_actions(workspace, &releases);
 
+    // Collect external git dependencies from all crates in the release set
+    let external_deps = collect_external_git_deps(workspace, &release_set);
+
     Ok(ReleasePlan {
         primary_crate: primary_crate.to_string(),
         primary_version,
         releases,
         repin_only,
+        external_deps,
     })
 }
 
@@ -232,6 +239,35 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
     actions.sort_by(|a, b| (&a.crate_name, &a.dependency).cmp(&(&b.crate_name, &b.dependency)));
 
     actions
+}
+
+/// Collect external git dependencies from all crates in the release set
+///
+/// These are dependencies that must be published to a registry before
+/// the release can be published (git deps are not allowed on crates.io).
+fn collect_external_git_deps(
+    workspace: &Workspace,
+    release_set: &HashSet<String>,
+) -> Vec<crate::workspace::ExternalGitDep> {
+    use std::collections::HashMap;
+
+    // Deduplicate by (git_url, commit) since multiple crates might depend on the same
+    let mut by_key: HashMap<(String, String), crate::workspace::ExternalGitDep> = HashMap::new();
+
+    for crate_name in release_set {
+        if let Some(crate_info) = workspace.get_crate(crate_name) {
+            for dep in &crate_info.external_git_deps {
+                let key = (dep.git_url.clone(), dep.commit.clone());
+                // Keep the first one we see (or merge crates lists if needed)
+                by_key.entry(key).or_insert_with(|| dep.clone());
+            }
+        }
+    }
+
+    let mut deps: Vec<_> = by_key.into_values().collect();
+    // Sort for deterministic output
+    deps.sort_by(|a, b| (&a.git_url, &a.name).cmp(&(&b.git_url, &b.name)));
+    deps
 }
 
 #[cfg(test)]

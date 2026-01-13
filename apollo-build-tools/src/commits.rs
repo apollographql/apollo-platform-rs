@@ -3,8 +3,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 // Re-export BumpLevel for backwards compatibility
-use crate::services::{Context, GitOps};
-pub use crate::support::commit_types::BumpLevel;
+use crate::services::Context;
+pub(crate) use crate::support::commit_types::BumpLevel;
 use crate::support::{ci, conventional};
 
 /// A parsed conventional commit with full metadata
@@ -24,12 +24,12 @@ pub(crate) struct ConventionalCommit {
 
 impl ConventionalCommit {
     /// Determine the semver bump level for this commit
-    pub fn bump_level(&self) -> BumpLevel {
+    pub(crate) fn bump_level(&self) -> BumpLevel {
         BumpLevel::from_commit(&self.commit_type, self.breaking)
     }
 
     /// Check if this commit affects a specific crate based on scope or file changes
-    pub fn affects_crate(&self, crate_name: &str, crate_path: Option<&str>) -> bool {
+    pub(crate) fn affects_crate(&self, crate_name: &str, crate_path: Option<&str>) -> bool {
         // First check scope
         if let Some(scope) = &self.scope
             && (scope == crate_name || scope.contains(crate_name))
@@ -59,7 +59,7 @@ pub(crate) struct CommitParser {
 }
 
 impl CommitParser {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         // Pattern: type(scope)!: description
         // - type: lowercase word
         // - scope: optional, in parentheses
@@ -79,7 +79,7 @@ impl CommitParser {
     }
 
     /// Parse a commit message into a ConventionalCommit with file changes
-    pub fn parse_with_files(
+    pub(crate) fn parse_with_files(
         &self,
         hash: &str,
         message: &str,
@@ -140,17 +140,17 @@ impl Default for CommitParser {
 }
 
 pub(crate) struct CommitValidator<'a> {
-    git: &'a dyn GitOps,
+    ctx: &'a Context,
 }
 
 impl<'a> CommitValidator<'a> {
-    pub fn with_context(ctx: &'a Context) -> Self {
-        Self { git: &*ctx.git }
+    pub(crate) fn with_context(ctx: &'a Context) -> Self {
+        Self { ctx }
     }
 
     /// Validate all commits between base and HEAD
-    pub fn validate_commits(&self, base: &str, fs: &dyn crate::services::FileOps) -> Result<()> {
-        let commits = self.git.log_commits(base)?;
+    pub(crate) fn validate_commits(&self, base: &str) -> Result<()> {
+        let commits = self.ctx.git.log_commits(base)?;
 
         let mut invalid_commits = Vec::new();
 
@@ -178,12 +178,16 @@ impl<'a> CommitValidator<'a> {
                 details.push_str(&format!("- `{}` - {}\n", &hash[..8.min(hash.len())], title));
             }
 
-            ci::error(&format!(
-                "Found {} commit(s) that don't follow conventional commit format",
-                invalid_commits.len()
-            ));
+            ci::error(
+                &self.ctx.ci,
+                &format!(
+                    "Found {} commit(s) that don't follow conventional commit format",
+                    invalid_commits.len()
+                ),
+            );
             ci::write_failure_summary(
-                fs,
+                &self.ctx.ci,
+                &*self.ctx.fs,
                 "Commit Message Validation Failed",
                 &details,
                 Some(conventional::CONVENTIONAL_COMMIT_HELP),

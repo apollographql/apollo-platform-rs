@@ -22,7 +22,7 @@ use std::collections::HashMap;
 /// This is called by CI after `release rc` triggers the workflow.
 /// It creates the RC branch, updates versions, and pushes - but does NOT tag.
 #[derive(Args)]
-pub struct RcCreateCmd {
+pub(crate) struct RcCreateCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -32,7 +32,7 @@ pub struct RcCreateCmd {
 }
 
 impl RcCreateCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {

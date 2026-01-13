@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 #[derive(Args)]
-pub struct CreateCmd {
+pub(crate) struct CreateCmd {
     /// Base branch for the PR
     #[arg(long, default_value = "main")]
     pub base: String,
@@ -32,7 +32,7 @@ pub struct CreateCmd {
 }
 
 impl CreateCmd {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         // Check if there's already a PR for this branch
         if let Some(existing_pr) = get_existing_pr(ctx)? {

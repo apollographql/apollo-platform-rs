@@ -9,9 +9,9 @@ mod github;
 mod metadata;
 mod semver;
 
-pub use cargo::RealCargoOps;
-pub use file::RealFileOps;
-pub use git::RealGitOps;
-pub use github::RealGithubOps;
-pub use metadata::RealMetadataOps;
-pub use semver::RealSemverOps;
+pub(crate) use cargo::RealCargoOps;
+pub(crate) use file::RealFileOps;
+pub(crate) use git::RealGitOps;
+pub(crate) use github::RealGithubOps;
+pub(crate) use metadata::RealMetadataOps;
+pub(crate) use semver::RealSemverOps;

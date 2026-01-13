@@ -15,7 +15,7 @@ use clap::Subcommand;
 use miette::Result;
 
 #[derive(Subcommand)]
-pub enum ChangesetCommands {
+pub(crate) enum ChangesetCommands {
     /// Create a new changeset file using AI
     New(NewCmd),
     /// List pending changesets
@@ -28,7 +28,7 @@ pub enum ChangesetCommands {
 }
 
 impl ChangesetCommands {
-    pub fn run(&self, ctx: &Context) -> Result<()> {
+    pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         match self {
             Self::New(cmd) => cmd.run(ctx),
             Self::List(cmd) => cmd.run(ctx),
