@@ -157,6 +157,12 @@ impl StartCmd {
             format!("origin/{}", self.git_ref)
         };
 
+        // Confirm before pushing (skip if dry-run since no changes will be made)
+        if !self.dry_run && !interactive::confirm("Proceed with release?")? {
+            println!("{}", "Release cancelled.".yellow());
+            return Ok(());
+        }
+
         // Push the ref directly to origin as the release branch (no local modifications)
         println!("{}", "Creating release branch:".bold());
         println!("  {} (from {})", release_branch.cyan(), source_ref.cyan());

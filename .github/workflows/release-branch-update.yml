@@ -48,6 +48,12 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
+      - name: Publish external dependencies
+        env:
+          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
+        run: apollo-build-tools release publish-external-deps "${{ github.ref_name }}"
+        continue-on-error: false
+
       - name: Update final branch and create PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

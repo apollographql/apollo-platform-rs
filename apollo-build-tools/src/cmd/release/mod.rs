@@ -6,6 +6,7 @@ mod finish;
 mod github_release;
 mod plan_cmd;
 mod publish;
+mod publish_external_deps;
 mod rc;
 mod rc_create;
 mod rc_tag;
@@ -24,6 +25,7 @@ pub(crate) use start::ReleaseBranchInfo;
 
 use github_release::GithubReleaseCmd;
 use publish::PublishCmd;
+use publish_external_deps::PublishExternalDepsCmd;
 use rc_create::RcCreateCmd;
 use rc_tag::RcTagCmd;
 use reconcile::ReconcileCmd;
@@ -54,6 +56,9 @@ pub(crate) enum ReleaseCommands {
     /// Update final branch from release branch (CI only)
     #[command(hide = true)]
     Update(UpdateCmd),
+    /// Publish external git dependencies to registry (CI only)
+    #[command(hide = true)]
+    PublishExternalDeps(PublishExternalDepsCmd),
     /// Create and push release tags (CI only)
     #[command(hide = true)]
     Publish(PublishCmd),
@@ -79,6 +84,7 @@ impl ReleaseCommands {
             Self::Finish(cmd) => cmd.run(ctx),
             Self::Abort(cmd) => cmd.run(ctx),
             Self::Update(cmd) => cmd.run(ctx),
+            Self::PublishExternalDeps(cmd) => cmd.run(ctx),
             Self::Publish(cmd) => cmd.run(ctx),
             Self::CargoPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),

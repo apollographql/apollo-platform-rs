@@ -5,7 +5,7 @@
 //! (preserving changelog curation).
 
 use crate::changelog_rollup::ChangelogRollup;
-use crate::cmd::publish_external::{build_version, publish_external_dependency};
+use crate::cmd::publish_external::build_version;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
@@ -101,9 +101,6 @@ impl UpdateCmd {
         plan.override_primary_version(info.version.clone());
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
-
-        // Publish any external git dependencies to the registry before updating final branch
-        self.publish_external_deps(ctx, &plan)?;
 
         // Update final branch (merge to preserve changelog curation)
         self.update_final_branch(ctx, &info, &workspace, &plan, &crate_list)?;
@@ -362,51 +359,6 @@ The Release Publish workflow will:
         }
 
         println!("  {} Final branch updated", "✓".green());
-
-        Ok(())
-    }
-
-    /// Publish external git dependencies to the registry
-    ///
-    /// External dependencies (like git deps from third-party repos) must be published
-    /// to the private registry before the release can proceed, since cargo won't
-    /// allow git dependencies when publishing.
-    fn publish_external_deps(
-        &self,
-        ctx: &Context,
-        plan: &crate::release_plan::ReleasePlan,
-    ) -> Result<()> {
-        if plan.external_deps.is_empty() {
-            return Ok(());
-        }
-
-        let registry = match &ctx.publish.registry_name {
-            Some(name) => name,
-            None => {
-                // No registry configured - skip external dep publishing
-                // This happens when running locally without CI environment
-                if !self.dry_run {
-                    println!(
-                        "{}",
-                        "Note: No registry configured, skipping external dependency publishing."
-                            .yellow()
-                    );
-                    println!(
-                        "{}",
-                        "  Set CARGO_REGISTRY_NAME environment variable to enable.".dimmed()
-                    );
-                }
-                return Ok(());
-            }
-        };
-
-        println!("{}", "Publishing external git dependencies:".bold());
-        println!();
-
-        for dep in &plan.external_deps {
-            publish_external_dependency(ctx, dep, registry, self.dry_run)?;
-            println!();
-        }
 
         Ok(())
     }

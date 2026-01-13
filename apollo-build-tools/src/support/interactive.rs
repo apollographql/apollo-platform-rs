@@ -4,7 +4,7 @@
 
 use crate::services::{Context, FileOps};
 use crate::workspace::Workspace;
-use dialoguer::FuzzySelect;
+use dialoguer::{Confirm, FuzzySelect};
 use miette::{Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
@@ -157,4 +157,22 @@ pub(crate) fn select_release_branch(ctx: &Context) -> Result<Option<String>> {
         Some(idx) => Ok(Some(branches[idx].clone())),
         None => Ok(None),
     }
+}
+
+/// Prompt the user for confirmation before proceeding
+///
+/// Returns `true` if the user confirms, `false` if they decline.
+/// Returns `true` automatically if not running in an interactive terminal (for CI/scripts).
+pub(crate) fn confirm(prompt: &str) -> Result<bool> {
+    if !is_interactive() {
+        return Ok(true);
+    }
+
+    let confirmed = Confirm::new()
+        .with_prompt(prompt)
+        .default(false)
+        .interact()
+        .map_err(|e| miette::miette!("Confirmation cancelled: {}", e))?;
+
+    Ok(confirmed)
 }
