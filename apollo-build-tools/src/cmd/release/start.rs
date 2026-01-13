@@ -3,8 +3,6 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
-use crate::PublishStrategy;
-use crate::cmd::publish_external::publish_external_dependency;
 use crate::release_plan::create_release_plan;
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
@@ -104,74 +102,6 @@ pub(crate) struct StartCmd {
 }
 
 impl StartCmd {
-    /// Handle external git dependencies before release
-    ///
-    /// - If publish strategy is CratesIo: fail (git deps not allowed)
-    /// - If publish strategy is Registry: auto-publish to private registry
-    /// - If no strategy set: fail with guidance
-    fn handle_external_deps(
-        &self,
-        ctx: &Context,
-        plan: &crate::release_plan::ReleasePlan,
-    ) -> Result<()> {
-        let dep_names: Vec<_> = plan.external_deps.iter().map(|d| d.name.as_str()).collect();
-
-        match ctx.publish.strategy {
-            Some(PublishStrategy::CratesIo) => {
-                bail!(
-                    "Cannot release to crates.io with external git dependencies.\n\
-                     The following crates have git dependencies that must be resolved:\n  {}\n\n\
-                     Either:\n\
-                     - Wait for upstream releases and update to registry versions\n\
-                     - Switch to a private registry with CARGO_PUBLISH_STRATEGY=registry",
-                    dep_names.join(", ")
-                );
-            }
-            Some(PublishStrategy::Registry) => {
-                let registry = ctx.publish.registry_name.as_ref().ok_or_else(|| {
-                    miette::miette!("Registry strategy requires CARGO_REGISTRY_NAME to be set")
-                })?;
-
-                println!();
-                println!(
-                    "{}",
-                    "Publishing external git dependencies to registry...".bold()
-                );
-                println!();
-
-                for dep in &plan.external_deps {
-                    publish_external_dependency(ctx, dep, registry, self.dry_run)?;
-                }
-
-                println!();
-                println!(
-                    "{}",
-                    "External dependencies published successfully!"
-                        .green()
-                        .bold()
-                );
-                println!();
-                println!(
-                    "{}",
-                    "Note: Update Cargo.toml to use registry versions before finalizing release."
-                        .yellow()
-                );
-                println!();
-            }
-            None => {
-                bail!(
-                    "Release has external git dependencies but no publish strategy is configured.\n\
-                     The following crates have git dependencies:\n  {}\n\n\
-                     Set CARGO_PUBLISH_STRATEGY to 'registry' to auto-publish to a private registry,\n\
-                     or 'crates-io' if you need to resolve these dependencies first.",
-                    dep_names.join(", ")
-                );
-            }
-        }
-
-        Ok(())
-    }
-
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
@@ -200,11 +130,6 @@ impl StartCmd {
             let version = Version::parse(version_str)
                 .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
             plan.override_primary_version(version);
-        }
-
-        // Handle external git dependencies
-        if !plan.external_deps.is_empty() {
-            self.handle_external_deps(ctx, &plan)?;
         }
 
         // Check if release branch already exists
