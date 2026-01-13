@@ -43,6 +43,10 @@ jobs:
         uses: ./.github/actions/setup-build-tools
 
       - name: Setup local dependencies
+        env:
+          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
         run: apollo-build-tools release publish
 
       - name: Run CI

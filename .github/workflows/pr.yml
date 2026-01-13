@@ -41,6 +41,10 @@ jobs:
       # For PRs targeting release branches, create tags locally and redirect git
       - name: Setup local dependencies
         if: startsWith(github.base_ref, 'release/')
+        env:
+          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
         run: apollo-build-tools release publish "${{ github.base_ref }}"
       - name: Run CI
         uses: ./.github/actions/ci

@@ -29,6 +29,25 @@ pub enum PublishStrategy {
     Registry,
 }
 
+/// Parse a ValueEnum, treating empty strings as missing (for env vars set to empty)
+fn parse_non_empty<T: ValueEnum + Clone + Send + Sync + 'static>(
+    s: &str,
+) -> Result<T, clap::error::Error> {
+    if s.is_empty() {
+        return Err(clap::error::Error::new(
+            clap::error::ErrorKind::InvalidValue,
+        ));
+    }
+    T::from_str(s, true).map_err(|e| {
+        let mut err = clap::error::Error::new(clap::error::ErrorKind::InvalidValue);
+        err.insert(
+            clap::error::ContextKind::InvalidValue,
+            clap::error::ContextValue::String(e.to_string()),
+        );
+        err
+    })
+}
+
 #[derive(Parser)]
 #[command(name = "apollo-build-tools")]
 #[command(about = "Build and development tools for apollo-platform-rs workspace")]
@@ -53,7 +72,7 @@ struct Cli {
     github_repo: Option<String>,
 
     /// Publishing strategy for crate dependencies
-    #[arg(long, global = true, env = "CARGO_PUBLISH_STRATEGY", value_enum)]
+    #[arg(long, global = true, env = "CARGO_PUBLISH_STRATEGY", value_enum, value_parser = parse_non_empty::<PublishStrategy>)]
     publish_strategy: Option<PublishStrategy>,
 
     /// Git repository URL (required for git publish strategy)
