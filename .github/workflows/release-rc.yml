@@ -2,7 +2,7 @@ name: Release RC
 run-name: "RC for ${{ inputs.branch }}"
 
 # Triggered by `release rc` to create an RC release
-# Flow: create RC branch → run CI → push tags (only if CI passes)
+# Flow: create RC branch → run CI → push tags → publish to registry
 
 on:
   workflow_dispatch:
@@ -52,6 +52,9 @@ jobs:
 
       - name: Create RC branch
         id: rc
+        env:
+          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
+          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
         run: |
           # Output RC branch name for subsequent jobs
           echo "branch=${{ inputs.branch }}-rc" >> $GITHUB_OUTPUT
@@ -110,3 +113,26 @@ jobs:
 
       - name: Create and push RC tags
         run: apollo-build-tools release rc-tag
+
+  cargo-publish:
+    name: Publish RC to Registry
+    needs: [create-rc-branch, push-tags]
+    if: inputs.dry_run == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout RC branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.create-rc-branch.outputs.rc_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Publish RC crates to registry
+        env:
+          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
+          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: apollo-build-tools release cargo-publish
