@@ -1,18 +1,36 @@
 //! Tests for changelog rollup
 
-use super::collector::ChangelogCollector;
 use super::entry::{ChangelogEntry, PrMetadata};
 use super::rollup::ChangelogRollup;
+use crate::services::{
+    Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+};
 use crate::support::commit_types::ChangeType;
 use chrono::Utc;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+/// Create a test Context with the given github_repo
+fn test_context_with_repo(github_repo: &str) -> Context {
+    Context::test_with_all_fakes(
+        FakeGitOps::new(),
+        FakeCargoOps::new(),
+        FakeGithubOps::new(),
+        FakeFileOps::new(),
+        FakeMetadataOps::new(),
+        FakeSemverOps::new(),
+    )
+    .with_github_repo(github_repo)
+}
 
 /// Integration test for find_pr_via_gh - requires gh CLI and network access.
 /// Run with: cargo test -p apollo-build-tools -- --ignored test_find_pr_via_gh
 #[test]
 #[ignore]
 fn test_find_pr_via_gh() {
-    let collector = ChangelogCollector::new(Path::new("."));
+    use super::collector::ChangelogCollector;
+
+    let ctx = Context::test();
+    let collector = ChangelogCollector::with_context(&ctx);
     // Test against a known commit from this repo
     // Commit 2dcc5a50658b469d113a83d7357857516f5b660e is from PR #53
     let result = collector.find_pr_via_gh("2dcc5a50658b469d113a83d7357857516f5b660e");
@@ -82,13 +100,10 @@ fn make_commit_only_metadata() -> PrMetadata {
     }
 }
 
-fn make_rollup() -> ChangelogRollup<'static> {
-    ChangelogRollup::new_with_repo(Path::new("/tmp"), "test-org/test-repo")
-}
-
 #[test]
 fn test_format_entry_simple() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entry = make_entry("add new feature", "", ChangeType::Feature, false, None);
     insta::assert_snapshot!(rollup.format_entry(&entry), @r"
 #### add new feature
@@ -97,7 +112,8 @@ fn test_format_entry_simple() {
 
 #[test]
 fn test_format_entry_with_pr() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entry = make_entry(
         "add new feature",
         "",
@@ -110,7 +126,8 @@ fn test_format_entry_with_pr() {
 
 #[test]
 fn test_format_entry_commit_hash_fallback() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entry = make_entry(
         "add new feature",
         "",
@@ -123,7 +140,8 @@ fn test_format_entry_commit_hash_fallback() {
 
 #[test]
 fn test_format_entry_with_body() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entry = make_entry(
         "add connection pooling",
         "Connections are now pooled and reused.",
@@ -140,7 +158,8 @@ fn test_format_entry_with_body() {
 
 #[test]
 fn test_format_entry_with_multiline_body() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entry = make_entry(
         "add connection pooling",
         "Connections are now pooled and reused.\n\nThe pool size defaults to 10.",
@@ -159,7 +178,8 @@ fn test_format_entry_with_multiline_body() {
 
 #[test]
 fn test_format_entry_cherry_pick() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entry = make_entry(
         "fix critical bug",
         "",
@@ -183,7 +203,8 @@ fn test_format_entry_cherry_pick() {
 
 #[test]
 fn test_generate_version_changelog_single_feature() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entries = vec![make_entry(
         "add new feature",
         "",
@@ -202,7 +223,8 @@ fn test_generate_version_changelog_single_feature() {
 
 #[test]
 fn test_generate_version_changelog_multiple_types() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entries = vec![
         make_entry(
             "add feature A",
@@ -238,7 +260,8 @@ fn test_generate_version_changelog_multiple_types() {
 
 #[test]
 fn test_generate_version_changelog_with_breaking() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let entries = vec![
         make_entry(
             "rename Config::new to Config::builder",
@@ -273,7 +296,8 @@ fn test_generate_version_changelog_with_breaking() {
 
 #[test]
 fn test_merge_entries_into_changelog_adds_new_entry() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let existing = r"# Changelog
 
 ## [1.0.0]
@@ -307,7 +331,8 @@ fn test_merge_entries_into_changelog_adds_new_entry() {
 
 #[test]
 fn test_merge_entries_into_changelog_adds_new_section() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let existing = r"# Changelog
 
 ## [1.0.0]
@@ -344,7 +369,8 @@ fn test_merge_entries_into_changelog_adds_new_section() {
 
 #[test]
 fn test_merge_entries_into_changelog_skips_duplicates() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let existing = r"# Changelog
 
 ## [1.0.0]
@@ -374,7 +400,8 @@ fn test_merge_entries_into_changelog_skips_duplicates() {
 
 #[test]
 fn test_merge_entries_preserves_other_versions() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let existing = r"# Changelog
 
 ## [1.1.0]
@@ -420,35 +447,9 @@ fn test_merge_entries_preserves_other_versions() {
 }
 
 #[test]
-fn test_parse_github_repo_from_ssh_url() {
-    let url = "git@github.com:apollographql/apollo-platform-rs.git";
-    assert_eq!(
-        ChangelogRollup::parse_github_repo_from_url(url),
-        Some("apollographql/apollo-platform-rs".to_string())
-    );
-}
-
-#[test]
-fn test_parse_github_repo_from_https_url() {
-    let url = "https://github.com/apollographql/apollo-platform-rs.git";
-    assert_eq!(
-        ChangelogRollup::parse_github_repo_from_url(url),
-        Some("apollographql/apollo-platform-rs".to_string())
-    );
-}
-
-#[test]
-fn test_parse_github_repo_from_https_url_no_git_suffix() {
-    let url = "https://github.com/apollographql/apollo-platform-rs";
-    assert_eq!(
-        ChangelogRollup::parse_github_repo_from_url(url),
-        Some("apollographql/apollo-platform-rs".to_string())
-    );
-}
-
-#[test]
 fn test_merge_preserves_h4_entries_with_body() {
-    let rollup = make_rollup();
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx);
     let existing = r#"# Changelog
 
 ## [1.0.0]
@@ -487,12 +488,18 @@ fn test_merge_preserves_h4_entries_with_body() {
 
 mod file_ops_tests {
     use super::*;
-    use crate::services::{FakeFileOps, FileOps};
+    use crate::services::FileOps;
+    use std::path::{Path, PathBuf};
+
+    fn test_ctx() -> Context {
+        test_context_with_repo("test/repo").with_workspace_root(PathBuf::from("/workspace"))
+    }
 
     #[test]
     fn test_preview_no_entries() {
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
         let fs = FakeFileOps::new();
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
 
         let result = rollup
             .preview(Path::new("/workspace/my-crate"), "1.0.0", &fs)
@@ -507,7 +514,8 @@ mod file_ops_tests {
             "/workspace/my-crate/changesets/feature.md",
             "---\ntype: feat\ndescription: add cool feature\n---\n",
         )]);
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
 
         let result = rollup
             .preview(Path::new("/workspace/my-crate"), "1.0.0", &fs)
@@ -524,7 +532,8 @@ mod file_ops_tests {
             "/workspace/my-crate/changesets/feature.md",
             "---\ntype: feat\ndescription: new feature\n---\n",
         )]);
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
 
         rollup
             .rollup(Path::new("my-crate"), "1.0.0", true, &fs)
@@ -542,7 +551,8 @@ mod file_ops_tests {
             "/workspace/my-crate/changesets/feature.md",
             "---\ntype: feat\ndescription: add feature\n---\n",
         )]);
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
 
         rollup
             .rollup(Path::new("my-crate"), "1.0.0", false, &fs)
@@ -569,7 +579,8 @@ mod file_ops_tests {
                 "---\ntype: fix\ndescription: bugfix\n---\n",
             ),
         ]);
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
 
         rollup
             .rollup(Path::new("my-crate"), "1.0.0", false, &fs)
@@ -592,7 +603,8 @@ mod file_ops_tests {
                 "---\ntype: feat\ndescription: new feature\n---\n",
             ),
         ]);
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
 
         rollup
             .rollup(Path::new("my-crate"), "0.2.0", false, &fs)
@@ -611,7 +623,8 @@ mod file_ops_tests {
     #[test]
     fn test_rollup_no_entries() {
         let fs = FakeFileOps::new();
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
 
         let result = rollup
             .rollup(Path::new("my-crate"), "1.0.0", false, &fs)
@@ -639,7 +652,8 @@ mod file_ops_tests {
                 "---\ntype: feat\ndescription: new feature\n---\n",
             ),
         ]);
-        let rollup = ChangelogRollup::new(Path::new("/workspace"), Some("test/repo"));
+        let ctx = test_ctx();
+        let rollup = ChangelogRollup::new(&ctx);
 
         rollup
             .smart_merge(Path::new("my-crate"), "1.0.0", &fs)

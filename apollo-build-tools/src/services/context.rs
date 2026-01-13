@@ -150,4 +150,18 @@ impl Context {
             github_repo: None,
         }
     }
+
+    /// Set the github_repo for testing
+    #[cfg(test)]
+    pub fn with_github_repo(mut self, repo: &str) -> Self {
+        self.github_repo = Some(repo.to_string());
+        self
+    }
+
+    /// Set the workspace_root for testing
+    #[cfg(test)]
+    pub fn with_workspace_root(mut self, path: PathBuf) -> Self {
+        self.workspace_root = path;
+        self
+    }
 }

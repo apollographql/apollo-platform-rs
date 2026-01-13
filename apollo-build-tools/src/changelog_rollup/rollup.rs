@@ -3,12 +3,11 @@
 use super::collector::ChangelogCollector;
 use super::entry::ChangelogEntry;
 use super::markdown::{extract_heading_text, extract_list_items, node_to_markdown};
-use crate::services::FileOps;
+use crate::services::{Context, FileOps};
 use crate::support::commit_types::ChangeType;
 use miette::{Result, bail};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Parsed changelog structure for AST-based parsing
 struct ParsedChangelog {
@@ -29,67 +28,17 @@ pub struct ChangelogRollup<'a> {
 }
 
 impl<'a> ChangelogRollup<'a> {
-    /// Create a new ChangelogRollup
-    ///
-    /// If `github_repo` is provided, it will be used for PR links.
-    /// Otherwise, falls back to detecting from git remote.
-    pub fn new(workspace_root: &Path, github_repo: Option<&str>) -> ChangelogRollup<'static> {
-        let github_repo = github_repo
-            .map(String::from)
-            .unwrap_or_else(|| Self::detect_github_repo(workspace_root));
+    /// Create a new ChangelogRollup from a Context
+    pub fn new(ctx: &'a Context) -> Self {
+        let github_repo = ctx
+            .github_repo
+            .clone()
+            .unwrap_or_else(|| "unknown/unknown".to_string());
         ChangelogRollup {
-            workspace_root: workspace_root.to_path_buf(),
-            collector: ChangelogCollector::new(workspace_root),
+            workspace_root: ctx.workspace_root().to_path_buf(),
+            collector: ChangelogCollector::with_context(ctx),
             github_repo,
         }
-    }
-
-    #[cfg(test)]
-    pub fn new_with_repo(workspace_root: &Path, github_repo: &str) -> ChangelogRollup<'static> {
-        ChangelogRollup {
-            workspace_root: workspace_root.to_path_buf(),
-            collector: ChangelogCollector::new(workspace_root),
-            github_repo: github_repo.to_string(),
-        }
-    }
-
-    /// Detect the GitHub repository from git remote
-    fn detect_github_repo(workspace_root: &Path) -> String {
-        // Parse from git remote
-        if let Ok(output) = Command::new("git")
-            .args(["remote", "get-url", "origin"])
-            .current_dir(workspace_root)
-            .output()
-        {
-            let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            // Parse owner/repo from various URL formats:
-            // - git@github.com:owner/repo.git
-            // - https://github.com/owner/repo.git
-            // - https://github.com/owner/repo
-            if let Some(repo) = Self::parse_github_repo_from_url(&url) {
-                return repo;
-            }
-        }
-
-        // Default fallback (should not happen in practice)
-        "unknown/unknown".to_string()
-    }
-
-    /// Parse owner/repo from a GitHub URL
-    pub fn parse_github_repo_from_url(url: &str) -> Option<String> {
-        // SSH format: git@github.com:owner/repo.git
-        if let Some(rest) = url.strip_prefix("git@github.com:") {
-            let repo = rest.trim_end_matches(".git");
-            return Some(repo.to_string());
-        }
-
-        // HTTPS format: https://github.com/owner/repo.git or https://github.com/owner/repo
-        if let Some(rest) = url.strip_prefix("https://github.com/") {
-            let repo = rest.trim_end_matches(".git");
-            return Some(repo.to_string());
-        }
-
-        None
     }
 
     /// Get the GitHub URL base for this repository

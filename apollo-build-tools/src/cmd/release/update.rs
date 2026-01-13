@@ -242,7 +242,7 @@ The Release Publish workflow will:
                 .collect();
 
             // Update versions to final
-            let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
+            let rollup = ChangelogRollup::new(ctx);
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
                 let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
@@ -314,7 +314,7 @@ The Release Publish workflow will:
                         .collect();
 
                     // After merge, smart-merge changesets into changelog and convert dependencies
-                    let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
+                    let rollup = ChangelogRollup::new(ctx);
                     for release in &plan.releases {
                         let crate_info = workspace.get_crate(&release.name).unwrap();
                         let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");

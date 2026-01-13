@@ -21,18 +21,6 @@ pub struct ChangelogCollector<'a> {
 }
 
 impl<'a> ChangelogCollector<'a> {
-    pub fn new(workspace_root: &Path) -> Self {
-        // Legacy constructor for backwards compatibility - uses no-op stubs
-        // that will fail gracefully (returning None/empty for PR metadata)
-        Self {
-            workspace_root: workspace_root.to_path_buf(),
-            git: &NoOpGitOps,
-            github: &NoOpGithubOps,
-            cherry_pick_regex: Regex::new(r"cherry picked from commit ([a-f0-9]+)").unwrap(),
-            pr_number_regex: Regex::new(r"\(#(\d+)\)").unwrap(),
-        }
-    }
-
     /// Create a collector with full context for git/github operations
     pub fn with_context(ctx: &'a Context) -> Self {
         Self {
@@ -314,194 +302,6 @@ impl<'a> ChangelogCollector<'a> {
     }
 }
 
-/// No-op GitOps for legacy constructor
-struct NoOpGitOps;
-
-impl GitOps for NoOpGitOps {
-    fn diff(&self, _base_ref: &str) -> Result<String> {
-        Ok(String::new())
-    }
-    fn log_file_commit(&self, _path: &Path) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn log_commit_message(&self, _commit: &str) -> Result<String> {
-        Ok(String::new())
-    }
-    fn log_commit_subject(&self, _commit: &str) -> Result<String> {
-        Ok(String::new())
-    }
-    fn log_commit_author_email(&self, _commit: &str) -> Result<String> {
-        Ok(String::new())
-    }
-    fn log_commit_author_name(&self, _commit: &str) -> Result<String> {
-        Ok(String::new())
-    }
-    fn log_file_date(&self, _path: &Path) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn log_commits(&self, _base_ref: &str) -> Result<Vec<(String, String)>> {
-        Ok(vec![])
-    }
-    fn log_commits_with_files(
-        &self,
-        _base_ref: &str,
-        _limit: usize,
-    ) -> Result<Vec<(String, String, Vec<String>)>> {
-        Ok(vec![])
-    }
-    fn tags_sorted(&self, _pattern: &str) -> Result<Vec<String>> {
-        Ok(vec![])
-    }
-    fn diff_path(&self, _base_ref: &str, _path: &Path) -> Result<String> {
-        Ok(String::new())
-    }
-    fn log(&self, _base_ref: &str, _path: Option<&Path>) -> Result<String> {
-        Ok(String::new())
-    }
-    fn has_commit_matching(&self, _pattern: &str) -> Result<bool> {
-        Ok(false)
-    }
-    fn status_porcelain(&self) -> Result<String> {
-        Ok(String::new())
-    }
-    fn tags(&self, _pattern: &str) -> Result<Vec<String>> {
-        Ok(vec![])
-    }
-    fn branches(&self, _pattern: &str) -> Result<Vec<String>> {
-        Ok(vec![])
-    }
-    fn remote_branches(&self, _pattern: &str) -> Result<Vec<String>> {
-        Ok(vec![])
-    }
-    fn current_branch(&self) -> Result<String> {
-        Ok(String::new())
-    }
-    fn branch_exists(&self, _name: &str) -> Result<bool> {
-        Ok(false)
-    }
-    fn remote_branch_exists(&self, _name: &str) -> Result<bool> {
-        Ok(false)
-    }
-    fn tag_exists(&self, _tag: &str) -> Result<bool> {
-        Ok(false)
-    }
-    fn changed_files(&self, _base_ref: &str) -> Result<Vec<String>> {
-        Ok(vec![])
-    }
-    fn config_get(&self, _key: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn checkout(&self, _branch: &str) -> Result<()> {
-        Ok(())
-    }
-    fn create_branch(&self, _name: &str) -> Result<()> {
-        Ok(())
-    }
-    fn delete_branch(&self, _name: &str) -> Result<()> {
-        Ok(())
-    }
-    fn add(&self, _path: &Path) -> Result<()> {
-        Ok(())
-    }
-    fn add_all(&self) -> Result<()> {
-        Ok(())
-    }
-    fn commit(&self, _message: &str) -> Result<()> {
-        Ok(())
-    }
-    fn commit_empty(&self, _message: &str) -> Result<()> {
-        Ok(())
-    }
-    fn create_tag(&self, _tag: &str) -> Result<()> {
-        Ok(())
-    }
-    fn merge(&self, _source: &str, _message: &str) -> Result<()> {
-        Ok(())
-    }
-    fn config_set(&self, _key: &str, _value: &str) -> Result<()> {
-        Ok(())
-    }
-    fn fetch(&self) -> Result<()> {
-        Ok(())
-    }
-    fn fetch_branch(&self, _name: &str) -> Result<()> {
-        Ok(())
-    }
-    fn push(&self, _dry_run: bool) -> Result<()> {
-        Ok(())
-    }
-    fn force_push(&self, _dry_run: bool) -> Result<()> {
-        Ok(())
-    }
-    fn push_tag(&self, _tag: &str, _dry_run: bool) -> Result<()> {
-        Ok(())
-    }
-    fn delete_remote_branch(&self, _name: &str, _dry_run: bool) -> Result<()> {
-        Ok(())
-    }
-    fn push_ref_as_branch(&self, _git_ref: &str, _branch_name: &str, _dry_run: bool) -> Result<()> {
-        Ok(())
-    }
-    fn configure_url_redirect(&self, _local_url: &str, _remote_url: &str) -> Result<()> {
-        Ok(())
-    }
-}
-
-/// No-op GithubOps for legacy constructor
-struct NoOpGithubOps;
-
-impl GithubOps for NoOpGithubOps {
-    fn repo_url(&self) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn pr_view(&self, _pr_number: Option<u32>) -> Result<crate::services::PrInfo> {
-        Ok(crate::services::PrInfo::default())
-    }
-    fn pr_list(&self, _base: &str, _head: &str) -> Result<Option<u32>> {
-        Ok(None)
-    }
-    fn pr_create(&self, _base: &str, _head: &str, _title: &str, _body: &str) -> Result<String> {
-        Ok(String::new())
-    }
-    fn workflow_run(&self, _workflow: &str, _inputs: &[(&str, &str)]) -> Result<()> {
-        Ok(())
-    }
-    fn pr_search_by_commit(
-        &self,
-        _commit_hash: &str,
-    ) -> Result<Option<crate::services::PrSearchResult>> {
-        Ok(None)
-    }
-    fn pr_author(&self, _pr_number: u32) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn user_search_by_email(&self, _email: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn pr_list_by_head(
-        &self,
-        _head: &str,
-        _state: &str,
-    ) -> Result<Option<crate::services::PrState>> {
-        Ok(None)
-    }
-    fn pr_create_with_options(
-        &self,
-        _base: &str,
-        _title: &str,
-        _body: &str,
-        _draft: bool,
-    ) -> Result<String> {
-        Ok(String::new())
-    }
-    fn pr_edit_title(&self, _pr_number: u32, _title: &str) -> Result<()> {
-        Ok(())
-    }
-    fn release_create(&self, _tag: &str, _title: &str, _notes: &str) -> Result<()> {
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,23 +311,38 @@ mod tests {
     };
     use std::path::PathBuf;
 
+    fn test_ctx() -> Context {
+        Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+        .with_workspace_root(PathBuf::from("/workspace"))
+    }
+
     #[test]
     fn test_changesets_dir_absolute_path() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let result = collector.changesets_dir(Path::new("/workspace/my-crate"));
         assert_eq!(result, PathBuf::from("/workspace/my-crate/changesets"));
     }
 
     #[test]
     fn test_changesets_dir_relative_path() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let result = collector.changesets_dir(Path::new("my-crate"));
         assert_eq!(result, PathBuf::from("/workspace/my-crate/changesets"));
     }
 
     #[test]
     fn test_collect_empty_when_no_directory() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let fs = FakeFileOps::new();
 
         let entries = collector
@@ -539,7 +354,8 @@ mod tests {
 
     #[test]
     fn test_collect_empty_when_directory_exists_but_no_files() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let fs = FakeFileOps::new();
         fs.create_dir_all(Path::new("/workspace/my-crate/changesets"))
             .unwrap();
@@ -553,7 +369,8 @@ mod tests {
 
     #[test]
     fn test_collect_skips_non_md_files() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let fs = FakeFileOps::with_files([
             (
                 "/workspace/my-crate/changesets/readme.txt",
@@ -571,7 +388,8 @@ mod tests {
 
     #[test]
     fn test_collect_parses_valid_changeset() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let fs = FakeFileOps::with_files([(
             "/workspace/my-crate/changesets/add-feature.md",
             r#"---
@@ -595,7 +413,8 @@ This is the body of the changeset.
 
     #[test]
     fn test_collect_parses_breaking_changeset() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let fs = FakeFileOps::with_files([(
             "/workspace/my-crate/changesets/breaking.md",
             r#"---
@@ -615,7 +434,8 @@ description: breaking change
 
     #[test]
     fn test_collect_multiple_changesets() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let fs = FakeFileOps::with_files([
             (
                 "/workspace/my-crate/changesets/feature.md",
@@ -640,7 +460,8 @@ description: breaking change
 
     #[test]
     fn test_collect_warns_on_invalid_changeset() {
-        let collector = ChangelogCollector::new(Path::new("/workspace"));
+        let ctx = test_ctx();
+        let collector = ChangelogCollector::with_context(&ctx);
         let fs = FakeFileOps::with_files([
             (
                 "/workspace/my-crate/changesets/valid.md",

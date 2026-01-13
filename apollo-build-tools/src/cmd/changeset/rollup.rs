@@ -40,7 +40,7 @@ impl RollupCmd {
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
         let full_crate_path = workspace_root.join(&crate_info.path);
 
-        let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
+        let rollup = ChangelogRollup::new(ctx);
         let result = rollup.rollup(&full_crate_path, &self.version, self.dry_run, &*ctx.fs)?;
 
         if self.dry_run {

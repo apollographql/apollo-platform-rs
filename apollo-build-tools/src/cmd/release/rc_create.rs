@@ -121,7 +121,7 @@ impl RcCreateCmd {
 
         // Update versions to -rc.N
         println!("{}", "Updating versions...".bold());
-        let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
+        let rollup = ChangelogRollup::new(ctx);
         for release in &plan.releases {
             let rc_version = make_rc_version(&release.new_version, rc_number);
             let crate_info = workspace.get_crate(&release.name).unwrap();
