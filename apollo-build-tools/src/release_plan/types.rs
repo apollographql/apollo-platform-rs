@@ -305,4 +305,231 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn test_override_primary_version_preserves_has_changes_version() {
+        let mut plan = ReleasePlan {
+            primary_crate: "primary".to_string(),
+            primary_version: Version::new(0, 0, 0),
+            releases: vec![
+                CrateRelease {
+                    name: "dep-with-changes".to_string(),
+                    current_version: Version::new(1, 0, 0),
+                    new_version: Version::new(1, 1, 0),
+                    bump_type: BumpLevel::Minor,
+                    reason: ReleaseReason::HasChanges {
+                        commits: vec![Commit::new("abc123", "feat: add feature", BumpLevel::Minor)],
+                    },
+                },
+                CrateRelease {
+                    name: "primary".to_string(),
+                    current_version: Version::new(0, 0, 0),
+                    new_version: Version::new(0, 0, 0),
+                    bump_type: BumpLevel::None,
+                    reason: ReleaseReason::FirstRelease,
+                },
+            ],
+            repin_only: vec![],
+        };
+
+        plan.override_primary_version(Version::new(0, 1, 0));
+
+        // Primary should be updated
+        assert_eq!(plan.primary_version, Version::new(0, 1, 0));
+
+        // Crate with HasChanges should keep its calculated version
+        let dep = plan
+            .releases
+            .iter()
+            .find(|r| r.name == "dep-with-changes")
+            .unwrap();
+        assert_eq!(dep.new_version, Version::new(1, 1, 0));
+
+        // Primary should be updated
+        let primary = plan.releases.iter().find(|r| r.name == "primary").unwrap();
+        assert_eq!(primary.new_version, Version::new(0, 1, 0));
+    }
+
+    #[test]
+    fn test_override_primary_version_updates_repin_actions() {
+        let mut plan = ReleasePlan {
+            primary_crate: "primary".to_string(),
+            primary_version: Version::new(0, 0, 0),
+            releases: vec![CrateRelease {
+                name: "primary".to_string(),
+                current_version: Version::new(0, 0, 0),
+                new_version: Version::new(0, 0, 0),
+                bump_type: BumpLevel::None,
+                reason: ReleaseReason::FirstRelease,
+            }],
+            repin_only: vec![
+                RepinAction {
+                    crate_name: "consumer".to_string(),
+                    dependency: "primary".to_string(),
+                    new_tag: "primary@0.0.0".to_string(),
+                },
+                RepinAction {
+                    crate_name: "other".to_string(),
+                    dependency: "unrelated".to_string(),
+                    new_tag: "unrelated@1.0.0".to_string(),
+                },
+            ],
+        };
+
+        plan.override_primary_version(Version::new(0, 1, 0));
+
+        // Repin for primary should be updated
+        let primary_repin = plan
+            .repin_only
+            .iter()
+            .find(|r| r.dependency == "primary")
+            .unwrap();
+        assert_eq!(primary_repin.new_tag, "primary@0.1.0");
+
+        // Repin for unrelated should be unchanged
+        let other_repin = plan
+            .repin_only
+            .iter()
+            .find(|r| r.dependency == "unrelated")
+            .unwrap();
+        assert_eq!(other_repin.new_tag, "unrelated@1.0.0");
+    }
+
+    #[test]
+    fn test_release_reason_description_commits_fallback() {
+        // Test the fallback when commits don't start with feat/fix and aren't breaking
+        let reason = ReleaseReason::HasChanges {
+            commits: vec![
+                Commit::new("abc", "chore: update deps", BumpLevel::None),
+                Commit::new("def", "docs: update readme", BumpLevel::None),
+            ],
+        };
+
+        assert_eq!(reason.description(), "2 commit(s)");
+    }
+
+    #[test]
+    fn test_release_reason_description_breaking() {
+        let reason = ReleaseReason::HasChanges {
+            commits: vec![Commit::new(
+                "abc",
+                "feat!: breaking change",
+                BumpLevel::Major,
+            )],
+        };
+
+        assert_eq!(reason.description(), "breaking changes");
+    }
+
+    #[test]
+    fn test_release_reason_description_features() {
+        let reason = ReleaseReason::HasChanges {
+            commits: vec![
+                Commit::new("abc", "feat: add one", BumpLevel::Minor),
+                Commit::new("def", "feat: add two", BumpLevel::Minor),
+            ],
+        };
+
+        assert_eq!(reason.description(), "2 feature(s)");
+    }
+
+    #[test]
+    fn test_release_reason_description_fixes() {
+        let reason = ReleaseReason::HasChanges {
+            commits: vec![Commit::new("abc", "fix: bug fix", BumpLevel::Patch)],
+        };
+
+        assert_eq!(reason.description(), "1 fix(es)");
+    }
+
+    #[test]
+    fn test_release_plan_print_empty() {
+        let plan = ReleasePlan {
+            primary_crate: "test".to_string(),
+            primary_version: Version::new(1, 0, 0),
+            releases: vec![],
+            repin_only: vec![],
+        };
+
+        // Just verify it doesn't panic
+        plan.print();
+    }
+
+    #[test]
+    fn test_release_plan_print_with_releases() {
+        let plan = ReleasePlan {
+            primary_crate: "primary".to_string(),
+            primary_version: Version::new(1, 0, 0),
+            releases: vec![
+                CrateRelease {
+                    name: "dep".to_string(),
+                    current_version: Version::new(0, 9, 0),
+                    new_version: Version::new(1, 0, 0),
+                    bump_type: BumpLevel::Major,
+                    reason: ReleaseReason::HasChanges {
+                        commits: vec![Commit::new("abc", "feat!: breaking", BumpLevel::Major)],
+                    },
+                },
+                CrateRelease {
+                    name: "primary".to_string(),
+                    current_version: Version::new(0, 9, 0),
+                    new_version: Version::new(1, 0, 0),
+                    bump_type: BumpLevel::Major,
+                    reason: ReleaseReason::FirstRelease,
+                },
+            ],
+            repin_only: vec![RepinAction {
+                crate_name: "consumer".to_string(),
+                dependency: "primary".to_string(),
+                new_tag: "primary@1.0.0".to_string(),
+            }],
+        };
+
+        // Just verify it doesn't panic and exercises all branches
+        plan.print();
+    }
+
+    #[test]
+    fn test_release_plan_print_all_bump_types() {
+        let plan = ReleasePlan {
+            primary_crate: "primary".to_string(),
+            primary_version: Version::new(1, 0, 0),
+            releases: vec![
+                CrateRelease {
+                    name: "major-bump".to_string(),
+                    current_version: Version::new(0, 9, 0),
+                    new_version: Version::new(1, 0, 0),
+                    bump_type: BumpLevel::Major,
+                    reason: ReleaseReason::FirstRelease,
+                },
+                CrateRelease {
+                    name: "minor-bump".to_string(),
+                    current_version: Version::new(1, 0, 0),
+                    new_version: Version::new(1, 1, 0),
+                    bump_type: BumpLevel::Minor,
+                    reason: ReleaseReason::FirstRelease,
+                },
+                CrateRelease {
+                    name: "patch-bump".to_string(),
+                    current_version: Version::new(1, 1, 0),
+                    new_version: Version::new(1, 1, 1),
+                    bump_type: BumpLevel::Patch,
+                    reason: ReleaseReason::FirstRelease,
+                },
+                CrateRelease {
+                    name: "primary".to_string(),
+                    current_version: Version::new(0, 9, 0),
+                    new_version: Version::new(1, 0, 0),
+                    bump_type: BumpLevel::None,
+                    reason: ReleaseReason::UnpinnedDependency {
+                        dependency: "dep".to_string(),
+                    },
+                },
+            ],
+            repin_only: vec![],
+        };
+
+        // Just verify it doesn't panic
+        plan.print();
+    }
 }

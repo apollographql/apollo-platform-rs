@@ -1,11 +1,11 @@
 //! Roll up changelog entries into CHANGELOG.md
 
 use crate::changelog_rollup::ChangelogRollup;
-use crate::core::interactive;
+use crate::services::Context;
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{Result, bail};
-use std::path::Path;
 
 #[derive(Args)]
 pub struct RollupCmd {
@@ -23,29 +23,85 @@ pub struct RollupCmd {
 }
 
 impl RollupCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => bail!("No crate specified. Usage: changeset rollup <CRATE>"),
             },
         };
 
         // Validate crate exists and get its path
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let crate_info = workspace
             .get_crate(&crate_name)
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
         let full_crate_path = workspace_root.join(&crate_info.path);
 
-        let rollup = ChangelogRollup::new(workspace_root);
-        let result = rollup.rollup(&full_crate_path, &self.version, self.dry_run)?;
+        let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
+        let result = rollup.rollup(&full_crate_path, &self.version, self.dry_run, &*ctx.fs)?;
 
         if self.dry_run {
             println!("{result}");
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rollup_cmd_with_crate_name() {
+        let cmd = RollupCmd {
+            crate_name: Some("test-crate".to_string()),
+            version: "1.0.0".to_string(),
+            dry_run: false,
+        };
+
+        assert_eq!(cmd.crate_name, Some("test-crate".to_string()));
+        assert_eq!(cmd.version, "1.0.0");
+        assert!(!cmd.dry_run);
+    }
+
+    #[test]
+    fn test_rollup_cmd_dry_run() {
+        let cmd = RollupCmd {
+            crate_name: Some("test-crate".to_string()),
+            version: "1.0.0".to_string(),
+            dry_run: true,
+        };
+
+        assert!(cmd.dry_run);
+    }
+
+    #[test]
+    fn test_rollup_cmd_no_crate_name() {
+        let cmd = RollupCmd {
+            crate_name: None,
+            version: "0.2.0".to_string(),
+            dry_run: false,
+        };
+
+        assert!(cmd.crate_name.is_none());
+    }
+
+    #[test]
+    fn test_rollup_cmd_version_formats() {
+        // Test various version formats
+        let versions = ["1.0.0", "0.1.0-rc.1", "2.0.0-beta.1"];
+
+        for v in versions {
+            let cmd = RollupCmd {
+                crate_name: Some("test".to_string()),
+                version: v.to_string(),
+                dry_run: false,
+            };
+            assert_eq!(cmd.version, v);
+        }
     }
 }

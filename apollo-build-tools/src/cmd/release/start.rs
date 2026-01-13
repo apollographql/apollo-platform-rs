@@ -3,15 +3,15 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
-use crate::core::{git, interactive};
 use crate::release_plan::create_release_plan;
+use crate::services::{Context, GitOps};
+use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
 use semver::Version;
-use std::path::Path;
 
 /// Information parsed from a release branch name
 #[derive(Debug, Clone)]
@@ -53,12 +53,10 @@ impl ReleaseBranchInfo {
     }
 
     /// Find the next RC number by scanning existing RC tags
-    pub fn next_rc_number(&self, workspace_root: &Path) -> Result<u32> {
+    pub fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
         // Check for existing RC tags (not branches - RC branch is now single/ephemeral)
-        let tags = git::list_tags(
-            workspace_root,
-            &format!("{}-v{}-rc.*", self.primary_crate, self.version),
-        )?;
+        let pattern = format!("{}-v{}-rc.*", self.primary_crate, self.version);
+        let tags = git.tags(&pattern)?;
 
         let mut max_rc = 0u32;
         let rc_re = Regex::new(&format!(
@@ -104,10 +102,11 @@ pub struct StartCmd {
 }
 
 impl StartCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => bail!("No crate specified. Usage: release start <CRATE>"),
             },
@@ -120,10 +119,10 @@ impl StartCmd {
 
         // Fetch latest from origin to ensure we have up-to-date refs
         println!("Fetching latest from origin...");
-        git::fetch_origin(workspace_root)?;
+        ctx.git.fetch()?;
 
         // Load workspace from current state to determine version info
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let mut plan = create_release_plan(&workspace, &crate_name)?;
 
         // Override version if specified
@@ -135,7 +134,7 @@ impl StartCmd {
 
         // Check if release branch already exists
         let release_branch = plan.branch_name();
-        if git::remote_branch_exists(workspace_root, &release_branch)? {
+        if ctx.git.remote_branch_exists(&release_branch)? {
             bail!("Release branch '{}' already exists.", release_branch);
         }
 
@@ -161,7 +160,8 @@ impl StartCmd {
         // Push the ref directly to origin as the release branch (no local modifications)
         println!("{}", "Creating release branch:".bold());
         println!("  {} (from {})", release_branch.cyan(), source_ref.cyan());
-        git::push_ref_as_branch(workspace_root, &source_ref, &release_branch, self.dry_run)?;
+        ctx.git
+            .push_ref_as_branch(&source_ref, &release_branch, self.dry_run)?;
 
         println!();
         println!("{}", "Release branch created!".green().bold());
@@ -220,4 +220,132 @@ impl StartCmd {
 /// Check if a string looks like a git commit hash (40 hex characters)
 fn is_commit_hash(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fake::FakeGitOps;
+
+    #[test]
+    fn test_release_branch_info_parse_valid() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
+        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.version, Version::new(0, 2, 0));
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_with_dashes() {
+        let info = ReleaseBranchInfo::parse("release/my-cool-crate@1.0.0").unwrap();
+        assert_eq!(info.primary_crate, "my-cool-crate");
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_no_version() {
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_rc_suffix() {
+        // RC branches shouldn't match the base pattern
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors@0.2.0-rc").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_final_suffix() {
+        // Final branches shouldn't match the base pattern
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors@0.2.0-final").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_prefix() {
+        assert!(ReleaseBranchInfo::parse("feature/apollo-errors@0.2.0").is_none());
+    }
+
+    #[test]
+    fn test_release_branch_info_parse_invalid_version() {
+        assert!(ReleaseBranchInfo::parse("release/apollo-errors@invalid").is_none());
+    }
+
+    #[test]
+    fn test_rc_branch_name() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(info.rc_branch_name(), "release/apollo-errors@0.2.0-rc");
+    }
+
+    #[test]
+    fn test_final_branch_name() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(
+            info.final_branch_name(),
+            "release/apollo-errors@0.2.0-final"
+        );
+    }
+
+    #[test]
+    fn test_next_rc_number_no_existing_tags() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new();
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 1);
+    }
+
+    #[test]
+    fn test_next_rc_number_with_existing_tags() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors-v0.2.0-rc.1".to_string(),
+            "apollo-errors-v0.2.0-rc.2".to_string(),
+            "apollo-errors-v0.2.0-rc.3".to_string(),
+        ]);
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 4);
+    }
+
+    #[test]
+    fn test_next_rc_number_ignores_other_crate_tags() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let git = FakeGitOps::new().with_tags(vec![
+            "apollo-errors-v0.2.0-rc.1".to_string(),
+            "other-crate-v0.2.0-rc.5".to_string(), // Different crate
+            "apollo-errors-v0.3.0-rc.10".to_string(), // Different version
+        ]);
+
+        let rc_num = info.next_rc_number(&git).unwrap();
+        assert_eq!(rc_num, 2);
+    }
+
+    #[test]
+    fn test_is_commit_hash_valid() {
+        assert!(is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcd"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_uppercase() {
+        assert!(is_commit_hash("A1B2C3D4E5F6789012345678901234567890ABCD"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_too_short() {
+        assert!(!is_commit_hash("abc123"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_too_long() {
+        assert!(!is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcde"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_invalid_chars() {
+        assert!(!is_commit_hash("g1b2c3d4e5f6789012345678901234567890abcd"));
+    }
+
+    #[test]
+    fn test_is_commit_hash_not_a_hash() {
+        assert!(!is_commit_hash("main"));
+        assert!(!is_commit_hash("origin/main"));
+    }
 }

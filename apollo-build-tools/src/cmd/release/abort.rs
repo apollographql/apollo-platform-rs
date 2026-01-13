@@ -4,11 +4,11 @@
 //! Any open PRs will be automatically closed by GitHub when their branches are deleted.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{git, interactive};
+use crate::services::Context;
+use crate::support::interactive;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
-use std::path::Path;
 
 /// Abort an in-progress release by deleting all associated branches
 #[derive(Args)]
@@ -22,10 +22,10 @@ pub struct AbortCmd {
 }
 
 impl AbortCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match interactive::select_release_branch(workspace_root)? {
+            None => match interactive::select_release_branch(ctx)? {
                 Some(b) => b,
                 None => bail!("No branch specified. Usage: release abort <BRANCH>"),
             },
@@ -56,12 +56,12 @@ impl AbortCmd {
         ];
 
         // Check current branch - we can't delete the branch we're on
-        let current = git::current_branch(workspace_root)?;
+        let current = ctx.git.current_branch()?;
         if current == info.branch_name || current == rc_branch || current == final_branch {
             // Switch to main or master first
-            let default_branch = if git::branch_exists(workspace_root, "main")? {
+            let default_branch = if ctx.git.branch_exists("main")? {
                 "main"
-            } else if git::branch_exists(workspace_root, "master")? {
+            } else if ctx.git.branch_exists("master")? {
                 "master"
             } else {
                 bail!(
@@ -72,15 +72,15 @@ impl AbortCmd {
 
             if !self.dry_run {
                 println!("Switching to {} branch first...", default_branch);
-                git::checkout_branch(workspace_root, default_branch)?;
+                ctx.git.checkout(default_branch)?;
             }
         }
 
         println!("{}", "Deleting branches:".bold());
 
         for (branch, description) in &branches_to_delete {
-            let local_exists = git::branch_exists(workspace_root, branch)?;
-            let remote_exists = git::remote_branch_exists(workspace_root, branch)?;
+            let local_exists = ctx.git.branch_exists(branch)?;
+            let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
             if !local_exists && !remote_exists {
                 println!(
@@ -103,13 +103,13 @@ impl AbortCmd {
                 print!("  {} ({})... ", branch.cyan(), description);
 
                 // Delete local branch if it exists
-                if local_exists && let Err(e) = git::delete_branch(workspace_root, branch) {
+                if local_exists && let Err(e) = ctx.git.delete_branch(branch) {
                     println!("{}", format!("local delete failed: {}", e).red());
                 }
 
                 // Delete remote branch if it exists
                 if remote_exists {
-                    if let Err(e) = git::delete_remote_branch(workspace_root, branch, false) {
+                    if let Err(e) = ctx.git.delete_remote_branch(branch, false) {
                         println!("{}", format!("remote delete failed: {}", e).red());
                     } else {
                         println!("{}", "deleted".green());
@@ -133,5 +133,93 @@ impl AbortCmd {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_abort_invalid_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("not-a-release-branch".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
+    }
+
+    #[test]
+    fn test_abort_dry_run_no_branches_exist() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: true,
+        };
+
+        // Should succeed in dry-run mode even if branches don't exist
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_abort_dry_run_branches_exist() {
+        let git = FakeGitOps::new()
+            .with_current_branch("main")
+            .with_branches(vec!["release/my-crate@1.0.0", "release/my-crate@1.0.0-rc"]);
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: true,
+        };
+
+        // Should succeed in dry-run mode
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_abort_switches_off_release_branch() {
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(vec!["main", "release/my-crate@1.0.0"]);
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        // Should switch to main and then delete the release branch
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
     }
 }

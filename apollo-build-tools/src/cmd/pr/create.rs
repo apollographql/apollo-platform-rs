@@ -1,12 +1,12 @@
 //! Create PR with AI-generated title and body (with manual fallback)
 
-use crate::core::{ai, conventional, git, semver};
+use crate::services::{Context, PrInfo};
+use crate::support::{ai, conventional, git, semver};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Args)]
 pub struct CreateCmd {
@@ -32,28 +32,29 @@ pub struct CreateCmd {
 }
 
 impl CreateCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Check if there's already a PR for this branch
-        if let Some(existing_pr) = get_existing_pr(workspace_root)? {
-            return validate_and_fix_pr(workspace_root, &existing_pr, self.crate_path.as_deref());
+        if let Some(existing_pr) = get_existing_pr(ctx)? {
+            return validate_and_fix_pr(ctx, &existing_pr, self.crate_path.as_deref());
         }
 
         // Check for uncommitted changes
-        if git::has_uncommitted_changes(workspace_root)? {
+        if git::has_uncommitted_changes(&*ctx.git)? {
             bail!(
                 "You have uncommitted changes. Please commit or stash them before creating a PR."
             );
         }
 
         // Get the diff against base
-        let diff = git::get_diff(workspace_root, &self.base)?;
+        let diff = ctx.git.diff(&self.base)?;
         if diff.trim().is_empty() {
             bail!("No changes found compared to {}", self.base);
         }
 
         // Determine crate scope and check semver
         let (crate_scope, semver_result) =
-            get_semver_context(workspace_root, self.crate_path.as_deref(), &self.base)?;
+            get_semver_context(ctx, self.crate_path.as_deref(), &self.base)?;
 
         // Get title (from flag, AI, or manual input)
         let title = if let Some(ref title) = self.title {
@@ -71,43 +72,21 @@ impl CreateCmd {
         let body = generate_body(workspace_root, &diff, self.no_ai)?;
 
         // Create the PR
-        create_github_pr(workspace_root, &title, &body, &self.base, self.draft)?;
+        create_github_pr(ctx, &title, &body, &self.base, self.draft)?;
 
         Ok(())
     }
 }
 
-struct ExistingPr {
-    number: u32,
-    title: String,
-    url: String,
-}
-
-fn get_existing_pr(workspace_root: &Path) -> Result<Option<ExistingPr>> {
-    let output = Command::new("gh")
-        .args(["pr", "view", "--json", "number,title,url"])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        return Ok(None);
+fn get_existing_pr(ctx: &Context) -> Result<Option<PrInfo>> {
+    // Try to get PR for current branch; returns error if no PR exists
+    match ctx.github.pr_view(None) {
+        Ok(pr) => Ok(Some(pr)),
+        Err(_) => Ok(None),
     }
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).into_diagnostic()?;
-
-    Ok(Some(ExistingPr {
-        number: json["number"].as_u64().unwrap_or(0) as u32,
-        title: json["title"].as_str().unwrap_or("").to_string(),
-        url: json["url"].as_str().unwrap_or("").to_string(),
-    }))
 }
 
-fn validate_and_fix_pr(
-    workspace_root: &Path,
-    pr: &ExistingPr,
-    crate_path: Option<&str>,
-) -> Result<()> {
+fn validate_and_fix_pr(ctx: &Context, pr: &PrInfo, crate_path: Option<&str>) -> Result<()> {
     println!("Found existing PR #{}: {}", pr.number, pr.title);
 
     // Parse the title
@@ -139,7 +118,7 @@ fn validate_and_fix_pr(
         .or_else(|| parsed.scope.clone());
 
     let semver_result = if let Some(ref crate_name) = crate_to_check {
-        semver::check_crate(workspace_root, crate_name)?
+        semver::check_crate(ctx, crate_name)?
     } else {
         semver::SemverResult {
             is_released: false,
@@ -169,8 +148,8 @@ fn validate_and_fix_pr(
         println!("  Old: {}", pr.title);
         println!("  New: {}", new_title);
 
-        update_pr_title(workspace_root, pr.number, &new_title)?;
-        println!("\n✅ PR title updated: {}", pr.url);
+        ctx.github.pr_edit_title(pr.number, &new_title)?;
+        println!("\n✅ PR title updated");
     } else {
         println!("\n✅ PR title is valid and breaking flag is correct");
     }
@@ -178,25 +157,8 @@ fn validate_and_fix_pr(
     Ok(())
 }
 
-fn update_pr_title(workspace_root: &Path, pr_number: u32, new_title: &str) -> Result<()> {
-    let output = Command::new("gh")
-        .args(["pr", "edit", &pr_number.to_string(), "--title", new_title])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        bail!(
-            "Failed to update PR title: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    Ok(())
-}
-
 fn get_semver_context(
-    workspace_root: &Path,
+    ctx: &Context,
     crate_path: Option<&str>,
     base: &str,
 ) -> Result<(Option<String>, semver::SemverResult)> {
@@ -205,14 +167,14 @@ fn get_semver_context(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let result = semver::check_crate(workspace_root, &crate_name)?;
+        let result = semver::check_crate(ctx, &crate_name)?;
         Ok((Some(crate_name), result))
     } else {
         // Try to detect from changed files
-        let changed_crates = semver::detect_changed_crates(workspace_root, base)?;
+        let changed_crates = semver::detect_changed_crates(ctx, base)?;
         if changed_crates.len() == 1 {
             let crate_name = changed_crates.into_iter().next().unwrap();
-            let result = semver::check_crate(workspace_root, &crate_name)?;
+            let result = semver::check_crate(ctx, &crate_name)?;
             Ok((Some(crate_name), result))
         } else {
             Ok((
@@ -485,49 +447,207 @@ fn validate_and_fix_title(title: &str, semver_result: &semver::SemverResult) -> 
     Ok(parsed.to_title())
 }
 
-fn create_github_pr(
-    workspace_root: &Path,
-    title: &str,
-    body: &str,
-    base: &str,
-    draft: bool,
-) -> Result<()> {
+fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: bool) -> Result<()> {
     // Push current branch
     println!("Pushing current branch...");
-    git::push_branch(workspace_root, false)?;
-
-    // Create PR with the generated body
-    let mut args = vec![
-        "pr".to_string(),
-        "create".to_string(),
-        "--title".to_string(),
-        title.to_string(),
-        "--body".to_string(),
-        body.to_string(),
-        "--base".to_string(),
-        base.to_string(),
-    ];
-
-    if draft {
-        args.push("--draft".to_string());
-    }
+    ctx.git.push(false)?;
 
     println!("Creating PR...");
-    let output = Command::new("gh")
-        .args(&args)
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
-
-    if !output.status.success() {
-        bail!(
-            "Failed to create PR: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    let pr_url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let pr_url = ctx
+        .github
+        .pr_create_with_options(base, title, body, draft)?;
     println!("\n✅ PR created: {}", pr_url);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    fn no_semver() -> semver::SemverResult {
+        semver::SemverResult {
+            is_released: false,
+            latest_tag: None,
+            has_breaking_changes: false,
+            output: None,
+        }
+    }
+
+    fn released_no_breaking() -> semver::SemverResult {
+        semver::SemverResult {
+            is_released: true,
+            latest_tag: Some("v1.0.0".to_string()),
+            has_breaking_changes: false,
+            output: None,
+        }
+    }
+
+    fn released_with_breaking() -> semver::SemverResult {
+        semver::SemverResult {
+            is_released: true,
+            latest_tag: Some("v1.0.0".to_string()),
+            has_breaking_changes: true,
+            output: Some("Breaking change detected".to_string()),
+        }
+    }
+
+    #[test]
+    fn test_create_uncommitted_changes() {
+        // Non-empty status means uncommitted changes
+        let git = FakeGitOps::new().with_status("M src/lib.rs");
+        // Return error to indicate no PR exists
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: None,
+            no_ai: true,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("uncommitted"));
+    }
+
+    #[test]
+    fn test_create_no_changes() {
+        // Empty status (no uncommitted changes), empty diff
+        let git = FakeGitOps::new().with_diff("main", "");
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: None,
+            no_ai: true,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("No changes"));
+    }
+
+    #[test]
+    fn test_validate_title_basic() {
+        let title = "feat(cache): add TTL support";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_removes_double_quotes() {
+        let title = "\"feat(cache): add TTL support\"";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_removes_single_quotes() {
+        let title = "'feat(cache): add TTL support'";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_trims_whitespace() {
+        let title = "  feat(cache): add TTL support  ";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        assert_eq!(result, "feat(cache): add TTL support");
+    }
+
+    #[test]
+    fn test_validate_title_adds_breaking_flag() {
+        // Title without breaking flag, but semver says it's breaking
+        let title = "feat(api): change return type";
+        let result = validate_and_fix_title(title, &released_with_breaking()).unwrap();
+        assert_eq!(result, "feat(api)!: change return type");
+    }
+
+    #[test]
+    fn test_validate_title_removes_breaking_flag() {
+        // Title with breaking flag, but semver says it's not breaking
+        let title = "feat(api)!: add new method";
+        let result = validate_and_fix_title(title, &released_no_breaking()).unwrap();
+        assert_eq!(result, "feat(api): add new method");
+    }
+
+    #[test]
+    fn test_validate_title_keeps_breaking_when_matched() {
+        // Title and semver both agree it's breaking
+        let title = "feat(api)!: change return type";
+        let result = validate_and_fix_title(title, &released_with_breaking()).unwrap();
+        assert_eq!(result, "feat(api)!: change return type");
+    }
+
+    #[test]
+    fn test_validate_title_unreleased_no_breaking() {
+        // Unreleased crates should never have breaking flag
+        let title = "feat(api)!: change api";
+        let result = validate_and_fix_title(title, &no_semver()).unwrap();
+        // Unreleased crate, so breaking flag should be removed
+        assert_eq!(result, "feat(api): change api");
+    }
+
+    #[test]
+    fn test_validate_title_invalid_format() {
+        let title = "This is not a valid conventional commit";
+        let result = validate_and_fix_title(title, &no_semver());
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_create_cmd_default_base() {
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: None,
+            no_ai: false,
+        };
+        assert_eq!(cmd.base, "main");
+    }
+
+    #[test]
+    fn test_create_cmd_with_title() {
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: false,
+            title: Some("feat: custom title".to_string()),
+            no_ai: false,
+        };
+        assert_eq!(cmd.title, Some("feat: custom title".to_string()));
+    }
+
+    #[test]
+    fn test_create_cmd_draft_flag() {
+        let cmd = CreateCmd {
+            base: "main".to_string(),
+            crate_path: None,
+            draft: true,
+            title: None,
+            no_ai: false,
+        };
+        assert!(cmd.draft);
+    }
 }

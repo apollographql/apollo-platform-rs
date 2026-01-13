@@ -2,7 +2,7 @@
 //!
 //! Provides utilities for interactive crate selection when running in a TTY.
 
-use crate::core::git;
+use crate::services::{Context, FileOps};
 use crate::workspace::Workspace;
 use dialoguer::FuzzySelect;
 use miette::{Result, bail};
@@ -17,20 +17,30 @@ pub(crate) fn is_interactive() -> bool {
 
 /// Prompt the user to select a crate from the workspace
 ///
+/// Excludes proc macro crates since they are implementation details.
 /// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_crate(workspace_root: &Path) -> Result<Option<String>> {
+pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
 
-    let workspace = Workspace::load(workspace_root)?;
+    let workspace = Workspace::load(workspace_root, fs)?;
 
     if workspace.crates.is_empty() {
         bail!("No crates found in workspace");
     }
 
-    let mut crates: Vec<_> = workspace.crates.values().collect();
+    // Filter out proc macro crates - they are implementation details
+    let mut crates: Vec<_> = workspace
+        .crates
+        .values()
+        .filter(|c| !c.is_proc_macro)
+        .collect();
     crates.sort_by(|a, b| a.name.cmp(&b.name));
+
+    if crates.is_empty() {
+        bail!("No selectable crates found (all crates are proc macros)");
+    }
 
     let items: Vec<String> = crates
         .iter()
@@ -52,21 +62,31 @@ pub(crate) fn select_crate(workspace_root: &Path) -> Result<Option<String>> {
 
 /// Prompt the user to select a crate path from the workspace
 ///
+/// Excludes proc macro crates since they are implementation details.
 /// Returns the relative path to the crate directory (e.g., "apollo-errors/crates/apollo-errors").
 /// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_crate_path(workspace_root: &Path) -> Result<Option<String>> {
+pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
 
-    let workspace = Workspace::load(workspace_root)?;
+    let workspace = Workspace::load(workspace_root, fs)?;
 
     if workspace.crates.is_empty() {
         bail!("No crates found in workspace");
     }
 
-    let mut crates: Vec<_> = workspace.crates.values().collect();
+    // Filter out proc macro crates - they are implementation details
+    let mut crates: Vec<_> = workspace
+        .crates
+        .values()
+        .filter(|c| !c.is_proc_macro)
+        .collect();
     crates.sort_by(|a, b| a.name.cmp(&b.name));
+
+    if crates.is_empty() {
+        bail!("No selectable crates found (all crates are proc macros)");
+    }
 
     // Convert paths to relative paths for display
     let items: Vec<String> = crates
@@ -98,20 +118,17 @@ pub(crate) fn select_crate_path(workspace_root: &Path) -> Result<Option<String>>
 /// Lists all release branches (release/*-v*) from both local and remote,
 /// excluding -rc and -final derivative branches.
 /// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_release_branch(workspace_root: &Path) -> Result<Option<String>> {
+pub(crate) fn select_release_branch(ctx: &Context) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
 
     // Fetch latest remote refs
-    let _ = std::process::Command::new("git")
-        .args(["fetch", "--prune"])
-        .current_dir(workspace_root)
-        .output();
+    let _ = ctx.git.fetch();
 
     // Collect release branches from both local and remote
-    let local_branches = git::list_branches(workspace_root, "release/*")?;
-    let remote_branches = git::list_remote_branches(workspace_root, "release/*")?;
+    let local_branches = ctx.git.branches("release/*")?;
+    let remote_branches = ctx.git.remote_branches("release/*")?;
 
     // Combine and dedupe, filtering out -rc and -final branches
     let mut branches: HashSet<String> = HashSet::new();

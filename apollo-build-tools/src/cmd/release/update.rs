@@ -6,11 +6,10 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{
-    config::{ReleaseConfig, ReleaseStrategy},
-    git, github,
-};
 use crate::release_plan::create_release_plan;
+use crate::services::Context;
+use crate::support::config::ReleaseConfig;
+use crate::support::git;
 use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
 use crate::workspace::Workspace;
 use clap::Args;
@@ -18,7 +17,6 @@ use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
 use std::collections::HashMap;
-use std::path::Path;
 use std::process::Command;
 
 /// Update final branch from current release branch state
@@ -41,13 +39,13 @@ pub struct UpdateCmd {
 }
 
 impl UpdateCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         let info = ReleaseBranchInfo::parse(&self.branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
 
         // Check if release is already complete (tag exists)
         let release_tag = format!("{}@{}", info.primary_crate, info.version);
-        if git::tag_exists(workspace_root, &release_tag)? {
+        if ctx.git.tag_exists(&release_tag)? {
             println!(
                 "{}",
                 format!(
@@ -61,7 +59,7 @@ impl UpdateCmd {
 
         // Check if the final PR has been merged (release is being finalized)
         let final_branch = info.final_branch_name();
-        if is_final_pr_merged(workspace_root, &final_branch)? {
+        if is_final_pr_merged(ctx, &final_branch)? {
             println!(
                 "{}",
                 "Final PR has been merged. Run 'release finish' to complete the release.".green()
@@ -78,7 +76,7 @@ impl UpdateCmd {
         }
 
         // Check for uncommitted changes
-        if git::has_uncommitted_changes(workspace_root)? {
+        if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
@@ -86,13 +84,13 @@ impl UpdateCmd {
         println!();
 
         // Store the current branch to return to it later
-        let original_branch = git::current_branch(workspace_root)?;
+        let original_branch = ctx.git.current_branch()?;
 
         // Ensure we're on the release branch
-        git::checkout_branch(workspace_root, &info.branch_name)?;
+        ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
         // Use the version from the branch name (set by release start --version)
         plan.override_primary_version(info.version.clone());
@@ -100,18 +98,18 @@ impl UpdateCmd {
         let crate_list = crate_names.join(", ");
 
         // Update final branch (merge to preserve changelog curation)
-        self.update_final_branch(workspace_root, &info, &workspace, &plan, &crate_list)?;
+        self.update_final_branch(ctx, &info, &workspace, &plan, &crate_list)?;
 
         // Create or update the PR if requested
         if self.create_pr {
-            self.create_or_update_pr(workspace_root, &info)?;
+            self.create_or_update_pr(ctx, &info)?;
         }
 
         // Return to original branch
         if original_branch != info.branch_name {
-            git::checkout_branch(workspace_root, &original_branch)?;
+            ctx.git.checkout(&original_branch)?;
         } else {
-            git::checkout_branch(workspace_root, &info.branch_name)?;
+            ctx.git.checkout(&info.branch_name)?;
         }
 
         println!();
@@ -121,16 +119,15 @@ impl UpdateCmd {
     }
 
     /// Create or update the final PR
-    fn create_or_update_pr(&self, workspace_root: &Path, info: &ReleaseBranchInfo) -> Result<()> {
+    fn create_or_update_pr(&self, ctx: &Context, info: &ReleaseBranchInfo) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let final_branch = info.final_branch_name();
 
         println!();
         println!("{}", "Managing final PR:".bold());
 
         // Check if PR already exists
-        if let Some(pr_number) =
-            github::find_pr_by_head_and_base(workspace_root, &final_branch, &info.branch_name)?
-        {
+        if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)? {
             println!(
                 "  PR #{} already exists for {} → {}",
                 pr_number.to_string().cyan(),
@@ -171,35 +168,15 @@ The Release Publish workflow will:
 
         let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
 
-        let output = Command::new("gh")
-            .args([
-                "pr",
-                "create",
-                "--base",
-                &info.branch_name,
-                "--head",
-                &final_branch,
-                "--title",
-                &pr_title,
-                "--body",
-                &pr_body,
-            ])
-            .current_dir(workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("Failed to create PR: {}", stderr);
-        }
-
-        let pr_url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let pr_url = ctx
+            .github
+            .pr_create(&info.branch_name, &final_branch, &pr_title, &pr_body)?;
         println!("  Created: {}", pr_url.cyan());
 
         // Push an empty commit to trigger CI on the new PR
         println!("  Triggering CI with empty commit...");
-        git::checkout_branch(workspace_root, &final_branch)?;
-        git::ensure_git_user_configured(workspace_root)?;
+        ctx.git.checkout(&final_branch)?;
+        git::ensure_git_user_configured(&*ctx.git)?;
 
         let commit_output = Command::new("git")
             .args(["commit", "--allow-empty", "-m", "chore: trigger CI"])
@@ -211,7 +188,7 @@ The Release Publish workflow will:
             let stderr = String::from_utf8_lossy(&commit_output.stderr);
             println!("  {} Empty commit failed: {}", "⚠".yellow(), stderr);
         } else {
-            git::push_branch(workspace_root, self.dry_run)?;
+            ctx.git.push(self.dry_run)?;
         }
 
         println!("  {}", "✓".green());
@@ -222,19 +199,20 @@ The Release Publish workflow will:
     /// Update the final branch by merging the release branch into it
     fn update_final_branch(
         &self,
-        workspace_root: &Path,
+        ctx: &Context,
         info: &ReleaseBranchInfo,
         workspace: &Workspace,
         plan: &crate::release_plan::ReleasePlan,
         crate_list: &str,
     ) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         println!("{}", "Updating final branch (merge):".bold());
 
         let final_branch = info.final_branch_name();
         println!("  Branch: {}", final_branch.cyan());
 
-        let local_exists = git::branch_exists(workspace_root, &final_branch)?;
-        let remote_exists = git::remote_branch_exists(workspace_root, &final_branch)?;
+        let local_exists = ctx.git.branch_exists(&final_branch)?;
+        let remote_exists = ctx.git.remote_branch_exists(&final_branch)?;
 
         if !local_exists && !remote_exists {
             // Branch doesn't exist anywhere - create it fresh
@@ -248,11 +226,11 @@ The Release Publish workflow will:
             }
 
             // Create final branch from release branch
-            git::create_branch(workspace_root, &final_branch)?;
+            ctx.git.create_branch(&final_branch)?;
 
-            // Load release configuration for dependency strategy
-            let release_config = ReleaseConfig::load(workspace_root)?;
-            let strategy = release_config.release_strategy();
+            // Load release configuration for dependency format
+            let release_config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
+            let resolved = release_config.publish().clone();
 
             // Build version map for all releasing crates (needed for dependency updates)
             let version_map: HashMap<String, Version> = plan
@@ -262,27 +240,32 @@ The Release Publish workflow will:
                 .collect();
 
             // Update versions to final
-            let rollup = ChangelogRollup::new(workspace_root);
+            let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
                 let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-                update_cargo_toml_version(&cargo_toml, &release.new_version)?;
+                update_cargo_toml_version(&cargo_toml, &release.new_version, &*ctx.fs)?;
 
                 // Convert path dependencies to release format (git+tag or crates.io)
-                convert_path_to_release_deps(&cargo_toml, &version_map, &strategy)?;
+                convert_path_to_release_deps(&cargo_toml, &version_map, &resolved, &*ctx.fs)?;
 
                 // Roll up changelog
                 let crate_path = workspace_root.join(&crate_info.path);
-                rollup.rollup(&crate_path, &release.new_version.to_string(), false)?;
+                rollup.rollup(
+                    &crate_path,
+                    &release.new_version.to_string(),
+                    false,
+                    &*ctx.fs,
+                )?;
             }
 
             // Handle repin actions for dependents that aren't being released
-            if let ReleaseStrategy::Git { repo_url } = &strategy {
-                for repin in &plan.repin_only {
-                    if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
-                        let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-                        repin_dependency(&cargo_toml, &repin.dependency, &repin.new_tag, repo_url)?;
-                    }
+            for repin in &plan.repin_only {
+                if let Some(crate_info) = workspace.get_crate(&repin.crate_name)
+                    && let Some(version) = version_map.get(&repin.dependency)
+                {
+                    let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+                    repin_dependency(&cargo_toml, &repin.dependency, version, &resolved, &*ctx.fs)?;
                 }
             }
 
@@ -290,9 +273,9 @@ The Release Publish workflow will:
             // that become invalid after the final PR is squash-merged. The lockfile
             // is regenerated during `release publish` after the merge.
             let final_msg = format!("release: {} v{}", crate_list, info.version);
-            git::add_all(workspace_root)?;
-            git::commit(workspace_root, &final_msg)?;
-            git::push_branch(workspace_root, self.dry_run)?;
+            ctx.git.add_all()?;
+            ctx.git.commit(&final_msg)?;
+            ctx.git.push(self.dry_run)?;
         } else {
             // Branch exists (locally and/or remotely) - merge into it
             if self.dry_run {
@@ -308,17 +291,18 @@ The Release Publish workflow will:
             // Fetch and checkout final branch
             if !local_exists && remote_exists {
                 // Branch only exists on remote - fetch it
-                git::fetch_branch(workspace_root, &final_branch)?;
+                ctx.git.fetch_branch(&final_branch)?;
             }
-            git::checkout_branch(workspace_root, &final_branch)?;
+            ctx.git.checkout(&final_branch)?;
 
             // Merge release branch into final (regular merge, not squash)
             let merge_msg = format!("merge: {} into {}", info.branch_name, final_branch);
-            match git::merge_branch(workspace_root, &info.branch_name, &merge_msg) {
+            match ctx.git.merge(&info.branch_name, &merge_msg) {
                 Ok(_) => {
-                    // Load release configuration for dependency strategy
-                    let release_config = ReleaseConfig::load(workspace_root)?;
-                    let strategy = release_config.release_strategy();
+                    // Load release configuration for dependency format
+                    let release_config =
+                        ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
+                    let resolved = release_config.publish().clone();
 
                     // Build version map for dependency conversion
                     let version_map: HashMap<String, Version> = plan
@@ -328,45 +312,55 @@ The Release Publish workflow will:
                         .collect();
 
                     // After merge, smart-merge changesets into changelog and convert dependencies
-                    let rollup = ChangelogRollup::new(workspace_root);
+                    let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
                     for release in &plan.releases {
                         let crate_info = workspace.get_crate(&release.name).unwrap();
                         let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
                         // Convert path dependencies to release format
-                        convert_path_to_release_deps(&cargo_toml, &version_map, &strategy)?;
+                        convert_path_to_release_deps(
+                            &cargo_toml,
+                            &version_map,
+                            &resolved,
+                            &*ctx.fs,
+                        )?;
 
                         // Smart-merge changesets to preserve manual edits
                         let crate_path = workspace_root.join(&crate_info.path);
-                        rollup.smart_merge(&crate_path, &release.new_version.to_string())?;
+                        rollup.smart_merge(
+                            &crate_path,
+                            &release.new_version.to_string(),
+                            &*ctx.fs,
+                        )?;
                     }
 
                     // Handle repin actions for dependents that aren't being released
-                    if let ReleaseStrategy::Git { repo_url } = &strategy {
-                        for repin in &plan.repin_only {
-                            if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
-                                let cargo_toml =
-                                    workspace_root.join(&crate_info.path).join("Cargo.toml");
-                                repin_dependency(
-                                    &cargo_toml,
-                                    &repin.dependency,
-                                    &repin.new_tag,
-                                    repo_url,
-                                )?;
-                            }
+                    for repin in &plan.repin_only {
+                        if let Some(crate_info) = workspace.get_crate(&repin.crate_name)
+                            && let Some(version) = version_map.get(&repin.dependency)
+                        {
+                            let cargo_toml =
+                                workspace_root.join(&crate_info.path).join("Cargo.toml");
+                            repin_dependency(
+                                &cargo_toml,
+                                &repin.dependency,
+                                version,
+                                &resolved,
+                                &*ctx.fs,
+                            )?;
                         }
                     }
 
                     // Commit and push. Don't update Cargo.lock here - it will contain git SHAs
                     // that become invalid after the final PR is squash-merged. The lockfile
                     // is regenerated during `release reconcile` after tags are pushed.
-                    if git::has_uncommitted_changes(workspace_root)? {
-                        git::add_all(workspace_root)?;
-                        git::commit(workspace_root, "chore: update dependencies after merge")?;
+                    if git::has_uncommitted_changes(&*ctx.git)? {
+                        ctx.git.add_all()?;
+                        ctx.git.commit("chore: update dependencies after merge")?;
                     }
 
                     // Push final branch
-                    git::push_branch(workspace_root, self.dry_run)?;
+                    ctx.git.push(self.dry_run)?;
                 }
                 Err(e) => {
                     // If merge fails (likely conflicts), report and continue
@@ -389,29 +383,91 @@ The Release Publish workflow will:
 }
 
 /// Check if the final PR for this release has been merged
-fn is_final_pr_merged(workspace_root: &Path, final_branch: &str) -> Result<bool> {
-    let output = Command::new("gh")
-        .args([
-            "pr",
-            "list",
-            "--head",
-            final_branch,
-            "--state",
-            "merged",
-            "--json",
-            "number",
-            "--limit",
-            "1",
-        ])
-        .current_dir(workspace_root)
-        .output()
-        .into_diagnostic()?;
+fn is_final_pr_merged(ctx: &Context, final_branch: &str) -> Result<bool> {
+    match ctx.github.pr_list_by_head(final_branch, "merged")? {
+        Some(_) => Ok(true),
+        None => Ok(false),
+    }
+}
 
-    if !output.status.success() {
-        // If gh command fails, assume not merged (don't block the flow)
-        return Ok(false);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
     }
 
-    let prs: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    Ok(!prs.is_empty())
+    #[test]
+    fn test_update_invalid_branch_name() {
+        let git = FakeGitOps::new();
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = UpdateCmd {
+            branch: "not-a-release-branch".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
+    }
+
+    #[test]
+    fn test_update_release_already_complete() {
+        let git = FakeGitOps::new().with_tags(vec!["my-crate@1.0.0"]);
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = UpdateCmd {
+            branch: "release/my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        // Should succeed early since tag exists
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_update_final_pr_already_merged() {
+        use crate::services::PrState;
+
+        let git = FakeGitOps::new();
+        let github = FakeGithubOps::new().with_pr_state_for_head(
+            "release/my-crate@1.0.0-final",
+            PrState {
+                number: 42,
+                state: "closed".to_string(),
+                merged_at: Some("2024-01-01T00:00:00Z".to_string()),
+            },
+        );
+        let ctx = test_context(git, github);
+
+        let cmd = UpdateCmd {
+            branch: "release/my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        // Should succeed early since final PR is merged
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
 }

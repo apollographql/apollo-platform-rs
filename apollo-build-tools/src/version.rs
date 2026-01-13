@@ -1,22 +1,104 @@
 use crate::commits::BumpLevel;
-use crate::core::config::ReleaseStrategy;
+use crate::services::FileOps;
 use miette::{IntoDiagnostic, Result};
 use semver::{Prerelease, Version};
 use std::collections::HashMap;
 use std::path::Path;
 
+/// Resolved publish configuration with associated data
+///
+/// Used to transform path dependencies into the appropriate format for release.
+#[derive(Debug, Clone)]
+pub enum ResolvedPublish {
+    /// Git+tag format: `{ git = "url", tag = "crate@1.0.0", version = "1.0.0" }`
+    Git { repo_url: String },
+    /// Crates.io format: `{ version = "1.0.0" }`
+    CratesIo,
+    /// Private registry format: `{ version = "1.0.0", registry = "name" }`
+    Registry { name: String },
+}
+
+// ============================================================================
+// Cargo.toml modification helpers
+// ============================================================================
+
+/// Modify a Cargo.toml file with a processing function
+fn with_cargo_toml<F>(cargo_toml_path: &Path, fs: &dyn FileOps, processor: F) -> Result<()>
+where
+    F: FnOnce(&mut toml_edit::DocumentMut),
+{
+    let content = fs.read(cargo_toml_path)?;
+    let mut doc = content
+        .parse::<toml_edit::DocumentMut>()
+        .into_diagnostic()?;
+    processor(&mut doc);
+    fs.write(cargo_toml_path, &doc.to_string())?;
+    Ok(())
+}
+
+/// Process all dependency tables (dependencies, dev-dependencies, build-dependencies)
+fn for_each_dep_table<F>(doc: &mut toml_edit::DocumentMut, mut processor: F)
+where
+    F: FnMut(&mut toml_edit::Table),
+{
+    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
+            processor(deps);
+        }
+    }
+}
+
+/// Create a toml_edit Value without trailing whitespace decoration
+fn clean_value(s: &str) -> toml_edit::Value {
+    let mut value = toml_edit::Value::from(s.to_string());
+    value.decor_mut().set_suffix("");
+    value
+}
+
+/// Apply release format to a path dependency, converting it to the specified format
+fn apply_release_format(
+    table: &mut dyn toml_edit::TableLike,
+    new_version: &Version,
+    dep_name: &str,
+    format: &ResolvedPublish,
+) {
+    // Remove path - it's no longer valid for publishing
+    table.remove("path");
+
+    // Add version
+    table.insert(
+        "version",
+        toml_edit::Item::Value(clean_value(&new_version.to_string())),
+    );
+
+    match format {
+        ResolvedPublish::Git { repo_url } => {
+            table.insert("git", toml_edit::Item::Value(clean_value(repo_url)));
+            let tag = tag_name(dep_name, new_version);
+            table.insert("tag", toml_edit::Item::Value(clean_value(&tag)));
+        }
+        ResolvedPublish::Registry { name } => {
+            table.insert("registry", toml_edit::Item::Value(clean_value(name)));
+        }
+        ResolvedPublish::CratesIo => {
+            // No additional fields needed - version alone is sufficient
+        }
+    }
+}
+
+// ============================================================================
+// Public API
+// ============================================================================
+
 /// Update the version in a Cargo.toml file
 pub(crate) fn update_cargo_toml_version(
     cargo_toml_path: &Path,
     new_version: &Version,
+    fs: &dyn FileOps,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-    doc["package"]["version"] = toml_edit::value(new_version.to_string());
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
+    with_cargo_toml(cargo_toml_path, fs, |doc| {
+        doc["package"]["version"] = toml_edit::value(new_version.to_string());
+    })
 }
 
 /// Update dependency versions in a Cargo.toml file
@@ -27,38 +109,23 @@ pub(crate) fn update_cargo_toml_version(
 pub(crate) fn update_dependency_versions(
     cargo_toml_path: &Path,
     version_map: &HashMap<String, Version>,
+    fs: &dyn FileOps,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-
-    // Update dependencies in all dependency tables
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            update_deps_table(deps, version_map);
-        }
-    }
-
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
-}
-
-fn update_deps_table(deps: &mut toml_edit::Table, version_map: &HashMap<String, Version>) {
-    for (dep_name, new_version) in version_map {
-        if let Some(dep) = deps.get_mut(dep_name) {
-            // Handle both inline table { version = "x", path = "..." } and simple "version" string
-            if let Some(table) = dep.as_table_like_mut() {
-                // Only update if this is a path dependency (workspace internal)
-                if table.contains_key("path") {
-                    // Create value without trailing whitespace decoration
-                    let mut value = toml_edit::Value::from(new_version.to_string());
-                    value.decor_mut().set_suffix("");
-                    table.insert("version", toml_edit::Item::Value(value));
+    with_cargo_toml(cargo_toml_path, fs, |doc| {
+        for_each_dep_table(doc, |deps| {
+            for (dep_name, new_version) in version_map {
+                if let Some(dep) = deps.get_mut(dep_name)
+                    && let Some(table) = dep.as_table_like_mut()
+                    && table.contains_key("path")
+                {
+                    table.insert(
+                        "version",
+                        toml_edit::Item::Value(clean_value(&new_version.to_string())),
+                    );
                 }
             }
-        }
-    }
+        });
+    })
 }
 
 /// Convert path dependencies to release format based on strategy
@@ -66,111 +133,51 @@ fn update_deps_table(deps: &mut toml_edit::Table, version_map: &HashMap<String, 
 /// This transforms internal workspace dependencies from path-based to either:
 /// - Git+tag references (for git-based distribution)
 /// - Crates.io references (for crates.io publishing)
+/// - Private registry references
 ///
 /// This is called when preparing the final release branch, not for RC branches.
 pub(crate) fn convert_path_to_release_deps(
     cargo_toml_path: &Path,
     version_map: &HashMap<String, Version>,
-    strategy: &ReleaseStrategy,
+    format: &ResolvedPublish,
+    fs: &dyn FileOps,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-
-    // Update dependencies in all dependency tables
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            convert_deps_table(deps, version_map, strategy);
-        }
-    }
-
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
-}
-
-fn convert_deps_table(
-    deps: &mut toml_edit::Table,
-    version_map: &HashMap<String, Version>,
-    strategy: &ReleaseStrategy,
-) {
-    for (dep_name, new_version) in version_map {
-        if let Some(dep) = deps.get_mut(dep_name)
-            && let Some(table) = dep.as_table_like_mut()
-        {
-            // Only convert if this is a path dependency (workspace internal)
-            if table.contains_key("path") {
-                // Remove path - it's no longer valid for publishing
-                table.remove("path");
-
-                // Add version (without trailing whitespace)
-                let mut version_value = toml_edit::Value::from(new_version.to_string());
-                version_value.decor_mut().set_suffix("");
-                table.insert("version", toml_edit::Item::Value(version_value));
-
-                // For git strategy, add git URL and tag
-                if let ReleaseStrategy::Git { repo_url } = strategy {
-                    let mut git_value = toml_edit::Value::from(repo_url.clone());
-                    git_value.decor_mut().set_suffix("");
-                    table.insert("git", toml_edit::Item::Value(git_value));
-
-                    let tag = tag_name(dep_name, new_version);
-                    let mut tag_value = toml_edit::Value::from(tag);
-                    tag_value.decor_mut().set_suffix("");
-                    table.insert("tag", toml_edit::Item::Value(tag_value));
+    with_cargo_toml(cargo_toml_path, fs, |doc| {
+        for_each_dep_table(doc, |deps| {
+            for (dep_name, new_version) in version_map {
+                if let Some(dep) = deps.get_mut(dep_name)
+                    && let Some(table) = dep.as_table_like_mut()
+                    && table.contains_key("path")
+                {
+                    apply_release_format(table, new_version, dep_name, format);
                 }
             }
-        }
-    }
+        });
+    })
 }
 
-/// Update a dependency to pin it to a specific git tag
+/// Update a dependency to pin it to a specific version using the given format
 ///
 /// This is used for "repin" actions where a crate is NOT being released
-/// but its dependency on a released crate needs to be pinned to the new tag.
-/// Removes the path and replaces it with git+tag (Cargo doesn't allow both).
+/// but its dependency on a released crate needs to be pinned.
+/// Removes the path and replaces it with the appropriate format.
 pub(crate) fn repin_dependency(
     cargo_toml_path: &Path,
     dep_name: &str,
-    new_tag: &str,
-    repo_url: &str,
+    new_version: &Version,
+    format: &ResolvedPublish,
+    fs: &dyn FileOps,
 ) -> Result<()> {
-    let content = std::fs::read_to_string(cargo_toml_path).into_diagnostic()?;
-    let mut doc = content
-        .parse::<toml_edit::DocumentMut>()
-        .into_diagnostic()?;
-
-    // Update dependency in all dependency tables
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            repin_dep_in_table(deps, dep_name, new_tag, repo_url);
-        }
-    }
-
-    std::fs::write(cargo_toml_path, doc.to_string()).into_diagnostic()?;
-    Ok(())
-}
-
-fn repin_dep_in_table(deps: &mut toml_edit::Table, dep_name: &str, new_tag: &str, repo_url: &str) {
-    if let Some(dep) = deps.get_mut(dep_name)
-        && let Some(table) = dep.as_table_like_mut()
-    {
-        // Only repin if this is a path dependency (workspace internal)
-        if table.contains_key("path") {
-            // Remove path - Cargo doesn't allow both path and git
-            table.remove("path");
-
-            // Add/update git URL
-            let mut git_value = toml_edit::Value::from(repo_url.to_string());
-            git_value.decor_mut().set_suffix("");
-            table.insert("git", toml_edit::Item::Value(git_value));
-
-            // Add/update tag
-            let mut tag_value = toml_edit::Value::from(new_tag.to_string());
-            tag_value.decor_mut().set_suffix("");
-            table.insert("tag", toml_edit::Item::Value(tag_value));
-        }
-    }
+    with_cargo_toml(cargo_toml_path, fs, |doc| {
+        for_each_dep_table(doc, |deps| {
+            if let Some(dep) = deps.get_mut(dep_name)
+                && let Some(table) = dep.as_table_like_mut()
+                && table.contains_key("path")
+            {
+                apply_release_format(table, new_version, dep_name, format);
+            }
+        });
+    })
 }
 
 /// Calculate the next version based on current version and bump level
@@ -225,24 +232,27 @@ pub(crate) fn is_rc_version(version: &Version) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::FakeFileOps;
+    use std::path::PathBuf;
+
+    fn cargo_toml_path() -> PathBuf {
+        PathBuf::from("/workspace/Cargo.toml")
+    }
 
     #[test]
     fn test_update_cargo_toml_version_existing() {
-        let cargo_toml = r#"[package]
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
 name = "test-crate"
 version = "0.1.0"
 edition = "2021"
-"#;
+"#,
+        )]);
 
-        let temp_dir = std::env::temp_dir();
-        let path = temp_dir.join("test_update_existing_version.toml");
-        std::fs::write(&path, cargo_toml).unwrap();
+        update_cargo_toml_version(&cargo_toml_path(), &Version::new(2, 0, 0), &fs).unwrap();
 
-        update_cargo_toml_version(&path, &Version::new(2, 0, 0)).unwrap();
-
-        let result = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).ok();
-
+        let result = fs.get(&cargo_toml_path()).unwrap();
         assert!(
             result.contains(r#"version = "2.0.0""#),
             "Version should be updated. Got:\n{}",
@@ -257,24 +267,20 @@ edition = "2021"
 
     #[test]
     fn test_update_cargo_toml_version_missing() {
-        // This tests the case where version field doesn't exist (like apollo-errors-derive)
-        let cargo_toml = r#"[package]
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
 name = "test-crate"
 edition = "2021"
 
 [dependencies]
 something = "1.0"
-"#;
+"#,
+        )]);
 
-        let temp_dir = std::env::temp_dir();
-        let path = temp_dir.join("test_update_missing_version.toml");
-        std::fs::write(&path, cargo_toml).unwrap();
+        update_cargo_toml_version(&cargo_toml_path(), &Version::new(1, 0, 0), &fs).unwrap();
 
-        update_cargo_toml_version(&path, &Version::new(1, 0, 0)).unwrap();
-
-        let result = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).ok();
-
+        let result = fs.get(&cargo_toml_path()).unwrap();
         assert!(
             result.contains(r#"version = "1.0.0""#),
             "Version should be added. Got:\n{}",
@@ -355,7 +361,9 @@ something = "1.0"
 
     #[test]
     fn test_update_dependency_versions_no_trailing_space() {
-        let cargo_toml = r#"[package]
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
 name = "test-crate"
 version = "0.1.0"
 
@@ -363,11 +371,8 @@ version = "0.1.0"
 apollo-errors-core = {path = "../apollo-errors-core", version = "0.1.0"}
 apollo-errors-derive = {path = "../apollo-errors-derive", version = "0.1.0"}
 external-crate = "1.0"
-"#;
-
-        let temp_dir = std::env::temp_dir();
-        let path = temp_dir.join("test_update_dep_versions_cargo.toml");
-        std::fs::write(&path, cargo_toml).unwrap();
+"#,
+        )]);
 
         let mut version_map = HashMap::new();
         version_map.insert(
@@ -379,10 +384,9 @@ external-crate = "1.0"
             Version::parse("0.1.0-rc.1").unwrap(),
         );
 
-        update_dependency_versions(&path, &version_map).unwrap();
+        update_dependency_versions(&cargo_toml_path(), &version_map, &fs).unwrap();
 
-        let result = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).ok();
+        let result = fs.get(&cargo_toml_path()).unwrap();
 
         // Verify no trailing space before closing brace
         assert!(
@@ -399,7 +403,9 @@ external-crate = "1.0"
 
     #[test]
     fn test_convert_path_to_git_deps() {
-        let cargo_toml = r#"[package]
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
 name = "test-crate"
 version = "0.1.0"
 
@@ -407,11 +413,8 @@ version = "0.1.0"
 apollo-errors-core = { path = "../apollo-errors-core" }
 apollo-errors-derive = { path = "../apollo-errors-derive" }
 external-crate = "1.0"
-"#;
-
-        let temp_dir = std::env::temp_dir();
-        let path = temp_dir.join("test_convert_git_deps_cargo.toml");
-        std::fs::write(&path, cargo_toml).unwrap();
+"#,
+        )]);
 
         let mut version_map = HashMap::new();
         version_map.insert(
@@ -423,14 +426,13 @@ external-crate = "1.0"
             Version::parse("1.0.0").unwrap(),
         );
 
-        let strategy = ReleaseStrategy::Git {
+        let format = ResolvedPublish::Git {
             repo_url: "https://github.com/apollographql/apollo-platform-rs".to_string(),
         };
 
-        convert_path_to_release_deps(&path, &version_map, &strategy).unwrap();
+        convert_path_to_release_deps(&cargo_toml_path(), &version_map, &format, &fs).unwrap();
 
-        let result = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).ok();
+        let result = fs.get(&cargo_toml_path()).unwrap();
 
         // Verify path is removed
         assert!(
@@ -475,18 +477,17 @@ external-crate = "1.0"
 
     #[test]
     fn test_convert_path_to_crates_io_deps() {
-        let cargo_toml = r#"[package]
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
 name = "test-crate"
 version = "0.1.0"
 
 [dependencies]
 apollo-errors = { path = "../apollo-errors" }
 external-crate = "1.0"
-"#;
-
-        let temp_dir = std::env::temp_dir();
-        let path = temp_dir.join("test_convert_cratesio_deps_cargo.toml");
-        std::fs::write(&path, cargo_toml).unwrap();
+"#,
+        )]);
 
         let mut version_map = HashMap::new();
         version_map.insert(
@@ -494,12 +495,11 @@ external-crate = "1.0"
             Version::parse("2.0.0").unwrap(),
         );
 
-        let strategy = ReleaseStrategy::CratesIo;
+        let format = ResolvedPublish::CratesIo;
 
-        convert_path_to_release_deps(&path, &version_map, &strategy).unwrap();
+        convert_path_to_release_deps(&cargo_toml_path(), &version_map, &format, &fs).unwrap();
 
-        let result = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).ok();
+        let result = fs.get(&cargo_toml_path()).unwrap();
 
         // Verify path is removed
         assert!(
@@ -525,6 +525,204 @@ external-crate = "1.0"
         // Verify version is present
         assert!(
             result.contains(r#"version = "2.0.0""#),
+            "Version should be present. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_convert_path_to_registry_deps() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-errors = { path = "../apollo-errors" }
+external-crate = "1.0"
+"#,
+        )]);
+
+        let mut version_map = HashMap::new();
+        version_map.insert(
+            "apollo-errors".to_string(),
+            Version::parse("3.0.0").unwrap(),
+        );
+
+        let format = ResolvedPublish::Registry {
+            name: "apollo-internal".to_string(),
+        };
+
+        convert_path_to_release_deps(&cargo_toml_path(), &version_map, &format, &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Verify path is removed
+        assert!(
+            !result.contains("path"),
+            "Path should be removed. Got:\n{}",
+            result
+        );
+
+        // Verify no git URL (registry strategy)
+        assert!(
+            !result.contains("git"),
+            "Git should not be present for registry strategy. Got:\n{}",
+            result
+        );
+
+        // Verify no tag (registry strategy)
+        assert!(
+            !result.contains("tag"),
+            "Tag should not be present for registry strategy. Got:\n{}",
+            result
+        );
+
+        // Verify registry is present
+        assert!(
+            result.contains(r#"registry = "apollo-internal""#),
+            "Registry should be present. Got:\n{}",
+            result
+        );
+
+        // Verify version is present
+        assert!(
+            result.contains(r#"version = "3.0.0""#),
+            "Version should be present. Got:\n{}",
+            result
+        );
+
+        // Verify external crate is untouched
+        assert!(
+            result.contains(r#"external-crate = "1.0""#),
+            "External crate should be untouched. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_repin_dependency_git() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-errors = { path = "../apollo-errors" }
+external-crate = "1.0"
+"#,
+        )]);
+
+        let format = ResolvedPublish::Git {
+            repo_url: "https://github.com/apollographql/apollo-platform-rs".to_string(),
+        };
+
+        repin_dependency(
+            &cargo_toml_path(),
+            "apollo-errors",
+            &Version::parse("1.0.0").unwrap(),
+            &format,
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        assert!(
+            !result.contains("path"),
+            "Path should be removed. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains("https://github.com/apollographql/apollo-platform-rs"),
+            "Git URL should be present. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains("apollo-errors@1.0.0"),
+            "Tag should be present. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"version = "1.0.0""#),
+            "Version should be present. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_repin_dependency_crates_io() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-errors = { path = "../apollo-errors" }
+"#,
+        )]);
+
+        repin_dependency(
+            &cargo_toml_path(),
+            "apollo-errors",
+            &Version::parse("2.0.0").unwrap(),
+            &ResolvedPublish::CratesIo,
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        assert!(!result.contains("path"), "Path should be removed");
+        assert!(!result.contains("git"), "Git should not be present");
+        assert!(!result.contains("tag"), "Tag should not be present");
+        assert!(
+            result.contains(r#"version = "2.0.0""#),
+            "Version should be present. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_repin_dependency_registry() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-errors = { path = "../apollo-errors" }
+"#,
+        )]);
+
+        let format = ResolvedPublish::Registry {
+            name: "apollo-internal".to_string(),
+        };
+
+        repin_dependency(
+            &cargo_toml_path(),
+            "apollo-errors",
+            &Version::parse("3.0.0").unwrap(),
+            &format,
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        assert!(!result.contains("path"), "Path should be removed");
+        assert!(!result.contains("git"), "Git should not be present");
+        assert!(
+            result.contains(r#"registry = "apollo-internal""#),
+            "Registry should be present. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"version = "3.0.0""#),
             "Version should be present. Got:\n{}",
             result
         );

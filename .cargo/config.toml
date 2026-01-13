@@ -1,0 +1,9 @@
+# Cargo configuration for apollo-platform workspace
+#
+# This configures access to the private Cloudsmith registry for dependency resolution.
+# Developers need to set CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN environment variable
+# with their Cloudsmith API token.
+
+[registries.apollographql-apollo-platform]
+index = "sparse+https://cargo.cloudsmith.io/apollographql/apollo-platform/"
+credential-provider = "cargo:token"

@@ -5,11 +5,11 @@
 //! changelog updates.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{cargo, git, github};
+use crate::services::Context;
+use crate::support::git;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
-use std::path::Path;
 
 /// Create reconciliation PR to merge release branch into main (CI only)
 ///
@@ -27,10 +27,10 @@ pub struct ReconcileCmd {
 }
 
 impl ReconcileCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => git::current_branch(workspace_root)?,
+            None => ctx.git.current_branch()?,
         };
 
         let info = ReleaseBranchInfo::parse(&branch)
@@ -51,9 +51,7 @@ impl ReconcileCmd {
         println!();
 
         // Check if PR already exists
-        if let Some(pr_number) =
-            github::find_pr_by_head_and_base(workspace_root, &info.branch_name, "main")?
-        {
+        if let Some(pr_number) = ctx.github.pr_list("main", &info.branch_name)? {
             println!(
                 "{} Reconciliation PR #{} already exists",
                 "✓".green(),
@@ -72,25 +70,26 @@ impl ReconcileCmd {
         }
 
         // Ensure we're on the release branch and it's clean
-        git::checkout_branch(workspace_root, &info.branch_name)?;
-        if git::has_uncommitted_changes(workspace_root)? {
+        ctx.git.checkout(&info.branch_name)?;
+        if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
         // Update Cargo.lock now that tags are pushed and stable.
         // This ensures the lockfile has valid git SHAs that won't change.
         println!("{}", "Updating Cargo.lock:".bold());
-        cargo::update_lockfile(workspace_root)?;
+        ctx.cargo.update_lockfile()?;
 
         // Commit and push. If lockfile changed, commit it. Otherwise create an
         // empty commit to ensure CI runs on the PR.
-        if git::has_uncommitted_changes(workspace_root)? {
-            git::add_all(workspace_root)?;
-            git::commit(workspace_root, "chore: update Cargo.lock after release")?;
+        if git::has_uncommitted_changes(&*ctx.git)? {
+            ctx.git.add_all()?;
+            ctx.git.commit("chore: update Cargo.lock after release")?;
         } else {
-            git::commit_empty(workspace_root, "chore: trigger CI for reconciliation")?;
+            ctx.git
+                .commit_empty("chore: trigger CI for reconciliation")?;
         }
-        git::push_branch(workspace_root, false)?;
+        ctx.git.push(false)?;
         println!();
 
         // Create the PR
@@ -117,11 +116,122 @@ If there are conflicts, resolve them carefully to preserve both main and release
             info.version
         );
 
-        let pr_url = github::create_pr(workspace_root, &title, &body, "main", &info.branch_name)?;
+        let pr_url = ctx
+            .github
+            .pr_create("main", &info.branch_name, &title, &body)?;
         println!();
         println!("{}", "Reconciliation PR created!".green().bold());
         println!("  {}", pr_url.cyan());
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+
+    fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_reconcile_invalid_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
+    }
+
+    #[test]
+    fn test_reconcile_pr_already_exists() {
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
+        // Return a PR number indicating PR already exists
+        let github = FakeGithubOps::new().with_pr_list_result(123);
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        // Should succeed without creating a new PR
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_reconcile_dry_run() {
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
+        // No PR exists (None is the default)
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: true,
+        };
+
+        // Should succeed without creating PR in dry-run mode
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_reconcile_with_explicit_branch() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        // Return a PR number indicating PR already exists
+        let github = FakeGithubOps::new().with_pr_list_result(456);
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: Some("release/other-crate@2.0.0".to_string()),
+            dry_run: false,
+        };
+
+        // Should use the explicit branch instead of current branch
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_reconcile_creates_pr_when_none_exists() {
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(["release/my-crate@1.0.0"]);
+        // No existing PR (default behavior - pr_list returns None)
+        let github = FakeGithubOps::new();
+        let ctx = test_context(git, github);
+
+        let cmd = ReconcileCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        // Should complete the full flow: checkout, commit, push, create PR
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "PR creation should succeed: {:?}", result);
     }
 }

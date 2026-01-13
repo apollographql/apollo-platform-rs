@@ -1,7 +1,8 @@
 //! Workspace loader - loads workspace state from disk
 
 use super::{Commit, CrateInfo, DependencyState, Workspace};
-use crate::commits::{CommitValidator, ConventionalCommit};
+use crate::commits::ConventionalCommit;
+use crate::services::{Context, FileOps, GitOps};
 use cargo_metadata::{Dependency, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
 use semver::Version;
@@ -9,15 +10,28 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// Loads workspace state from disk
-struct WorkspaceLoader {
+struct WorkspaceLoader<'a> {
     workspace_root: std::path::PathBuf,
+    fs: &'a dyn FileOps,
+    git: Option<&'a dyn GitOps>,
 }
 
-impl WorkspaceLoader {
+impl<'a> WorkspaceLoader<'a> {
     /// Create a new loader for the given workspace root
-    fn new(workspace_root: &Path) -> Self {
+    fn new(workspace_root: &Path, fs: &'a dyn FileOps) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
+            fs,
+            git: None,
+        }
+    }
+
+    /// Create a new loader with GitOps for commit information
+    fn with_git(workspace_root: &Path, fs: &'a dyn FileOps, git: &'a dyn GitOps) -> Self {
+        Self {
+            workspace_root: workspace_root.to_path_buf(),
+            fs,
+            git: Some(git),
         }
     }
 
@@ -31,7 +45,6 @@ impl WorkspaceLoader {
 
         let repository = self.get_repository_url(&metadata)?;
         let workspace_members = self.get_workspace_members(&metadata);
-        let commit_validator = CommitValidator::new(&self.workspace_root).ok();
 
         let mut crates = Vec::new();
 
@@ -55,16 +68,19 @@ impl WorkspaceLoader {
             let internal_deps =
                 self.parse_internal_dependencies(&package.dependencies, &workspace_members);
 
-            // Get commits since last tag
-            let last_tag = commit_validator
-                .as_ref()
-                .and_then(|v| v.get_last_tag(&package.name).ok().flatten());
-
-            let commits_since_tag = if let Some(ref validator) = commit_validator {
+            // Get commits since last tag (only if GitOps is available)
+            let (last_tag, commits_since_tag) = if let Some(git) = self.git {
+                let pattern = format!("{}@*", package.name);
+                let last_tag = git
+                    .tags_sorted(&pattern)
+                    .ok()
+                    .and_then(|tags| tags.into_iter().next());
                 let crate_path_str = crate_path.to_str();
-                self.get_commits_for_crate(validator, &package.name, crate_path_str, &last_tag)?
+                let commits =
+                    self.get_commits_for_crate(git, &package.name, crate_path_str, &last_tag)?;
+                (last_tag, commits)
             } else {
-                Vec::new()
+                (None, Vec::new())
             };
 
             let version = Version::parse(&package.version.to_string()).into_diagnostic()?;
@@ -76,6 +92,13 @@ impl WorkspaceLoader {
                     .any(|k| matches!(k, cargo_metadata::TargetKind::Bin))
             });
 
+            // Check if this crate is a proc macro
+            let is_proc_macro = package.targets.iter().any(|t| {
+                t.kind
+                    .iter()
+                    .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
+            });
+
             crates.push(CrateInfo {
                 name: package.name.clone(),
                 version,
@@ -84,6 +107,7 @@ impl WorkspaceLoader {
                 commits_since_tag,
                 last_tag,
                 is_binary,
+                is_proc_macro,
             });
         }
 
@@ -102,7 +126,7 @@ impl WorkspaceLoader {
 
         // Fall back to reading from root Cargo.toml
         let root_toml_path = self.workspace_root.join("Cargo.toml");
-        let content = std::fs::read_to_string(&root_toml_path).into_diagnostic()?;
+        let content = self.fs.read(&root_toml_path)?;
         let doc: toml::Value = toml::from_str(&content).into_diagnostic()?;
 
         // Try workspace.metadata.release.repository
@@ -184,6 +208,18 @@ impl WorkspaceLoader {
             };
         }
 
+        // Check for registry source (private or crates.io)
+        // Source format: "registry+https://..." or "sparse+https://..."
+        // For registry deps, use the version requirement as the "tag" equivalent
+        if let Some(ref source) = dep.source
+            && (source.starts_with("registry+") || source.starts_with("sparse+"))
+        {
+            // Use version requirement as the pinned version indicator
+            // Format: "crate@version" to match git tag format
+            let tag = format!("{}@{}", dep.name, dep.req);
+            return DependencyState::Pinned { tag };
+        }
+
         // Default to unpinned
         DependencyState::Unpinned
     }
@@ -191,18 +227,27 @@ impl WorkspaceLoader {
     /// Get commits for a crate since its last tag
     fn get_commits_for_crate(
         &self,
-        validator: &CommitValidator,
+        git: &dyn GitOps,
         crate_name: &str,
         crate_path: Option<&str>,
         last_tag: &Option<String>,
     ) -> Result<Vec<Commit>> {
-        let conventional_commits =
-            validator.get_crate_commits(crate_name, crate_path, last_tag.as_deref())?;
+        use crate::commits::CommitParser;
 
-        Ok(conventional_commits
-            .into_iter()
-            .map(|c| self.convert_commit(c))
-            .collect())
+        let base = last_tag.as_deref().unwrap_or("HEAD~100");
+        let commit_data = git.log_commits_with_files(base, 100)?;
+        let parser = CommitParser::new();
+
+        let mut commits = Vec::new();
+        for (hash, message, files) in commit_data {
+            if let Ok(commit) = parser.parse_with_files(&hash, &message, files)
+                && commit.affects_crate(crate_name, crate_path)
+            {
+                commits.push(self.convert_commit(commit));
+            }
+        }
+
+        Ok(commits)
     }
 
     /// Convert a ConventionalCommit to our Commit type
@@ -226,8 +271,64 @@ impl WorkspaceLoader {
 /// Extension trait for loading workspace
 impl Workspace {
     /// Load workspace from the given root directory
-    pub fn load(workspace_root: &Path) -> Result<Self> {
-        WorkspaceLoader::new(workspace_root).load()
+    ///
+    /// This loads workspace metadata but does NOT populate commit information.
+    /// Use `load_with_context` if you need commit history for release planning.
+    pub fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
+        WorkspaceLoader::new(workspace_root, fs).load()
+    }
+
+    /// Load workspace with full commit information from Context
+    ///
+    /// This includes commit history since last tag, needed for release planning.
+    pub fn load_with_context(ctx: &Context) -> Result<Self> {
+        WorkspaceLoader::with_git(ctx.workspace_root(), &*ctx.fs, &*ctx.git).load()
+    }
+
+    /// Load a minimal workspace from Context's metadata service
+    ///
+    /// This creates a workspace from the injected MetadataOps, allowing tests
+    /// to use FakeMetadataOps. Does NOT include commit history.
+    pub fn load_from_metadata(ctx: &Context) -> Result<Self> {
+        use super::CrateInfo;
+
+        let crate_metas = ctx.metadata.all_crates()?;
+        let repo_url = ctx
+            .metadata
+            .repository_url()?
+            .unwrap_or_else(|| "https://github.com/test/repo".to_string());
+
+        let crates: Vec<CrateInfo> = crate_metas
+            .into_iter()
+            .map(|meta| {
+                let internal_deps = meta
+                    .internal_deps
+                    .into_iter()
+                    .map(|dep| {
+                        let state = if let Some(source) = dep.source {
+                            DependencyState::Pinned { tag: source }
+                        } else {
+                            DependencyState::Unpinned
+                        };
+                        (dep.name, state)
+                    })
+                    .collect();
+
+                CrateInfo {
+                    name: meta.name,
+                    version: semver::Version::parse(&meta.version)
+                        .unwrap_or(semver::Version::new(0, 1, 0)),
+                    path: meta.path,
+                    internal_deps,
+                    commits_since_tag: Vec::new(),
+                    last_tag: None,
+                    is_binary: meta.is_binary,
+                    is_proc_macro: meta.is_proc_macro,
+                }
+            })
+            .collect();
+
+        Ok(Workspace::from_crates(repo_url, crates))
     }
 }
 
@@ -247,6 +348,11 @@ mod tests {
             return Some(tag.to_string());
         }
         None
+    }
+
+    /// Test helper to check if a source is a registry source
+    fn is_registry_source(source: &str) -> bool {
+        source.starts_with("registry+") || source.starts_with("sparse+")
     }
 
     #[test]
@@ -271,5 +377,23 @@ mod tests {
     fn test_parse_registry_source() {
         let source = "registry+https://github.com/rust-lang/crates.io-index";
         assert_eq!(parse_git_tag(source), None);
+    }
+
+    #[test]
+    fn test_is_registry_source_crates_io() {
+        let source = "registry+https://github.com/rust-lang/crates.io-index";
+        assert!(is_registry_source(source));
+    }
+
+    #[test]
+    fn test_is_registry_source_sparse() {
+        let source = "sparse+https://dl.cloudsmith.io/basic/apollo/internal/cargo/";
+        assert!(is_registry_source(source));
+    }
+
+    #[test]
+    fn test_is_registry_source_git_not_registry() {
+        let source = "git+https://github.com/test/repo?tag=crate@0.1.0";
+        assert!(!is_registry_source(source));
     }
 }

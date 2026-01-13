@@ -1,0 +1,103 @@
+//! Fake metadata operations for testing
+
+use crate::services::{CrateMeta, MetadataOps};
+use miette::Result;
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+/// In-memory metadata operations for testing
+#[derive(Default)]
+pub struct FakeMetadataOps {
+    crates: RefCell<Vec<CrateMeta>>,
+}
+
+impl FakeMetadataOps {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a crate to the fake workspace
+    pub fn with_crate(self, meta: CrateMeta) -> Self {
+        self.crates.borrow_mut().push(meta);
+        self
+    }
+}
+
+impl MetadataOps for FakeMetadataOps {
+    fn workspace_root(&self) -> Result<PathBuf> {
+        Ok(PathBuf::from("/test/workspace"))
+    }
+
+    fn crate_paths(&self) -> Result<Vec<(String, PathBuf)>> {
+        let crates = self.crates.borrow();
+        let mut paths: Vec<_> = crates
+            .iter()
+            .map(|c| (c.name.clone(), c.path.clone()))
+            .collect();
+
+        // Sort by path length descending for most-specific-first matching
+        paths.sort_by(|a, b| b.1.as_os_str().len().cmp(&a.1.as_os_str().len()));
+        Ok(paths)
+    }
+
+    fn proc_macro_crates(&self) -> Result<HashSet<String>> {
+        let crates = self.crates.borrow();
+        Ok(crates
+            .iter()
+            .filter(|c| c.is_proc_macro)
+            .map(|c| c.name.clone())
+            .collect())
+    }
+
+    fn all_crates(&self) -> Result<Vec<CrateMeta>> {
+        Ok(self.crates.borrow().clone())
+    }
+
+    fn repository_url(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
+}
+
+/// Helper to create a simple CrateMeta for testing
+impl CrateMeta {
+    /// Create a library crate for testing
+    pub fn library(name: impl Into<String>, path: impl Into<PathBuf>) -> Self {
+        Self {
+            name: name.into(),
+            version: "0.1.0".to_string(),
+            path: path.into(),
+            is_proc_macro: false,
+            is_binary: false,
+            internal_deps: Vec::new(),
+        }
+    }
+
+    /// Create a proc macro crate for testing
+    pub fn proc_macro(name: impl Into<String>, path: impl Into<PathBuf>) -> Self {
+        Self {
+            name: name.into(),
+            version: "0.1.0".to_string(),
+            path: path.into(),
+            is_proc_macro: true,
+            is_binary: false,
+            internal_deps: Vec::new(),
+        }
+    }
+
+    /// Set the version
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        self.version = version.into();
+        self
+    }
+
+    /// Add an internal dependency
+    pub fn with_dep(mut self, name: impl Into<String>) -> Self {
+        self.internal_deps.push(crate::services::InternalDep {
+            name: name.into(),
+            is_dev: false,
+            source: None,
+        });
+        self
+    }
+}

@@ -6,9 +6,9 @@ mod pr;
 use commits::CommitsCmd;
 use pr::PrCmd;
 
+use crate::services::Context;
 use clap::Subcommand;
 use miette::Result;
-use std::path::Path;
 
 #[derive(Subcommand)]
 pub enum CheckCommands {
@@ -19,10 +19,10 @@ pub enum CheckCommands {
 }
 
 impl CheckCommands {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
         match self {
-            Self::Commits(cmd) => cmd.run(workspace_root),
-            Self::Pr(cmd) => cmd.run(workspace_root),
+            Self::Commits(cmd) => cmd.run(ctx),
+            Self::Pr(cmd) => cmd.run(ctx),
         }
     }
 }

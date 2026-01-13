@@ -6,8 +6,8 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::core::{cargo, git};
 use crate::release_plan::create_release_plan;
+use crate::services::Context;
 use crate::version::{make_rc_version, update_cargo_toml_version, update_dependency_versions};
 use crate::workspace::Workspace;
 use clap::Args;
@@ -15,7 +15,6 @@ use colored::Colorize;
 use miette::{Result, bail};
 use semver::Version;
 use std::collections::HashMap;
-use std::path::Path;
 
 /// Create RC branch with version updates (CI only)
 ///
@@ -32,11 +31,12 @@ pub struct RcCreateCmd {
 }
 
 impl RcCreateCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => git::current_branch(workspace_root)?,
+            None => ctx.git.current_branch()?,
         };
 
         // Normalize branch name - strip -rc or -final suffix if present
@@ -58,24 +58,24 @@ impl RcCreateCmd {
         }
 
         // Ensure release branch exists
-        if !git::branch_exists(workspace_root, &info.branch_name)?
-            && !git::remote_branch_exists(workspace_root, &info.branch_name)?
+        if !ctx.git.branch_exists(&info.branch_name)?
+            && !ctx.git.remote_branch_exists(&info.branch_name)?
         {
             bail!("Release branch '{}' does not exist.", info.branch_name);
         }
 
         // Checkout the release branch
-        git::checkout_branch(workspace_root, &info.branch_name)?;
+        ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load_with_context(ctx)?;
         let plan = create_release_plan(&workspace, &info.primary_crate)?;
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
         // Create/recreate RC branch
         let rc_branch = info.rc_branch_name();
-        let rc_number = info.next_rc_number(workspace_root)?;
+        let rc_number = info.next_rc_number(&*ctx.git)?;
 
         println!(
             "Creating RC.{} branch for: {}",
@@ -86,11 +86,11 @@ impl RcCreateCmd {
         println!();
 
         // Delete existing RC branch if it exists
-        if git::branch_exists(workspace_root, &rc_branch)? {
+        if ctx.git.branch_exists(&rc_branch)? {
             println!("{}", "Deleting existing RC branch...".dimmed());
             if !self.dry_run {
-                git::delete_branch(workspace_root, &rc_branch)?;
-                let _ = git::delete_remote_branch(workspace_root, &rc_branch, false);
+                ctx.git.delete_branch(&rc_branch)?;
+                let _ = ctx.git.delete_remote_branch(&rc_branch, false);
             }
         }
 
@@ -110,7 +110,7 @@ impl RcCreateCmd {
 
         // Create new RC branch from release branch
         println!("{}", "Creating RC branch...".bold());
-        git::create_branch(workspace_root, &rc_branch)?;
+        ctx.git.create_branch(&rc_branch)?;
 
         // Build version map for all releasing crates
         let version_map: HashMap<String, Version> = plan
@@ -121,33 +121,33 @@ impl RcCreateCmd {
 
         // Update versions to -rc.N
         println!("{}", "Updating versions...".bold());
-        let rollup = ChangelogRollup::new(workspace_root);
+        let rollup = ChangelogRollup::new(workspace_root, ctx.github_repo.as_deref());
         for release in &plan.releases {
             let rc_version = make_rc_version(&release.new_version, rc_number);
             let crate_info = workspace.get_crate(&release.name).unwrap();
             let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
             println!("  {} -> {}", release.name, rc_version);
-            update_cargo_toml_version(&cargo_toml, &rc_version)?;
+            update_cargo_toml_version(&cargo_toml, &rc_version, &*ctx.fs)?;
 
             // Update internal dependency versions to match RC versions
-            update_dependency_versions(&cargo_toml, &version_map)?;
+            update_dependency_versions(&cargo_toml, &version_map, &*ctx.fs)?;
 
             // Roll up changelog
             let crate_path = workspace_root.join(&crate_info.path);
-            rollup.rollup(&crate_path, &rc_version.to_string(), false)?;
+            rollup.rollup(&crate_path, &rc_version.to_string(), false, &*ctx.fs)?;
         }
 
         // Update Cargo.lock to reflect version changes
         println!("{}", "Updating Cargo.lock...".dimmed());
-        cargo::update_lockfile(workspace_root)?;
+        ctx.cargo.update_lockfile()?;
 
         // Commit and push RC branch
         println!("{}", "Committing and pushing...".bold());
         let rc_msg = format!("release: {} v{}-rc.{}", crate_list, info.version, rc_number);
-        git::add_all(workspace_root)?;
-        git::commit(workspace_root, &rc_msg)?;
-        git::force_push_branch(workspace_root, false)?;
+        ctx.git.add_all()?;
+        ctx.git.commit(&rc_msg)?;
+        ctx.git.force_push(false)?;
 
         println!();
         println!(
@@ -162,5 +162,132 @@ impl RcCreateCmd {
         println!("CI will now run tests. Tags will be created after CI passes.");
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+    use crate::version::make_rc_version;
+
+    fn test_context(git: FakeGitOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_rc_create_invalid_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
+        let ctx = test_context(git);
+
+        let cmd = RcCreateCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
+    }
+
+    #[test]
+    fn test_rc_create_branch_not_exists() {
+        let git = FakeGitOps::new().with_current_branch("main");
+        let ctx = test_context(git);
+
+        let cmd = RcCreateCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn test_rc_create_normalizes_rc_suffix() {
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0-rc");
+        let ctx = test_context(git);
+
+        let cmd = RcCreateCmd {
+            branch: None,
+            dry_run: false,
+        };
+
+        // Should normalize -rc suffix and fail because branch doesn't exist
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        // The error should be about branch not existing (after normalization)
+        assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn test_rc_create_cmd_parses_branch() {
+        let cmd = RcCreateCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: false,
+        };
+
+        let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
+        assert_eq!(info.primary_crate, "apollo-errors");
+    }
+
+    #[test]
+    fn test_rc_create_cmd_normalizes_suffixes() {
+        // Test -rc suffix normalization
+        let branch = "release/apollo-errors@0.2.0-rc";
+        let base = branch
+            .strip_suffix("-rc")
+            .or_else(|| branch.strip_suffix("-final"))
+            .unwrap_or(branch);
+        assert_eq!(base, "release/apollo-errors@0.2.0");
+
+        // Test -final suffix normalization
+        let branch = "release/apollo-errors@0.2.0-final";
+        let base = branch
+            .strip_suffix("-rc")
+            .or_else(|| branch.strip_suffix("-final"))
+            .unwrap_or(branch);
+        assert_eq!(base, "release/apollo-errors@0.2.0");
+    }
+
+    #[test]
+    fn test_make_rc_version() {
+        let version = semver::Version::new(0, 2, 0);
+        let rc_version = make_rc_version(&version, 1);
+
+        assert_eq!(rc_version.major, 0);
+        assert_eq!(rc_version.minor, 2);
+        assert_eq!(rc_version.patch, 0);
+        assert_eq!(rc_version.pre.to_string(), "rc.1");
+    }
+
+    #[test]
+    fn test_make_rc_version_higher_number() {
+        let version = semver::Version::new(1, 0, 0);
+        let rc_version = make_rc_version(&version, 5);
+
+        assert_eq!(rc_version.to_string(), "1.0.0-rc.5");
+    }
+
+    #[test]
+    fn test_rc_branch_name() {
+        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        assert_eq!(info.rc_branch_name(), "release/apollo-errors@0.2.0-rc");
     }
 }

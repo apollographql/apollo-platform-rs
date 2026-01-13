@@ -228,12 +228,58 @@ Recommended GitHub branch protection for `main`:
 4. **Allow force pushes** (for release workflow)
    - Or use a PAT with bypass permissions
 
+## Publish Strategy Configuration
+
+Configure how released crates are published via CLI flags:
+
+### Git Strategy (Default)
+
+Publishes via git tags. Dependencies use `git + tag` references:
+
+```bash
+apollo-build-tools release update --publish-strategy git --repo-url https://github.com/org/repo
+```
+
+Resulting `Cargo.toml` dependency:
+```toml
+[dependencies]
+apollo-errors = { git = "https://github.com/org/repo", tag = "apollo-errors@1.0.0", version = "1.0.0" }
+```
+
+### Crates.io Strategy
+
+Publishes to crates.io. Dependencies use version-only references:
+
+```bash
+apollo-build-tools release update --publish-strategy crates-io
+```
+
+Resulting `Cargo.toml` dependency:
+```toml
+[dependencies]
+apollo-errors = { version = "1.0.0" }
+```
+
+### Private Registry Strategy
+
+Publishes to a private Cargo registry:
+
+```bash
+apollo-build-tools release update --publish-strategy registry --registry-name apollo-internal
+```
+
+Resulting `Cargo.toml` dependency:
+```toml
+[dependencies]
+apollo-errors = { version = "1.0.0", registry = "apollo-internal" }
+```
+
 ## Future Configuration Options
 
-Potential future configuration:
+Potential future configuration via `.release.toml`:
 
 ```toml
-# hypothetical release-planner.toml
+# hypothetical .release.toml
 [release]
 tag_format = "{crate}-v{version}"
 changelog_format = "keep-a-changelog"

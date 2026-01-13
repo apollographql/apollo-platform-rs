@@ -1,9 +1,10 @@
 //! AI-powered changeset generation with template fallback
 
-use crate::core::{ai, git, interactive, semver};
+use crate::services::Context;
+use crate::support::{ai, interactive, semver};
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{Result, bail};
 use std::path::Path;
 
 /// The base prompt for changeset generation, embedded at compile time
@@ -41,17 +42,18 @@ pub struct NewCmd {
 }
 
 impl NewCmd {
-    pub fn run(&self, workspace_root: &Path) -> Result<()> {
+    pub fn run(&self, ctx: &Context) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root)? {
+            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => bail!("No crate specified. Usage: changeset new <CRATE>"),
             },
         };
 
         // Validate crate exists and get its path
-        let workspace = Workspace::load(workspace_root)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let crate_info = workspace
             .get_crate(&crate_name)
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
@@ -61,7 +63,7 @@ impl NewCmd {
         let (entry, used_ai) = if self.no_ai {
             (CHANGESET_TEMPLATE.to_string(), false)
         } else {
-            self.generate_with_ai_fallback(workspace_root, &full_crate_path, &crate_name)?
+            self.generate_with_ai_fallback(ctx, &full_crate_path, &crate_name)?
         };
 
         // Determine filename
@@ -77,22 +79,22 @@ impl NewCmd {
 
         // Create changesets directory and write file
         let changesets_dir = full_crate_path.join("changesets");
-        std::fs::create_dir_all(&changesets_dir).into_diagnostic()?;
+        ctx.fs.create_dir_all(&changesets_dir)?;
 
         let output_path = changesets_dir.join(&filename);
 
         // Check if file exists
-        if output_path.exists() {
+        if ctx.fs.exists(&output_path) {
             bail!(
                 "File already exists: {}\nUse --filename to specify a different name",
                 output_path.display()
             );
         }
 
-        std::fs::write(&output_path, &entry).into_diagnostic()?;
+        ctx.fs.write(&output_path, &entry)?;
 
         // Stage the file
-        git::add_file(workspace_root, &output_path)?;
+        ctx.git.add(&output_path)?;
 
         println!("\nCreated and staged: {}", output_path.display());
         println!("\n--- Content ---");
@@ -117,13 +119,14 @@ impl NewCmd {
     /// Try to generate with AI, fall back to template if AI is not available
     fn generate_with_ai_fallback(
         &self,
-        workspace_root: &Path,
+        ctx: &Context,
         full_crate_path: &Path,
         crate_name: &str,
     ) -> Result<(String, bool)> {
+        let workspace_root = ctx.workspace_root();
         // Get the diff
         println!("Analyzing changes from {} to current state...", self.base);
-        let diff = git::get_diff_for_path(workspace_root, &self.base, full_crate_path)?;
+        let diff = ctx.git.diff_path(&self.base, full_crate_path)?;
 
         if diff.is_empty() {
             bail!("No changes detected in {} since {}", crate_name, self.base);
@@ -133,8 +136,8 @@ impl NewCmd {
         match ai::detect_ai_cli() {
             Ok(_) => {
                 // AI is available, try to generate
-                let commits = git::get_commits(workspace_root, &self.base, Some(full_crate_path))?;
-                let semver_result = semver::check_crate(workspace_root, crate_name)?;
+                let commits = ctx.git.log(&self.base, Some(full_crate_path))?;
+                let semver_result = semver::check_crate(ctx, crate_name)?;
                 let prompt = build_prompt(&diff, &commits, &semver_result);
 
                 match ai::run_prompt(workspace_root, &prompt) {
@@ -247,4 +250,96 @@ fn extract_description_from_frontmatter(entry: &str) -> Option<String> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_description_from_frontmatter_valid() {
+        let entry = "---\ntype: feat\ndescription: add new feature\n---\n\nBody";
+        let desc = extract_description_from_frontmatter(entry);
+        assert_eq!(desc, Some("add new feature".to_string()));
+    }
+
+    #[test]
+    fn test_extract_description_from_frontmatter_no_frontmatter() {
+        let entry = "No frontmatter here";
+        let desc = extract_description_from_frontmatter(entry);
+        assert!(desc.is_none());
+    }
+
+    #[test]
+    fn test_extract_description_from_frontmatter_no_description() {
+        let entry = "---\ntype: fix\n---\n\nBody";
+        let desc = extract_description_from_frontmatter(entry);
+        assert!(desc.is_none());
+    }
+
+    #[test]
+    fn test_extract_description_with_spaces() {
+        let entry = "---\ntype: feat\ndescription:   spaced description  \n---\n";
+        let desc = extract_description_from_frontmatter(entry);
+        assert_eq!(desc, Some("spaced description".to_string()));
+    }
+
+    #[test]
+    fn test_generate_filename_from_description() {
+        let entry = "---\ntype: feat\ndescription: Add TTL support\n---\n";
+        let filename = generate_filename(entry);
+        assert_eq!(filename, "add-ttl-support");
+    }
+
+    #[test]
+    fn test_generate_filename_sanitizes_special_chars() {
+        let entry = "---\ntype: fix\ndescription: Fix bug #123!\n---\n";
+        let filename = generate_filename(entry);
+        // Special characters should be removed
+        assert!(filename.chars().all(|c| c.is_alphanumeric() || c == '-'));
+    }
+
+    #[test]
+    fn test_generate_filename_truncates_long_descriptions() {
+        let entry = "---\ntype: feat\ndescription: This is a very long description that should be truncated to fifty characters\n---\n";
+        let filename = generate_filename(entry);
+        assert!(filename.len() <= 50);
+    }
+
+    #[test]
+    fn test_generate_filename_empty_fallback() {
+        let entry = "---\ntype: feat\n---\n";
+        let filename = generate_filename(entry);
+        // Should start with "change-" followed by timestamp
+        assert!(filename.starts_with("change-"));
+    }
+
+    #[test]
+    fn test_changeset_template_has_valid_frontmatter() {
+        assert!(CHANGESET_TEMPLATE.starts_with("---"));
+        assert!(CHANGESET_TEMPLATE.contains("type:"));
+        assert!(CHANGESET_TEMPLATE.contains("description:"));
+    }
+
+    #[test]
+    fn test_new_cmd_default_base() {
+        let cmd = NewCmd {
+            crate_name: Some("test-crate".to_string()),
+            base: "origin/main".to_string(),
+            filename: None,
+            no_ai: false,
+        };
+        assert_eq!(cmd.base, "origin/main");
+    }
+
+    #[test]
+    fn test_new_cmd_no_ai_flag() {
+        let cmd = NewCmd {
+            crate_name: Some("test-crate".to_string()),
+            base: "origin/main".to_string(),
+            filename: None,
+            no_ai: true,
+        };
+        assert!(cmd.no_ai);
+    }
 }
