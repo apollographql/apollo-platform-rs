@@ -41,11 +41,20 @@ impl CargoOps for RealCargoOps {
             args.push("--dry-run");
         }
 
-        let output = Command::new("cargo")
-            .args(&args)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
+        let mut cmd = Command::new("cargo");
+        cmd.args(&args).current_dir(&self.workspace_root);
+
+        // If CARGO_REGISTRY_TOKEN is set, map it to the registry-specific env var
+        // Cargo expects: CARGO_REGISTRIES_<NAME>_TOKEN where <NAME> is uppercased with hyphens as underscores
+        if let Ok(token) = std::env::var("CARGO_REGISTRY_TOKEN") {
+            let registry_env_name = format!(
+                "CARGO_REGISTRIES_{}_TOKEN",
+                registry.to_uppercase().replace('-', "_")
+            );
+            cmd.env(&registry_env_name, token);
+        }
+
+        let output = cmd.output().into_diagnostic()?;
 
         if !output.status.success() {
             bail!(
