@@ -316,7 +316,7 @@ name = "apollo-configuration"
 version = "0.0.0"
 dependencies = [
  "apollo-configuration-macros",
- "apollo-errors 0.2.0",
+ "apollo-errors",
  "http",
  "humantime-serde",
  "insta",
@@ -355,7 +355,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "apollo-configuration",
- "apollo-errors 0.2.0 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors%400.2.0)",
+ "apollo-errors",
  "axum 0.8.7",
  "http",
  "http-body",
@@ -377,7 +377,7 @@ dependencies = [
 name = "apollo-errors"
 version = "0.2.0"
 dependencies = [
- "apollo-errors-derive 0.1.1 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-derive%400.1.1)",
+ "apollo-errors-derive",
  "bytes",
  "http",
  "http-body",
@@ -395,33 +395,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "apollo-errors"
-version = "0.2.0"
-source = "git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors%400.2.0#ef5b276715bfd16c52bd39be67e4b42a545bdf00"
-dependencies = [
- "apollo-errors-derive 0.1.1 (git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-derive%400.1.1)",
- "linkme",
- "miette",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "apollo-errors-derive"
 version = "0.1.1"
 dependencies = [
  "insta",
  "prettyplease",
- "proc-macro2",
- "quote",
- "syn",
-]
-
-[[package]]
-name = "apollo-errors-derive"
-version = "0.1.1"
-source = "git+https://github.com/apollographql/apollo-platform-rs?tag=apollo-errors-derive%400.1.1#c436cfee4f64d4b381ebd552b6129d74de39860c"
-dependencies = [
  "proc-macro2",
  "quote",
  "syn",
