@@ -5,7 +5,8 @@ run-name: "Publish ${{ inputs.branch }}"
 # Flow:
 # 1. Create release tags locally and run CI with git redirected to local workspace
 # 2. If CI passes, push tags to public repo
-# 3. Create GitHub releases
+# 3. Publish crates to cargo registry (if configured)
+# 4. Create GitHub releases and reconciliation PR
 on:
   workflow_dispatch:
     inputs:
@@ -52,9 +53,9 @@ jobs:
       - name: Run CI
         uses: ./.github/actions/ci
 
-  # Push tags to public repo and publish to registry after CI passes
-  publish:
-    name: Publish Tags
+  # Push tags to public repo after CI passes
+  push-tags:
+    name: Push Tags
     needs: [ci]
     runs-on: ubuntu-latest
     permissions:
@@ -70,18 +71,41 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Create and push tags, publish to registry
+      - name: Create and push tags
+        env:
+          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
+        run: apollo-build-tools release publish --push
+
+  # Publish crates to registry after tags are pushed
+  cargo-publish:
+    name: Publish to Registry
+    needs: [push-tags]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Publish crates to registry
         env:
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
           CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: apollo-build-tools release publish --push
+        run: apollo-build-tools release cargo-publish
 
-  # Create GitHub releases only after tags are published
+  # Create GitHub releases only after crates are published
   create-releases:
     name: Create GitHub Releases
-    needs: [publish]
+    needs: [cargo-publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write

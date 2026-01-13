@@ -1,6 +1,7 @@
 //! Release management commands
 
 mod abort;
+mod cargo_publish;
 mod finish;
 mod github_release;
 mod plan_cmd;
@@ -13,6 +14,7 @@ mod start;
 mod update;
 
 use abort::AbortCmd;
+use cargo_publish::CargoPublishCmd;
 use finish::FinishCmd;
 use plan_cmd::PlanCmd;
 use rc::RcCmd;
@@ -55,6 +57,9 @@ pub enum ReleaseCommands {
     /// Create and push release tags (CI only)
     #[command(hide = true)]
     Publish(PublishCmd),
+    /// Publish crates to cargo registry (CI only)
+    #[command(hide = true)]
+    CargoPublish(CargoPublishCmd),
     /// Create GitHub releases for tagged crates (CI only)
     #[command(hide = true)]
     GithubRelease(GithubReleaseCmd),
@@ -75,6 +80,7 @@ impl ReleaseCommands {
             Self::Abort(cmd) => cmd.run(ctx),
             Self::Update(cmd) => cmd.run(ctx),
             Self::Publish(cmd) => cmd.run(ctx),
+            Self::CargoPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
             Self::Reconcile(cmd) => cmd.run(ctx),
         }

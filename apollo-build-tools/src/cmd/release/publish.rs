@@ -235,21 +235,9 @@ impl PublishCmd {
             }
             println!();
             if any_created {
-                println!("{}", "Tags published successfully!".green().bold());
+                println!("{}", "Tags pushed successfully!".green().bold());
             } else {
-                println!("{}", "All tags already exist, nothing to publish.".yellow());
-            }
-
-            // For registry strategy, also publish crates to the registry
-            if let ResolvedPublish::Registry { name } = publish {
-                println!();
-                println!("{}", "Publishing crates to registry:".bold());
-                for release in releases {
-                    println!("  {} v{}", release.name.cyan(), release.new_version);
-                    ctx.cargo.publish(&release.name, name, self.dry_run)?;
-                }
-                println!();
-                println!("{}", "Crates published successfully!".green().bold());
+                println!("{}", "All tags already exist, nothing to push.".yellow());
             }
         } else {
             // For git strategy, create tags locally and configure git redirect for CI

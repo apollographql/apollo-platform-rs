@@ -61,14 +61,20 @@ impl ReleaseConfig {
             None
         };
 
-        // Resolve strategy: CLI takes precedence
+        // Resolve strategy: CLI takes precedence, no default
         let strategy = if let Some(cli_strategy) = cli_config.strategy {
-            cli_strategy
+            Some(cli_strategy)
         } else if let Some(ref fc) = file_config {
-            fc.strategy.as_ref().map(|s| s.publish).unwrap_or_default()
+            fc.strategy.as_ref().map(|s| s.publish)
         } else {
-            PublishStrategy::default()
+            None
         };
+
+        let strategy = strategy.ok_or_else(|| {
+            miette::miette!(
+                "Publish strategy not configured. Use --publish-strategy or add [strategy] to .release.toml"
+            )
+        })?;
 
         // Resolve repo URL: CLI takes precedence
         let repo_url = if let Some(ref cli_url) = cli_config.repo_url {
@@ -213,7 +219,7 @@ publish = "git"
     }
 
     #[test]
-    fn test_no_config_file_defaults_to_git() {
+    fn test_no_config_file_requires_strategy() {
         let fs = FakeFileOps::new();
 
         let cli = PublishConfig {
@@ -221,10 +227,15 @@ publish = "git"
             ..Default::default()
         };
 
-        let config = ReleaseConfig::load(&workspace(), &cli, &fs).unwrap();
+        let result = ReleaseConfig::load(&workspace(), &cli, &fs);
 
-        // Default strategy is Git
-        assert!(matches!(config.publish(), ResolvedPublish::Git { .. }));
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Publish strategy not configured")
+        );
     }
 
     #[test]
