@@ -119,6 +119,13 @@ If there are conflicts, resolve them carefully to preserve both main and release
         let pr_url = ctx
             .github
             .pr_create("main", &info.branch_name, &title, &body)?;
+
+        // Push an empty commit to trigger CI on the new PR
+        println!("  Triggering CI with empty commit...");
+        git::ensure_git_user_configured(&*ctx.git)?;
+        ctx.git.commit_empty("chore: trigger CI")?;
+        ctx.git.push(false)?;
+
         println!();
         println!("{}", "Reconciliation PR created!".green().bold());
         println!("  {}", pr_url.cyan());
