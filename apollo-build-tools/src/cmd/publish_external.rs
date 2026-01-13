@@ -494,27 +494,42 @@ fn update_internal_deps(
 
     for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
+            println!(
+                "  [debug] {} keys: {:?}",
+                table_name,
+                deps.iter().map(|(k, _)| k).collect::<Vec<_>>()
+            );
             for crate_name in crates {
-                if let Some(dep) = deps.get_mut(crate_name) {
-                    if let Some(table) = dep.as_table_like_mut() {
-                        // Remove path - we're publishing to registry so path is not needed
-                        table.remove("path");
-                        // Update version
-                        table.insert(
-                            "version",
-                            toml_edit::Item::Value(toml_edit::Value::from(new_version.to_string())),
-                        );
-                        // Add registry so cargo knows where to find the dep
-                        table.insert(
-                            "registry",
-                            toml_edit::Item::Value(toml_edit::Value::from(registry)),
-                        );
-                    } else if dep.is_str() {
-                        // Convert simple string dep to table with version and registry
-                        let mut table = toml_edit::InlineTable::new();
-                        table.insert("version", new_version.to_string().into());
-                        table.insert("registry", registry.into());
-                        *dep = toml_edit::Item::Value(toml_edit::Value::InlineTable(table));
+                // Try both hyphenated and underscored versions of the name
+                let underscore_name = crate_name.replace('-', "_");
+                let names_to_try = [crate_name.as_str(), underscore_name.as_str()];
+
+                for name in names_to_try {
+                    if let Some(dep) = deps.get_mut(name) {
+                        println!("  [debug] found dep {} in {}", name, table_name);
+                        if let Some(table) = dep.as_table_like_mut() {
+                            // Remove path - we're publishing to registry so path is not needed
+                            table.remove("path");
+                            // Update version
+                            table.insert(
+                                "version",
+                                toml_edit::Item::Value(toml_edit::Value::from(
+                                    new_version.to_string(),
+                                )),
+                            );
+                            // Add registry so cargo knows where to find the dep
+                            table.insert(
+                                "registry",
+                                toml_edit::Item::Value(toml_edit::Value::from(registry)),
+                            );
+                        } else if dep.is_str() {
+                            // Convert simple string dep to table with version and registry
+                            let mut table = toml_edit::InlineTable::new();
+                            table.insert("version", new_version.to_string().into());
+                            table.insert("registry", registry.into());
+                            *dep = toml_edit::Item::Value(toml_edit::Value::InlineTable(table));
+                        }
+                        break; // Found it, no need to try other name variants
                     }
                 }
             }
