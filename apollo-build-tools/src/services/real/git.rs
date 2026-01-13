@@ -256,6 +256,12 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
 
+    fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
+        let output = self.run(&["log", "--grep", pattern, "--oneline", "-1"])?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        Ok(!stdout.trim().is_empty())
+    }
+
     fn status_porcelain(&self) -> Result<String> {
         let output = self.run(&["status", "--porcelain"])?;
         Ok(String::from_utf8_lossy(&output.stdout).to_string())

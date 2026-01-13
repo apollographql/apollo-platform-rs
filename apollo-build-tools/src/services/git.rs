@@ -53,6 +53,9 @@ pub trait GitOps {
     /// Get commit log between base and HEAD
     fn log(&self, base_ref: &str, path: Option<&Path>) -> Result<String>;
 
+    /// Check if a commit with message matching the pattern exists
+    fn has_commit_matching(&self, pattern: &str) -> Result<bool>;
+
     /// Get porcelain status output
     fn status_porcelain(&self) -> Result<String>;
 

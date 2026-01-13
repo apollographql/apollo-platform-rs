@@ -358,6 +358,9 @@ impl GitOps for NoOpGitOps {
     fn log(&self, _base_ref: &str, _path: Option<&Path>) -> Result<String> {
         Ok(String::new())
     }
+    fn has_commit_matching(&self, _pattern: &str) -> Result<bool> {
+        Ok(false)
+    }
     fn status_porcelain(&self) -> Result<String> {
         Ok(String::new())
     }

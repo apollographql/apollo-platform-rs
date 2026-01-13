@@ -217,6 +217,12 @@ impl GitOps for FakeGitOps {
         Ok(String::new())
     }
 
+    fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
+        // Check if any commit message contains the pattern
+        let commits = self.log_commits_data.borrow();
+        Ok(commits.iter().any(|(_, msg)| msg.contains(pattern)))
+    }
+
     fn status_porcelain(&self) -> Result<String> {
         Ok(self.status_output.borrow().clone())
     }

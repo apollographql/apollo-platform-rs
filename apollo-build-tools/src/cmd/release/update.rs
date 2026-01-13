@@ -57,9 +57,11 @@ impl UpdateCmd {
             return Ok(());
         }
 
-        // Check if the final PR has been merged (release is being finalized)
-        let final_branch = info.final_branch_name();
-        if is_final_pr_merged(ctx, &final_branch)? {
+        // Check if the final PR has been merged by looking for the release commit in the release branch.
+        // The release commit has message "release: <crate> v<version>" and is created on the final branch.
+        // If it exists in the release branch, the final PR was merged.
+        let release_commit_pattern = format!("release: {} v{}", info.primary_crate, info.version);
+        if ctx.git.has_commit_matching(&release_commit_pattern)? {
             println!(
                 "{}",
                 "Final PR has been merged. Run 'release finish' to complete the release.".green()
@@ -382,14 +384,6 @@ The Release Publish workflow will:
     }
 }
 
-/// Check if the final PR for this release has been merged
-fn is_final_pr_merged(ctx: &Context, final_branch: &str) -> Result<bool> {
-    match ctx.github.pr_list_by_head(final_branch, "merged")? {
-        Some(_) => Ok(true),
-        None => Ok(false),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,18 +441,12 @@ mod tests {
 
     #[test]
     fn test_update_final_pr_already_merged() {
-        use crate::services::PrState;
-
-        let git = FakeGitOps::new();
-        let github = FakeGithubOps::new().with_pr_state_for_head(
-            "release/my-crate@1.0.0-final",
-            PrState {
-                number: 42,
-                state: "closed".to_string(),
-                merged_at: Some("2024-01-01T00:00:00Z".to_string()),
-            },
-        );
-        let ctx = test_context(git, github);
+        // Simulate the release commit being in the branch history (final PR was merged)
+        let git = FakeGitOps::new().with_log_commits(vec![(
+            "abc123".to_string(),
+            "release: my-crate v1.0.0".to_string(),
+        )]);
+        let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = UpdateCmd {
             branch: "release/my-crate@1.0.0".to_string(),
@@ -466,7 +454,7 @@ mod tests {
             create_pr: false,
         };
 
-        // Should succeed early since final PR is merged
+        // Should succeed early since release commit exists (final PR was merged)
         let result = cmd.run(&ctx);
         assert!(result.is_ok());
     }
