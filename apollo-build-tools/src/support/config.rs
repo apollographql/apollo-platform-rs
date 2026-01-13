@@ -10,13 +10,6 @@ use miette::{IntoDiagnostic, Result};
 use serde::Deserialize;
 use std::path::Path;
 
-/// Repository configuration (from file)
-#[derive(Debug, Deserialize)]
-pub struct RepositoryConfig {
-    /// Git repository URL
-    pub url: String,
-}
-
 /// Strategy configuration (from file)
 #[derive(Debug, Deserialize)]
 pub struct StrategyConfig {
@@ -27,15 +20,13 @@ pub struct StrategyConfig {
 /// Release configuration from `.release.toml`
 #[derive(Debug, Deserialize)]
 struct ReleaseConfigFile {
-    repository: Option<RepositoryConfig>,
     strategy: Option<StrategyConfig>,
 }
 
 /// Resolved release configuration
 ///
 /// Loaded from `.release.toml` with CLI overrides:
-/// - `--publish-strategy`: git, crates-io, or registry
-/// - `--repo-url`: Git repository URL
+/// - `--publish-strategy`: crates-io or registry
 /// - `--registry-name`: Registry name for publishing
 #[derive(Debug)]
 pub struct ReleaseConfig {
@@ -76,28 +67,8 @@ impl ReleaseConfig {
             )
         })?;
 
-        // Resolve repo URL: CLI takes precedence
-        let repo_url = if let Some(ref cli_url) = cli_config.repo_url {
-            cli_url.clone()
-        } else if let Some(ref fc) = file_config {
-            fc.repository
-                .as_ref()
-                .map(|r| r.url.clone())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
-
         // Build resolved publish config with validation
         let publish = match strategy {
-            PublishStrategy::Git => {
-                if repo_url.is_empty() {
-                    miette::bail!(
-                        "Git strategy requires repository URL. Use --repo-url or add [repository] to .release.toml"
-                    );
-                }
-                ResolvedPublish::Git { repo_url }
-            }
             PublishStrategy::CratesIo => ResolvedPublish::CratesIo,
             PublishStrategy::Registry => {
                 let name = cli_config.registry_name.clone().ok_or_else(|| {
@@ -124,29 +95,6 @@ mod tests {
 
     fn workspace() -> PathBuf {
         PathBuf::from("/workspace")
-    }
-
-    #[test]
-    fn test_load_from_file_git_strategy() {
-        let fs = FakeFileOps::with_files([(
-            "/workspace/.release.toml",
-            r#"
-[repository]
-url = "https://github.com/example/repo"
-
-[strategy]
-publish = "git"
-"#,
-        )]);
-
-        let config = ReleaseConfig::load(&workspace(), &PublishConfig::default(), &fs).unwrap();
-
-        match config.publish() {
-            ResolvedPublish::Git { repo_url } => {
-                assert_eq!(repo_url, "https://github.com/example/repo");
-            }
-            _ => panic!("Expected Git strategy"),
-        }
     }
 
     #[test]
@@ -194,27 +142,24 @@ publish = "registry"
         let fs = FakeFileOps::with_files([(
             "/workspace/.release.toml",
             r#"
-[repository]
-url = "https://github.com/file/repo"
-
 [strategy]
-publish = "git"
+publish = "crates-io"
 "#,
         )]);
 
         let cli = PublishConfig {
-            strategy: Some(PublishStrategy::Git),
-            repo_url: Some("https://github.com/cli/override".to_string()),
+            strategy: Some(PublishStrategy::Registry),
+            registry_name: Some("override-registry".to_string()),
             ..Default::default()
         };
 
         let config = ReleaseConfig::load(&workspace(), &cli, &fs).unwrap();
 
         match config.publish() {
-            ResolvedPublish::Git { repo_url } => {
-                assert_eq!(repo_url, "https://github.com/cli/override");
+            ResolvedPublish::Registry { name } => {
+                assert_eq!(name, "override-registry");
             }
-            _ => panic!("Expected Git strategy"),
+            _ => panic!("Expected Registry strategy from CLI override"),
         }
     }
 
@@ -222,12 +167,7 @@ publish = "git"
     fn test_no_config_file_requires_strategy() {
         let fs = FakeFileOps::new();
 
-        let cli = PublishConfig {
-            repo_url: Some("https://github.com/example/repo".to_string()),
-            ..Default::default()
-        };
-
-        let result = ReleaseConfig::load(&workspace(), &cli, &fs);
+        let result = ReleaseConfig::load(&workspace(), &PublishConfig::default(), &fs);
 
         assert!(result.is_err());
         assert!(
@@ -236,22 +176,6 @@ publish = "git"
                 .to_string()
                 .contains("Publish strategy not configured")
         );
-    }
-
-    #[test]
-    fn test_git_strategy_requires_repo_url() {
-        let fs = FakeFileOps::with_files([(
-            "/workspace/.release.toml",
-            r#"
-[strategy]
-publish = "git"
-"#,
-        )]);
-
-        let result = ReleaseConfig::load(&workspace(), &PublishConfig::default(), &fs);
-
-        assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("repository URL"));
     }
 
     #[test]

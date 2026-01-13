@@ -17,12 +17,9 @@ use crate::services::Context;
 use crate::services::PublishConfig;
 
 /// Publishing strategy for crate dependencies
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PublishStrategy {
-    /// Use git+tag references: `{ git = "url", tag = "crate@1.0.0" }`
-    #[default]
-    Git,
     /// Use crates.io references: `{ version = "1.0.0" }`
     CratesIo,
     /// Use private registry references: `{ version = "1.0.0", registry = "name" }`
@@ -75,10 +72,6 @@ struct Cli {
     #[arg(long, global = true, env = "CARGO_PUBLISH_STRATEGY", value_enum, value_parser = parse_non_empty::<PublishStrategy>)]
     publish_strategy: Option<PublishStrategy>,
 
-    /// Git repository URL (required for git publish strategy)
-    #[arg(long, global = true, env = "GIT_REPOSITORY_URL")]
-    repo_url: Option<String>,
-
     /// Registry name for publishing (required for registry publish strategy)
     #[arg(long, global = true, env = "CARGO_REGISTRY_NAME")]
     registry_name: Option<String>,
@@ -124,7 +117,6 @@ fn main() -> Result<()> {
 
     let publish_config = PublishConfig {
         strategy: cli.publish_strategy,
-        repo_url: cli.repo_url,
         registry_name: cli.registry_name,
     };
 

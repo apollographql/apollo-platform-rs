@@ -25,8 +25,6 @@ pub struct CiConfig {
 pub struct PublishConfig {
     /// Publishing strategy for dependencies
     pub strategy: Option<PublishStrategy>,
-    /// Git repository URL (for git strategy)
-    pub repo_url: Option<String>,
     /// Registry name (for registry strategy)
     pub registry_name: Option<String>,
 }

@@ -8,15 +8,12 @@ use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
-use crate::support::config::ReleaseConfig;
 use crate::support::git;
-use crate::version::{convert_path_to_release_deps, repin_dependency, update_cargo_toml_version};
+use crate::version::update_cargo_toml_version;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
-use semver::Version;
-use std::collections::HashMap;
 use std::process::Command;
 
 /// Update final branch from current release branch state
@@ -230,26 +227,13 @@ The Release Publish workflow will:
             // Create final branch from release branch
             ctx.git.create_branch(&final_branch)?;
 
-            // Load release configuration for dependency format
-            let release_config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
-            let resolved = release_config.publish().clone();
-
-            // Build version map for all releasing crates (needed for dependency updates)
-            let version_map: HashMap<String, Version> = plan
-                .releases
-                .iter()
-                .map(|r| (r.name.clone(), r.new_version.clone()))
-                .collect();
-
-            // Update versions to final
+            // Update versions to final and roll up changelogs
+            // Path dependencies are kept - cargo publish handles the conversion at publish time
             let rollup = ChangelogRollup::new(ctx);
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
                 let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
                 update_cargo_toml_version(&cargo_toml, &release.new_version, &*ctx.fs)?;
-
-                // Convert path dependencies to release format (git+tag or crates.io)
-                convert_path_to_release_deps(&cargo_toml, &version_map, &resolved, &*ctx.fs)?;
 
                 // Roll up changelog
                 let crate_path = workspace_root.join(&crate_info.path);
@@ -261,19 +245,7 @@ The Release Publish workflow will:
                 )?;
             }
 
-            // Handle repin actions for dependents that aren't being released
-            for repin in &plan.repin_only {
-                if let Some(crate_info) = workspace.get_crate(&repin.crate_name)
-                    && let Some(version) = version_map.get(&repin.dependency)
-                {
-                    let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-                    repin_dependency(&cargo_toml, &repin.dependency, version, &resolved, &*ctx.fs)?;
-                }
-            }
-
-            // Commit and push. Don't update Cargo.lock here - it will contain git SHAs
-            // that become invalid after the final PR is squash-merged. The lockfile
-            // is regenerated during `release publish` after the merge.
+            // Commit and push
             let final_msg = format!("release: {} v{}", crate_list, info.version);
             ctx.git.add_all()?;
             ctx.git.commit(&final_msg)?;
@@ -301,31 +273,10 @@ The Release Publish workflow will:
             let merge_msg = format!("merge: {} into {}", info.branch_name, final_branch);
             match ctx.git.merge(&info.branch_name, &merge_msg) {
                 Ok(_) => {
-                    // Load release configuration for dependency format
-                    let release_config =
-                        ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
-                    let resolved = release_config.publish().clone();
-
-                    // Build version map for dependency conversion
-                    let version_map: HashMap<String, Version> = plan
-                        .releases
-                        .iter()
-                        .map(|r| (r.name.clone(), r.new_version.clone()))
-                        .collect();
-
-                    // After merge, smart-merge changesets into changelog and convert dependencies
+                    // After merge, smart-merge any new changesets into changelog
                     let rollup = ChangelogRollup::new(ctx);
                     for release in &plan.releases {
                         let crate_info = workspace.get_crate(&release.name).unwrap();
-                        let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
-
-                        // Convert path dependencies to release format
-                        convert_path_to_release_deps(
-                            &cargo_toml,
-                            &version_map,
-                            &resolved,
-                            &*ctx.fs,
-                        )?;
 
                         // Smart-merge changesets to preserve manual edits
                         let crate_path = workspace_root.join(&crate_info.path);
@@ -336,29 +287,10 @@ The Release Publish workflow will:
                         )?;
                     }
 
-                    // Handle repin actions for dependents that aren't being released
-                    for repin in &plan.repin_only {
-                        if let Some(crate_info) = workspace.get_crate(&repin.crate_name)
-                            && let Some(version) = version_map.get(&repin.dependency)
-                        {
-                            let cargo_toml =
-                                workspace_root.join(&crate_info.path).join("Cargo.toml");
-                            repin_dependency(
-                                &cargo_toml,
-                                &repin.dependency,
-                                version,
-                                &resolved,
-                                &*ctx.fs,
-                            )?;
-                        }
-                    }
-
-                    // Commit and push. Don't update Cargo.lock here - it will contain git SHAs
-                    // that become invalid after the final PR is squash-merged. The lockfile
-                    // is regenerated during `release reconcile` after tags are pushed.
+                    // Commit and push
                     if git::has_uncommitted_changes(&*ctx.git)? {
                         ctx.git.add_all()?;
-                        ctx.git.commit("chore: update dependencies after merge")?;
+                        ctx.git.commit("chore: merge changesets after merge")?;
                     }
 
                     // Push final branch
