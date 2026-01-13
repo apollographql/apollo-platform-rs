@@ -69,11 +69,16 @@ pub(crate) fn update_cargo_toml_version(
 /// Update dependency versions in a Cargo.toml file
 ///
 /// This is needed when releasing multiple crates together - if crate A depends on crate B,
-/// and both are being released with prerelease versions (e.g., `-rc.1`), we need to update
-/// A's dependency on B to use the exact prerelease version.
+/// and both are being released, we need to update A's dependency on B to:
+/// - Add the exact version being released
+/// - Add the registry (for private registry publishing)
+///
+/// The path is kept for local development. When cargo publish runs, it uses
+/// the version and registry fields to reference the published dependency.
 pub(crate) fn update_dependency_versions(
     cargo_toml_path: &Path,
     version_map: &HashMap<String, Version>,
+    publish: Option<&ResolvedPublish>,
     fs: &dyn FileOps,
 ) -> Result<()> {
     with_cargo_toml(cargo_toml_path, fs, |doc| {
@@ -83,10 +88,16 @@ pub(crate) fn update_dependency_versions(
                     && let Some(table) = dep.as_table_like_mut()
                     && table.contains_key("path")
                 {
+                    // Always add version
                     table.insert(
                         "version",
                         toml_edit::Item::Value(clean_value(&new_version.to_string())),
                     );
+
+                    // Add registry for private registry publishing
+                    if let Some(ResolvedPublish::Registry { name }) = publish {
+                        table.insert("registry", toml_edit::Item::Value(clean_value(name)));
+                    }
                 }
             }
         });
@@ -297,7 +308,7 @@ external-crate = "1.0"
             Version::parse("0.1.0-rc.1").unwrap(),
         );
 
-        update_dependency_versions(&cargo_toml_path(), &version_map, &fs).unwrap();
+        update_dependency_versions(&cargo_toml_path(), &version_map, None, &fs).unwrap();
 
         let result = fs.get(&cargo_toml_path()).unwrap();
 
@@ -310,6 +321,110 @@ external-crate = "1.0"
         assert!(
             !result.contains(r#"version = "0.1.0-rc.1" }"#),
             "Should not have trailing space before closing brace. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_dependency_versions_with_registry() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-errors-derive = { path = "../apollo-errors-derive" }
+external-crate = "1.0"
+"#,
+        )]);
+
+        let mut version_map = HashMap::new();
+        version_map.insert(
+            "apollo-errors-derive".to_string(),
+            Version::parse("0.1.2").unwrap(),
+        );
+
+        let publish = ResolvedPublish::Registry {
+            name: "my-registry".to_string(),
+        };
+
+        update_dependency_versions(&cargo_toml_path(), &version_map, Some(&publish), &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Verify version is added
+        assert!(
+            result.contains(r#"version = "0.1.2""#),
+            "Version should be present. Got:\n{}",
+            result
+        );
+
+        // Verify registry is added
+        assert!(
+            result.contains(r#"registry = "my-registry""#),
+            "Registry should be present. Got:\n{}",
+            result
+        );
+
+        // Verify path is still present
+        assert!(
+            result.contains("path"),
+            "Path should still be present. Got:\n{}",
+            result
+        );
+
+        // Verify external crate is untouched
+        assert!(
+            result.contains(r#"external-crate = "1.0""#),
+            "External crate should be untouched. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_dependency_versions_crates_io_no_registry() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-errors-derive = { path = "../apollo-errors-derive" }
+"#,
+        )]);
+
+        let mut version_map = HashMap::new();
+        version_map.insert(
+            "apollo-errors-derive".to_string(),
+            Version::parse("0.1.2").unwrap(),
+        );
+
+        let publish = ResolvedPublish::CratesIo;
+
+        update_dependency_versions(&cargo_toml_path(), &version_map, Some(&publish), &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Verify version is added
+        assert!(
+            result.contains(r#"version = "0.1.2""#),
+            "Version should be present. Got:\n{}",
+            result
+        );
+
+        // Verify registry is NOT added for crates.io
+        assert!(
+            !result.contains("registry"),
+            "Registry should NOT be present for crates.io. Got:\n{}",
+            result
+        );
+
+        // Verify path is still present
+        assert!(
+            result.contains("path"),
+            "Path should still be present. Got:\n{}",
             result
         );
     }

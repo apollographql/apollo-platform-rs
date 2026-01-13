@@ -8,6 +8,7 @@ use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
+use crate::support::config::ReleaseConfig;
 use crate::version::{make_rc_version, update_cargo_toml_version, update_dependency_versions};
 use crate::workspace::Workspace;
 use clap::Args;
@@ -121,6 +122,7 @@ impl RcCreateCmd {
 
         // Update versions to -rc.N
         println!("{}", "Updating versions...".bold());
+        let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
         let rollup = ChangelogRollup::new(ctx);
         for release in &plan.releases {
             let rc_version = make_rc_version(&release.new_version, rc_number);
@@ -131,7 +133,12 @@ impl RcCreateCmd {
             update_cargo_toml_version(&cargo_toml, &rc_version, &*ctx.fs)?;
 
             // Update internal dependency versions to match RC versions
-            update_dependency_versions(&cargo_toml, &version_map, &*ctx.fs)?;
+            update_dependency_versions(
+                &cargo_toml,
+                &version_map,
+                Some(config.publish()),
+                &*ctx.fs,
+            )?;
 
             // Roll up changelog
             let crate_path = workspace_root.join(&crate_info.path);

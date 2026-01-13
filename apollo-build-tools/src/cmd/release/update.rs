@@ -8,12 +8,15 @@ use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
+use crate::support::config::ReleaseConfig;
 use crate::support::git;
-use crate::version::update_cargo_toml_version;
+use crate::version::{update_cargo_toml_version, update_dependency_versions};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
+use semver::Version;
+use std::collections::HashMap;
 use std::process::Command;
 
 /// Update final branch from current release branch state
@@ -227,13 +230,32 @@ The Release Publish workflow will:
             // Create final branch from release branch
             ctx.git.create_branch(&final_branch)?;
 
-            // Update versions to final and roll up changelogs
-            // Path dependencies are kept - cargo publish handles the conversion at publish time
+            // Load publish config for dependency updates
+            let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
+
+            // Build version map for dependency updates
+            let version_map: HashMap<String, Version> = plan
+                .releases
+                .iter()
+                .map(|r| (r.name.clone(), r.new_version.clone()))
+                .collect();
+
+            // Update versions to final, update path dependencies, and roll up changelogs
             let rollup = ChangelogRollup::new(ctx);
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
                 let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+
+                // Update crate version
                 update_cargo_toml_version(&cargo_toml, &release.new_version, &*ctx.fs)?;
+
+                // Update path dependencies with version and registry
+                update_dependency_versions(
+                    &cargo_toml,
+                    &version_map,
+                    Some(config.publish()),
+                    &*ctx.fs,
+                )?;
 
                 // Roll up changelog
                 let crate_path = workspace_root.join(&crate_info.path);
