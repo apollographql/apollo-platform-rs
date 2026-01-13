@@ -294,9 +294,20 @@ impl<'a> WorkspaceLoader<'a> {
     }
 
     /// Determine if a dependency is pinned or unpinned from cargo_metadata
+    ///
+    /// A dependency is pinned if it has a specific version requirement, even if
+    /// it also has a path for local development. For example:
+    /// - `{ path = "../foo" }` → Unpinned (no version)
+    /// - `{ path = "../foo", version = "0.2.1", registry = "..." }` → Pinned
     fn determine_dependency_state(&self, dep: &Dependency) -> DependencyState {
-        // Path dependency = unpinned
+        // Path dependency - check if it has a specific version (pinned) or not (unpinned)
         if dep.path.is_some() {
+            let req_str = dep.req.to_string();
+            // If there's a specific version requirement (not "*"), it's pinned
+            if req_str != "*" {
+                let tag = format!("{}@{}", dep.name, req_str);
+                return DependencyState::Pinned { tag };
+            }
             return DependencyState::Unpinned;
         }
 

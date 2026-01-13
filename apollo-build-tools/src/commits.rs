@@ -24,7 +24,21 @@ pub(crate) struct ConventionalCommit {
 
 impl ConventionalCommit {
     /// Determine the semver bump level for this commit
+    ///
+    /// Returns `BumpLevel::None` for automated commits that shouldn't trigger releases:
+    /// - `release` and `merge` type commits
+    /// - `chore(reconcile)` commits (merge release back to main)
     pub(crate) fn bump_level(&self) -> BumpLevel {
+        // Automated commit types don't trigger releases
+        if matches!(self.commit_type.as_str(), "release" | "merge") {
+            return BumpLevel::None;
+        }
+
+        // Reconciliation commits merge release changes back to main
+        if self.commit_type == "chore" && self.scope.as_deref() == Some("reconcile") {
+            return BumpLevel::None;
+        }
+
         BumpLevel::from_commit(&self.commit_type, self.breaking)
     }
 
@@ -286,6 +300,39 @@ mod tests {
             .parse_with_files("c", "feat!: breaking change", Vec::new())
             .unwrap();
         assert_eq!(breaking.bump_level(), BumpLevel::Major);
+    }
+
+    #[test]
+    fn test_bump_levels_automated_commits() {
+        let parser = CommitParser::new();
+
+        // Release commits don't trigger bumps
+        let release = parser
+            .parse_with_files("a", "release: v1.0.0", Vec::new())
+            .unwrap();
+        assert_eq!(release.bump_level(), BumpLevel::None);
+
+        // Merge commits don't trigger bumps
+        let merge = parser
+            .parse_with_files("b", "merge: branch into main", Vec::new())
+            .unwrap();
+        assert_eq!(merge.bump_level(), BumpLevel::None);
+
+        // Reconciliation commits don't trigger bumps
+        let reconcile = parser
+            .parse_with_files(
+                "c",
+                "chore(reconcile): apollo-errors v1.0.0 release",
+                Vec::new(),
+            )
+            .unwrap();
+        assert_eq!(reconcile.bump_level(), BumpLevel::None);
+
+        // But regular chore commits still trigger patch
+        let chore = parser
+            .parse_with_files("d", "chore: update deps", Vec::new())
+            .unwrap();
+        assert_eq!(chore.bump_level(), BumpLevel::Patch);
     }
 
     #[test]
