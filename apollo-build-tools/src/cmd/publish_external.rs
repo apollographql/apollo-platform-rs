@@ -358,11 +358,18 @@ pub(crate) fn publish_external_dependency(
 
     // Sort crates by internal dependencies (dependencies before dependents)
     let sorted_crates = sort_crates_by_deps(&temp_dir, &dep.crates, &*ctx.fs)?;
+    println!("  [debug] dep.crates: {:?}", dep.crates);
+    println!("  [debug] sorted_crates: {:?}", sorted_crates);
 
     // Publish each crate in dependency order
     for crate_name in &sorted_crates {
         // Check if this specific crate is already published
         let crate_versions = ctx.cargo.search(crate_name, registry)?;
+        println!(
+            "  [debug] search({}) returned: {:?}",
+            crate_name, crate_versions
+        );
+        println!("  [debug] looking for version: {}", version_str);
         if crate_versions.iter().any(|v| v == &version_str) {
             println!(
                 "  {} {} v{} already published",
