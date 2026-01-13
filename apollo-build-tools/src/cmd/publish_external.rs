@@ -321,13 +321,20 @@ pub(crate) fn publish_external_dependency(
 
     // Build the version
     let new_version = build_version(&dep.base_version, short_commit)?;
-
-    // Check if already published
-    let versions = ctx.cargo.search(&dep.name, registry)?;
     let version_str = new_version.to_string();
-    if versions.iter().any(|v| v == &version_str) {
+
+    // Check if all crates are already published (skip clone if so)
+    let mut all_published = true;
+    for crate_name in &dep.crates {
+        let versions = ctx.cargo.search(crate_name, registry)?;
+        if !versions.iter().any(|v| v == &version_str) {
+            all_published = false;
+            break;
+        }
+    }
+    if all_published {
         println!(
-            "  {} Version {} already exists in registry",
+            "  {} All crates already published at v{}",
             "✓".green(),
             new_version
         );
@@ -354,6 +361,18 @@ pub(crate) fn publish_external_dependency(
 
     // Publish each crate in dependency order
     for crate_name in &sorted_crates {
+        // Check if this specific crate is already published
+        let crate_versions = ctx.cargo.search(crate_name, registry)?;
+        if crate_versions.iter().any(|v| v == &version_str) {
+            println!(
+                "  {} {} v{} already published",
+                "✓".green(),
+                crate_name,
+                new_version
+            );
+            continue;
+        }
+
         let crate_path = find_crate_path(&temp_dir, crate_name, &*ctx.fs)?;
         update_crate_version(&crate_path, &new_version, &*ctx.fs)?;
 
