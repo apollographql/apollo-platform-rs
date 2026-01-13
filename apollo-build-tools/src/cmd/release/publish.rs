@@ -195,23 +195,26 @@ impl PublishCmd {
 
         let mut tags: Vec<String> = releases.iter().map(&tag_fn).collect();
 
-        // Also collect pinned dependency tags that don't exist yet
+        // For git strategy only: collect pinned dependency tags that don't exist yet
         // This handles first-release scenarios where the dependency tag hasn't been created
-        let releasing: std::collections::HashSet<_> =
-            releases.iter().map(|r| r.name.as_str()).collect();
+        // For registry/crates-io, deps resolve from the registry, not git tags
+        if matches!(publish, ResolvedPublish::Git { .. }) {
+            let releasing: std::collections::HashSet<_> =
+                releases.iter().map(|r| r.name.as_str()).collect();
 
-        for release in releases {
-            if let Some(crate_info) = workspace.get_crate(&release.name) {
-                for (dep_name, state) in &crate_info.internal_deps {
-                    if let Some(tag) = state.tag() {
-                        // This is a pinned dependency
-                        // Check if the dependency is in the workspace and being released
-                        if !releasing.contains(dep_name.as_str()) {
-                            // Check if this tag already exists
-                            if !ctx.git.tag_exists(tag)? {
-                                // Tag doesn't exist, add it to the list
-                                if !tags.contains(&tag.to_string()) {
-                                    tags.push(tag.to_string());
+            for release in releases {
+                if let Some(crate_info) = workspace.get_crate(&release.name) {
+                    for (dep_name, state) in &crate_info.internal_deps {
+                        if let Some(tag) = state.tag() {
+                            // This is a pinned dependency
+                            // Check if the dependency is in the workspace and being released
+                            if !releasing.contains(dep_name.as_str()) {
+                                // Check if this tag already exists
+                                if !ctx.git.tag_exists(tag)? {
+                                    // Tag doesn't exist, add it to the list
+                                    if !tags.contains(&tag.to_string()) {
+                                        tags.push(tag.to_string());
+                                    }
                                 }
                             }
                         }
