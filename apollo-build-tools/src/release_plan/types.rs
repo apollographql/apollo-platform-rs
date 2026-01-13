@@ -162,7 +162,16 @@ impl ReleasePlan {
             );
             println!();
             for dep in &self.external_deps {
-                println!("  {} → {}", dep.name.cyan(), dep.publish_version().green());
+                let crates_display = if dep.crates.len() > 1 {
+                    dep.crates.join(", ")
+                } else {
+                    dep.name.clone()
+                };
+                println!(
+                    "  {} → {}",
+                    crates_display.cyan(),
+                    dep.publish_version().green()
+                );
                 println!("    git: {}", dep.git_url.dimmed());
                 println!("    commit: {}", dep.short_commit().dimmed());
             }

@@ -252,14 +252,24 @@ fn collect_external_git_deps(
     use std::collections::HashMap;
 
     // Deduplicate by (git_url, commit) since multiple crates might depend on the same
+    // Merge the crates lists when the same repo/commit has multiple crates
     let mut by_key: HashMap<(String, String), crate::workspace::ExternalGitDep> = HashMap::new();
 
     for crate_name in release_set {
         if let Some(crate_info) = workspace.get_crate(crate_name) {
             for dep in &crate_info.external_git_deps {
                 let key = (dep.git_url.clone(), dep.commit.clone());
-                // Keep the first one we see (or merge crates lists if needed)
-                by_key.entry(key).or_insert_with(|| dep.clone());
+                by_key
+                    .entry(key)
+                    .and_modify(|existing| {
+                        // Merge crates lists, avoiding duplicates
+                        for crate_name in &dep.crates {
+                            if !existing.crates.contains(crate_name) {
+                                existing.crates.push(crate_name.clone());
+                            }
+                        }
+                    })
+                    .or_insert_with(|| dep.clone());
             }
         }
     }
@@ -267,6 +277,10 @@ fn collect_external_git_deps(
     let mut deps: Vec<_> = by_key.into_values().collect();
     // Sort for deterministic output
     deps.sort_by(|a, b| (&a.git_url, &a.name).cmp(&(&b.git_url, &b.name)));
+    // Also sort the crates within each dep for determinism
+    for dep in &mut deps {
+        dep.crates.sort();
+    }
     deps
 }
 

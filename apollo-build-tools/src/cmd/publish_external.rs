@@ -198,9 +198,19 @@ impl PublishExternalCmd {
                                     new_version.to_string(),
                                 )),
                             );
+                            // Add registry so cargo knows where to find the dep
+                            table.insert(
+                                "registry",
+                                toml_edit::Item::Value(toml_edit::Value::from(
+                                    self.registry.as_str(),
+                                )),
+                            );
                         } else if dep.is_str() {
-                            // Simple string version - replace with new version
-                            *dep = toml_edit::value(new_version.to_string());
+                            // Convert simple string dep to table with version and registry
+                            let mut table = toml_edit::InlineTable::new();
+                            table.insert("version", new_version.to_string().into());
+                            table.insert("registry", self.registry.as_str().into());
+                            *dep = toml_edit::Item::Value(toml_edit::Value::InlineTable(table));
                         }
                     }
                 }
@@ -339,13 +349,22 @@ pub(crate) fn publish_external_dependency(
     clone_repo(&dep.git_url, &temp_dir)?;
     checkout_commit(&temp_dir, &dep.commit)?;
 
-    // Publish each crate in the dependency
-    for crate_name in &dep.crates {
+    // Sort crates by internal dependencies (dependencies before dependents)
+    let sorted_crates = sort_crates_by_deps(&temp_dir, &dep.crates, &*ctx.fs)?;
+
+    // Publish each crate in dependency order
+    for crate_name in &sorted_crates {
         let crate_path = find_crate_path(&temp_dir, crate_name, &*ctx.fs)?;
         update_crate_version(&crate_path, &new_version, &*ctx.fs)?;
 
-        // Update any internal deps to the new version
-        update_internal_deps(&crate_path, &dep.crates, &new_version, &*ctx.fs)?;
+        // Update any internal deps to the new version and registry
+        update_internal_deps(
+            &crate_path,
+            &sorted_crates,
+            &new_version,
+            registry,
+            &*ctx.fs,
+        )?;
 
         let manifest_path = crate_path.join("Cargo.toml");
         ctx.cargo.publish_at_path(&manifest_path, registry, false)?;
@@ -360,11 +379,106 @@ pub(crate) fn publish_external_dependency(
     Ok(new_version)
 }
 
+/// Sort crates by internal dependencies (dependencies before dependents)
+///
+/// Uses Kahn's algorithm for topological sort. If crate A depends on crate B,
+/// B will come before A in the result.
+fn sort_crates_by_deps(
+    repo_path: &Path,
+    crates: &[String],
+    fs: &dyn FileOps,
+) -> Result<Vec<String>> {
+    use std::collections::{HashMap, HashSet, VecDeque};
+
+    let crate_set: HashSet<_> = crates.iter().cloned().collect();
+
+    // Build adjacency list: for each crate, find which crates it depends on
+    let mut in_degree: HashMap<String, usize> = HashMap::new();
+    let mut dependents: HashMap<String, Vec<String>> = HashMap::new();
+
+    for crate_name in crates {
+        in_degree.insert(crate_name.clone(), 0);
+        dependents.insert(crate_name.clone(), Vec::new());
+    }
+
+    for crate_name in crates {
+        let crate_path = match find_crate_path(repo_path, crate_name, fs) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+
+        let cargo_toml = crate_path.join("Cargo.toml");
+        let content = match fs.read(&cargo_toml) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+
+        let doc = match content.parse::<toml_edit::DocumentMut>() {
+            Ok(d) => d,
+            Err(_) => continue,
+        };
+
+        // Check dependencies for other crates in our set
+        for table_name in ["dependencies", "build-dependencies"] {
+            if let Some(deps) = doc.get(table_name).and_then(|t| t.as_table()) {
+                for (dep_name, _) in deps {
+                    if crate_set.contains(dep_name) && dep_name != crate_name {
+                        // crate_name depends on dep_name
+                        *in_degree.get_mut(crate_name).unwrap() += 1;
+                        dependents
+                            .get_mut(dep_name)
+                            .unwrap()
+                            .push(crate_name.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    // Kahn's algorithm - start with crates that have no dependencies
+    let mut zero_degree: Vec<_> = in_degree
+        .iter()
+        .filter(|(_, deg)| **deg == 0)
+        .map(|(name, _)| name.clone())
+        .collect();
+
+    // Sort for determinism
+    zero_degree.sort();
+    let mut queue: VecDeque<_> = zero_degree.into_iter().collect();
+
+    let mut result = Vec::new();
+
+    while let Some(current) = queue.pop_front() {
+        result.push(current.clone());
+
+        if let Some(deps) = dependents.get(&current) {
+            for dependent in deps {
+                if let Some(deg) = in_degree.get_mut(dependent) {
+                    *deg -= 1;
+                    if *deg == 0 {
+                        queue.push_back(dependent.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    // If we couldn't sort all crates, there might be a cycle - return original order
+    if result.len() != crates.len() {
+        Ok(crates.to_vec())
+    } else {
+        Ok(result)
+    }
+}
+
 /// Update internal dependencies within a published set to use the new version
+///
+/// Also adds the registry field so cargo knows where to find the dependency.
 fn update_internal_deps(
     crate_path: &Path,
     crates: &[String],
     new_version: &Version,
+    registry: &str,
     fs: &dyn FileOps,
 ) -> Result<()> {
     let cargo_toml = crate_path.join("Cargo.toml");
@@ -378,12 +492,22 @@ fn update_internal_deps(
             for crate_name in crates {
                 if let Some(dep) = deps.get_mut(crate_name) {
                     if let Some(table) = dep.as_table_like_mut() {
+                        // Update version
                         table.insert(
                             "version",
                             toml_edit::Item::Value(toml_edit::Value::from(new_version.to_string())),
                         );
+                        // Add registry so cargo knows where to find the dep
+                        table.insert(
+                            "registry",
+                            toml_edit::Item::Value(toml_edit::Value::from(registry)),
+                        );
                     } else if dep.is_str() {
-                        *dep = toml_edit::value(new_version.to_string());
+                        // Convert simple string dep to table with version and registry
+                        let mut table = toml_edit::InlineTable::new();
+                        table.insert("version", new_version.to_string().into());
+                        table.insert("registry", registry.into());
+                        *dep = toml_edit::Item::Value(toml_edit::Value::InlineTable(table));
                     }
                 }
             }

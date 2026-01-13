@@ -229,10 +229,13 @@ impl<'a> WorkspaceLoader<'a> {
 
     /// Parse a git source string into an ExternalGitDep
     ///
-    /// Source format examples:
+    /// Source format examples (with --no-deps, no #commit suffix):
+    /// - `git+https://github.com/org/repo?rev=abc123`
+    /// - `git+https://github.com/org/repo?branch=main`
+    /// - `git+https://github.com/org/repo?tag=v1.0.0`
+    ///
+    /// With full resolution (Cargo.lock style):
     /// - `git+https://github.com/org/repo?rev=abc123#fullcommit`
-    /// - `git+https://github.com/org/repo?branch=main#fullcommit`
-    /// - `git+https://github.com/org/repo?tag=v1.0.0#fullcommit`
     fn parse_git_source(
         &self,
         name: &str,
@@ -242,8 +245,14 @@ impl<'a> WorkspaceLoader<'a> {
         // Strip "git+" prefix
         let url_part = source.strip_prefix("git+")?;
 
-        // Extract commit hash (after #)
-        let (url_with_params, commit) = url_part.rsplit_once('#')?;
+        // Extract commit hash (after #) if present, otherwise extract from ?rev= parameter
+        let (url_with_params, commit) = if let Some((url, commit)) = url_part.rsplit_once('#') {
+            (url, commit.to_string())
+        } else {
+            // No #commit suffix - extract rev from URL parameters
+            let commit = self.extract_rev_from_url(url_part)?;
+            (url_part, commit)
+        };
 
         // Extract base URL (before ?)
         let git_url = url_with_params.split('?').next()?.to_string();
@@ -255,11 +264,29 @@ impl<'a> WorkspaceLoader<'a> {
         Some(ExternalGitDep {
             name: name.to_string(),
             git_url,
-            commit: commit.to_string(),
+            commit,
             base_version,
             // For now, assume single crate - could be expanded later
             crates: vec![name.to_string()],
         })
+    }
+
+    /// Extract the rev/commit from URL parameters like ?rev=abc123
+    fn extract_rev_from_url(&self, url: &str) -> Option<String> {
+        // Look for ?rev= parameter
+        if let Some(rev_start) = url.find("?rev=").or_else(|| url.find("&rev=")) {
+            let after_rev = &url[rev_start + 5..];
+            // Rev ends at & or end of string
+            let rev = if let Some(amp_pos) = after_rev.find('&') {
+                &after_rev[..amp_pos]
+            } else {
+                after_rev
+            };
+            if !rev.is_empty() {
+                return Some(rev.to_string());
+            }
+        }
+        None
     }
 
     /// Extract a base version from a version requirement
