@@ -51,8 +51,8 @@ jobs:
       - name: Publish external dependencies
         env:
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: apollo-build-tools release publish-external-deps "${{ github.ref_name }}"
-        continue-on-error: false
 
       - name: Update final branch and create PR
         env:
