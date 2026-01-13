@@ -77,7 +77,7 @@ jobs:
   # Create GitHub releases only after tags are published
   create-releases:
     name: Create GitHub Releases
-    needs: [publish-tags]
+    needs: [publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
