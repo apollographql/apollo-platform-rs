@@ -473,7 +473,8 @@ fn sort_crates_by_deps(
 
 /// Update internal dependencies within a published set to use the new version
 ///
-/// Also adds the registry field so cargo knows where to find the dependency.
+/// Also adds the registry field and removes path field so the dependency
+/// resolves from the registry instead of locally.
 fn update_internal_deps(
     crate_path: &Path,
     crates: &[String],
@@ -492,6 +493,8 @@ fn update_internal_deps(
             for crate_name in crates {
                 if let Some(dep) = deps.get_mut(crate_name) {
                     if let Some(table) = dep.as_table_like_mut() {
+                        // Remove path - we're publishing to registry so path is not needed
+                        table.remove("path");
                         // Update version
                         table.insert(
                             "version",
