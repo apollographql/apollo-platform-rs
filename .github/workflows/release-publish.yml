@@ -64,7 +64,7 @@ jobs:
   push-tags:
     name: Push Tags
     needs: [ci]
-    runs-on: ubuntu-latest
+    runs-on: rust-8c
     permissions:
       contents: write
     steps:
@@ -89,7 +89,7 @@ jobs:
   cargo-publish:
     name: Publish to Registry
     needs: [push-tags]
-    runs-on: ubuntu-latest
+    runs-on: rust-8c
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -113,7 +113,7 @@ jobs:
   create-releases:
     name: Create GitHub Releases
     needs: [cargo-publish]
-    runs-on: ubuntu-latest
+    runs-on: rust-8c
     permissions:
       contents: write
       pull-requests: write
@@ -136,6 +136,7 @@ jobs:
       - name: Create GitHub releases and reconciliation PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           git fetch --tags
           apollo-build-tools release github-release
