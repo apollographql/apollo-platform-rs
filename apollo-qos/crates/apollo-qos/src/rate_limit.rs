@@ -8,15 +8,24 @@
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_errors::Error;
+use apollo_errors::HeapErrorExt;
 use apollo_errors::miette;
+use bytes::Bytes;
 use governor::DefaultKeyedRateLimiter;
 use governor::NotUntil;
 use governor::Quota;
+use governor::clock::Clock as _;
+use governor::clock::QuantaClock;
 use governor::clock::QuantaInstant;
+use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
+use http::HeaderValue;
 use http::Request;
 use http::Response;
+use http::StatusCode;
+use http_body::Body;
 use http_body_util::Either;
+use http_body_util::Full;
 use std::hash::Hash;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -143,6 +152,8 @@ where
         let key = (self.key_fn)(); // TODO: Based on `req`
         match self.governor.check_key(&key) {
             Ok(_) => ResponseFuture::inner(self.inner.call(req)),
+            // TODO: need to have more information here to populate how many requests you can still
+            // do?
             Err(until) => ResponseFuture::limited(until),
         }
     }
@@ -170,8 +181,48 @@ pin_project_lite::pin_project! {
     }
 }
 
-/// Body type for rate limited responses.
-pub struct ErrorBody;
+pin_project_lite::pin_project! {
+    /// Body type for rate limited responses.
+    pub struct ErrorBody {
+        #[pin]
+        contents: Full<Bytes>,
+    }
+}
+
+impl ErrorBody {
+    fn new(error: BoxError) -> Self {
+        match error.to_json() {
+            Ok(json) => Self {
+                contents: Full::new(
+                    serde_json::to_vec(&json)
+                        .expect("serializing to vec does not fail")
+                        .into(),
+                ),
+            },
+            Err(err) => todo!("handle error: {err}"),
+        }
+    }
+}
+
+impl Body for ErrorBody {
+    type Data = <Full<Bytes> as Body>::Data;
+    type Error = <Full<Bytes> as Body>::Error;
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.contents.size_hint()
+    }
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        self.project().contents.poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.contents.is_end_stream()
+    }
+}
 
 impl<Inner> ResponseFuture<Inner> {
     fn inner(fut: Inner) -> Self {
@@ -202,7 +253,17 @@ where
                 Err(err) => Poll::Ready(Err(err.into())),
             },
             ResponseFutureProj::Limited { not_until } => {
-                Poll::Ready(Ok(Response::new(Either::Right(ErrorBody))))
+                let now = QuantaClock::default().now();
+                let instant = not_until.earliest_possible();
+                let retry_after = Duration::from(instant.duration_since(now));
+                let body = ErrorBody::new(RateLimitError::RateLimited.into());
+                let mut response = Response::new(Either::Right(body));
+                *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+                response.headers_mut().insert(
+                    http::header::RETRY_AFTER,
+                    HeaderValue::from_str(&retry_after.as_secs().to_string()).unwrap(),
+                );
+                Poll::Ready(Ok(response))
             }
         }
     }
@@ -257,14 +318,28 @@ mod tests {
 
         let service = RateLimitLayer::new(config).layer(mock_service);
 
-        for _ in 0..11 {
+        for _ in 0..10 {
             let req = Request::get("/").body(()).unwrap();
-            let _res = service
+            let res = service
                 .clone()
                 .oneshot(req)
                 .await
                 .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
         }
+
+        let req = Request::get("/").body(()).unwrap();
+        let res = service
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "should be rate limited"
+        );
+
         drop(service);
 
         handle_task.await.unwrap();
