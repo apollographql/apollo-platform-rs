@@ -492,13 +492,10 @@ fn update_internal_deps(
         .parse::<toml_edit::DocumentMut>()
         .into_diagnostic()?;
 
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
+    // Only update dependencies and build-dependencies, not dev-dependencies
+    // Dev-deps aren't needed for publishing and may have circular references
+    for table_name in ["dependencies", "build-dependencies"] {
         if let Some(deps) = doc.get_mut(table_name).and_then(|t| t.as_table_mut()) {
-            println!(
-                "  [debug] {} keys: {:?}",
-                table_name,
-                deps.iter().map(|(k, _)| k).collect::<Vec<_>>()
-            );
             for crate_name in crates {
                 // Try both hyphenated and underscored versions of the name
                 let underscore_name = crate_name.replace('-', "_");
@@ -506,10 +503,10 @@ fn update_internal_deps(
 
                 for name in names_to_try {
                     if let Some(dep) = deps.get_mut(name) {
-                        println!("  [debug] found dep {} in {}", name, table_name);
                         if let Some(table) = dep.as_table_like_mut() {
-                            // Remove path - we're publishing to registry so path is not needed
+                            // Remove path/workspace - we're publishing to registry
                             table.remove("path");
+                            table.remove("workspace");
                             // Update version
                             table.insert(
                                 "version",
@@ -682,5 +679,257 @@ version = "0.0.6"
 
         let result = fs.get(Path::new("/repo/test-crate/Cargo.toml")).unwrap();
         assert!(result.contains(r#"version = "0.0.7-apollo.abc12345""#));
+    }
+
+    #[test]
+    fn test_update_internal_deps_removes_workspace() {
+        let fs = FakeFileOps::with_files([(
+            "/repo/saphyr/Cargo.toml",
+            r#"[package]
+name = "saphyr"
+version = "0.0.7"
+
+[dependencies]
+saphyr-parser = { workspace = true }
+"#,
+        )]);
+
+        let new_version = Version::parse("0.0.7-apollo.abc12345").unwrap();
+        update_internal_deps(
+            Path::new("/repo/saphyr"),
+            &["saphyr-parser".to_string()],
+            &new_version,
+            "my-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(Path::new("/repo/saphyr/Cargo.toml")).unwrap();
+        assert!(
+            !result.contains("workspace"),
+            "workspace should be removed: {}",
+            result
+        );
+        assert!(
+            result.contains(r#"version = "0.0.7-apollo.abc12345""#),
+            "version should be added: {}",
+            result
+        );
+        assert!(
+            result.contains(r#"registry = "my-registry""#),
+            "registry should be added: {}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_internal_deps_removes_path() {
+        let fs = FakeFileOps::with_files([(
+            "/repo/saphyr/Cargo.toml",
+            r#"[package]
+name = "saphyr"
+version = "0.0.7"
+
+[dependencies]
+saphyr-parser = { path = "../parser" }
+"#,
+        )]);
+
+        let new_version = Version::parse("0.0.7-apollo.abc12345").unwrap();
+        update_internal_deps(
+            Path::new("/repo/saphyr"),
+            &["saphyr-parser".to_string()],
+            &new_version,
+            "my-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(Path::new("/repo/saphyr/Cargo.toml")).unwrap();
+        assert!(
+            !result.contains("path"),
+            "path should be removed: {}",
+            result
+        );
+        assert!(
+            result.contains(r#"version = "0.0.7-apollo.abc12345""#),
+            "version should be added: {}",
+            result
+        );
+        assert!(
+            result.contains(r#"registry = "my-registry""#),
+            "registry should be added: {}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_internal_deps_skips_dev_dependencies() {
+        let fs = FakeFileOps::with_files([(
+            "/repo/parser/Cargo.toml",
+            r#"[package]
+name = "saphyr-parser"
+version = "0.0.7"
+
+[dev-dependencies]
+saphyr = { workspace = true }
+"#,
+        )]);
+
+        let new_version = Version::parse("0.0.7-apollo.abc12345").unwrap();
+        update_internal_deps(
+            Path::new("/repo/parser"),
+            &["saphyr".to_string()],
+            &new_version,
+            "my-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(Path::new("/repo/parser/Cargo.toml")).unwrap();
+        // Dev dependencies should NOT be modified
+        assert!(
+            result.contains("workspace = true"),
+            "dev-dependencies should not be modified: {}",
+            result
+        );
+        assert!(
+            !result.contains("my-registry"),
+            "registry should not be added to dev-deps: {}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_internal_deps_handles_underscored_names() {
+        let fs = FakeFileOps::with_files([(
+            "/repo/saphyr/Cargo.toml",
+            r#"[package]
+name = "saphyr"
+version = "0.0.7"
+
+[dependencies]
+saphyr_parser = { workspace = true }
+"#,
+        )]);
+
+        let new_version = Version::parse("0.0.7-apollo.abc12345").unwrap();
+        // Pass hyphenated name, but TOML has underscored name
+        update_internal_deps(
+            Path::new("/repo/saphyr"),
+            &["saphyr-parser".to_string()],
+            &new_version,
+            "my-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(Path::new("/repo/saphyr/Cargo.toml")).unwrap();
+        assert!(
+            !result.contains("workspace"),
+            "workspace should be removed: {}",
+            result
+        );
+        assert!(
+            result.contains(r#"version = "0.0.7-apollo.abc12345""#),
+            "version should be added: {}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_internal_deps_preserves_other_fields() {
+        let fs = FakeFileOps::with_files([(
+            "/repo/saphyr/Cargo.toml",
+            r#"[package]
+name = "saphyr"
+version = "0.0.7"
+
+[dependencies]
+saphyr-parser = { workspace = true, features = ["std"] }
+"#,
+        )]);
+
+        let new_version = Version::parse("0.0.7-apollo.abc12345").unwrap();
+        update_internal_deps(
+            Path::new("/repo/saphyr"),
+            &["saphyr-parser".to_string()],
+            &new_version,
+            "my-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(Path::new("/repo/saphyr/Cargo.toml")).unwrap();
+        assert!(
+            result.contains("features"),
+            "features should be preserved: {}",
+            result
+        );
+        assert!(
+            result.contains(r#""std""#),
+            "feature value should be preserved: {}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_sort_crates_by_deps_simple() {
+        // saphyr depends on saphyr-parser
+        let fs = FakeFileOps::with_files([
+            (
+                "/repo/saphyr/Cargo.toml",
+                r#"[package]
+name = "saphyr"
+
+[dependencies]
+saphyr-parser = { path = "../parser" }
+"#,
+            ),
+            (
+                "/repo/parser/Cargo.toml",
+                r#"[package]
+name = "saphyr-parser"
+"#,
+            ),
+        ]);
+
+        let result = sort_crates_by_deps(
+            Path::new("/repo"),
+            &["saphyr".to_string(), "saphyr-parser".to_string()],
+            &fs,
+        )
+        .unwrap();
+
+        // saphyr-parser should come first (it's a dependency)
+        assert_eq!(result, vec!["saphyr-parser", "saphyr"]);
+    }
+
+    #[test]
+    fn test_sort_crates_by_deps_no_internal_deps() {
+        let fs = FakeFileOps::with_files([
+            (
+                "/repo/crate-a/Cargo.toml",
+                r#"[package]
+name = "crate-a"
+"#,
+            ),
+            (
+                "/repo/crate-b/Cargo.toml",
+                r#"[package]
+name = "crate-b"
+"#,
+            ),
+        ]);
+
+        let result = sort_crates_by_deps(
+            Path::new("/repo"),
+            &["crate-b".to_string(), "crate-a".to_string()],
+            &fs,
+        )
+        .unwrap();
+
+        // With no deps, should be sorted alphabetically (deterministic)
+        assert_eq!(result, vec!["crate-a", "crate-b"]);
     }
 }
