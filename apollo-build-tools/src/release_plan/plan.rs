@@ -25,15 +25,6 @@ pub(crate) fn create_release_plan(
     create_release_plan_impl(workspace, primary_crate, true)
 }
 
-/// Create a release plan without validating that changes exist.
-/// Used by publish commands where the release decision was already made.
-pub(crate) fn create_release_plan_for_publish(
-    workspace: &Workspace,
-    primary_crate: &str,
-) -> Result<ReleasePlan> {
-    create_release_plan_impl(workspace, primary_crate, false)
-}
-
 fn create_release_plan_impl(
     workspace: &Workspace,
     primary_crate: &str,

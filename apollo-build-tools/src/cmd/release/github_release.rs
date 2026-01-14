@@ -9,7 +9,7 @@
 
 use crate::cmd::info::extract_version_section;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan_for_publish;
+use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
 use crate::version::tag_name;
 use crate::workspace::Workspace;
@@ -65,9 +65,11 @@ impl GithubReleaseCmd {
         println!("Creating GitHub releases for: {}", info.branch_name.cyan());
         println!();
 
-        // Load workspace and create release plan to get all crates being released
+        // Load workspace and create release plan from git diff to get all crates being released
+        // Use origin/main because in CI, only the release branch is checked out locally
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
+        let release_diff = ctx.git.diff("origin/main")?;
+        let plan = create_release_plan_from_git(&workspace, &info.primary_crate, &release_diff)?;
 
         // Filter out proc macros - they don't get separate GitHub releases
         let releases_for_github: Vec<_> = plan
@@ -201,6 +203,23 @@ mod tests {
         )
     }
 
+    /// Create a fake diff showing a version bump for a crate
+    fn version_bump_diff(crate_name: &str, old_version: &str, new_version: &str) -> String {
+        // CrateBuilder uses path format "crates/{name}"
+        format!(
+            r#"diff --git a/crates/{crate_name}/Cargo.toml b/crates/{crate_name}/Cargo.toml
+--- a/crates/{crate_name}/Cargo.toml
++++ b/crates/{crate_name}/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+ name = "{crate_name}"
+-version = "{old_version}"
++version = "{new_version}"
+ edition = "2024"
+"#
+        )
+    }
+
     #[test]
     fn test_run_creates_release_for_single_crate() {
         let workspace = Workspace::from_crates(
@@ -212,7 +231,10 @@ mod tests {
             ],
         );
 
-        let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
+        let diff = version_bump_diff("my-crate", "0.1.0", "0.2.0");
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@0.2.0")
+            .with_diff("origin/main", &diff);
         let ctx = test_context_with_workspace(git, FakeGithubOps::new(), &workspace);
 
         let cmd = GithubReleaseCmd {
@@ -237,7 +259,10 @@ mod tests {
             ],
         );
 
-        let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
+        let diff = version_bump_diff("my-crate", "0.1.0", "0.2.0");
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@0.2.0")
+            .with_diff("origin/main", &diff);
         let ctx = test_context_with_workspace(git, FakeGithubOps::new(), &workspace);
 
         let cmd = GithubReleaseCmd {
@@ -314,7 +339,10 @@ mod tests {
             ],
         );
 
-        let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
+        let diff = version_bump_diff("my-crate", "0.1.0", "0.2.0");
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@0.2.0")
+            .with_diff("origin/main", &diff);
         let ctx = test_context_with_workspace(git, FakeGithubOps::new(), &workspace);
 
         let cmd = GithubReleaseCmd {
@@ -337,7 +365,10 @@ mod tests {
             ],
         );
 
-        let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
+        let diff = version_bump_diff("my-crate", "0.1.0", "0.2.0");
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@0.2.0")
+            .with_diff("origin/main", &diff);
         let ctx = test_context_with_workspace(git, FakeGithubOps::new(), &workspace);
 
         let cmd = GithubReleaseCmd {
