@@ -1,0 +1,49 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+    ':semanticCommits',
+    ':preserveSemverRanges',
+  ],
+  packageRules: [
+    // serde-yaml is deprecated, so we won't update to the deprecated version.
+    // In the future we can hopefully use a different package.
+    // See: https://github.com/dtolnay/serde-yaml/releases/tag/0.9.34
+    {
+      matchManagers: ['cargo'],
+      matchPackageNames: ['serde_yaml'],
+      dependencyDashboardApproval: true,
+      automerge: false,
+    },
+    // Handle exact version pins (versions starting with =) in Cargo.toml files
+    // separately. Put them in individual PRs and require dashboard approval
+    // since they were explicitly pinned for a reason.
+    {
+      matchManagers: ['cargo'],
+      matchCurrentValue: '/^=/',
+      dependencyDashboardApproval: true,
+      automerge: false,
+      groupName: null,
+      groupSlug: null,
+    },
+    // Bunch up all non-major dependencies into a single PR.  In the common case
+    // where the upgrades apply cleanly, this causes less noise and is resolved faster
+    // than starting a bunch of upgrades in parallel for what may turn out to be
+    // a suite of related packages all released at once.
+    {
+      matchCurrentVersion: '>= 1.0.0',
+      matchManagers: [
+        'cargo',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'patch',
+        'pin',
+        'digest',
+      ],
+      groupName: 'all non-major packages >= 1.0',
+      groupSlug: 'all-non-major-gte-1.0',
+      automerge: true,
+    },
+  ],
+}
