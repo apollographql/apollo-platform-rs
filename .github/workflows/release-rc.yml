@@ -69,11 +69,14 @@ jobs:
     name: CI
     needs: create-rc-branch
     if: inputs.dry_run == false
-    runs-on: ${{ matrix.os }}
+    runs-on:
+      labels: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - runner: rust-8c
+          - runner: macos-latest
     steps:
       - name: Checkout RC branch
         uses: actions/checkout@v4

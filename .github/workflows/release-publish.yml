@@ -22,11 +22,14 @@ jobs:
   # Run CI with tags created locally and git redirected to local workspace
   ci:
     name: CI
-    runs-on: ${{ matrix.os }}
+    runs-on:
+      labels: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - runner: rust-8c
+          - runner: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
