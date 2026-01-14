@@ -479,12 +479,18 @@ saphyr-parser = { git = "https://github.com/saphyr-rs/saphyr", rev = "001b7092",
             result
         );
         assert!(
-            result.matches(r#"version = "=0.0.7-apollo.001b7092""#).count() == 2,
+            result
+                .matches(r#"version = "=0.0.7-apollo.001b7092""#)
+                .count()
+                == 2,
             "Both crates should have the new version. Got:\n{}",
             result
         );
         assert!(
-            result.matches(r#"registry = "my-private-registry""#).count() == 2,
+            result
+                .matches(r#"registry = "my-private-registry""#)
+                .count()
+                == 2,
             "Both crates should have the registry. Got:\n{}",
             result
         );

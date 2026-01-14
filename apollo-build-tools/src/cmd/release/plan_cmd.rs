@@ -100,9 +100,9 @@ impl PlanCmd {
             .iter()
             .flat_map(|dep| {
                 let version = build_version(&dep.base_version, dep.short_commit()).ok();
-                dep.crates.iter().filter_map(move |crate_name| {
-                    version.clone().map(|v| (crate_name.clone(), v))
-                })
+                dep.crates
+                    .iter()
+                    .filter_map(move |crate_name| version.clone().map(|v| (crate_name.clone(), v)))
             })
             .collect();
 
