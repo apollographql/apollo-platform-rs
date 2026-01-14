@@ -228,9 +228,11 @@ mod tests {
         assert!(!crate_info.has_changes());
 
         // But adding a real change should make has_changes return true
-        crate_info
-            .commits_since_tag
-            .push(Commit::new("def456", "fix: actual fix", BumpLevel::Patch));
+        crate_info.commits_since_tag.push(Commit::new(
+            "def456",
+            "fix: actual fix",
+            BumpLevel::Patch,
+        ));
         assert!(crate_info.has_changes());
     }
 

@@ -389,6 +389,9 @@ pub(crate) fn create_release_plan_from_git(
         .get_crate(primary_crate)
         .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", primary_crate))?;
 
+    // Build release set for external deps collection
+    let release_set: HashSet<String> = bumped_crates.iter().cloned().collect();
+
     // Sort in topological order (this works on current state which is fine)
     let crate_refs: Vec<&str> = bumped_crates.iter().map(|s| s.as_str()).collect();
     let sorted = workspace.topological_sort(&crate_refs)?;
@@ -417,12 +420,15 @@ pub(crate) fn create_release_plan_from_git(
         });
     }
 
+    // Collect external git dependencies from all crates in the release set
+    let external_deps = collect_external_git_deps(workspace, &release_set);
+
     Ok(ReleasePlan {
         primary_crate: primary_crate.to_string(),
         primary_version: primary_info.version.clone(),
         releases,
         repin_only: vec![],
-        external_deps: vec![],
+        external_deps,
     })
 }
 

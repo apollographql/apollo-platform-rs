@@ -6,7 +6,7 @@
 
 use crate::cmd::publish_external::publish_external_dependency;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan;
+use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -41,10 +41,12 @@ impl PublishExternalDepsCmd {
             println!();
         }
 
-        // Load workspace and get release plan
-        let workspace = Workspace::load_with_context(ctx)?;
-        let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
-        plan.override_primary_version(info.version.clone());
+        // Load workspace and get release plan from git diff
+        // This is called during an ongoing release, so we extract the plan from
+        // what's actually being released rather than re-validating changes
+        let workspace = Workspace::load_from_metadata(ctx)?;
+        let release_diff = ctx.git.diff("origin/main")?;
+        let plan = create_release_plan_from_git(&workspace, &info.primary_crate, &release_diff)?;
 
         if plan.external_deps.is_empty() {
             println!("No external git dependencies to publish.");
