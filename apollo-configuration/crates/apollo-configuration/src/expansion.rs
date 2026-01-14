@@ -93,6 +93,8 @@ fn expand_inner(
                 .resolve_instance_span(&location)
                 .unwrap_or_else(|| SourceSpan::new(0.into(), 0));
             match shellexpand::env_with_context(string, |name| {
+                // XXX(@goto-bus-stop): we could allow using variable expansion on numeric fields
+                // if we used schema type information here
                 expand_variable(name, span, vars).map(Some)
             }) {
                 Ok(Cow::Borrowed(_)) => {

@@ -20,15 +20,10 @@ pub mod retry {
     // TODO: Implement retry layer with exponential backoff
 }
 
-/// Rate limiting layer - token bucket algorithm
-pub mod rate_limiting {
-    // TODO: Implement rate limiting
-}
+pub mod rate_limit;
 
 /// Concurrency limiting layer - limit concurrent requests
-pub mod concurrency {
-    // TODO: Implement concurrency limiting
-}
+pub mod concurrency_limit;
 
 /// Body size limit layer - prevent decompression bombs
 pub mod body_size {
