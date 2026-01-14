@@ -240,6 +240,10 @@ mod tests {
                     handle.next_request().await.expect("service not called");
                 send_response.send_response(ok_response());
             }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
         });
 
         let config = apollo_configuration::parse_yaml(
@@ -261,6 +265,7 @@ mod tests {
                 .await
                 .expect("should return a response");
         }
+        drop(service);
 
         handle_task.await.unwrap();
     }
