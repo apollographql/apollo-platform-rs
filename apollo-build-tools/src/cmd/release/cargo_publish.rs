@@ -3,7 +3,7 @@
 //! This command publishes crates to a cargo registry after tags have been pushed.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan_for_publish;
+use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::version::ResolvedPublish;
@@ -59,9 +59,26 @@ impl CargoPublishCmd {
         let info = ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        // Load workspace and create release plan
+        // Load workspace
         let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
+
+        // Find the release commit by looking for the version in the commit message
+        let release_pattern = format!("v{}", info.version);
+        let release_commit = ctx
+            .git
+            .find_commit_by_message(&release_pattern)?
+            .ok_or_else(|| {
+                miette::miette!(
+                    "Release commit not found. Looking for commit containing '{}'",
+                    release_pattern
+                )
+            })?;
+
+        // Get the diff for the release commit
+        let release_diff = ctx.git.diff_commit(&release_commit)?;
+
+        // Create release plan from the git diff (extracts actual bumped crates)
+        let plan = create_release_plan_from_git(&workspace, &info.primary_crate, &release_diff)?;
 
         if self.dry_run {
             println!(

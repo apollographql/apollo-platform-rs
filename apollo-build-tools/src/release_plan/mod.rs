@@ -8,7 +8,9 @@
 mod plan;
 mod types;
 
-pub(crate) use plan::{create_release_plan, create_release_plan_for_publish};
+pub(crate) use plan::{
+    create_release_plan, create_release_plan_for_publish, create_release_plan_from_git,
+};
 pub(crate) use types::CrateRelease;
 #[allow(unused_imports)]
 pub(crate) use types::ReleasePlan;

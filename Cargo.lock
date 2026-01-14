@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "apollo-configuration-macros",
  "apollo-errors",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration-macros"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "heck",
  "insta",
@@ -4154,8 +4154,9 @@ dependencies = [
 
 [[package]]
 name = "saphyr"
-version = "0.0.6"
-source = "git+https://github.com/saphyr-rs/saphyr?rev=001b7092d6ac21509aacacbd5810219132e8d4f7#001b7092d6ac21509aacacbd5810219132e8d4f7"
+version = "0.0.7-apollo.001b7092"
+source = "sparse+https://cargo.cloudsmith.io/apollographql/apollo-platform/"
+checksum = "9ce7cfca990d527d4c5fdd63561dcb7e5ae86eccd34ca4b8822d14434c939a29"
 dependencies = [
  "encoding_rs",
  "hashlink",
@@ -4166,8 +4167,9 @@ dependencies = [
 
 [[package]]
 name = "saphyr-parser"
-version = "0.0.6"
-source = "git+https://github.com/saphyr-rs/saphyr?rev=001b7092d6ac21509aacacbd5810219132e8d4f7#001b7092d6ac21509aacacbd5810219132e8d4f7"
+version = "0.0.7-apollo.001b7092"
+source = "sparse+https://cargo.cloudsmith.io/apollographql/apollo-platform/"
+checksum = "2b086a0a9db6fa390b221d0606fd45e89abb37b0b4f7db790df75808efcc747c"
 dependencies = [
  "arraydeque",
  "thiserror 2.0.17",

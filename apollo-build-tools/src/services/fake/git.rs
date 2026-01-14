@@ -223,6 +223,20 @@ impl GitOps for FakeGitOps {
         Ok(commits.iter().any(|(_, msg)| msg.contains(pattern)))
     }
 
+    fn find_commit_by_message(&self, pattern: &str) -> Result<Option<String>> {
+        // Find first commit with message containing the pattern
+        let commits = self.log_commits_data.borrow();
+        Ok(commits
+            .iter()
+            .find(|(_, msg)| msg.contains(pattern))
+            .map(|(hash, _)| hash.clone()))
+    }
+
+    fn diff_commit(&self, commit: &str) -> Result<String> {
+        // Return diff stored for this commit hash, or empty if not set
+        Ok(self.diffs.borrow().get(commit).cloned().unwrap_or_default())
+    }
+
     fn status_porcelain(&self) -> Result<String> {
         Ok(self.status_output.borrow().clone())
     }

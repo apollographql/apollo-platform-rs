@@ -284,6 +284,143 @@ fn collect_external_git_deps(
     deps
 }
 
+/// Extract crate names that had version bumps from a git diff
+///
+/// Parses unified diff format looking for Cargo.toml files that had their
+/// version field changed. Returns the crate names that were bumped.
+pub(crate) fn extract_bumped_crates_from_diff(diff: &str, workspace: &Workspace) -> Vec<String> {
+    use std::path::Path;
+
+    let mut bumped_crates = Vec::new();
+    let mut current_file: Option<String> = None;
+    let mut in_package_section = false;
+
+    for line in diff.lines() {
+        // Track which file we're in
+        // Format: +++ b/path/to/Cargo.toml
+        if line.starts_with("+++ b/") {
+            let path = line.strip_prefix("+++ b/").unwrap_or("");
+            if path.ends_with("Cargo.toml") {
+                current_file = Some(path.to_string());
+                in_package_section = false;
+            } else {
+                current_file = None;
+            }
+            continue;
+        }
+
+        // Skip if we're not in a Cargo.toml file
+        let Some(ref cargo_path) = current_file else {
+            continue;
+        };
+
+        // Track if we're in the [package] section
+        if line.starts_with('+') || line.starts_with('-') || line.starts_with(' ') {
+            let content = &line[1..];
+            if content.trim() == "[package]" {
+                in_package_section = true;
+            } else if content.trim().starts_with('[') {
+                in_package_section = false;
+            }
+        }
+
+        // Look for added version lines in [package] section
+        // Format: +version = "X.Y.Z"
+        if in_package_section && line.starts_with('+') && !line.starts_with("+++") {
+            let content = line.strip_prefix('+').unwrap_or("");
+            if content.trim().starts_with("version") && content.contains('=') {
+                // Found a version bump - extract crate name from path
+                // Path format: path/to/crate/Cargo.toml
+                let crate_dir = Path::new(cargo_path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default();
+
+                // Find which workspace crate this path belongs to
+                for (name, info) in &workspace.crates {
+                    if info.path.to_string_lossy() == crate_dir {
+                        if !bumped_crates.contains(name) {
+                            bumped_crates.push(name.clone());
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    bumped_crates
+}
+
+/// Create a release plan by extracting bumped crates from git history
+///
+/// This is used by cargo-publish when the release branch has already been
+/// prepared and merged. Instead of re-computing from dependency state (which
+/// is incorrect after merge), we extract the actual bumped crates from the
+/// release commit's diff.
+pub(crate) fn create_release_plan_from_git(
+    workspace: &Workspace,
+    primary_crate: &str,
+    release_commit_diff: &str,
+) -> Result<ReleasePlan> {
+    // Extract bumped crates from the diff
+    let bumped_crates = extract_bumped_crates_from_diff(release_commit_diff, workspace);
+
+    if bumped_crates.is_empty() {
+        bail!("No version bumps found in release commit diff");
+    }
+
+    // Verify primary crate was bumped
+    if !bumped_crates.contains(&primary_crate.to_string()) {
+        bail!(
+            "Primary crate '{}' was not found in release commit. Found: {}",
+            primary_crate,
+            bumped_crates.join(", ")
+        );
+    }
+
+    // Get primary crate info for version
+    let primary_info = workspace
+        .get_crate(primary_crate)
+        .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", primary_crate))?;
+
+    // Sort in topological order (this works on current state which is fine)
+    let crate_refs: Vec<&str> = bumped_crates.iter().map(|s| s.as_str()).collect();
+    let sorted = workspace.topological_sort(&crate_refs)?;
+
+    // Create release entries using current versions from Cargo.toml
+    let mut releases = Vec::new();
+    for name in sorted {
+        let crate_info = workspace
+            .get_crate(&name)
+            .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", name))?;
+
+        let reason = if name == primary_crate {
+            ReleaseReason::FirstRelease // Simplified - actual reason not needed for publish
+        } else {
+            ReleaseReason::UnpinnedDependency {
+                dependency: primary_crate.to_string(),
+            }
+        };
+
+        releases.push(CrateRelease {
+            name: name.clone(),
+            current_version: crate_info.version.clone(),
+            new_version: crate_info.version.clone(),
+            bump_type: BumpLevel::None,
+            reason,
+        });
+    }
+
+    Ok(ReleasePlan {
+        primary_crate: primary_crate.to_string(),
+        primary_version: primary_info.version.clone(),
+        releases,
+        repin_only: vec![],
+        external_deps: vec![],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,5 +589,137 @@ mod tests {
         let err = result.unwrap_err().to_string();
         assert!(err.contains("unpinned dependencies"));
         assert!(err.contains("my-bin"));
+    }
+
+    #[test]
+    fn test_extract_bumped_crates_from_diff() {
+        use crate::workspace::{CrateInfo, Workspace};
+
+        // Create a workspace with two crates
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateInfo::new("main-crate", Version::new(0, 1, 0), "crates/main"),
+                CrateInfo::new("proc-macro", Version::new(0, 1, 0), "crates/proc-macro"),
+            ],
+        );
+
+        // Sample diff showing version bumps in both crates
+        let diff = r#"diff --git a/crates/main/Cargo.toml b/crates/main/Cargo.toml
+index abc123..def456 100644
+--- a/crates/main/Cargo.toml
++++ b/crates/main/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+ name = "main-crate"
+-version = "0.0.0"
++version = "0.1.0"
+ edition = "2024"
+
+diff --git a/crates/proc-macro/Cargo.toml b/crates/proc-macro/Cargo.toml
+index 111222..333444 100644
+--- a/crates/proc-macro/Cargo.toml
++++ b/crates/proc-macro/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+ name = "proc-macro"
+-version = "0.0.0"
++version = "0.1.0"
+ edition = "2024"
+"#;
+
+        let bumped = extract_bumped_crates_from_diff(diff, &workspace);
+
+        assert_eq!(bumped.len(), 2);
+        assert!(bumped.contains(&"main-crate".to_string()));
+        assert!(bumped.contains(&"proc-macro".to_string()));
+    }
+
+    #[test]
+    fn test_extract_bumped_crates_ignores_dependency_versions() {
+        use crate::workspace::{CrateInfo, Workspace};
+
+        // Create a workspace with one crate
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![CrateInfo::new(
+                "my-crate",
+                Version::new(0, 1, 0),
+                "crates/my-crate",
+            )],
+        );
+
+        // Diff showing version in [dependencies] section should be ignored
+        let diff = r#"diff --git a/crates/my-crate/Cargo.toml b/crates/my-crate/Cargo.toml
+index abc123..def456 100644
+--- a/crates/my-crate/Cargo.toml
++++ b/crates/my-crate/Cargo.toml
+@@ -1,8 +1,8 @@
+ [package]
+ name = "my-crate"
+ version = "0.1.0"
+
+ [dependencies]
+-some-dep = "1.0.0"
++some-dep = { version = "2.0.0", registry = "test" }
+"#;
+
+        let bumped = extract_bumped_crates_from_diff(diff, &workspace);
+
+        // Should not find any bumped crates (the version change is in dependencies, not package)
+        assert!(bumped.is_empty());
+    }
+
+    #[test]
+    fn test_create_release_plan_from_git() {
+        use crate::workspace::{CrateInfo, DependencyState, Workspace};
+
+        // Create a workspace with two crates - proc-macro depends on nothing,
+        // main depends on proc-macro
+        let mut main_crate = CrateInfo::new("main-crate", Version::new(0, 1, 0), "crates/main");
+        main_crate.internal_deps.insert(
+            "proc-macro".to_string(),
+            DependencyState::Pinned {
+                tag: "proc-macro@0.1.0".to_string(),
+            },
+        );
+
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateInfo::new("proc-macro", Version::new(0, 1, 0), "crates/proc-macro"),
+                main_crate,
+            ],
+        );
+
+        // Sample diff showing version bumps in both crates
+        let diff = r#"diff --git a/crates/main/Cargo.toml b/crates/main/Cargo.toml
+--- a/crates/main/Cargo.toml
++++ b/crates/main/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+ name = "main-crate"
+-version = "0.0.0"
++version = "0.1.0"
+diff --git a/crates/proc-macro/Cargo.toml b/crates/proc-macro/Cargo.toml
+--- a/crates/proc-macro/Cargo.toml
++++ b/crates/proc-macro/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+ name = "proc-macro"
+-version = "0.0.0"
++version = "0.1.0"
+"#;
+
+        let plan = create_release_plan_from_git(&workspace, "main-crate", diff).unwrap();
+
+        // Should have both crates in the release plan
+        assert_eq!(plan.releases.len(), 2);
+
+        // Proc-macro should come first (dependency order)
+        // Note: topological sort with pinned deps means they can be in any order
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"main-crate"));
+        assert!(names.contains(&"proc-macro"));
     }
 }

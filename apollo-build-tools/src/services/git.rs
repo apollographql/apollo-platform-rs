@@ -56,6 +56,12 @@ pub(crate) trait GitOps {
     /// Check if a commit with message matching the pattern exists
     fn has_commit_matching(&self, pattern: &str) -> Result<bool>;
 
+    /// Find commit hash by message pattern (returns first match)
+    fn find_commit_by_message(&self, pattern: &str) -> Result<Option<String>>;
+
+    /// Get diff for a specific commit vs its parent
+    fn diff_commit(&self, commit: &str) -> Result<String>;
+
     /// Get porcelain status output
     fn status_porcelain(&self) -> Result<String>;
 
