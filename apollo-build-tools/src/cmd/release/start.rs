@@ -123,7 +123,18 @@ impl StartCmd {
 
         // Load workspace from current state to determine version info
         let workspace = Workspace::load_with_context(ctx)?;
-        let mut plan = create_release_plan(&workspace, &crate_name)?;
+        let plan = create_release_plan(&workspace, &crate_name)?;
+
+        // Validate that the crate has changes
+        if !plan.primary_has_changes {
+            bail!(
+                "Crate '{}' has no changes since last release ({})",
+                crate_name,
+                plan.primary_last_tag.as_ref().unwrap()
+            );
+        }
+
+        let mut plan = plan;
 
         // Override version if specified
         if let Some(version_str) = &self.version {

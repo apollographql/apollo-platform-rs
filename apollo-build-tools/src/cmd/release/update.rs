@@ -95,6 +95,8 @@ impl UpdateCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
+        // This is called during an ongoing release where the branch already exists,
+        // so we don't check primary_has_changes
         let workspace = Workspace::load_with_context(ctx)?;
         let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
         // Use the version from the branch name (set by release start --version)

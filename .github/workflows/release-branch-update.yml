@@ -50,9 +50,6 @@ jobs:
         env:
           CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
-      - name: Fetch main for diff
-        run: git fetch origin main --tags
-
       - name: Publish external dependencies
         env:
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}

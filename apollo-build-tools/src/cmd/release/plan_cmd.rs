@@ -47,7 +47,18 @@ impl PlanCmd {
         };
 
         let workspace = Workspace::load_with_context(ctx)?;
-        let mut release_plan = create_release_plan(&workspace, &crate_name)?;
+        let release_plan = create_release_plan(&workspace, &crate_name)?;
+
+        // Validate that the crate has changes
+        if !release_plan.primary_has_changes {
+            bail!(
+                "Crate '{}' has no changes since last release ({})",
+                crate_name,
+                release_plan.primary_last_tag.as_ref().unwrap()
+            );
+        }
+
+        let mut release_plan = release_plan;
 
         // Override version if specified
         if let Some(version_str) = &self.version {

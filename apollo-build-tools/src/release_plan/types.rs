@@ -102,6 +102,10 @@ pub(crate) struct ReleasePlan {
     pub repin_only: Vec<RepinAction>,
     /// External git dependencies that must be published first
     pub external_deps: Vec<ExternalGitDep>,
+    /// Whether the primary crate has changes since last release
+    pub primary_has_changes: bool,
+    /// Last release tag for the primary crate (if any)
+    pub primary_last_tag: Option<String>,
 }
 
 impl ReleasePlan {
@@ -277,6 +281,8 @@ mod tests {
             releases: vec![],
             repin_only: vec![],
             external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
         };
 
         assert_eq!(plan.branch_name(), "release/apollo-errors@0.2.0");
@@ -325,6 +331,8 @@ mod tests {
             ],
             repin_only: vec![],
             external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -366,6 +374,8 @@ mod tests {
             ],
             repin_only: vec![],
             external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -411,6 +421,8 @@ mod tests {
                 },
             ],
             external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -487,6 +499,8 @@ mod tests {
             releases: vec![],
             repin_only: vec![],
             external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
         };
 
         // Just verify it doesn't panic
@@ -522,6 +536,8 @@ mod tests {
                 new_tag: "primary@1.0.0".to_string(),
             }],
             external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
         };
 
         // Just verify it doesn't panic and exercises all branches
@@ -567,6 +583,8 @@ mod tests {
             ],
             repin_only: vec![],
             external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
         };
 
         // Just verify it doesn't panic

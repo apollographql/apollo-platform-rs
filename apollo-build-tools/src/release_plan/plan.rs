@@ -18,31 +18,20 @@ use std::collections::HashSet;
 /// 3. Sort in topological order (dependencies before dependents)
 /// 4. Calculate version bumps for each crate
 /// 5. Identify dependents that need re-pinning (but won't be released)
+///
+/// The returned plan includes `primary_has_changes` which callers can check
+/// to decide whether to proceed or fail.
 pub(crate) fn create_release_plan(
     workspace: &Workspace,
     primary_crate: &str,
-) -> Result<ReleasePlan> {
-    create_release_plan_impl(workspace, primary_crate, true)
-}
-
-fn create_release_plan_impl(
-    workspace: &Workspace,
-    primary_crate: &str,
-    validate_changes: bool,
 ) -> Result<ReleasePlan> {
     // Verify the crate exists
     let primary_info = workspace
         .get_crate(primary_crate)
         .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", primary_crate))?;
 
-    // Check if primary crate needs releasing (skip during publish)
-    if validate_changes && !primary_info.has_changes() && primary_info.last_tag.is_some() {
-        bail!(
-            "Crate '{}' has no changes since last release ({})",
-            primary_crate,
-            primary_info.last_tag.as_ref().unwrap()
-        );
-    }
+    let primary_has_changes = primary_info.has_changes() || primary_info.last_tag.is_none();
+    let primary_last_tag = primary_info.last_tag.clone();
 
     // Build the release set
     let release_set = build_release_set(workspace, primary_crate)?;
@@ -72,12 +61,10 @@ fn create_release_plan_impl(
     let release_names: Vec<&str> = release_set.iter().map(|s| s.as_str()).collect();
     let sorted = workspace.topological_sort(&release_names)?;
 
-    // Create release items
-    // When publishing (!validate_changes), use current versions from Cargo.toml
-    // When planning (validate_changes), calculate bumped versions
+    // Create release items with calculated version bumps
     let mut releases = Vec::new();
     for name in sorted {
-        let release = create_crate_release(workspace, &name, &release_set, !validate_changes)?;
+        let release = create_crate_release(workspace, &name, &release_set, false)?;
         releases.push(release);
     }
 
@@ -100,6 +87,8 @@ fn create_release_plan_impl(
         releases,
         repin_only,
         external_deps,
+        primary_has_changes,
+        primary_last_tag,
     })
 }
 
@@ -429,6 +418,9 @@ pub(crate) fn create_release_plan_from_git(
         releases,
         repin_only: vec![],
         external_deps,
+        // When creating from git diff, we already know changes exist (version was bumped)
+        primary_has_changes: true,
+        primary_last_tag: primary_info.last_tag.clone(),
     })
 }
 
@@ -451,13 +443,13 @@ mod tests {
     }
 
     #[test]
-    fn test_single_crate_no_changes_fails() {
+    fn test_single_crate_no_changes_returns_flag() {
         let workspace = fixtures::single_crate_no_changes();
-        let result = create_release_plan(&workspace, "my-crate");
+        let plan = create_release_plan(&workspace, "my-crate").unwrap();
 
-        assert!(result.is_err());
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("no changes"));
+        // Plan succeeds but indicates no changes
+        assert!(!plan.primary_has_changes);
+        assert!(plan.primary_last_tag.is_some());
     }
 
     #[test]
