@@ -52,6 +52,10 @@ jobs:
 
       - name: Run CI
         uses: ./.github/actions/ci
+        env:
+          # Token for resolving dependencies from private registry
+          # Format: CARGO_REGISTRIES_<NAME>_TOKEN (hyphens become underscores)
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   # Push tags to public repo after CI passes
   push-tags:
