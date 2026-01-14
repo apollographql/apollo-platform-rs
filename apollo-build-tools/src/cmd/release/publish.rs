@@ -3,7 +3,7 @@
 //! This command is primarily used by CI to tag releases after the final PR is merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::{CrateRelease, create_release_plan_for_publish};
+use crate::release_plan::{CrateRelease, create_release_plan_from_git};
 use crate::services::Context;
 use crate::support::git;
 use crate::version::tag_name;
@@ -73,9 +73,9 @@ impl PublishCmd {
         // Checkout the final branch
         ctx.git.checkout(branch)?;
 
-        // Load workspace and create release plan (skip change validation - release was already decided)
+        // Load workspace and extract bumped crates from git history
         let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
+        let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
         self.handle_tags(ctx, &workspace, &plan.releases, |release| {
             tag_name(&release.name, &release.new_version)
@@ -109,9 +109,9 @@ impl PublishCmd {
         // Checkout the RC branch
         ctx.git.checkout(branch)?;
 
-        // Load workspace and create release plan (skip change validation - release was already decided)
+        // Load workspace and extract bumped crates from git history
         let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
+        let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
         // Get the current RC number from the Cargo.toml version on the RC branch
         let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
@@ -150,9 +150,9 @@ impl PublishCmd {
         // Checkout the release branch
         ctx.git.checkout(&info.branch_name)?;
 
-        // Load workspace and create release plan (skip change validation - release was already decided)
+        // Load workspace and extract bumped crates from git history
         let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan_for_publish(&workspace, &info.primary_crate)?;
+        let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
         println!("Publishing final release for '{}'...", info.branch_name);
         println!();
@@ -271,6 +271,36 @@ impl PublishCmd {
                     version_str
                 )
             })
+    }
+
+    /// Create release plan by extracting bumped crates from git history
+    ///
+    /// After the release PR is merged, all path dependencies have versions added,
+    /// making them appear "pinned". We need to look at the release commit's diff
+    /// to determine which crates were actually bumped.
+    fn create_plan_from_git(
+        &self,
+        ctx: &Context,
+        workspace: &Workspace,
+        info: &ReleaseBranchInfo,
+    ) -> Result<crate::release_plan::ReleasePlan> {
+        // Find the release commit by looking for the version in the commit message
+        let release_pattern = format!("v{}", info.version);
+        let release_commit = ctx
+            .git
+            .find_commit_by_message(&release_pattern)?
+            .ok_or_else(|| {
+                miette::miette!(
+                    "Release commit not found. Looking for commit containing '{}'",
+                    release_pattern
+                )
+            })?;
+
+        // Get the diff for the release commit
+        let release_diff = ctx.git.diff_commit(&release_commit)?;
+
+        // Create release plan from the git diff (extracts actual bumped crates)
+        create_release_plan_from_git(workspace, &info.primary_crate, &release_diff)
     }
 }
 
