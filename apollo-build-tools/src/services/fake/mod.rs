@@ -1,6 +1,11 @@
-//! Fake implementations of service traits for testing
+//! Fake implementations of service traits for testing and preview
 //!
-//! These implementations use in-memory storage for deterministic tests.
+//! These implementations use in-memory storage for deterministic tests
+//! and dry-run/preview scenarios.
+
+// Allow dead_code and unused_imports in non-test builds since most fakes are
+// only used in tests, but FakeFileOps is also used for dry-run/preview scenarios.
+#![allow(dead_code, unused_imports)]
 
 mod cargo;
 mod file;

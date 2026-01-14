@@ -120,28 +120,37 @@ pub(crate) fn update_git_deps_to_registry(
     with_cargo_toml(cargo_toml_path, fs, |doc| {
         for_each_dep_table(doc, |deps| {
             for (dep_name, published_version) in published_versions {
-                if let Some(dep) = deps.get_mut(dep_name)
-                    && let Some(table) = dep.as_table_like_mut()
-                    && table.contains_key("git")
-                {
-                    // Remove git-related keys
-                    table.remove("git");
-                    table.remove("rev");
-                    table.remove("branch");
-                    table.remove("tag");
+                // Try both hyphenated and underscored versions of the name
+                // Cargo.toml may use either format
+                let underscore_name = dep_name.replace('-', "_");
+                let names_to_try = [dep_name.as_str(), underscore_name.as_str()];
 
-                    // Set exact version requirement
-                    let exact_version = format!("={}", published_version);
-                    table.insert(
-                        "version",
-                        toml_edit::Item::Value(clean_value(&exact_version)),
-                    );
+                for name in names_to_try {
+                    if let Some(dep) = deps.get_mut(name)
+                        && let Some(table) = dep.as_table_like_mut()
+                        && table.contains_key("git")
+                    {
+                        // Remove git-related keys
+                        table.remove("git");
+                        table.remove("rev");
+                        table.remove("branch");
+                        table.remove("tag");
 
-                    // Add registry
-                    table.insert(
-                        "registry",
-                        toml_edit::Item::Value(clean_value(registry_name)),
-                    );
+                        // Set exact version requirement
+                        let exact_version = format!("={}", published_version);
+                        table.insert(
+                            "version",
+                            toml_edit::Item::Value(clean_value(&exact_version)),
+                        );
+
+                        // Add registry
+                        table.insert(
+                            "registry",
+                            toml_edit::Item::Value(clean_value(registry_name)),
+                        );
+
+                        break; // Found it, no need to try other name variants
+                    }
                 }
             }
         });
@@ -423,6 +432,109 @@ other-crate = "1.0"
         assert!(
             result.contains(r#"other-crate = "1.0""#),
             "Other crate should be untouched. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_git_deps_to_registry_multiple_crates() {
+        // Test that multiple crates from the same git repo are all converted
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+saphyr = { git = "https://github.com/saphyr-rs/saphyr", rev = "001b7092", version = "0.0.6" }
+saphyr-parser = { git = "https://github.com/saphyr-rs/saphyr", rev = "001b7092", version = "0.0.6" }
+"#,
+        )]);
+
+        let mut published_versions = HashMap::new();
+        // Both crates should be in the map
+        published_versions.insert(
+            "saphyr".to_string(),
+            Version::parse("0.0.7-apollo.001b7092").unwrap(),
+        );
+        published_versions.insert(
+            "saphyr-parser".to_string(),
+            Version::parse("0.0.7-apollo.001b7092").unwrap(),
+        );
+
+        update_git_deps_to_registry(
+            &cargo_toml_path(),
+            &published_versions,
+            "my-private-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Both saphyr and saphyr-parser should be converted
+        assert!(
+            !result.contains("git ="),
+            "All git deps should be converted. Got:\n{}",
+            result
+        );
+        assert!(
+            result.matches(r#"version = "=0.0.7-apollo.001b7092""#).count() == 2,
+            "Both crates should have the new version. Got:\n{}",
+            result
+        );
+        assert!(
+            result.matches(r#"registry = "my-private-registry""#).count() == 2,
+            "Both crates should have the registry. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_git_deps_to_registry_underscore_name() {
+        // Test that underscore-named deps in Cargo.toml are found with hyphenated map keys
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+saphyr_parser = { git = "https://github.com/saphyr-rs/saphyr", rev = "001b7092", version = "0.0.6" }
+"#,
+        )]);
+
+        let mut published_versions = HashMap::new();
+        // Map has hyphenated name, but Cargo.toml has underscored name
+        published_versions.insert(
+            "saphyr-parser".to_string(),
+            Version::parse("0.0.7-apollo.001b7092").unwrap(),
+        );
+
+        update_git_deps_to_registry(
+            &cargo_toml_path(),
+            &published_versions,
+            "my-private-registry",
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Should be converted despite name format mismatch
+        assert!(
+            !result.contains("git ="),
+            "git should be removed. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"version = "=0.0.7-apollo.001b7092""#),
+            "Version should be updated. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"registry = "my-private-registry""#),
+            "Registry should be added. Got:\n{}",
             result
         );
     }

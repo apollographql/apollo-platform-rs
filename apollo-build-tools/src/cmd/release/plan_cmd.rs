@@ -1,11 +1,20 @@
 //! Generate release plan
 
+use crate::cmd::publish_external::build_version;
 use crate::release_plan::create_release_plan;
-use crate::services::Context;
+use crate::services::{Context, FakeFileOps};
+use crate::support::config::ReleaseConfig;
 use crate::support::interactive;
+use crate::version::{
+    update_cargo_toml_version, update_dependency_versions, update_git_deps_to_registry,
+};
 use crate::workspace::Workspace;
 use clap::Args;
+use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
+use semver::Version;
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 #[derive(Args)]
 pub(crate) struct PlanCmd {
@@ -16,6 +25,14 @@ pub(crate) struct PlanCmd {
     /// Output format (text, json)
     #[arg(long, default_value = "text")]
     pub format: String,
+
+    /// Show diff of Cargo.toml changes that would be made
+    #[arg(long)]
+    pub diff: bool,
+
+    /// Target version (uses calculated version if not specified)
+    #[arg(long)]
+    pub version: Option<String>,
 }
 
 impl PlanCmd {
@@ -30,7 +47,14 @@ impl PlanCmd {
         };
 
         let workspace = Workspace::load_with_context(ctx)?;
-        let release_plan = create_release_plan(&workspace, &crate_name)?;
+        let mut release_plan = create_release_plan(&workspace, &crate_name)?;
+
+        // Override version if specified
+        if let Some(version_str) = &self.version {
+            let version = Version::parse(version_str)
+                .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
+            release_plan.override_primary_version(version);
+        }
 
         match self.format.as_str() {
             "json" => {
@@ -44,6 +68,158 @@ impl PlanCmd {
             }
         }
 
+        // Show diff if requested
+        if self.diff {
+            self.show_diff(ctx, &workspace, &release_plan)?;
+        }
+
         Ok(())
+    }
+
+    fn show_diff(
+        &self,
+        ctx: &Context,
+        workspace: &Workspace,
+        plan: &crate::release_plan::ReleasePlan,
+    ) -> Result<()> {
+        let workspace_root = ctx.workspace_root();
+
+        // Load publish config
+        let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
+
+        // Build version map for dependency updates (SAME as update.rs)
+        let version_map: HashMap<String, Version> = plan
+            .releases
+            .iter()
+            .map(|r| (r.name.clone(), r.new_version.clone()))
+            .collect();
+
+        // Build map of external git deps -> published versions (SAME as update.rs)
+        let external_versions: HashMap<String, Version> = plan
+            .external_deps
+            .iter()
+            .flat_map(|dep| {
+                let version = build_version(&dep.base_version, dep.short_commit()).ok();
+                dep.crates.iter().filter_map(move |crate_name| {
+                    version.clone().map(|v| (crate_name.clone(), v))
+                })
+            })
+            .collect();
+
+        // Collect all Cargo.toml paths and their original contents
+        let mut cargo_tomls: Vec<(PathBuf, String)> = Vec::new();
+        for release in &plan.releases {
+            let crate_info = workspace.get_crate(&release.name).unwrap();
+            let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+            let content = ctx.fs.read(&cargo_toml)?;
+            cargo_tomls.push((cargo_toml, content));
+        }
+
+        // Create FakeFileOps with all the original contents
+        let fake_fs = FakeFileOps::with_files(
+            cargo_tomls
+                .iter()
+                .map(|(path, content)| (path.to_string_lossy().into_owned(), content.as_str())),
+        );
+
+        // Apply the EXACT SAME transformations as update.rs
+        for release in &plan.releases {
+            let crate_info = workspace.get_crate(&release.name).unwrap();
+            let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+
+            // Update crate version (SAME as update.rs)
+            update_cargo_toml_version(&cargo_toml, &release.new_version, &fake_fs)?;
+
+            // Update path dependencies with version and registry (SAME as update.rs)
+            update_dependency_versions(
+                &cargo_toml,
+                &version_map,
+                Some(config.publish()),
+                &fake_fs,
+            )?;
+
+            // Update external git dependencies to registry versions (SAME as update.rs)
+            if !external_versions.is_empty()
+                && let Some(registry_name) = &ctx.publish.registry_name
+            {
+                update_git_deps_to_registry(
+                    &cargo_toml,
+                    &external_versions,
+                    registry_name,
+                    &fake_fs,
+                )?;
+            }
+        }
+
+        // Print the diffs
+        println!();
+        println!("{}", "Cargo.toml Changes:".bold().underline());
+        println!();
+
+        let mut any_changes = false;
+
+        for (cargo_toml, before) in &cargo_tomls {
+            let after = fake_fs.get(cargo_toml).unwrap_or_else(|| before.clone());
+
+            if before != &after {
+                any_changes = true;
+                // Get relative path for display
+                let rel_path = cargo_toml
+                    .strip_prefix(workspace_root)
+                    .unwrap_or(cargo_toml);
+                println!("{}", format!("--- {}", rel_path.display()).red());
+                println!("{}", format!("+++ {}", rel_path.display()).green());
+                print_diff(before, &after);
+                println!();
+            }
+        }
+
+        if !any_changes {
+            println!("{}", "No Cargo.toml changes would be made.".dimmed());
+        }
+
+        Ok(())
+    }
+}
+
+/// Print a simple unified diff between two strings
+fn print_diff(before: &str, after: &str) {
+    let before_lines: Vec<&str> = before.lines().collect();
+    let after_lines: Vec<&str> = after.lines().collect();
+
+    // Simple line-by-line diff (not a true unified diff, but good enough for preview)
+    let mut i = 0;
+    let mut j = 0;
+
+    while i < before_lines.len() || j < after_lines.len() {
+        let before_line = before_lines.get(i);
+        let after_line = after_lines.get(j);
+
+        match (before_line, after_line) {
+            (Some(b), Some(a)) if b == a => {
+                // Lines match, show context
+                println!(" {}", b);
+                i += 1;
+                j += 1;
+            }
+            (Some(b), Some(a)) => {
+                // Lines differ
+                println!("{}", format!("-{}", b).red());
+                println!("{}", format!("+{}", a).green());
+                i += 1;
+                j += 1;
+            }
+            (Some(b), None) => {
+                // Line removed
+                println!("{}", format!("-{}", b).red());
+                i += 1;
+            }
+            (None, Some(a)) => {
+                // Line added
+                println!("{}", format!("+{}", a).green());
+                j += 1;
+            }
+            (None, None) => break,
+        }
     }
 }

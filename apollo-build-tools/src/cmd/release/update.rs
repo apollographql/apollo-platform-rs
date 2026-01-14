@@ -244,13 +244,15 @@ The Release Publish workflow will:
                 .collect();
 
             // Build map of external git deps -> published versions
+            // Include ALL crates from each external dep, not just the primary name
             let external_versions: HashMap<String, Version> = plan
                 .external_deps
                 .iter()
-                .filter_map(|dep| {
-                    build_version(&dep.base_version, dep.short_commit())
-                        .ok()
-                        .map(|v| (dep.name.clone(), v))
+                .flat_map(|dep| {
+                    let version = build_version(&dep.base_version, dep.short_commit()).ok();
+                    dep.crates.iter().filter_map(move |crate_name| {
+                        version.clone().map(|v| (crate_name.clone(), v))
+                    })
                 })
                 .collect();
 

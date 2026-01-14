@@ -12,8 +12,8 @@ mod metadata;
 mod real;
 mod semver;
 
-#[cfg(test)]
-pub mod fake;
+// Fake implementations are used for both testing and dry-run/preview scenarios
+pub(crate) mod fake;
 
 pub(crate) use cargo::CargoOps;
 pub(crate) use context::{CiConfig, Context, PublishConfig};
@@ -26,8 +26,10 @@ pub(crate) use real::{
 };
 pub(crate) use semver::{SemverCheckResult, SemverOps};
 
+// FakeFileOps is used for dry-run/preview scenarios, not just tests
+pub(crate) use fake::FakeFileOps;
+
 #[cfg(test)]
 pub use fake::{
-    FakeCargoOps, FakeCommit, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
-    FakeSemverOps,
+    FakeCargoOps, FakeCommit, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
 };
