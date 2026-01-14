@@ -347,6 +347,12 @@ impl GitOps for RealGitOps {
             .collect())
     }
 
+    fn show_file(&self, base_ref: &str, path: &str) -> Result<String> {
+        let ref_path = format!("{}:{}", base_ref, path);
+        let output = self.run(&["show", &ref_path])?;
+        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    }
+
     fn config_get(&self, key: &str) -> Result<Option<String>> {
         let output = self.run(&["config", key])?;
         if output.stdout.is_empty() {

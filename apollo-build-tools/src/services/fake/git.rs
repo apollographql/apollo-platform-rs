@@ -47,6 +47,8 @@ pub struct FakeGitOps {
     file_dates: RefCell<HashMap<PathBuf, String>>,
     /// Status porcelain output (non-empty means uncommitted changes)
     status_output: RefCell<String>,
+    /// File contents by "ref:path" key for show_file
+    file_contents: RefCell<HashMap<String, String>>,
 }
 
 impl FakeGitOps {
@@ -135,6 +137,18 @@ impl FakeGitOps {
             .into_iter()
             .map(|(h, m)| (h.into(), m.into()))
             .collect();
+        self
+    }
+
+    /// Set file content for show_file (key is "ref:path")
+    pub fn with_file_content(
+        self,
+        base_ref: impl Into<String>,
+        path: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
+        let key = format!("{}:{}", base_ref.into(), path.into());
+        self.file_contents.borrow_mut().insert(key, content.into());
         self
     }
 }
@@ -275,6 +289,15 @@ impl GitOps for FakeGitOps {
 
     fn changed_files(&self, _base_ref: &str) -> Result<Vec<String>> {
         Ok(self.changed_files.borrow().clone())
+    }
+
+    fn show_file(&self, base_ref: &str, path: &str) -> Result<String> {
+        let key = format!("{}:{}", base_ref, path);
+        self.file_contents
+            .borrow()
+            .get(&key)
+            .cloned()
+            .ok_or_else(|| miette!("File not found: {}", key))
     }
 
     fn config_get(&self, key: &str) -> Result<Option<String>> {

@@ -90,6 +90,11 @@ impl CrateBuilder {
         self
     }
 
+    pub fn version(mut self, version: &str) -> Self {
+        self.version = Version::parse(version).expect("Invalid version");
+        self
+    }
+
     pub fn build(self) -> CrateInfo {
         CrateInfo {
             name: self.name,

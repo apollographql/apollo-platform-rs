@@ -59,16 +59,14 @@ impl CargoPublishCmd {
         let info = ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        // Load workspace
+        // Load workspace and create release plan by comparing versions against main
         let workspace = Workspace::load_with_context(ctx)?;
-
-        // Get the diff between origin/main and the current branch
-        // This shows all changes on the release branch, including version bumps
-        // Use origin/main because in CI, only the release branch is checked out locally
-        let release_diff = ctx.git.diff("origin/main")?;
-
-        // Create release plan from the git diff (extracts actual bumped crates)
-        let plan = create_release_plan_from_git(&workspace, &info.primary_crate, &release_diff)?;
+        let plan = create_release_plan_from_git(
+            &workspace,
+            &info.primary_crate,
+            &*ctx.git,
+            "origin/main",
+        )?;
 
         if self.dry_run {
             println!(

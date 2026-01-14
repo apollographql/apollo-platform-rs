@@ -274,21 +274,17 @@ impl TagCmd {
     /// Create release plan by extracting bumped crates from git history
     ///
     /// After the release PR is merged, all path dependencies have versions added,
-    /// making them appear "pinned". We need to look at the diff between main and
-    /// the release branch to determine which crates were actually bumped.
+    /// making them appear "pinned". We compare Cargo.toml versions against main
+    /// to determine which crates were actually bumped.
     fn create_plan_from_git(
         &self,
         ctx: &Context,
         workspace: &Workspace,
         info: &ReleaseBranchInfo,
     ) -> Result<crate::release_plan::ReleasePlan> {
-        // Get the diff between origin/main and the current branch
-        // This shows all changes on the release branch, including version bumps
+        // Compare current versions against origin/main to find bumped crates
         // Use origin/main because in CI, only the release branch is checked out locally
-        let release_diff = ctx.git.diff("origin/main")?;
-
-        // Create release plan from the git diff (extracts actual bumped crates)
-        create_release_plan_from_git(workspace, &info.primary_crate, &release_diff)
+        create_release_plan_from_git(workspace, &info.primary_crate, &*ctx.git, "origin/main")
     }
 }
 
