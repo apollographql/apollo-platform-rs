@@ -295,6 +295,21 @@ The Release Publish workflow will:
                 )?;
             }
 
+            // Re-pin dependencies in crates that aren't being released
+            for repin in &plan.repin_only {
+                if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
+                    let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
+
+                    // Update path dependencies with version and registry
+                    update_dependency_versions(
+                        &cargo_toml,
+                        &version_map,
+                        Some(config.publish()),
+                        &*ctx.fs,
+                    )?;
+                }
+            }
+
             // Commit and push
             let final_msg = format!("release: {} v{}", crate_list, info.version);
             ctx.git.add_all()?;
