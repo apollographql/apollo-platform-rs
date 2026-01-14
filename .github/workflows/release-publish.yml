@@ -128,6 +128,8 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
+        env:
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Setup SSH deploy key
         uses: ./.github/actions/setup-ssh
