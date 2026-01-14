@@ -262,22 +262,6 @@ impl GitOps for RealGitOps {
         Ok(!stdout.trim().is_empty())
     }
 
-    fn find_commit_by_message(&self, pattern: &str) -> Result<Option<String>> {
-        let output = self.run(&["log", "--grep", pattern, "--format=%H", "-1"])?;
-        let hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if hash.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(hash))
-        }
-    }
-
-    fn diff_commit(&self, commit: &str) -> Result<String> {
-        let parent = format!("{}~1", commit);
-        let output = self.run(&["diff", &parent, commit])?;
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
-    }
-
     fn status_porcelain(&self) -> Result<String> {
         let output = self.run(&["status", "--porcelain"])?;
         Ok(String::from_utf8_lossy(&output.stdout).to_string())

@@ -62,20 +62,9 @@ impl CargoPublishCmd {
         // Load workspace
         let workspace = Workspace::load_with_context(ctx)?;
 
-        // Find the release commit by looking for the version in the commit message
-        let release_pattern = format!("v{}", info.version);
-        let release_commit = ctx
-            .git
-            .find_commit_by_message(&release_pattern)?
-            .ok_or_else(|| {
-                miette::miette!(
-                    "Release commit not found. Looking for commit containing '{}'",
-                    release_pattern
-                )
-            })?;
-
-        // Get the diff for the release commit
-        let release_diff = ctx.git.diff_commit(&release_commit)?;
+        // Get the diff between main and the current branch
+        // This shows all changes on the release branch, including version bumps
+        let release_diff = ctx.git.diff("main")?;
 
         // Create release plan from the git diff (extracts actual bumped crates)
         let plan = create_release_plan_from_git(&workspace, &info.primary_crate, &release_diff)?;
