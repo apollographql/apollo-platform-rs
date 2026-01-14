@@ -62,9 +62,10 @@ impl CargoPublishCmd {
         // Load workspace
         let workspace = Workspace::load_with_context(ctx)?;
 
-        // Get the diff between main and the current branch
+        // Get the diff between origin/main and the current branch
         // This shows all changes on the release branch, including version bumps
-        let release_diff = ctx.git.diff("main")?;
+        // Use origin/main because in CI, only the release branch is checked out locally
+        let release_diff = ctx.git.diff("origin/main")?;
 
         // Create release plan from the git diff (extracts actual bumped crates)
         let plan = create_release_plan_from_git(&workspace, &info.primary_crate, &release_diff)?;

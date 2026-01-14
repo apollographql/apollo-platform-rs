@@ -71,6 +71,9 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
+      - name: Fetch main for diff
+        run: git fetch origin main
+
       - name: Create and push tags
         env:
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
@@ -94,6 +97,9 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
+
+      - name: Fetch main for diff
+        run: git fetch origin main
 
       - name: Publish crates to registry
         env:
