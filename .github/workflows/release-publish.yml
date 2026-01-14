@@ -46,13 +46,6 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Setup local dependencies
-        env:
-          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
-          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
-        run: apollo-build-tools release publish
-
       - name: Run CI
         uses: ./.github/actions/ci
         env:
@@ -83,7 +76,7 @@ jobs:
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
-        run: apollo-build-tools release publish --push
+        run: apollo-build-tools release tag --push
 
   # Publish crates to registry after tags are pushed
   cargo-publish:

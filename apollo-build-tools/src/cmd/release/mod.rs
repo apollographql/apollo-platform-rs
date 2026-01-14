@@ -5,13 +5,13 @@ mod cargo_publish;
 mod finish;
 mod github_release;
 mod plan_cmd;
-mod publish;
 mod publish_external_deps;
 mod rc;
 mod rc_create;
 mod rc_tag;
 mod reconcile;
 mod start;
+mod tag;
 mod update;
 
 use abort::AbortCmd;
@@ -24,11 +24,11 @@ use start::StartCmd;
 pub(crate) use start::ReleaseBranchInfo;
 
 use github_release::GithubReleaseCmd;
-use publish::PublishCmd;
 use publish_external_deps::PublishExternalDepsCmd;
 use rc_create::RcCreateCmd;
 use rc_tag::RcTagCmd;
 use reconcile::ReconcileCmd;
+use tag::TagCmd;
 use update::UpdateCmd;
 
 use crate::services::Context;
@@ -61,7 +61,7 @@ pub(crate) enum ReleaseCommands {
     PublishExternalDeps(PublishExternalDepsCmd),
     /// Create and push release tags (CI only)
     #[command(hide = true)]
-    Publish(PublishCmd),
+    Tag(TagCmd),
     /// Publish crates to cargo registry (CI only)
     #[command(hide = true)]
     CargoPublish(CargoPublishCmd),
@@ -85,7 +85,7 @@ impl ReleaseCommands {
             Self::Abort(cmd) => cmd.run(ctx),
             Self::Update(cmd) => cmd.run(ctx),
             Self::PublishExternalDeps(cmd) => cmd.run(ctx),
-            Self::Publish(cmd) => cmd.run(ctx),
+            Self::Tag(cmd) => cmd.run(ctx),
             Self::CargoPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
             Self::Reconcile(cmd) => cmd.run(ctx),

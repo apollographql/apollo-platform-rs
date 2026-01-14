@@ -190,27 +190,24 @@ apollo-build-tools release update <BRANCH> [OPTIONS]
 
 ---
 
-### release publish (CI only)
+### release tag (CI only)
 
-Tag and publish a final release. **Used by CI.**
+Create git tags for a release. **Used by CI.**
 
 ```bash
-apollo-build-tools release publish <BRANCH> [OPTIONS]
+apollo-build-tools release tag [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
-- `<BRANCH>` - Release branch name
+- `[BRANCH]` - Release branch name (detected from current checkout if not specified)
 
 **Options:**
 - `--push` - Push tags to remote after creating them (default: local only)
 - `--dry-run` - Show what would happen without making changes
-- `--publish-strategy <STRATEGY>` - How to publish: `git` (default), `crates-io`, or `registry`
-- `--registry-name <NAME>` - Registry name for registry strategy
 
 **What it does:**
-1. Tags the release branch with final version tags
-2. For `crates-io` or `registry` strategy: publishes crates to the specified registry
-3. CI then creates GitHub releases
+1. Creates git tags for all crates in the release
+2. With `--push`, pushes the tags to the remote repository
 
 ---
 

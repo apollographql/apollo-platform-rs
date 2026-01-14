@@ -1,6 +1,6 @@
-//! Tag and publish a release
+//! Create git tags for a release
 //!
-//! This command is primarily used by CI to tag releases after the final PR is merged.
+//! This command is used by CI to tag releases after the final PR is merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::{CrateRelease, create_release_plan_from_git};
@@ -13,17 +13,15 @@ use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
 
-/// Tag and publish a release
+/// Create git tags for a release
 ///
-/// This command is primarily used by CI. After the final PR is merged,
-/// CI calls this command to:
-/// 1. Create git tags for all crates in the release
-/// 2. The tags trigger crates.io publishing (if configured)
+/// This command is used by CI. After the final PR is merged,
+/// CI calls this command to create git tags for all crates in the release.
 ///
 /// By default, tags are created locally only (safe for CI pre-build).
 /// Use `--push` to also push tags to the remote after CI passes.
 #[derive(Args)]
-pub(crate) struct PublishCmd {
+pub(crate) struct TagCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -36,7 +34,7 @@ pub(crate) struct PublishCmd {
     pub dry_run: bool,
 }
 
-impl PublishCmd {
+impl TagCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         // Get branch from argument or detect from current checkout
         let branch = match &self.branch {
@@ -44,18 +42,18 @@ impl PublishCmd {
             None => ctx.git.current_branch()?,
         };
 
-        // Determine if this is an RC or final publish based on branch name
+        // Determine if this is an RC or final tag based on branch name
         if branch.ends_with("-rc") {
-            self.publish_rc(ctx, &branch)
+            self.tag_rc(ctx, &branch)
         } else if branch.ends_with("-final") {
-            self.publish_final_branch(ctx, &branch)
+            self.tag_final_branch(ctx, &branch)
         } else {
-            self.publish_final(ctx, &branch)
+            self.tag_final(ctx, &branch)
         }
     }
 
-    /// Publish from a final branch
-    fn publish_final_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
+    /// Tag from a final branch
+    fn tag_final_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
         // Parse the final branch name to get the base release info
         // release/apollo-errors@0.2.0-final -> release/apollo-errors@0.2.0
         let base_branch = branch
@@ -82,8 +80,8 @@ impl PublishCmd {
         })
     }
 
-    /// Publish an RC release
-    fn publish_rc(&self, ctx: &Context, branch: &str) -> Result<()> {
+    /// Tag an RC release
+    fn tag_rc(&self, ctx: &Context, branch: &str) -> Result<()> {
         // Parse the RC branch name to get the base release info
         // release/apollo-errors@0.2.0-rc -> release/apollo-errors@0.2.0
         let base_branch = branch
@@ -117,7 +115,7 @@ impl PublishCmd {
         let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
 
         println!(
-            "Publishing RC.{} for release '{}'...",
+            "Tagging RC.{} for release '{}'...",
             current_rc, info.branch_name
         );
         println!();
@@ -129,8 +127,8 @@ impl PublishCmd {
         })
     }
 
-    /// Publish a final release
-    fn publish_final(&self, ctx: &Context, branch: &str) -> Result<()> {
+    /// Tag a final release
+    fn tag_final(&self, ctx: &Context, branch: &str) -> Result<()> {
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -154,7 +152,7 @@ impl PublishCmd {
         let workspace = Workspace::load_with_context(ctx)?;
         let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
-        println!("Publishing final release for '{}'...", info.branch_name);
+        println!("Tagging final release for '{}'...", info.branch_name);
         println!();
 
         // Create final tags using handle_tags
@@ -312,11 +310,11 @@ mod tests {
     }
 
     #[test]
-    fn test_publish_invalid_branch_name() {
+    fn test_tag_invalid_branch_name() {
         let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
         let ctx = test_context(git);
 
-        let cmd = PublishCmd {
+        let cmd = TagCmd {
             branch: None,
             push: false,
             dry_run: false,
@@ -333,11 +331,11 @@ mod tests {
     }
 
     #[test]
-    fn test_publish_invalid_rc_branch_name() {
+    fn test_tag_invalid_rc_branch_name() {
         let git = FakeGitOps::new().with_current_branch("invalid-rc");
         let ctx = test_context(git);
 
-        let cmd = PublishCmd {
+        let cmd = TagCmd {
             branch: None,
             push: false,
             dry_run: false,
@@ -349,11 +347,11 @@ mod tests {
     }
 
     #[test]
-    fn test_publish_invalid_final_branch_name() {
+    fn test_tag_invalid_final_branch_name() {
         let git = FakeGitOps::new().with_current_branch("invalid-final");
         let ctx = test_context(git);
 
-        let cmd = PublishCmd {
+        let cmd = TagCmd {
             branch: None,
             push: false,
             dry_run: false,

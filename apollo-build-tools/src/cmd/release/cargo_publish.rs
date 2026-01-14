@@ -15,7 +15,7 @@ use miette::{Result, bail};
 /// Publish crates to cargo registry
 ///
 /// This command publishes crates to a cargo registry. It should be run after
-/// `release publish --push` has successfully pushed the git tags.
+/// `release tag --push` has successfully pushed the git tags.
 ///
 /// Only applicable for `registry` or `crates-io` publish strategies.
 #[derive(Args)]

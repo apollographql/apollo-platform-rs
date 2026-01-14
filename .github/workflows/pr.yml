@@ -38,15 +38,7 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-      # For PRs targeting release branches (except -final PRs), create tags locally
-      # Skip for -final PRs since they just need standard CI validation
-      - name: Setup local dependencies
-        if: startsWith(github.base_ref, 'release/') && !endsWith(github.head_ref, '-final')
-        env:
-          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
-          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
-        run: apollo-build-tools release publish "${{ github.base_ref }}"
+
       - name: Run CI
         uses: ./.github/actions/ci
         with:
