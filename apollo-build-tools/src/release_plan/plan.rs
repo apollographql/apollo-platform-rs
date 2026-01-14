@@ -125,6 +125,9 @@ fn build_release_set(workspace: &Workspace, primary_crate: &str) -> Result<HashS
 }
 
 /// Recursively add unpinned dependencies to the release set
+///
+/// Only includes unpinned deps that have actual changes since their last release.
+/// Deps with no changes will just be pinned to their existing version.
 fn add_unpinned_dependencies(
     workspace: &Workspace,
     crate_name: &str,
@@ -132,7 +135,12 @@ fn add_unpinned_dependencies(
 ) {
     if let Some(crate_info) = workspace.get_crate(crate_name) {
         for (dep_name, state) in &crate_info.internal_deps {
-            if state.is_unpinned() && !release_set.contains(dep_name) {
+            if state.is_unpinned()
+                && !release_set.contains(dep_name)
+                && let Some(dep_info) = workspace.get_crate(dep_name)
+                && (dep_info.has_changes() || dep_info.last_tag.is_none())
+            {
+                // Only include if the dep has changes or has never been released
                 release_set.insert(dep_name.clone());
                 // Recurse to get transitive unpinned deps
                 add_unpinned_dependencies(workspace, dep_name, release_set);
