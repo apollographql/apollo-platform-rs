@@ -3,7 +3,7 @@
 //! This module implements the core algorithm for determining which crates
 //! need to be released together based on the pinned dependency model.
 
-use super::types::{CrateRelease, ReleasePlan, ReleaseReason, RepinAction};
+use super::types::{CrateRelease, DependencyPin, ReleasePlan, ReleaseReason, RepinAction};
 use crate::commits::BumpLevel;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
@@ -78,6 +78,9 @@ pub(crate) fn create_release_plan(
     // Identify re-pin only actions (crates not in release set but with unpinned deps)
     let repin_only = find_repin_actions(workspace, &releases);
 
+    // Find dependencies that will be pinned to already-published versions
+    let dependency_pins = find_dependency_pins(workspace, &releases);
+
     // Collect external git dependencies from all crates in the release set
     let external_deps = collect_external_git_deps(workspace, &release_set);
 
@@ -86,6 +89,7 @@ pub(crate) fn create_release_plan(
         primary_version,
         releases,
         repin_only,
+        dependency_pins,
         external_deps,
         primary_has_changes,
         primary_last_tag,
@@ -233,6 +237,43 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
     actions.sort_by(|a, b| (&a.crate_name, &a.dependency).cmp(&(&b.crate_name, &b.dependency)));
 
     actions
+}
+
+/// Find dependencies of released crates that will be pinned to already-published versions
+///
+/// These are unpinned path deps that:
+/// - Are NOT being released (not in the release set)
+/// - Have been published before (have a last_tag)
+fn find_dependency_pins(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<DependencyPin> {
+    let releasing: HashSet<_> = releases.iter().map(|r| r.name.as_str()).collect();
+
+    let mut pins = Vec::new();
+
+    for release in releases {
+        if let Some(crate_info) = workspace.get_crate(&release.name) {
+            for (dep_name, state) in &crate_info.internal_deps {
+                // Only unpinned deps that aren't being released
+                if state.is_unpinned()
+                    && !releasing.contains(dep_name.as_str())
+                    && let Some(dep_info) = workspace.get_crate(dep_name)
+                    && let Some(last_tag) = &dep_info.last_tag
+                    && let Some(version_str) = last_tag.split('@').next_back()
+                    && let Ok(version) = semver::Version::parse(version_str)
+                {
+                    pins.push(DependencyPin {
+                        crate_name: release.name.clone(),
+                        dependency: dep_name.clone(),
+                        version,
+                    });
+                }
+            }
+        }
+    }
+
+    // Sort for deterministic output
+    pins.sort_by(|a, b| (&a.crate_name, &a.dependency).cmp(&(&b.crate_name, &b.dependency)));
+
+    pins
 }
 
 /// Collect external git dependencies from all crates in the release set
@@ -415,6 +456,9 @@ pub(crate) fn create_release_plan_from_git(
         });
     }
 
+    // Find dependencies that will be pinned to already-published versions
+    let dependency_pins = find_dependency_pins(workspace, &releases);
+
     // Collect external git dependencies from all crates in the release set
     let external_deps = collect_external_git_deps(workspace, &release_set);
 
@@ -423,6 +467,7 @@ pub(crate) fn create_release_plan_from_git(
         primary_version: primary_info.version.clone(),
         releases,
         repin_only: vec![],
+        dependency_pins,
         external_deps,
         // When creating from git diff, we already know changes exist (version was bumped)
         primary_has_changes: true,

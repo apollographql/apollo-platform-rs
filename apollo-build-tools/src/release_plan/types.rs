@@ -89,6 +89,17 @@ pub(crate) struct RepinAction {
     pub new_tag: String,
 }
 
+/// A dependency that will be pinned to an already-published version
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct DependencyPin {
+    /// Crate that has the dependency
+    pub crate_name: String,
+    /// Name of the dependency being pinned
+    pub dependency: String,
+    /// Version to pin to
+    pub version: semver::Version,
+}
+
 /// A complete release plan
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReleasePlan {
@@ -100,6 +111,8 @@ pub(crate) struct ReleasePlan {
     pub releases: Vec<CrateRelease>,
     /// Crates that will have dependencies re-pinned but won't be released
     pub repin_only: Vec<RepinAction>,
+    /// Dependencies that will be pinned to their already-published versions
+    pub dependency_pins: Vec<DependencyPin>,
     /// External git dependencies that must be published first
     pub external_deps: Vec<ExternalGitDep>,
     /// Whether the primary crate has changes since last release
@@ -246,6 +259,25 @@ impl ReleasePlan {
             println!();
         }
 
+        // Print dependency pins (deps pinned to already-published versions)
+        if !self.dependency_pins.is_empty() {
+            println!(
+                "{}",
+                "Dependencies Pinned (already published):"
+                    .bold()
+                    .underline()
+            );
+            for pin in &self.dependency_pins {
+                println!(
+                    "  {} → {} v{}",
+                    pin.crate_name.dimmed(),
+                    pin.dependency.cyan(),
+                    pin.version.to_string().green()
+                );
+            }
+            println!();
+        }
+
         // Print summary
         println!(
             "Total: {} crate(s) to release",
@@ -280,6 +312,7 @@ mod tests {
             primary_version: Version::new(0, 2, 0),
             releases: vec![],
             repin_only: vec![],
+            dependency_pins: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -330,6 +363,7 @@ mod tests {
                 },
             ],
             repin_only: vec![],
+            dependency_pins: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -373,6 +407,7 @@ mod tests {
                 },
             ],
             repin_only: vec![],
+            dependency_pins: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -420,6 +455,7 @@ mod tests {
                     new_tag: "unrelated@1.0.0".to_string(),
                 },
             ],
+            dependency_pins: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -498,6 +534,7 @@ mod tests {
             primary_version: Version::new(1, 0, 0),
             releases: vec![],
             repin_only: vec![],
+            dependency_pins: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -535,6 +572,7 @@ mod tests {
                 dependency: "primary".to_string(),
                 new_tag: "primary@1.0.0".to_string(),
             }],
+            dependency_pins: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -582,6 +620,7 @@ mod tests {
                 },
             ],
             repin_only: vec![],
+            dependency_pins: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,

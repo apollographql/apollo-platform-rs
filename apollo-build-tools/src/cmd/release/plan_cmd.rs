@@ -99,11 +99,30 @@ impl PlanCmd {
         let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
 
         // Build version map for dependency updates (SAME as update.rs)
-        let version_map: HashMap<String, Version> = plan
+        // Start with crates being released
+        let mut version_map: HashMap<String, Version> = plan
             .releases
             .iter()
             .map(|r| (r.name.clone(), r.new_version.clone()))
             .collect();
+
+        // Also include unpinned path deps that have published versions
+        // This handles deps that aren't being released but need to be pinned
+        for release in &plan.releases {
+            if let Some(crate_info) = workspace.get_crate(&release.name) {
+                for (dep_name, state) in &crate_info.internal_deps {
+                    if state.is_unpinned()
+                        && !version_map.contains_key(dep_name)
+                        && let Some(dep_info) = workspace.get_crate(dep_name)
+                        && let Some(last_tag) = &dep_info.last_tag
+                        && let Some(version_str) = last_tag.split('@').next_back()
+                        && let Ok(version) = Version::parse(version_str)
+                    {
+                        version_map.insert(dep_name.clone(), version);
+                    }
+                }
+            }
+        }
 
         // Build map of external git deps -> published versions (SAME as update.rs)
         let external_versions: HashMap<String, Version> = plan
