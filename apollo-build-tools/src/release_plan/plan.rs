@@ -170,7 +170,13 @@ fn create_crate_release(
     let (reason, bump_type) = if crate_info.is_first_release() {
         (ReleaseReason::FirstRelease, BumpLevel::None)
     } else if crate_info.has_changes() {
-        let commits = crate_info.commits_since_tag.clone();
+        // Filter out commits with BumpLevel::None (reconcile, release, merge)
+        let commits: Vec<_> = crate_info
+            .commits_since_tag
+            .iter()
+            .filter(|c| c.bump_type > BumpLevel::None)
+            .cloned()
+            .collect();
         let bump = crate_info.calculate_bump();
         (ReleaseReason::HasChanges { commits }, bump)
     } else {

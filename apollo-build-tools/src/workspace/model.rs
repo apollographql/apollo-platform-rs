@@ -58,9 +58,12 @@ pub(crate) struct CrateInfo {
 }
 
 impl CrateInfo {
-    /// Returns true if this crate has any commits since its last tag
+    /// Returns true if this crate has any commits that trigger a version bump since its last tag.
+    /// Commits with `BumpLevel::None` (reconcile, release, merge) don't count as changes.
     pub(crate) fn has_changes(&self) -> bool {
-        !self.commits_since_tag.is_empty()
+        self.commits_since_tag
+            .iter()
+            .any(|c| c.bump_type > BumpLevel::None)
     }
 
     /// Returns true if this crate has never been released (no last_tag)
@@ -201,16 +204,33 @@ pub(crate) enum TopologicalError {
 mod tests {
     use super::*;
 
-    fn commit(msg: &str) -> Commit {
-        Commit::new("abc123", msg, BumpLevel::Minor)
-    }
-
     #[test]
     fn test_crate_info_has_changes() {
         let mut crate_info = CrateInfo::new("test", Version::new(0, 1, 0), "crates/test");
         assert!(!crate_info.has_changes());
 
-        crate_info.commits_since_tag.push(commit("feat: test"));
+        crate_info
+            .commits_since_tag
+            .push(Commit::new("abc123", "feat: test", BumpLevel::Minor));
+        assert!(crate_info.has_changes());
+    }
+
+    #[test]
+    fn test_crate_info_has_changes_ignores_none_bump_commits() {
+        let mut crate_info = CrateInfo::new("test", Version::new(0, 1, 0), "crates/test");
+
+        // Reconcile commits (BumpLevel::None) don't count as changes
+        crate_info.commits_since_tag.push(Commit::new(
+            "abc123",
+            "chore(reconcile): test v0.1.0 release",
+            BumpLevel::None,
+        ));
+        assert!(!crate_info.has_changes());
+
+        // But adding a real change should make has_changes return true
+        crate_info
+            .commits_since_tag
+            .push(Commit::new("def456", "fix: actual fix", BumpLevel::Patch));
         assert!(crate_info.has_changes());
     }
 
