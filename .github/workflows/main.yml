@@ -33,3 +33,5 @@ jobs:
         uses: ./.github/actions/ci
         with:
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
+        env:
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

@@ -76,6 +76,7 @@ jobs:
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: apollo-build-tools release tag --push
 
   # Publish crates to registry after tags are pushed
@@ -100,6 +101,7 @@ jobs:
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: apollo-build-tools release cargo-publish
 
   # Create GitHub releases only after crates are published
