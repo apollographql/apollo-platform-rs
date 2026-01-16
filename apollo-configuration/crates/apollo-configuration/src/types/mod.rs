@@ -25,3 +25,6 @@ pub mod regex;
 
 #[cfg(feature = "url")]
 pub mod url;
+
+#[cfg(feature = "redaction")]
+pub mod redaction;
