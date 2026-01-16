@@ -434,6 +434,7 @@ dependencies = [
  "apollo-configuration",
  "apollo-errors",
  "bytes",
+ "futures",
  "governor",
  "http",
  "http-body",

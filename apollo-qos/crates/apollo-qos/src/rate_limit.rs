@@ -5,32 +5,26 @@
 //! limited. This blog post has some helpful visualizations:
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
+use crate::response::ErrorBody;
+use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_errors::Error;
-use apollo_errors::HeapErrorExt;
 use apollo_errors::miette;
-use bytes::Bytes;
 use governor::DefaultKeyedRateLimiter;
-use governor::NotUntil;
 use governor::Quota;
 use governor::clock::Clock as _;
 use governor::clock::QuantaClock;
-use governor::clock::QuantaInstant;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
 use http::HeaderValue;
 use http::Request;
 use http::Response;
 use http::StatusCode;
-use http_body::Body;
 use http_body_util::Either;
-use http_body_util::Full;
 use std::hash::Hash;
 use std::num::NonZeroU32;
 use std::sync::Arc;
-use std::task::Poll;
-use std::task::ready;
 use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
@@ -85,9 +79,9 @@ where
 
 impl RateLimitLayer<()> {
     /// Create a rate limiting layer.
-    // TODO: We might want to have a global rate limiting layer, and a keyed one, by client IP or
-    // something else -- the global one would just be keyed by `()`
-    pub fn new(config: RateLimitConfig) -> Self {
+    // TODO: We might want to have a global rate limiting layer (this), and a keyed one, by client IP or
+    // something else -- that strategy would be decided by an implementer
+    pub fn global(config: RateLimitConfig) -> Self {
         let quota = Quota::with_period(config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
@@ -154,116 +148,18 @@ where
             Ok(_) => ResponseFuture::inner(self.inner.call(req)),
             // TODO: need to have more information here to populate how many requests you can still
             // do?
-            Err(until) => ResponseFuture::limited(until),
-        }
-    }
-}
-
-pin_project_lite::pin_project! {
-    /// Private response future so the enum shape isn't public.
-    #[project = ResponseFutureProj]
-    enum ResponseFutureShape<Inner> {
-        Inner {
-            #[pin]
-            fut: Inner,
-        },
-        Limited {
-            not_until: NotUntil<QuantaInstant>,
-        },
-    }
-}
-
-pin_project_lite::pin_project! {
-    /// Response future for the rate limiting service.
-    pub struct ResponseFuture<Inner> {
-        #[pin]
-        inner: ResponseFutureShape<Inner>,
-    }
-}
-
-pin_project_lite::pin_project! {
-    /// Body type for rate limited responses.
-    pub struct ErrorBody {
-        #[pin]
-        contents: Full<Bytes>,
-    }
-}
-
-impl ErrorBody {
-    fn new(error: BoxError) -> Self {
-        match error.to_json() {
-            Ok(json) => Self {
-                contents: Full::new(
-                    serde_json::to_vec(&json)
-                        .expect("serializing to vec does not fail")
-                        .into(),
-                ),
-            },
-            Err(err) => todo!("handle error: {err}"),
-        }
-    }
-}
-
-impl Body for ErrorBody {
-    type Data = <Full<Bytes> as Body>::Data;
-    type Error = <Full<Bytes> as Body>::Error;
-
-    fn size_hint(&self) -> http_body::SizeHint {
-        self.contents.size_hint()
-    }
-
-    fn poll_frame(
-        self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
-        self.project().contents.poll_frame(cx)
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.contents.is_end_stream()
-    }
-}
-
-impl<Inner> ResponseFuture<Inner> {
-    fn inner(fut: Inner) -> Self {
-        Self {
-            inner: ResponseFutureShape::Inner { fut },
-        }
-    }
-
-    fn limited(not_until: NotUntil<QuantaInstant>) -> Self {
-        Self {
-            inner: ResponseFutureShape::Limited { not_until },
-        }
-    }
-}
-
-impl<Inner, RespBody, Error> std::future::Future for ResponseFuture<Inner>
-where
-    Inner: std::future::Future<Output = Result<Response<RespBody>, Error>>,
-    Error: Into<BoxError>,
-{
-    type Output = Result<Response<Either<RespBody, ErrorBody>>, BoxError>;
-
-    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
-        let this = self.project();
-        match this.inner.project() {
-            ResponseFutureProj::Inner { fut } => match ready!(fut.poll(cx)) {
-                Ok(response) => Poll::Ready(Ok(response.map(Either::Left))),
-                Err(err) => Poll::Ready(Err(err.into())),
-            },
-            ResponseFutureProj::Limited { not_until } => {
+            Err(not_until) => {
                 let now = QuantaClock::default().now();
                 let instant = not_until.earliest_possible();
                 let retry_after = Duration::from(instant.duration_since(now));
                 let body = ErrorBody::new(RateLimitError::RateLimited.into());
-                let mut response = Response::new(Either::Right(body));
+                let mut response = Response::new(body);
                 *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
                 response.headers_mut().insert(
                     http::header::RETRY_AFTER,
                     HeaderValue::from_str(&retry_after.as_secs().to_string()).unwrap(),
                 );
-                Poll::Ready(Ok(response))
+                ResponseFuture::error(response)
             }
         }
     }
@@ -316,7 +212,7 @@ mod tests {
         )
         .expect("valid config");
 
-        let service = RateLimitLayer::new(config).layer(mock_service);
+        let service = RateLimitLayer::global(config).layer(mock_service);
 
         for _ in 0..10 {
             let req = Request::get("/").body(()).unwrap();

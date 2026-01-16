@@ -11,14 +11,15 @@ apollo-errors = { workspace = true }
 bytes = { workspace = true }
 governor = "0.10.0"
 http = { workspace = true }
-http-body.workspace = true
+http-body = { workspace = true }
 http-body-util = { workspace = true }
-pin-project-lite = "0.2.16"
+pin-project-lite = "0.2"
 serde = { workspace = true }
-serde_json.workspace = true
-tower = { workspace = true, features = ["limit"] }
+serde_json = { workspace = true }
+tower = { workspace = true, features = ["limit", "timeout"] }
 tower-http = "0.6.8"
 
 [dev-dependencies]
+futures = { workspace = true }
 tokio = { workspace = true }
 tower-test = { workspace = true }
