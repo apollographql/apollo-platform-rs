@@ -1,27 +1,33 @@
 //! Type support for configuration values.
 //!
-//! This module provides [`Validate`](crate::Validate) implementations and serde helpers
-//! for types commonly used in configuration. External types are re-exported so users
-//! only need to depend on `apollo-configuration`.
-//!
-//! The `#[configuration]` macro automatically injects the necessary `#[serde(with = "...")]`
-//! attributes when it detects supported types.
+//! This module provides newtypes that wrap common external types with appropriate
+//! serde and validation support.
 
 mod arc;
 mod boxed;
+mod hashmap;
 mod option;
 mod vec;
 
 #[cfg(feature = "duration")]
-pub mod duration;
-
+mod duration;
 #[cfg(feature = "http")]
-pub mod http;
-
-pub mod ip;
-
+mod http;
+mod ip;
 #[cfg(feature = "regex")]
-pub mod regex;
-
+mod regex;
+mod socket;
 #[cfg(feature = "url")]
-pub mod url;
+mod url;
+
+// Re-export newtypes for ergonomic access
+#[cfg(feature = "duration")]
+pub use duration::Duration;
+#[cfg(feature = "http")]
+pub use http::{HeaderName, HeaderValue, Method, Uri};
+pub use ip::{IpAddr, Ipv4Addr, Ipv6Addr};
+#[cfg(feature = "regex")]
+pub use regex::Regex;
+pub use socket::{SocketAddr, SocketAddrV4, SocketAddrV6};
+#[cfg(feature = "url")]
+pub use url::Url;

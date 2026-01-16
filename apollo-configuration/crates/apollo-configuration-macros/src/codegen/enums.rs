@@ -35,14 +35,15 @@ fn generate_field(field: FieldDefinition, default_fn: Option<&syn::Ident>) -> sy
 
     let mut output = syn::Field {
         attrs,
-        ident: Some(field.name),
-        ty: field.ty,
+        ident: Some(field.name.clone()),
+        ty: field.ty.clone(),
         vis: field.vis,
         mutability: syn::FieldMutability::None,
         colon_token: None,
     };
 
     output.attrs.extend(default_attribute);
+
     if !field.schemars_attrs.is_empty() {
         let schemars_attrs = &field.schemars_attrs;
         output.attrs.push(parse_quote! {
@@ -119,17 +120,15 @@ fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> Varia
             }
 
             // Generate output fields
-            let output_fields: Vec<_> = field_defs
-                .into_iter()
-                .map(|field| {
-                    let default_fn = field_default_fns
-                        .iter()
-                        .find(|(name, _)| *name == field.name)
-                        .and_then(|(_, f)| f.as_ref())
-                        .map(|f| &f.sig.ident);
-                    generate_field(field, default_fn)
-                })
-                .collect();
+            let mut output_fields = vec![];
+            for field in field_defs {
+                let default_fn = field_default_fns
+                    .iter()
+                    .find(|(name, _)| *name == field.name)
+                    .and_then(|(_, f)| f.as_ref())
+                    .map(|f| &f.sig.ident);
+                output_fields.push(generate_field(field, default_fn));
+            }
 
             // Collect auxiliary functions
             for (_, default_fn) in field_default_fns {
