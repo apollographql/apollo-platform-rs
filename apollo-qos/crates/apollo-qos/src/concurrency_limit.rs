@@ -6,6 +6,7 @@ use http::Request;
 use http::Response;
 use http::StatusCode;
 use http_body_util::Either;
+use std::task::Poll;
 use tower::BoxError;
 use tower::Layer;
 use tower::Service;
@@ -55,6 +56,7 @@ impl<S> Layer<S> for ConcurrencyLimitLayer {
 #[derive(Clone)]
 pub struct ConcurrencyLimit<S> {
     inner: S,
+    // TODO: test that this is *not* carried over in a Clone (right now it is but this is BROKEN!!)
     is_ready: bool,
 }
 
@@ -76,12 +78,13 @@ where
     type Error = BoxError;
     type Future = ResponseFuture<S::Future>;
 
-    fn poll_ready(
-        &mut self,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Result<(), Self::Error>> {
-        self.is_ready = self.inner.poll_ready(cx).is_ready();
-        std::task::Poll::Ready(Ok(()))
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.is_ready = match self.inner.poll_ready(cx) {
+            Poll::Pending => false,
+            Poll::Ready(Ok(())) => true,
+            Poll::Ready(Err(err)) => return Poll::Ready(Err(err.into())),
+        };
+        Poll::Ready(Ok(()))
     }
 
     fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
@@ -98,27 +101,27 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::ConcurrencyLimitLayer;
     use futures::future::join_all;
     use http::Request;
     use http::Response;
     use http::StatusCode;
+    use std::time::Duration;
     use tower::Layer as _;
+    use tower::Service as _;
     use tower::ServiceExt as _;
     use tower_test::mock;
+
+    fn ok_response() -> Response<&'static str> {
+        Response::builder()
+            .status(StatusCode::OK)
+            .body("ok")
+            .unwrap()
+    }
 
     #[tokio::test]
     async fn test_concurrency_limited() {
         let (mock_service, mut handle) = mock::pair();
-
-        fn ok_response() -> Response<&'static str> {
-            Response::builder()
-                .status(StatusCode::OK)
-                .body("ok")
-                .unwrap()
-        }
 
         // 10 requests should reach the inner service,
         // the 11th concurrent request should be rejected.
@@ -160,6 +163,102 @@ mod tests {
         }
 
         drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_concurrency_limit_drains() {
+        let (mock_service, mut handle) = mock::pair();
+
+        // 5 requests should reach the inner service,
+        // the 6th concurrent request should be rejected.
+        let expected_calls = 5;
+
+        let handle_task = tokio::spawn(async move {
+            // 5 requests (+ 5 dropped), then 5 more requests
+            for _ in 0..expected_calls * 2 {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                // Spend some time so we don't release the concurrency count too early
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request, which
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let service = ConcurrencyLimitLayer::new(expected_calls).layer(mock_service);
+
+        {
+            let responses = join_all((0..expected_calls * 2).map(async |_| {
+                let req = Request::get("/").body(()).unwrap();
+                service
+                    .clone()
+                    .oneshot(req)
+                    .await
+                    .expect("service call should not error")
+            }))
+            .await;
+
+            let (successes, errors) = responses
+                .into_iter()
+                .partition::<Vec<_>, _>(|res| res.status() == StatusCode::OK);
+
+            assert_eq!(successes.len(), expected_calls);
+            for error in errors {
+                assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+            }
+        }
+
+        // After consuming responses, we should be able to send more requests again
+        join_all((0..expected_calls).map(async |_| {
+            let req = Request::get("/").body(()).unwrap();
+            let response = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("service call should not error");
+            assert_eq!(response.status(), StatusCode::OK);
+        }))
+        .await;
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_clone_is_unready() {
+        let (mock_service, mut handle) = mock::pair();
+
+        fn ok_response() -> Response<&'static str> {
+            Response::builder()
+                .status(StatusCode::OK)
+                .body("ok")
+                .unwrap()
+        }
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+        });
+
+        let mut service = ConcurrencyLimitLayer::new(10).layer(mock_service);
+        let readied = service.ready().await.unwrap();
+        let mut unready = readied.clone();
+
+        readied.call(Request::new(())).await.unwrap();
+
+        // TODO: This should assert failure in a specific way (panic in tower-test)
+        unready.call(Request::new(())).await.unwrap();
 
         handle_task.await.unwrap();
     }
