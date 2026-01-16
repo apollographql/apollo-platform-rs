@@ -185,7 +185,14 @@ impl<'de, T: serde::Deserialize<'de>, R: Default> serde::Deserialize<'de> for Re
     where
         D: serde::Deserializer<'de>,
     {
-        T::deserialize(deserializer).map(Self::new)
+        T::deserialize(deserializer)
+            .map(Self::new)
+            // We don't want to leak the actual value in the error message, so we return a generic error.
+            .map_err(|_| {
+                let type_name = std::any::type_name::<T>();
+                let short_name = type_name.rsplit("::").next().unwrap_or(type_name);
+                serde::de::Error::custom(format!("failed to parse '{short_name}'"))
+            })
     }
 }
 
@@ -248,5 +255,23 @@ mod tests {
 
         *redacted.unredact_mut() = 1235;
         assert_eq!(*redacted.unredact(), 1235);
+    }
+
+    #[test]
+    fn deserialize_error_does_not_leak_value() {
+        // URLs often contain credentials (usernames/passwords). When deserializing fails,
+        // the url crate's error message would normally include the malformed URL, potentially
+        // leaking these credentials. Redacted<Url> prevents this.
+
+        // Without redaction this would leak an error "relative URL without a base: \"not-a-url-with-secret-api-key-12345\" at line 1 column 37"
+        let redacted_err =
+            serde_json::from_str::<Redacted<url::Url>>(r#""not-a-url-with-secret-api-key-12345""#)
+                .unwrap_err()
+                .to_string();
+        assert_eq!(redacted_err, "failed to parse 'Url'");
+        assert!(
+            !redacted_err.contains("secret-api-key-12345"),
+            "Redacted<Url> error must not contain the secret"
+        );
     }
 }
