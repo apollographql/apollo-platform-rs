@@ -8,11 +8,12 @@ license.workspace = true
 [dependencies]
 serde = { workspace = true }
 schemars = { workspace = true, optional = true }
-url = "2.5.7"
+url = {workspace = true}
 
 [dev-dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+url = { workspace = true, features = ["serde"] }
 
 [features]
 default = []
