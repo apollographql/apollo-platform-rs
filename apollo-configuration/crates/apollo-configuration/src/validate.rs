@@ -38,6 +38,16 @@ impl<'e> ErrorCollector<'e> {
         }
     }
 
+    /// Produce a validator for an "inner" type. This means a type that's nested in Rust-land, but
+    /// not in the source YAML.
+    pub fn inner(&mut self) -> ErrorCollector<'_> {
+        ErrorCollector {
+            location_data: self.location_data,
+            errors: self.errors,
+            path: self.path.clone(),
+        }
+    }
+
     /// Produce a validator for a nested object property or array index.
     pub fn nest<'s, 'a>(
         &'s mut self,
@@ -47,16 +57,6 @@ impl<'e> ErrorCollector<'e> {
             location_data: self.location_data,
             errors: self.errors,
             path: self.path.join(segment),
-        }
-    }
-
-    /// Produce a validator for an "inner" type. This means a type that's nested in Rust-land, but
-    /// not in the source YAML.
-    pub fn inner(&mut self) -> ErrorCollector<'_> {
-        ErrorCollector {
-            location_data: self.location_data,
-            errors: self.errors,
-            path: self.path.clone(),
         }
     }
 
