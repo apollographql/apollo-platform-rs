@@ -7,8 +7,6 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 
-use apollo_redaction::Redacted;
-
 use crate::Validate;
 
 // =============================================================================
@@ -51,8 +49,6 @@ impl JsonSchema for HeaderName {
 }
 
 impl Validate for HeaderName {}
-
-impl<R> Validate for Redacted<HeaderName, R> {}
 
 // =============================================================================
 // HeaderValue
@@ -98,8 +94,6 @@ impl JsonSchema for HeaderValue {
 
 impl Validate for HeaderValue {}
 
-impl<R> Validate for Redacted<HeaderValue, R> {}
-
 // =============================================================================
 // Method
 // =============================================================================
@@ -141,8 +135,6 @@ impl JsonSchema for Method {
 
 impl Validate for Method {}
 
-impl<R> Validate for Redacted<Method, R> {}
-
 // =============================================================================
 // Uri
 // =============================================================================
@@ -183,5 +175,3 @@ impl JsonSchema for Uri {
 }
 
 impl Validate for Uri {}
-
-impl<R> Validate for Redacted<Uri, R> {}

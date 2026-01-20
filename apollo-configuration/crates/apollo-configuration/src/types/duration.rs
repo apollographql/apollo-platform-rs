@@ -9,8 +9,6 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 
-use apollo_redaction::Redacted;
-
 use crate::Validate;
 
 /// Regex pattern for validating duration strings in JSON Schema.
@@ -67,8 +65,6 @@ impl JsonSchema for Duration {
 }
 
 impl Validate for Duration {}
-
-impl<R> Validate for Redacted<Duration, R> {}
 
 #[cfg(test)]
 mod tests {

@@ -7,8 +7,6 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 
-use apollo_redaction::Redacted;
-
 use crate::Validate;
 
 // =============================================================================
@@ -52,8 +50,6 @@ impl JsonSchema for IpAddr {
 
 impl Validate for IpAddr {}
 
-impl<R> Validate for Redacted<IpAddr, R> {}
-
 // =============================================================================
 // Ipv4Addr
 // =============================================================================
@@ -95,8 +91,6 @@ impl JsonSchema for Ipv4Addr {
 
 impl Validate for Ipv4Addr {}
 
-impl<R> Validate for Redacted<Ipv4Addr, R> {}
-
 // =============================================================================
 // Ipv6Addr
 // =============================================================================
@@ -137,5 +131,3 @@ impl JsonSchema for Ipv6Addr {
 }
 
 impl Validate for Ipv6Addr {}
-
-impl<R> Validate for Redacted<Ipv6Addr, R> {}

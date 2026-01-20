@@ -7,8 +7,6 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 
-use apollo_redaction::Redacted;
-
 use crate::Validate;
 
 /// A regular expression parsed from configuration.
@@ -47,5 +45,3 @@ impl JsonSchema for Regex {
 }
 
 impl Validate for Regex {}
-
-impl<R> Validate for Redacted<Regex, R> {}

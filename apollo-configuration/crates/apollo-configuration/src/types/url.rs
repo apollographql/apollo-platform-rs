@@ -9,8 +9,6 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 
-use apollo_redaction::Redacted;
-
 use crate::Validate;
 
 /// A URL parsed from configuration.
@@ -49,5 +47,3 @@ impl JsonSchema for Url {
 }
 
 impl Validate for Url {}
-
-impl<R> Validate for Redacted<Url, R> {}

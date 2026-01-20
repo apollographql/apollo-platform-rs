@@ -129,45 +129,40 @@ pub trait Validate {
     fn validate<'a>(&self, _errors: ErrorCollector<'a>) {}
 }
 
-// Implements `Validate` for a type and its `Redacted` wrapper.
-// These types have no particular restrictions on their values except that they must parse via serde.
-macro_rules! impl_validate {
-    ($($ty:ty),* $(,)?) => {
-        $(
-            impl Validate for $ty {}
-            impl<R> Validate for Redacted<$ty, R> {}
-        )*
-    };
-}
-
-impl_validate!(
-    bool,
-    i8,
-    u8,
-    i16,
-    u16,
-    i32,
-    u32,
-    i64,
-    u64,
-    isize,
-    usize,
-    std::num::NonZeroI8,
-    std::num::NonZeroU8,
-    std::num::NonZeroI16,
-    std::num::NonZeroU16,
-    std::num::NonZeroI32,
-    std::num::NonZeroU32,
-    std::num::NonZeroI64,
-    std::num::NonZeroU64,
-    std::num::NonZeroIsize,
-    std::num::NonZeroUsize,
-    String,
-);
-
-// These types cannot be wrapped in Redacted
+// Implement a wildcard `Validate` for a bunch of types, accepting any input as valid.
+impl Validate for bool {}
+impl Validate for i8 {}
+impl Validate for u8 {}
+impl Validate for i16 {}
+impl Validate for u16 {}
+impl Validate for i32 {}
+impl Validate for u32 {}
+impl Validate for i64 {}
+impl Validate for u64 {}
+impl Validate for isize {}
+impl Validate for usize {}
+impl Validate for std::num::NonZeroI8 {}
+impl Validate for std::num::NonZeroU8 {}
+impl Validate for std::num::NonZeroI16 {}
+impl Validate for std::num::NonZeroU16 {}
+impl Validate for std::num::NonZeroI32 {}
+impl Validate for std::num::NonZeroU32 {}
+impl Validate for std::num::NonZeroI64 {}
+impl Validate for std::num::NonZeroU64 {}
+impl Validate for std::num::NonZeroIsize {}
+impl Validate for std::num::NonZeroUsize {}
 impl Validate for str {}
+impl Validate for String {}
 impl Validate for () {}
+
+// Blanket impl for Redacted<T> - delegates validation to the inner type.
+// This allows any type that implements Validate to be wrapped in Redacted
+// without needing a separate impl.
+impl<T: Validate, R> Validate for Redacted<T, R> {
+    fn validate<'a>(&self, errors: ErrorCollector<'a>) {
+        self.unredact().validate(errors);
+    }
+}
 
 /// Validate a programmatically created value.
 ///
