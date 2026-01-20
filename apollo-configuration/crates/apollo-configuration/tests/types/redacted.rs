@@ -35,3 +35,11 @@ fn redacted_url_parses() {
     );
     assert_eq!(config.endpoint.to_string(), "[REDACTED]");
 }
+
+#[test]
+fn redacted_url_error_propagates() {
+    let result = parse_yaml::<RedactedUrlConfig>("endpoint: '://invalid'", &Default::default());
+    let err = result.expect_err("should fail to parse invalid URL");
+    // Redacted intentionally doesn't leak the underlying error to avoid exposing sensitive values
+    assert_eq!(format!("{err}"), "failed to parse 'Url'");
+}
