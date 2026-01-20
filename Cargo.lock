@@ -432,6 +432,7 @@ name = "apollo-qos"
 version = "0.1.0"
 dependencies = [
  "apollo-configuration",
+ "apollo-cors",
  "apollo-errors",
  "bytes",
  "client-ip",

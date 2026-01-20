@@ -20,7 +20,16 @@ serde_json = { workspace = true }
 tower = { workspace = true, features = ["limit", "timeout"] }
 tower-http = "0.6.8"
 
+# Just for references in docs
+apollo-cors = { workspace = true, optional = true }
+
 [dev-dependencies]
 futures = { workspace = true }
 tokio = { workspace = true }
 tower-test = { workspace = true }
+
+[features]
+__docsrs = ["dep:apollo-cors"]
+
+[package.metadata.docs.rs]
+features = ["__docsrs"]

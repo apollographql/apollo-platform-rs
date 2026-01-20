@@ -30,7 +30,13 @@ enum ConcurrencyLimitError {
 /// are already in flight.
 ///
 /// # Layer placement
-/// TODO: guidance on where to place this layer. After CORS, before rate limiting?
+/// Concurrency limiting is security-critical and should be placed towards the front of your layer stack.
+///
+/// But if you have web browser clients, the concurrency limiting layer should be placed **after** the
+/// [CorsLayer]. `ConcurrencyLimitLayer` can short-circuit with a response, and browser clients would not
+/// be able to understand the response if [CorsLayer] is not applied in front.
+///
+/// [CorsLayer]: apollo_cors::CorsLayer
 pub struct ConcurrencyLimitLayer {
     limit: usize,
 }
