@@ -164,19 +164,44 @@
 //! # Types for use as configuration values
 //!
 //! Primitive Rust types and several ecosystem types are supported as configuration values.
-//! The [`types`] module provides [`Validate`] implementations and serde helpers for commonly
-//! used types. The `#[configuration]` macro automatically injects the necessary
-//! `#[serde(with = "...")]` attributes when it detects these types.
+//! The [`types`] module provides wrappers for common external types that can be
+//! used in configuration.
 //!
-//! Supported types:
-//! - [`std::time::Duration`] - human-readable format (`30s`, `5m`, `1h30m`, `100ms`)
-//! - [`std::net::IpAddr`], [`std::net::Ipv4Addr`], [`std::net::Ipv6Addr`]
-//! - [`url::Url`]
-//! - [`http::Method`], [`http::Uri`], [`http::HeaderName`], [`http::HeaderValue`]
-//! - [`regex::Regex`]
+//! Available newtypes:
+//! - [`types::Duration`] - human-readable format (`30s`, `5m`, `1h30m`, `100ms`)
+//! - [`types::IpAddr`], [`types::Ipv4Addr`], [`types::Ipv6Addr`]
+//! - [`types::SocketAddr`], [`types::SocketAddrV4`], [`types::SocketAddrV6`]
+//! - [`types::Url`]
+//! - [`types::Method`], [`types::Uri`], [`types::HeaderName`], [`types::HeaderValue`]
+//! - [`types::Regex`]
 //!
 //! To enable these types add the appropriate feature to the apollo-configuration dependency:
-//! [`duration`, `http`, `regex`, `url`]
+//! `duration`, `http`, `regex`, `url`
+//!
+//! All newtypes support wrapping with [`apollo_redaction::Redacted`] for sensitive values
+//! like API keys or passwords:
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_redaction::Redacted;
+//!
+//! #[configuration]
+//! struct ApiConfig {
+//!     #[config(required)]
+//!     api_key: Redacted<String>,
+//! }
+//!
+//! let config: ApiConfig = apollo_configuration::parse_yaml(
+//!     "api_key: secret-key-123",
+//!     &Default::default(),
+//! ).unwrap();
+//!
+//! // The value is accessible but protected from accidental logging
+//! assert_eq!(config.api_key.unredact(), "secret-key-123");
+//! assert_eq!(config.api_key.to_string(), "[REDACTED]");
+//! ```
+//!
+//! See the [`apollo-redaction`] crate for details.
 //!
 //! ## Other types
 //!

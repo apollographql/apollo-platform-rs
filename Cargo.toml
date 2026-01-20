@@ -89,6 +89,9 @@ syn = { version = "2.0", features = ["full", "extra-traits"] }
 quote = "1.0"
 proc-macro2 = "1.0"
 
+# Derive macros
+derive_more = { version = "2", default-features = false }
+
 # Error handling
 miette = { version = "7.0", features = ["fancy"] }
 thiserror = "2"
@@ -122,3 +125,12 @@ apollo-client-sockets = { path = "apollo-clients/crates/apollo-client-sockets" }
 # Internal crates - apollo-errors
 apollo-errors = { path = "apollo-errors/crates/apollo-errors" }
 apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" }
+
+# Internal crates - apollo-configuration
+apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" }
+
+# Internal crates - apollo-cors
+apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
+
+# Internal crates - apollo-redaction
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }

@@ -1,104 +1,177 @@
 //! Support for HTTP types in configuration.
-//!
-//! HTTP types are re-exported so users don't need to add the http crate
-//! to their Cargo.toml.
+
+use std::borrow::Cow;
+
+use derive_more::{Deref, Display, From};
+use schemars::JsonSchema;
+use serde::de::Deserializer;
+use serde::{Deserialize, Serialize};
 
 use crate::Validate;
 
-// Re-export http types
-pub use http::HeaderName;
-pub use http::HeaderValue;
-pub use http::Method;
-pub use http::Uri;
+// =============================================================================
+// HeaderName
+// =============================================================================
 
-impl Validate for HeaderName {}
-impl Validate for HeaderValue {}
-impl Validate for Method {}
-impl Validate for Uri {}
+/// An HTTP header name parsed from configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, Display)]
+pub struct HeaderName(http::HeaderName);
 
-/// Serde helper for [`HeaderName`].
-pub mod header_name {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S>(header: &http::HeaderName, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        header.as_str().serialize(serializer)
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<http::HeaderName, D::Error>
+impl<'de> Deserialize<'de> for HeaderName {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
         s.parse::<http::HeaderName>()
-            .map_err(|e| serde::de::Error::custom(format!("invalid header name: {e}")))
+            .map(Self)
+            .map_err(serde::de::Error::custom)
     }
 }
 
-/// Serde helper for [`HeaderValue`].
-pub mod header_value {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S>(header: &http::HeaderValue, serializer: S) -> Result<S::Ok, S::Error>
+impl Serialize for HeaderName {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: Serializer,
+        S: serde::Serializer,
     {
-        header
-            .to_str()
-            .map_err(serde::ser::Error::custom)?
-            .serialize(serializer)
+        self.0.as_str().serialize(serializer)
+    }
+}
+
+impl JsonSchema for HeaderName {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("HeaderName")
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<http::HeaderValue, D::Error>
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
+
+impl Validate for HeaderName {}
+
+// =============================================================================
+// HeaderValue
+// =============================================================================
+
+/// An HTTP header value parsed from configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From)]
+pub struct HeaderValue(http::HeaderValue);
+
+impl<'de> Deserialize<'de> for HeaderValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
         http::HeaderValue::from_str(&s)
-            .map_err(|e| serde::de::Error::custom(format!("invalid header value: {e}")))
+            .map(Self)
+            .map_err(serde::de::Error::custom)
     }
 }
 
-/// Serde helper for [`Method`].
-pub mod method {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S>(method: &http::Method, serializer: S) -> Result<S::Ok, S::Error>
+impl Serialize for HeaderValue {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: Serializer,
+        S: serde::Serializer,
     {
-        method.as_str().serialize(serializer)
+        self.0
+            .to_str()
+            .map_err(serde::ser::Error::custom)?
+            .serialize(serializer)
+    }
+}
+
+impl JsonSchema for HeaderValue {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("HeaderValue")
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<http::Method, D::Error>
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
+
+impl Validate for HeaderValue {}
+
+// =============================================================================
+// Method
+// =============================================================================
+
+/// An HTTP method parsed from configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, Display)]
+pub struct Method(http::Method);
+
+impl<'de> Deserialize<'de> for Method {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
         s.parse::<http::Method>()
-            .map_err(|e| serde::de::Error::custom(format!("invalid HTTP method: {e}")))
+            .map(Self)
+            .map_err(serde::de::Error::custom)
     }
 }
 
-/// Serde helper for [`Uri`].
-pub mod uri {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S>(uri: &http::Uri, serializer: S) -> Result<S::Ok, S::Error>
+impl Serialize for Method {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: Serializer,
+        S: serde::Serializer,
     {
-        uri.to_string().serialize(serializer)
+        self.0.as_str().serialize(serializer)
+    }
+}
+
+impl JsonSchema for Method {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("Method")
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<http::Uri, D::Error>
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
+
+impl Validate for Method {}
+
+// =============================================================================
+// Uri
+// =============================================================================
+
+/// An HTTP URI parsed from configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, Display)]
+pub struct Uri(http::Uri);
+
+impl<'de> Deserialize<'de> for Uri {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
         s.parse::<http::Uri>()
-            .map_err(|e| serde::de::Error::custom(format!("invalid URI: {e}")))
+            .map(Self)
+            .map_err(serde::de::Error::custom)
     }
 }
+
+impl Serialize for Uri {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.0.to_string().serialize(serializer)
+    }
+}
+
+impl JsonSchema for Uri {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("Uri")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
+
+impl Validate for Uri {}
