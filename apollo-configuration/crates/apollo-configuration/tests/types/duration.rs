@@ -26,9 +26,8 @@ fn duration_parses() {
 }
 
 #[test]
-fn duration_error_includes_value() {
+fn duration_error_message() {
     let result = parse_yaml::<DurationConfig>("timeout: badvalue", &Default::default());
     let err = result.expect_err("should reject invalid duration");
-    // Invalid durations are caught by schema pattern validation
-    assert_eq!(format!("{err}"), "schema validation error");
+    assert_eq!(format!("{err}"), "expected number at 0");
 }
