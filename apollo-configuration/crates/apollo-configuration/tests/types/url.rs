@@ -1,6 +1,7 @@
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 use apollo_configuration::types::Url;
+use serde::{Deserialize, Serialize};
 
 #[configuration]
 struct UrlConfig {
@@ -21,4 +22,17 @@ fn url_error_message() {
     let result = parse_yaml::<UrlConfig>("endpoint: \"://badurl\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid URL");
     assert_eq!(format!("{err}"), "relative URL without a base");
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct SerializableUrlConfig {
+    url: Url,
+}
+
+#[test]
+fn url_serializes() {
+    let config: SerializableUrlConfig =
+        serde_yaml::from_str("url: https://example.com/path").unwrap();
+    let yaml = serde_yaml::to_string(&config).unwrap();
+    insta::assert_snapshot!(yaml, @"url: https://example.com/path");
 }

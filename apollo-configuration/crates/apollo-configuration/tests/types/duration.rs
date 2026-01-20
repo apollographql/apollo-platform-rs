@@ -3,6 +3,7 @@ use std::time::Duration as StdDuration;
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 use apollo_configuration::types::Duration;
+use serde::{Deserialize, Serialize};
 
 #[configuration]
 struct DurationConfig {
@@ -30,4 +31,16 @@ fn duration_error_message() {
     let result = parse_yaml::<DurationConfig>("timeout: badvalue", &Default::default());
     let err = result.expect_err("should reject invalid duration");
     assert_eq!(format!("{err}"), "expected number at 0");
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct SerializableDurationConfig {
+    duration: Duration,
+}
+
+#[test]
+fn duration_serializes() {
+    let config: SerializableDurationConfig = serde_yaml::from_str("duration: 1h30m").unwrap();
+    let yaml = serde_yaml::to_string(&config).unwrap();
+    insta::assert_snapshot!(yaml, @"duration: 1h 30m");
 }

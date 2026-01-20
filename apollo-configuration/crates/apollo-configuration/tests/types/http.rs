@@ -1,6 +1,7 @@
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 use apollo_configuration::types::{HeaderName, HeaderValue, Method, Uri};
+use serde::{Deserialize, Serialize};
 
 #[configuration]
 struct HttpConfig {
@@ -83,4 +84,32 @@ fn header_value_error_message() {
     let result = parse_yaml::<HeaderValueOnly>("value: \"invalid\\x00value\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid header value");
     assert_eq!(format!("{err}"), "failed to parse header value");
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct SerializableHttpConfig {
+    method: Method,
+    uri: Uri,
+    header_name: HeaderName,
+    header_value: HeaderValue,
+}
+
+#[test]
+fn http_types_serialize() {
+    let config: SerializableHttpConfig = serde_yaml::from_str(
+        r#"
+        method: POST
+        uri: /api/v1/data
+        header_name: content-type
+        header_value: application/json
+        "#,
+    )
+    .unwrap();
+    let yaml = serde_yaml::to_string(&config).unwrap();
+    insta::assert_snapshot!(yaml, @r"
+    method: POST
+    uri: /api/v1/data
+    header_name: content-type
+    header_value: application/json
+    ");
 }
