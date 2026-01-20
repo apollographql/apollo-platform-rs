@@ -164,8 +164,8 @@
 //! # Types for use as configuration values
 //!
 //! Primitive Rust types and several ecosystem types are supported as configuration values.
-//! The [`types`] module provides newtypes that wrap common external types with appropriate
-//! serde and validation support.
+//! The [`types`] module provides wrappers for common external types that can be
+//! used in configuration.
 //!
 //! Available newtypes:
 //! - [`types::Duration`] - human-readable format (`30s`, `5m`, `1h30m`, `100ms`)

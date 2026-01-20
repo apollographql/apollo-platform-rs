@@ -1,7 +1,7 @@
 //! Type support for configuration values.
 //!
-//! This module provides newtypes that wrap common external types with appropriate
-//! serde and validation support.
+//! This module provides wrappers for common external types that can be used in
+//! configuration.
 
 mod arc;
 mod boxed;
@@ -20,7 +20,6 @@ mod socket;
 #[cfg(feature = "url")]
 mod url;
 
-// Re-export newtypes for ergonomic access
 #[cfg(feature = "duration")]
 pub use duration::Duration;
 #[cfg(feature = "http")]
