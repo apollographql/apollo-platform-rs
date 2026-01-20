@@ -25,7 +25,7 @@ impl<'de> Deserialize<'de> for SocketAddr {
         let s = String::deserialize(deserializer)?;
         s.parse::<std::net::SocketAddr>()
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid socket address '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -64,9 +64,9 @@ impl<'de> Deserialize<'de> for SocketAddrV4 {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<std::net::SocketAddrV4>().map(Self).map_err(|e| {
-            serde::de::Error::custom(format!("invalid IPv4 socket address '{s}': {e}"))
-        })
+        s.parse::<std::net::SocketAddrV4>()
+            .map(Self)
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -105,9 +105,9 @@ impl<'de> Deserialize<'de> for SocketAddrV6 {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<std::net::SocketAddrV6>().map(Self).map_err(|e| {
-            serde::de::Error::custom(format!("invalid IPv6 socket address '{s}': {e}"))
-        })
+        s.parse::<std::net::SocketAddrV6>()
+            .map(Self)
+            .map_err(serde::de::Error::custom)
     }
 }
 

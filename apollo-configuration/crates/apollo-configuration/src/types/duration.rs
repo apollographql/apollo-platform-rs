@@ -36,7 +36,7 @@ impl<'de> Deserialize<'de> for Duration {
         let s = String::deserialize(deserializer)?;
         humantime::parse_duration(&s)
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid duration '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 

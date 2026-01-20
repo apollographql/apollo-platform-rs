@@ -43,7 +43,7 @@ fn hashmap_empty_parses() {
 }
 
 #[test]
-fn hashmap_value_error_includes_key_path() {
+fn hashmap_value_error_message() {
     let result = parse_yaml::<HashMapConfig>(
         r#"
         endpoints:
@@ -53,11 +53,7 @@ fn hashmap_value_error_includes_key_path() {
         &Default::default(),
     );
     let err = result.expect_err("should fail to parse invalid URL");
-    let err_msg = format!("{err}");
-    assert!(
-        err_msg.contains("invalid URL '://invalid'"),
-        "error should include invalid value: {err_msg}"
-    );
+    assert_eq!(format!("{err}"), "relative URL without a base");
 }
 
 #[configuration]

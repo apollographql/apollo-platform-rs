@@ -23,7 +23,7 @@ impl<'de> Deserialize<'de> for Url {
         let s = String::deserialize(deserializer)?;
         url::Url::parse(&s)
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid URL '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 

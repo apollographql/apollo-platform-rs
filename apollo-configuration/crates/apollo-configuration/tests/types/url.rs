@@ -17,11 +17,8 @@ fn url_parses() {
 }
 
 #[test]
-fn url_error_includes_value() {
+fn url_error_message() {
     let result = parse_yaml::<UrlConfig>("endpoint: \"://badurl\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid URL");
-    assert_eq!(
-        format!("{err}"),
-        "invalid URL '://badurl': relative URL without a base"
-    );
+    assert_eq!(format!("{err}"), "relative URL without a base");
 }

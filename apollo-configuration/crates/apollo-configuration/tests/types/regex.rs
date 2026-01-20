@@ -16,11 +16,11 @@ fn regex_parses() {
 }
 
 #[test]
-fn regex_error_includes_value() {
+fn regex_error_message() {
     let result = parse_yaml::<RegexConfig>(r#"pattern: "[badpattern""#, &Default::default());
     let err = result.expect_err("should reject invalid regex");
     assert_eq!(
         format!("{err}"),
-        "invalid regex pattern '[badpattern': regex parse error:\n    [badpattern\n    ^\nerror: unclosed character class"
+        "regex parse error:\n    [badpattern\n    ^\nerror: unclosed character class"
     );
 }

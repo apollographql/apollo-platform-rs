@@ -25,7 +25,7 @@ impl<'de> Deserialize<'de> for IpAddr {
         let s = String::deserialize(deserializer)?;
         s.parse::<std::net::IpAddr>()
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid IP address '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -66,7 +66,7 @@ impl<'de> Deserialize<'de> for Ipv4Addr {
         let s = String::deserialize(deserializer)?;
         s.parse::<std::net::Ipv4Addr>()
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid IPv4 address '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -107,7 +107,7 @@ impl<'de> Deserialize<'de> for Ipv6Addr {
         let s = String::deserialize(deserializer)?;
         s.parse::<std::net::Ipv6Addr>()
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid IPv6 address '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 

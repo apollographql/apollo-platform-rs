@@ -21,7 +21,7 @@ impl<'de> Deserialize<'de> for Regex {
         let s = String::deserialize(deserializer)?;
         regex::Regex::new(&s)
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid regex pattern '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 

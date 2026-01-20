@@ -25,7 +25,7 @@ impl<'de> Deserialize<'de> for HeaderName {
         let s = String::deserialize(deserializer)?;
         s.parse::<http::HeaderName>()
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid header name '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -66,7 +66,7 @@ impl<'de> Deserialize<'de> for HeaderValue {
         let s = String::deserialize(deserializer)?;
         http::HeaderValue::from_str(&s)
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid header value '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -110,7 +110,7 @@ impl<'de> Deserialize<'de> for Method {
         let s = String::deserialize(deserializer)?;
         s.parse::<http::Method>()
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid HTTP method '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -151,7 +151,7 @@ impl<'de> Deserialize<'de> for Uri {
         let s = String::deserialize(deserializer)?;
         s.parse::<http::Uri>()
             .map(Self)
-            .map_err(|e| serde::de::Error::custom(format!("invalid URI '{s}': {e}")))
+            .map_err(serde::de::Error::custom)
     }
 }
 
