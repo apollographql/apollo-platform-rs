@@ -94,7 +94,7 @@ where
             let body = ErrorBody::new(ConcurrencyLimitError::Limited.into());
             let mut response = Response::new(body);
             *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
-            ResponseFuture::error(response)
+            ResponseFuture::short_circuit(response)
         }
     }
 }

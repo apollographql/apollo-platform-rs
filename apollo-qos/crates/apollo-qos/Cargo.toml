@@ -9,6 +9,7 @@ description = "Quality of Service layers for Apollo platform - timeout, retry, r
 apollo-configuration = { version = "0.0.1", path = "../../../apollo-configuration/crates/apollo-configuration" }
 apollo-errors = { workspace = true }
 bytes = { workspace = true }
+client-ip = "0.1.1"
 governor = "0.10.0"
 http = { workspace = true }
 http-body = { workspace = true }

@@ -64,41 +64,77 @@ fn duration_non_zero(duration: &std::time::Duration, mut errors: ErrorCollector)
 }
 
 type Governor<K> = Arc<DefaultKeyedRateLimiter<K, StateInformationMiddleware>>;
+type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 
-/// A layer that temporarily blocks requests once a (per-client or global) quota is exceeded.
+/// A layer that temporarily blocks requests once a quota is exceeded.
+///
+/// # Purpose
+/// Rate limit quota applies per "key", which can be anything derived from the request--client IPs,
+/// API keys, etc. A large volume of requests under key A does not limit requests under key B. The
+/// rate limiting layer rejects abusive request volumes from individual clients, but does not
+/// necessarily protect the stability of your application as a whole.
+/// For that, use the [ConcurrencyLimitLayer].
 ///
 /// # Layer placement
-/// TODO: guidance on where to place this layer. After CORS, yes.
-pub struct RateLimitLayer<K>
+/// Rate limiting is security-critical and should be placed towards the front of your layer stack.
+///
+/// But if you have web browser clients, the rate limiting layer should be placed **after** the
+/// [CorsLayer]. `RateLimitLayer` can short-circuit with a response, and browser clients would not
+/// be able to understand the response if [CorsLayer] is not applied in front.
+///
+/// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
+/// [CorsLayer]: apollo_cors::CorsLayer
+pub struct RateLimitLayer<K, ReqBody>
 where
     K: Eq + Hash + Clone,
 {
     governor: Governor<K>,
-    key_fn: Arc<dyn Fn() -> K>,
+    key_fn: KeyFn<K, ReqBody>,
 }
 
-impl RateLimitLayer<()> {
-    /// Create a rate limiting layer.
-    // TODO: We might want to have a global rate limiting layer (this), and a keyed one, by client IP or
-    // something else -- that strategy would be decided by an implementer
-    pub fn global(config: RateLimitConfig) -> Self {
+impl<K, ReqBody> RateLimitLayer<K, ReqBody>
+where
+    K: Eq + Hash + Clone,
+{
+    /// Create a rate limiting layer with a custom key function.
+    pub fn new<KeyErr>(
+        config: RateLimitConfig,
+        key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
+    ) -> Self
+    where
+        KeyErr: Into<BoxError>,
+    {
         let quota = Quota::with_period(config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();
         let clock = Default::default();
         let governor = Arc::new(DefaultKeyedRateLimiter::new(quota, state, clock));
-        let key_fn = Arc::new(|| ());
+        let key_fn: KeyFn<_, _> = Arc::new(move |req| key_fn(req).map_err(Into::into));
 
         Self { governor, key_fn }
     }
 }
 
-impl<K, S> tower::Layer<S> for RateLimitLayer<K>
+fn client_ip_key<ReqBody>(req: &Request<ReqBody>) -> Result<std::net::IpAddr, client_ip::Error> {
+    client_ip::rightmost_x_forwarded_for(req.headers())
+}
+
+impl<ReqBody: 'static> RateLimitLayer<std::net::IpAddr, ReqBody> {
+    /// Create a rate limiting layer keyed by client IP, behind a reverse proxy, using the `X-Forwarded-For` header.
+    ///
+    /// This is just one possible way of keying by IP. It is not suitable for all use cases.
+    /// Consider implementing your own key function using the [client_ip] crate.
+    pub fn by_ip(config: RateLimitConfig) -> Self {
+        Self::new(config, client_ip_key)
+    }
+}
+
+impl<K, S, ReqBody> tower::Layer<S> for RateLimitLayer<K, ReqBody>
 where
     K: Eq + Hash + Clone,
 {
-    type Service = RateLimitService<K, S>;
+    type Service = RateLimitService<K, S, ReqBody>;
 
     fn layer(&self, inner: S) -> Self::Service {
         RateLimitService {
@@ -114,16 +150,16 @@ where
 /// The readiness of the `RateLimitService` is not affected by the state of the rate limit. The
 /// service will be considered ready but return an error response when called.
 #[derive(Clone)]
-pub struct RateLimitService<K, S>
+pub struct RateLimitService<K, S, ReqBody>
 where
     K: Eq + Hash + Clone,
 {
     governor: Governor<K>,
-    key_fn: Arc<dyn Fn() -> K>,
+    key_fn: KeyFn<K, ReqBody>,
     inner: S,
 }
 
-impl<K, S, ReqBody, RespBody> Service<Request<ReqBody>> for RateLimitService<K, S>
+impl<K, S, ReqBody, RespBody> Service<Request<ReqBody>> for RateLimitService<K, S, ReqBody>
 where
     K: Eq + Hash + Clone,
     S: Service<Request<ReqBody>, Response = Response<RespBody>>,
@@ -143,7 +179,10 @@ where
     }
 
     fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
-        let key = (self.key_fn)(); // TODO: Based on `req`
+        let key = match (self.key_fn)(&req) {
+            Ok(key) => key,
+            Err(err) => return ResponseFuture::error(err),
+        };
         match self.governor.check_key(&key) {
             Ok(_) => ResponseFuture::inner(self.inner.call(req)),
             // TODO: need to have more information here to populate how many requests you can still
@@ -159,7 +198,7 @@ where
                     http::header::RETRY_AFTER,
                     HeaderValue::from_str(&retry_after.as_secs().to_string()).unwrap(),
                 );
-                ResponseFuture::error(response)
+                ResponseFuture::short_circuit(response)
             }
         }
     }
@@ -212,7 +251,8 @@ mod tests {
         )
         .expect("valid config");
 
-        let service = RateLimitLayer::global(config).layer(mock_service);
+        let service =
+            RateLimitLayer::new(config, |_req| Ok::<_, tower::BoxError>(())).layer(mock_service);
 
         for _ in 0..10 {
             let req = Request::get("/").body(()).unwrap();

@@ -18,10 +18,15 @@ pin_project_lite::pin_project! {
             #[pin]
             fut: Inner,
         },
-        Error {
+        ShortCircuit {
             // Wrapped in an `Option` so we can consume it from the projected future,
             // which is a reference...
             response: Option<Response<ErrorBody>>,
+        },
+        Error {
+            // Wrapped in an `Option` so we can consume it from the projected future,
+            // which is a reference...
+            error: Option<BoxError>,
         },
     }
 }
@@ -88,11 +93,18 @@ impl<Inner> ResponseFuture<Inner> {
 
     /// Create a response future that immediately responds with the given body.
     // TODO: this should take an `Accept` parameter for content negotiation!
-    pub(crate) fn error(response: Response<ErrorBody>) -> Self {
+    pub(crate) fn short_circuit(response: Response<ErrorBody>) -> Self {
         Self {
-            inner: ResponseFutureShape::Error {
+            inner: ResponseFutureShape::ShortCircuit {
                 response: Some(response),
             },
+        }
+    }
+
+    /// Create a response future that will immediately return an error.
+    pub(crate) fn error(error: BoxError) -> Self {
+        Self {
+            inner: ResponseFutureShape::Error { error: Some(error) },
         }
     }
 }
@@ -111,9 +123,13 @@ where
                 Ok(response) => Poll::Ready(Ok(response.map(Either::Left))),
                 Err(err) => Poll::Ready(Err(err.into())),
             },
-            ResponseFutureProj::Error { response } => {
+            ResponseFutureProj::ShortCircuit { response } => {
                 let response = response.take().expect("guaranteed present on first call; we return Poll::Ready so this will not be called again");
                 Poll::Ready(Ok(response.map(Either::Right)))
+            }
+            ResponseFutureProj::Error { error } => {
+                let error = error.take().expect("guaranteed present on first call; we return Poll::Ready so this will not be called again");
+                Poll::Ready(Err(error))
             }
         }
     }

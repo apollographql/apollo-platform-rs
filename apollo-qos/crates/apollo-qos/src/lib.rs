@@ -55,7 +55,7 @@ pub struct QosConfig {
 // fine.
 //
 // That will need guidance on when having all QoS stacked together is okay vs. when it is not.
-fn qos_layer_wishlist(config: QosConfig) {
+fn qos_layer_wishlist<Body: 'static>(config: QosConfig) {
     tower::ServiceBuilder::new()
         .option_layer(config.timeout.map(timeout::TimeoutLayer::new))
         // What's the correct order here?
@@ -67,5 +67,9 @@ fn qos_layer_wishlist(config: QosConfig) {
                 .concurrency
                 .map(|limit| concurrency_limit::ConcurrencyLimitLayer::new(limit.get())),
         )
-        .option_layer(config.rate_limit.map(rate_limit::RateLimitLayer::global));
+        .option_layer(
+            config
+                .rate_limit
+                .map(rate_limit::RateLimitLayer::<_, Body>::by_ip),
+        );
 }
