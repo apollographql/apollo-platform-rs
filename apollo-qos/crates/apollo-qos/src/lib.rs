@@ -1,16 +1,63 @@
 //! Quality of Service layers for Apollo platform.
 //!
-//! This crate provides service protection layers:
-//! - Timeout - enforce time limits on service calls
-//! - Retry - automatic retries with exponential backoff
-//! - Rate Limiting - token bucket rate limiting
-//! - Concurrency Limiting - limit concurrent requests
-//! - Body Size Limit - prevent decompression bombs
+//! Typically, services should use most or all of these layers.
+//!
+//! - [ConcurrencyLimitLayer] protects the service against excessive request volume
+//! - [RateLimitLayer] prevents abusive request volumes by individual clients
+//! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
+//!   RAM usage
+//!
+//! Other protections that are not yet implemented:
+//! - Body size limits, to prevent excess memory usage, especially in the face of decompression bombs
+//!
+//! # Layer placement
+//! Security-critical layers must usually be applied early in your service stack. See the
+//! documentation of the individual layers for specific guidance.
+//!
+//! ```rust
+//! // Use the provided shared configuration that supports all security layers
+//! use apollo_qos::QosConfig;
+//! use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
+//! use apollo_qos::rate_limit::RateLimitLayer;
+//! use apollo_qos::timeout::TimeoutLayer;
+//!
+//! // A simple example service to protect
+//! let service = tower::service_fn(|req: http::Request<()>| {
+//!     Ok::<_, std::convert::Infallible>(http::Response::new("example".to_string()))
+//! });
+//!
+//! let config: QosConfig = apollo_configuration::parse_yaml(r#"
+//!     timeout: 30s
+//!     concurrency: 500
+//!     rate_limit:
+//!       limit: 50 # size of the bucket
+//!       period: 200ms # refill the bucket by 5 requests per second
+//! "#, &Default::default()).expect("it's valid yaml");
+//!
+//! // This is the recommended order to apply layers in!
+//! let service = tower::ServiceBuilder::new()
+//!     .option_layer(
+//!         config.concurrency.map(|limit| ConcurrencyLimitLayer::new(limit.get())),
+//!     )
+//!     .option_layer(
+//!         config.rate_limit.map(RateLimitLayer::<_, ()>::by_proxied_ip),
+//!     )
+//!     .option_layer(
+//!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
+//!     )
+//!     .service(service);
+//! ```
+//!
+//! [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
+//! [RateLimitLayer]: crate::rate_limit::RateLimitLayer
+//! [TimeoutLayer]: crate::timeout::TimeoutLayer
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-use std::{num::NonZeroUsize, time::Duration};
+use std::num::NonZeroUsize;
+
+use apollo_configuration::configuration;
 
 pub mod concurrency_limit;
 pub mod rate_limit;
@@ -37,10 +84,11 @@ pub mod body_size {
 //       timeout: 60s
 //
 // Obviously the overrides should be merged into the global defaults...
+#[configuration]
 pub struct QosConfig {
     /// Enforce a timeout on requests. If requests take longer than this time to process, they will
     /// be cancelled.
-    pub timeout: Option<Duration>,
+    pub timeout: Option<apollo_configuration::types::Duration>,
 
     /// Limit the amount of requests that can be in-flight at any given time.
     ///
@@ -49,27 +97,4 @@ pub struct QosConfig {
 
     /// Limit the number of requests clients can make per time interval.
     pub rate_limit: Option<rate_limit::RateLimitConfig>,
-}
-
-// XXX: this should become a QosLayer or so that ppl can use when stacking them all together is
-// fine.
-//
-// That will need guidance on when having all QoS stacked together is okay vs. when it is not.
-fn qos_layer_wishlist<Body: 'static>(config: QosConfig) {
-    tower::ServiceBuilder::new()
-        .option_layer(config.timeout.map(timeout::TimeoutLayer::new))
-        // What's the correct order here?
-        // I think Concurrency should be before RateLimit, because the rate limit layer consumes a
-        // token for a long time. If RateLimit is first, then it would consume tokens even if the
-        // request would be blocked by the concurrency limit.
-        .option_layer(
-            config
-                .concurrency
-                .map(|limit| concurrency_limit::ConcurrencyLimitLayer::new(limit.get())),
-        )
-        .option_layer(
-            config
-                .rate_limit
-                .map(rate_limit::RateLimitLayer::<_, Body>::by_proxied_ip),
-        );
 }

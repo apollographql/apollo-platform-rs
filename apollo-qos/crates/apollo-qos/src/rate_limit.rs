@@ -50,15 +50,15 @@ enum RateLimitError {
 pub struct RateLimitConfig {
     /// Bucket refill period. A request will be added to the quota at this interval, until the
     /// bucket is full.
-    #[config(validate = duration_non_zero)]
-    pub period: Duration,
+    #[config(required, validate = duration_non_zero)]
+    pub period: apollo_configuration::types::Duration,
 
     /// Requests allowed per bucket.
     #[config(required)]
     pub limit: NonZeroU32,
 }
 
-fn duration_non_zero(duration: &std::time::Duration, mut errors: ErrorCollector) {
+fn duration_non_zero(duration: &apollo_configuration::types::Duration, mut errors: ErrorCollector) {
     if duration.is_zero() {
         errors.report_simple("Rate limit period must be non-zero");
     }
@@ -111,7 +111,7 @@ where
     where
         KeyErr: Into<BoxError>,
     {
-        let quota = Quota::with_period(config.period)
+        let quota = Quota::with_period((*config.period).clone())
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();

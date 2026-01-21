@@ -107,8 +107,6 @@ simd-json = "0.14"
 # URL
 url = "2.5.8"
 
-apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
-
 # Internal crates - apollo-cache
 apollo-cache = { path = "apollo-cache/crates/apollo-cache" }
 apollo-cache-memory = { path = "apollo-cache/crates/apollo-cache-memory" }
