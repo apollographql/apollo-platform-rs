@@ -116,17 +116,13 @@ where
     }
 }
 
-fn client_ip_key<ReqBody>(req: &Request<ReqBody>) -> Result<std::net::IpAddr, client_ip::Error> {
-    client_ip::rightmost_x_forwarded_for(req.headers())
-}
-
-impl<ReqBody: 'static> RateLimitLayer<std::net::IpAddr, ReqBody> {
+impl<ReqBody> RateLimitLayer<std::net::IpAddr, ReqBody> {
     /// Create a rate limiting layer keyed by client IP, behind a reverse proxy, using the `X-Forwarded-For` header.
     ///
     /// This is just one possible way of keying by IP. It is not suitable for all use cases.
     /// Consider implementing your own key function using the [client_ip] crate.
     pub fn by_ip(config: RateLimitConfig) -> Self {
-        Self::new(config, client_ip_key)
+        Self::new(config, |req| client_ip::rightmost_x_forwarded_for(req.headers()))
     }
 }
 
