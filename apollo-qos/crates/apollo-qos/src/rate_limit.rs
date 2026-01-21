@@ -178,22 +178,30 @@ where
         };
         match self.governor.check_key(&key) {
             Ok(_) => ResponseFuture::inner(self.inner.call(req)),
-            // TODO: need to have more information here to populate how many requests you can still
-            // do?
             Err(not_until) => {
+                // With the default governor RateLimitingMiddleware, we only get a timestamp for
+                // when we can receive a request again. This is the most important for clients, but
+                // we could consider writing our own middleware in future to eg. send in a header
+                // how many requests are still left in your bucket.
                 let now = QuantaClock::default().now();
                 let instant = not_until.earliest_possible();
                 let retry_after = Duration::from(instant.duration_since(now));
+
+                // Build an error response
+                // XXX(@goto-bus-stop): will follow up to add support for this (with content
+                // negotiation) in apollo-errors
                 let error = QosError::RateLimited;
                 let status = StatusCode::from_u16(error.http_status())
                     .expect("checked at compile time by apollo-errors-derive");
                 let body = ErrorBody::new(error.into());
                 let mut response = Response::new(body);
                 *response.status_mut() = status;
+
                 response.headers_mut().insert(
                     http::header::RETRY_AFTER,
                     HeaderValue::from_str(&retry_after.as_secs().to_string()).unwrap(),
                 );
+
                 ResponseFuture::short_circuit(response)
             }
         }

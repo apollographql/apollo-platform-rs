@@ -87,12 +87,16 @@ where
         if self.is_ready {
             ResponseFuture::inner(self.inner.call(req))
         } else {
+            // Build an error response
+            // XXX(@goto-bus-stop): will follow up to add support for this (with content
+            // negotiation) in apollo-errors
             let error = QosError::Overloaded;
             let status = StatusCode::from_u16(error.http_status())
                 .expect("guaranteed valid by apollo-errors-derive");
             let body = ErrorBody::new(error.into());
             let mut response = Response::new(body);
             *response.status_mut() = status;
+
             ResponseFuture::short_circuit(response)
         }
     }
