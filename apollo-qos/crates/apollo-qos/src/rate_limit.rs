@@ -111,7 +111,7 @@ where
     where
         KeyErr: Into<BoxError>,
     {
-        let quota = Quota::with_period((*config.period).clone())
+        let quota = Quota::with_period(*config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();
