@@ -11,10 +11,9 @@ use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_errors::Error as _;
-use governor::DefaultKeyedRateLimiter;
 use governor::Quota;
-use governor::clock::Clock as _;
-use governor::clock::QuantaClock;
+use governor::RateLimiter;
+use governor::clock::DefaultClock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
 use http::HeaderValue;
@@ -52,7 +51,14 @@ fn duration_non_zero(duration: &apollo_configuration::types::Duration, mut error
     }
 }
 
-type Governor<K> = Arc<DefaultKeyedRateLimiter<K, StateInformationMiddleware>>;
+type Governor<K, C> = Arc<
+    RateLimiter<
+        K,
+        governor::state::keyed::DefaultKeyedStateStore<K>,
+        C,
+        StateInformationMiddleware,
+    >,
+>;
 type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 
 /// A layer that temporarily blocks requests with [HTTP 429] once a quota is exceeded.
@@ -74,15 +80,16 @@ type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 /// [HTTP 429]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429
 /// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 /// [CorsLayer]: apollo_cors::CorsLayer
-pub struct RateLimitLayer<K, ReqBody>
+pub struct RateLimitLayer<K, C, ReqBody>
 where
     K: Eq + Hash + Clone,
+    C: governor::clock::Clock,
 {
-    governor: Governor<K>,
+    governor: Governor<K, C>,
     key_fn: KeyFn<K, ReqBody>,
 }
 
-impl<K, ReqBody> RateLimitLayer<K, ReqBody>
+impl<K, ReqBody> RateLimitLayer<K, DefaultClock, ReqBody>
 where
     K: Eq + Hash + Clone,
 {
@@ -99,19 +106,37 @@ where
     where
         KeyErr: Into<BoxError>,
     {
+        Self::with_clock(config, DefaultClock::default(), key_fn)
+    }
+}
+
+impl<K, C, ReqBody> RateLimitLayer<K, C, ReqBody>
+where
+    K: Eq + Hash + Clone,
+    C: governor::clock::Clock,
+{
+    /// Create a rate limiting layer with a custom clock. Usage is not recommended outside of
+    /// tests.
+    pub fn with_clock<KeyErr>(
+        config: RateLimitConfig,
+        clock: C,
+        key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
+    ) -> Self
+    where
+        KeyErr: Into<BoxError>,
+    {
         let quota = Quota::with_period(*config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();
-        let clock = Default::default();
-        let governor = Arc::new(DefaultKeyedRateLimiter::new(quota, state, clock));
+        let governor = Arc::new(RateLimiter::new(quota, state, clock));
         let key_fn: KeyFn<_, _> = Arc::new(move |req| key_fn(req).map_err(Into::into));
 
         Self { governor, key_fn }
     }
 }
 
-impl<ReqBody> RateLimitLayer<std::net::IpAddr, ReqBody> {
+impl<ReqBody> RateLimitLayer<std::net::IpAddr, governor::clock::DefaultClock, ReqBody> {
     /// Create a rate limiting layer keyed by client IP, behind a reverse proxy, using the `X-Forwarded-For` header.
     ///
     /// This is just one possible way of keying by IP. It is not suitable for all use cases.
@@ -123,11 +148,12 @@ impl<ReqBody> RateLimitLayer<std::net::IpAddr, ReqBody> {
     }
 }
 
-impl<K, S, ReqBody> tower::Layer<S> for RateLimitLayer<K, ReqBody>
+impl<K, C, S, ReqBody> tower::Layer<S> for RateLimitLayer<K, C, ReqBody>
 where
     K: Eq + Hash + Clone,
+    C: governor::clock::Clock,
 {
-    type Service = RateLimitService<K, S, ReqBody>;
+    type Service = RateLimitService<K, C, S, ReqBody>;
 
     fn layer(&self, inner: S) -> Self::Service {
         RateLimitService {
@@ -143,18 +169,20 @@ where
 /// The readiness of the `RateLimitService` is not affected by the state of the rate limit. The
 /// service will be considered ready but return an error response when called.
 #[derive(Clone)]
-pub struct RateLimitService<K, S, ReqBody>
+pub struct RateLimitService<K, C, S, ReqBody>
 where
     K: Eq + Hash + Clone,
+    C: governor::clock::Clock,
 {
-    governor: Governor<K>,
+    governor: Governor<K, C>,
     key_fn: KeyFn<K, ReqBody>,
     inner: S,
 }
 
-impl<K, S, ReqBody, RespBody> Service<Request<ReqBody>> for RateLimitService<K, S, ReqBody>
+impl<K, C, S, ReqBody, RespBody> Service<Request<ReqBody>> for RateLimitService<K, C, S, ReqBody>
 where
     K: Eq + Hash + Clone,
+    C: governor::clock::Clock,
     S: Service<Request<ReqBody>, Response = Response<RespBody>>,
     S::Error: Into<BoxError>,
 {
@@ -183,7 +211,7 @@ where
                 // when we can receive a request again. This is the most important for clients, but
                 // we could consider writing our own middleware in future to eg. send in a header
                 // how many requests are still left in your bucket.
-                let now = QuantaClock::default().now();
+                let now = self.governor.clock().now();
                 let instant = not_until.earliest_possible();
                 let retry_after = Duration::from(instant.duration_since(now));
 
@@ -210,8 +238,11 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::RateLimitLayer;
     use apollo_configuration::ParseYamlOptions;
+    use governor::clock::FakeRelativeClock;
     use http::Request;
     use http::Response;
     use http::StatusCode;
@@ -279,6 +310,87 @@ mod tests {
             StatusCode::TOO_MANY_REQUESTS,
             "should be rate limited"
         );
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_rate_limit_bucket_refills() {
+        let (mock_service, mut handle) = mock::pair();
+
+        fn ok_response() -> Response<&'static str> {
+            Response::builder()
+                .status(StatusCode::OK)
+                .body("ok")
+                .unwrap()
+        }
+
+        // 10 requests should reach the inner service,
+        // the 11th request should be rejected.
+        let expected_calls = 10;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1s
+            limit: 5
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let clock = FakeRelativeClock::default();
+        let service =
+            RateLimitLayer::with_clock(config, clock.clone(), |_req| Ok::<_, tower::BoxError>(()))
+                .layer(mock_service);
+
+        for _ in 0..5 {
+            let req = Request::get("/").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        let req = Request::get("/").body(()).unwrap();
+        let res = service
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "should be rate limited"
+        );
+
+        // Waiting 5 seconds should refill by 5 tokens
+        clock.advance(Duration::from_secs(5));
+
+        for _ in 0..5 {
+            let req = Request::get("/").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
 
         drop(service);
 
