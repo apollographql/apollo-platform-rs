@@ -327,9 +327,10 @@ mod tests {
                 .unwrap()
         }
 
-        // 10 requests should reach the inner service,
-        // the 11th request should be rejected.
-        let expected_calls = 10;
+        // 5 requests should reach the inner service,
+        // then one request is denied,
+        // then 2 requests should reach the inner service
+        let expected_calls = 7;
 
         let handle_task = tokio::spawn(async move {
             for _ in 0..expected_calls {
@@ -379,10 +380,10 @@ mod tests {
             "should be rate limited"
         );
 
-        // Waiting 5 seconds should refill by 5 tokens
-        clock.advance(Duration::from_secs(5));
+        // Waiting 2 seconds should refill by 2 tokens
+        clock.advance(Duration::from_secs(2));
 
-        for _ in 0..5 {
+        for _ in 0..2 {
             let req = Request::get("/").body(()).unwrap();
             let res = service
                 .clone()
@@ -391,6 +392,19 @@ mod tests {
                 .expect("should return a response");
             assert_eq!(res.status(), StatusCode::OK);
         }
+
+        // ...And then we should run out again
+        let req = Request::get("/").body(()).unwrap();
+        let res = service
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "should be rate limited"
+        );
 
         drop(service);
 
