@@ -37,6 +37,7 @@ use tower::Service;
 enum RateLimitError {
     #[error("Your request was rate limited")]
     #[diagnostic(code(qos::rate_limited))]
+    #[http_status(429)]
     RateLimited,
 }
 
@@ -127,7 +128,9 @@ impl<ReqBody> RateLimitLayer<std::net::IpAddr, ReqBody> {
     /// This is just one possible way of keying by IP. It is not suitable for all use cases.
     /// Consider implementing your own key function using the [`client_ip`] crate.
     pub fn by_proxied_ip(config: RateLimitConfig) -> Self {
-        Self::new(config, |req| client_ip::rightmost_x_forwarded_for(req.headers()))
+        Self::new(config, |req| {
+            client_ip::rightmost_x_forwarded_for(req.headers())
+        })
     }
 }
 
@@ -192,9 +195,12 @@ where
                 let now = QuantaClock::default().now();
                 let instant = not_until.earliest_possible();
                 let retry_after = Duration::from(instant.duration_since(now));
+                let error = RateLimitError::RateLimited;
+                let status = StatusCode::from_u16(error.http_status())
+                    .expect("checked at compile time by apollo-errors-derive");
                 let body = ErrorBody::new(RateLimitError::RateLimited.into());
                 let mut response = Response::new(body);
-                *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+                *response.status_mut() = status;
                 response.headers_mut().insert(
                     http::header::RETRY_AFTER,
                     HeaderValue::from_str(&retry_after.as_secs().to_string()).unwrap(),
@@ -273,7 +279,7 @@ mod tests {
             .expect("should return a response");
         assert_eq!(
             res.status(),
-            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::TOO_MANY_REQUESTS,
             "should be rate limited"
         );
 
