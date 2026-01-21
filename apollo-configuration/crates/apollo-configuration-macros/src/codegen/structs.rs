@@ -7,33 +7,6 @@ use crate::ir::ConfigStructDefinition;
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
 
-/// Returns the `#[serde(with = "...")]` path for types that need custom serialization.
-fn get_serde_with_for_type(ty: &syn::Type) -> Option<&'static str> {
-    let type_str = quote!(#ty).to_string().replace(' ', "");
-    match type_str.as_str() {
-        "std::time::Duration" | "Duration" | "apollo_configuration::types::period::Duration" => {
-            Some("::apollo_configuration::types::duration::serde")
-        }
-        "http::HeaderName"
-        | "HeaderName"
-        | "apollo_configuration::types::http::HeaderName"
-        | "types::http::HeaderName" => Some("::apollo_configuration::types::http::header_name"),
-        "http::HeaderValue"
-        | "HeaderValue"
-        | "apollo_configuration::types::http::HeaderValue"
-        | "types::http::HeaderValue" => Some("::apollo_configuration::types::http::header_value"),
-        "http::Method"
-        | "Method"
-        | "apollo_configuration::types::http::Method"
-        | "types::http::Method" => Some("::apollo_configuration::types::http::method"),
-        "http::Uri" | "Uri" | "apollo_configuration::types::http::Uri" | "types::http::Uri" => {
-            Some("::apollo_configuration::types::http::uri")
-        }
-        "regex::Regex" | "Regex" => Some("::apollo_configuration::types::regex::serde"),
-        _ => None,
-    }
-}
-
 fn generate_serde_default_attribute(
     field: &FieldDefinition,
     default_fn: Option<&syn::Ident>,
@@ -131,7 +104,7 @@ fn generate_validate_impl<'a>(
     }
 }
 
-/// Returns a field and auxiliary definitions.
+/// Returns a field definition with serde attributes applied.
 fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&parsed_field, default_fn);
 
@@ -141,7 +114,7 @@ fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>
 
     let mut field = syn::Field {
         attrs,
-        ident: Some(parsed_field.name),
+        ident: Some(parsed_field.name.clone()),
         ty: parsed_field.ty.clone(),
         vis: parsed_field.vis,
         mutability: syn::FieldMutability::None,
@@ -149,17 +122,6 @@ fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>
     };
 
     field.attrs.extend(default_attribute);
-
-    // Inject serde(with) and schemars(with) for types that need custom serialization
-    if let Some(serde_with) = get_serde_with_for_type(&parsed_field.ty) {
-        field.attrs.push(parse_quote! {
-            #[serde(with = #serde_with)]
-        });
-        // Also tell schemars this is a string type
-        field.attrs.push(parse_quote! {
-            #[schemars(with = "String")]
-        });
-    }
 
     if !parsed_field.schemars_attrs.is_empty() {
         let schemars_attrs = &parsed_field.schemars_attrs;

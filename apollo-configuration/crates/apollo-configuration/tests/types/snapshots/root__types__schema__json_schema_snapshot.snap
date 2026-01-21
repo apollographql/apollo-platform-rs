@@ -1,0 +1,170 @@
+---
+source: apollo-configuration/crates/apollo-configuration/tests/types/schema.rs
+expression: schema
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AllTypesConfig",
+  "description": "A configuration struct containing all supported types for schema snapshot testing.",
+  "type": "object",
+  "properties": {
+    "bool_field": {
+      "type": "boolean"
+    },
+    "duration_field": {
+      "$ref": "#/$defs/Duration"
+    },
+    "header_name_field": {
+      "$ref": "#/$defs/HeaderName"
+    },
+    "header_value_field": {
+      "$ref": "#/$defs/HeaderValue"
+    },
+    "i32_field": {
+      "type": "integer",
+      "format": "int32"
+    },
+    "i64_field": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "ip_addr_field": {
+      "$ref": "#/$defs/IpAddr"
+    },
+    "ipv4_addr_field": {
+      "$ref": "#/$defs/Ipv4Addr"
+    },
+    "ipv6_addr_field": {
+      "$ref": "#/$defs/Ipv6Addr"
+    },
+    "method_field": {
+      "$ref": "#/$defs/Method"
+    },
+    "option_field": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "redacted_field": {
+      "type": "string"
+    },
+    "redacted_url_field": {
+      "$ref": "#/$defs/Url"
+    },
+    "regex_field": {
+      "$ref": "#/$defs/Regex"
+    },
+    "socket_addr_field": {
+      "$ref": "#/$defs/SocketAddr"
+    },
+    "socket_addr_v4_field": {
+      "$ref": "#/$defs/SocketAddrV4"
+    },
+    "socket_addr_v6_field": {
+      "$ref": "#/$defs/SocketAddrV6"
+    },
+    "string_field": {
+      "type": "string"
+    },
+    "u32_field": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "u64_field": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "uri_field": {
+      "$ref": "#/$defs/Uri"
+    },
+    "url_field": {
+      "$ref": "#/$defs/Url"
+    },
+    "usize_field": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "vec_field": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "bool_field",
+    "i32_field",
+    "u32_field",
+    "i64_field",
+    "u64_field",
+    "usize_field",
+    "string_field",
+    "url_field",
+    "ip_addr_field",
+    "ipv4_addr_field",
+    "ipv6_addr_field",
+    "socket_addr_field",
+    "socket_addr_v4_field",
+    "socket_addr_v6_field",
+    "method_field",
+    "uri_field",
+    "header_name_field",
+    "header_value_field",
+    "duration_field",
+    "regex_field",
+    "vec_field",
+    "redacted_field",
+    "redacted_url_field"
+  ],
+  "$defs": {
+    "Duration": {
+      "type": "string"
+    },
+    "HeaderName": {
+      "type": "string"
+    },
+    "HeaderValue": {
+      "type": "string"
+    },
+    "IpAddr": {
+      "type": "string",
+      "format": "ip"
+    },
+    "Ipv4Addr": {
+      "type": "string",
+      "format": "ipv4"
+    },
+    "Ipv6Addr": {
+      "type": "string",
+      "format": "ipv6"
+    },
+    "Method": {
+      "type": "string"
+    },
+    "Regex": {
+      "type": "string"
+    },
+    "SocketAddr": {
+      "type": "string"
+    },
+    "SocketAddrV4": {
+      "type": "string"
+    },
+    "SocketAddrV6": {
+      "type": "string"
+    },
+    "Uri": {
+      "type": "string"
+    },
+    "Url": {
+      "type": "string",
+      "format": "uri"
+    }
+  }
+}

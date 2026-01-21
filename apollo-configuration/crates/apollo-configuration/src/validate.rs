@@ -1,5 +1,7 @@
 //! Implementation for custom validation rules in configuration.
 
+use apollo_redaction::Redacted;
+
 use crate::ValidationErrors;
 use crate::YamlLocationData;
 use crate::errors::ValidationError;
@@ -152,6 +154,15 @@ impl Validate for std::num::NonZeroUsize {}
 impl Validate for str {}
 impl Validate for String {}
 impl Validate for () {}
+
+// Blanket impl for Redacted<T> - delegates validation to the inner type.
+// This allows any type that implements Validate to be wrapped in Redacted
+// without needing a separate impl.
+impl<T: Validate, R> Validate for Redacted<T, R> {
+    fn validate<'a>(&self, errors: ErrorCollector<'a>) {
+        self.unredact().validate(errors);
+    }
+}
 
 /// Validate a programmatically created value.
 ///
