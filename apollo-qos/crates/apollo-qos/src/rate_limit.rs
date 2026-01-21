@@ -97,6 +97,11 @@ where
     K: Eq + Hash + Clone,
 {
     /// Create a rate limiting layer with a custom key function.
+    ///
+    /// When the key function returns an error, it's returned as an error from the tower service,
+    /// not as an error _response_. Such errors can be turned into a response with
+    /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
+    /// for any errors you return.
     pub fn new<KeyErr>(
         config: RateLimitConfig,
         key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
@@ -120,8 +125,8 @@ impl<ReqBody> RateLimitLayer<std::net::IpAddr, ReqBody> {
     /// Create a rate limiting layer keyed by client IP, behind a reverse proxy, using the `X-Forwarded-For` header.
     ///
     /// This is just one possible way of keying by IP. It is not suitable for all use cases.
-    /// Consider implementing your own key function using the [client_ip] crate.
-    pub fn by_ip(config: RateLimitConfig) -> Self {
+    /// Consider implementing your own key function using the [`client_ip`] crate.
+    pub fn by_proxied_ip(config: RateLimitConfig) -> Self {
         Self::new(config, |req| client_ip::rightmost_x_forwarded_for(req.headers()))
     }
 }

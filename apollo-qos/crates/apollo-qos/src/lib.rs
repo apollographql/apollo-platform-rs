@@ -70,6 +70,6 @@ fn qos_layer_wishlist<Body: 'static>(config: QosConfig) {
         .option_layer(
             config
                 .rate_limit
-                .map(rate_limit::RateLimitLayer::<_, Body>::by_ip),
+                .map(rate_limit::RateLimitLayer::<_, Body>::by_proxied_ip),
         );
 }
