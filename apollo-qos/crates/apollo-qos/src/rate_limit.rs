@@ -67,7 +67,7 @@ fn duration_non_zero(duration: &std::time::Duration, mut errors: ErrorCollector)
 type Governor<K> = Arc<DefaultKeyedRateLimiter<K, StateInformationMiddleware>>;
 type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 
-/// A layer that temporarily blocks requests once a quota is exceeded.
+/// A layer that temporarily blocks requests with [HTTP 429] once a quota is exceeded.
 ///
 /// # Purpose
 /// Rate limit quota applies per "key", which can be anything derived from the request--client IPs,
@@ -83,6 +83,7 @@ type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 /// [CorsLayer]. `RateLimitLayer` can short-circuit with a response, and browser clients would not
 /// be able to understand the response if [CorsLayer] is not applied in front.
 ///
+/// [HTTP 429]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429
 /// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 /// [CorsLayer]: apollo_cors::CorsLayer
 pub struct RateLimitLayer<K, ReqBody>

@@ -26,8 +26,8 @@ enum ConcurrencyLimitError {
     Limited,
 }
 
-/// A layer that applies a global concurrency limit, and blocks requests when this many requests
-/// are already in flight.
+/// A layer that applies a global concurrency limit, and blocks requests with [HTTP 503] when this many
+/// requests are already in flight.
 ///
 /// # Layer placement
 /// Concurrency limiting is security-critical and should be placed towards the front of your layer stack.
@@ -36,6 +36,7 @@ enum ConcurrencyLimitError {
 /// [CorsLayer]. `ConcurrencyLimitLayer` can short-circuit with a response, and browser clients would not
 /// be able to understand the response if [CorsLayer] is not applied in front.
 ///
+/// [HTTP 503]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503
 /// [CorsLayer]: apollo_cors::CorsLayer
 pub struct ConcurrencyLimitLayer {
     limit: usize,
