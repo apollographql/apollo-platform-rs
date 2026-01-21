@@ -194,8 +194,8 @@ where
         &mut self,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Result<(), Self::Error>> {
-        // NOTE: For per-user rate limits, we can't check the limit here, we need to know about the
-        // request (eg. to extract client IP).
+        // For per-user rate limits, we can't check the limit here, we need to know about the
+        // request (eg. to extract client IP). So, we only check that the inner service is ready.
         self.inner.poll_ready(cx).map_err(Into::into)
     }
 

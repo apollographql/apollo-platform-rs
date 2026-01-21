@@ -40,7 +40,7 @@
 //!         config.concurrency.map(|limit| ConcurrencyLimitLayer::new(limit.get())),
 //!     )
 //!     .option_layer(
-//!         config.rate_limit.map(RateLimitLayer::<_, ()>::by_proxied_ip),
+//!         config.rate_limit.map(RateLimitLayer::<_, _, ()>::by_proxied_ip),
 //!     )
 //!     .option_layer(
 //!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),

@@ -49,7 +49,6 @@ impl<S> Layer<S> for ConcurrencyLimitLayer {
 }
 
 /// Service that rejects requests when the inner (concurrency-limited) service is not ready.
-#[derive(Clone)]
 pub struct ConcurrencyLimit<S> {
     inner: S,
     // TODO: test that this is *not* carried over in a Clone (right now it is but this is BROKEN!!)
@@ -60,6 +59,15 @@ impl<S> ConcurrencyLimit<S> {
     fn new(inner: S) -> Self {
         Self {
             inner,
+            is_ready: false,
+        }
+    }
+}
+
+impl<S: Clone> Clone for ConcurrencyLimit<S> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
             is_ready: false,
         }
     }
@@ -84,7 +92,7 @@ where
     }
 
     fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
-        if self.is_ready {
+        if std::mem::replace(&mut self.is_ready, false) {
             ResponseFuture::inner(self.inner.call(req))
         } else {
             // Build an error response
@@ -248,10 +256,6 @@ mod tests {
             let (_request, send_response) =
                 handle.next_request().await.expect("service not called");
             send_response.send_response(ok_response());
-
-            let (_request, send_response) =
-                handle.next_request().await.expect("service not called");
-            send_response.send_response(ok_response());
         });
 
         let mut service = ConcurrencyLimitLayer::new(10).layer(mock_service);
@@ -260,8 +264,15 @@ mod tests {
 
         readied.call(Request::new(())).await.unwrap();
 
-        // TODO: This should assert failure in a specific way (panic in tower-test)
-        unready.call(Request::new(())).await.unwrap();
+        // This test relies on subtle internal details of the `ConcurrencyLimit` service,
+        // so it might have to be rewritten when changes are made to the implementation.
+        // If service readiness was carried over in a Clone, the `ConcurrencyLimit` service would
+        // call into tower's `GlobalConcurrencyLimitLayer`, and this would panic. When the
+        // `ConcurrencyLimit` service (or its inner service) is not readied, it instead returns a
+        // response immediately. So we are asserting that the cloned service returns a response
+        // immediately, implying that readiness state was correctly _not_ cloned.
+        let response = unready.call(Request::new(())).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         handle_task.await.unwrap();
     }
