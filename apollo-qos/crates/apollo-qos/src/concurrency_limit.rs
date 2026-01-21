@@ -1,7 +1,6 @@
 //! Provides a global concurrency limiting tower layer.
 
-use apollo_errors::Error;
-use apollo_errors::miette;
+use apollo_errors::Error as _;
 use http::Request;
 use http::Response;
 use http::StatusCode;
@@ -12,19 +11,9 @@ use tower::Layer;
 use tower::Service;
 use tower::limit::concurrency::GlobalConcurrencyLimitLayer;
 
+use crate::error::QosError;
 use crate::response::ErrorBody;
 use crate::response::ResponseFuture;
-
-// We'll have to manually build an error response in the rate limit layer,
-// because we need to specify headers (unsupported by ErrorLayer). The
-// response format will be hardcoded for now `.to_json()` but can be negotiated
-// in the future when apollo-errors adds support.
-#[derive(Debug, Error, miette::Diagnostic)]
-enum ConcurrencyLimitError {
-    #[error("Service unavailable")]
-    #[diagnostic(code(qos::concurrency_limited))]
-    Limited,
-}
 
 /// A layer that applies a global concurrency limit, and blocks requests with [HTTP 503] when this many
 /// requests are already in flight.
@@ -98,9 +87,12 @@ where
         if self.is_ready {
             ResponseFuture::inner(self.inner.call(req))
         } else {
-            let body = ErrorBody::new(ConcurrencyLimitError::Limited.into());
+            let error = QosError::Overloaded;
+            let status = StatusCode::from_u16(error.http_status())
+                .expect("guaranteed valid by apollo-errors-derive");
+            let body = ErrorBody::new(error.into());
             let mut response = Response::new(body);
-            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+            *response.status_mut() = status;
             ResponseFuture::short_circuit(response)
         }
     }

@@ -60,6 +60,7 @@ use std::num::NonZeroUsize;
 use apollo_configuration::configuration;
 
 pub mod concurrency_limit;
+mod error;
 pub mod rate_limit;
 mod response;
 pub mod timeout;

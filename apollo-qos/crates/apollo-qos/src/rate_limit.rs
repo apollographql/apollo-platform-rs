@@ -5,12 +5,12 @@
 //! limited. This blog post has some helpful visualizations:
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
+use crate::error::QosError;
 use crate::response::ErrorBody;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
-use apollo_errors::Error;
-use apollo_errors::miette;
+use apollo_errors::Error as _;
 use governor::DefaultKeyedRateLimiter;
 use governor::Quota;
 use governor::clock::Clock as _;
@@ -28,18 +28,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
-
-// We'll have to manually build an error response in the rate limit layer,
-// because we need to specify headers (unsupported by ErrorLayer). The
-// response format will be hardcoded for now `.to_json()` but can be negotiated
-// in the future when apollo-errors adds support.
-#[derive(Debug, Error, miette::Diagnostic)]
-enum RateLimitError {
-    #[error("Your request was rate limited")]
-    #[diagnostic(code(qos::rate_limited))]
-    #[http_status(429)]
-    RateLimited,
-}
 
 /// Configuration for rate limiting requests.
 ///
@@ -196,10 +184,10 @@ where
                 let now = QuantaClock::default().now();
                 let instant = not_until.earliest_possible();
                 let retry_after = Duration::from(instant.duration_since(now));
-                let error = RateLimitError::RateLimited;
+                let error = QosError::RateLimited;
                 let status = StatusCode::from_u16(error.http_status())
                     .expect("checked at compile time by apollo-errors-derive");
-                let body = ErrorBody::new(RateLimitError::RateLimited.into());
+                let body = ErrorBody::new(error.into());
                 let mut response = Response::new(body);
                 *response.status_mut() = status;
                 response.headers_mut().insert(
