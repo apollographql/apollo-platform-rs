@@ -206,3 +206,68 @@ pub struct ValidationError {
     #[extension]
     pub suggestion: Option<String>,
 }
+
+/// Error with HTTP headers
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[allow(dead_code)]
+pub enum ErrorWithHeaders {
+    #[error("Rate limit exceeded")]
+    #[diagnostic(code(rate_limit::exceeded))]
+    #[http_status(429)]
+    RateLimitExceeded {
+        #[http_header("Retry-After")]
+        retry_after: u64,
+
+        #[http_header("X-RateLimit-Remaining")]
+        remaining: u32,
+    },
+
+    #[error("Quota warning")]
+    #[diagnostic(code(rate_limit::warning))]
+    QuotaWarning {
+        #[http_header("X-RateLimit-Remaining")]
+        remaining: Option<u32>,
+    },
+
+    #[error("No headers")]
+    #[diagnostic(code(simple::error))]
+    NoHeaders,
+}
+
+/// Struct error with HTTP headers
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[error("Rate limit error")]
+#[diagnostic(code(rate_limit::struct_error))]
+#[http_status(429)]
+pub struct RateLimitStructError {
+    #[http_header("Retry-After")]
+    pub retry_after: u64,
+
+    #[extension]
+    pub limit: u32,
+}
+
+/// Inner error with headers for transparent testing
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[allow(dead_code)]
+pub enum InnerErrorWithHeaders {
+    #[error("Inner rate limit")]
+    #[diagnostic(code(inner::rate_limit))]
+    #[http_status(429)]
+    RateLimit {
+        #[http_header("Retry-After")]
+        retry_after: u64,
+    },
+}
+
+/// Wrapper with transparent variant for header propagation testing
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[allow(dead_code)]
+pub enum TransparentWithHeaders {
+    #[error("Direct error")]
+    #[diagnostic(code(wrapper::direct))]
+    Direct,
+
+    #[diagnostic(transparent)]
+    Inner(InnerErrorWithHeaders),
+}
