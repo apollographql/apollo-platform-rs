@@ -238,28 +238,29 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::RateLimitLayer;
     use apollo_configuration::ParseYamlOptions;
     use governor::clock::FakeRelativeClock;
     use http::Request;
     use http::Response;
     use http::StatusCode;
+    use http_body_util::BodyExt as _;
+    use std::time::Duration;
     use tower::Layer as _;
     use tower::ServiceExt as _;
     use tower_test::mock;
 
+    fn ok_response() -> Response<String> {
+        Response::builder()
+            .status(StatusCode::OK)
+            // Owned `String` implements Body
+            .body("ok".to_string())
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn test_burst_rate_limited() {
         let (mock_service, mut handle) = mock::pair();
-
-        fn ok_response() -> Response<&'static str> {
-            Response::builder()
-                .status(StatusCode::OK)
-                .body("ok")
-                .unwrap()
-        }
 
         // 10 requests should reach the inner service,
         // the 11th request should be rejected.
@@ -320,13 +321,6 @@ mod tests {
     async fn test_rate_limit_bucket_refills() {
         let (mock_service, mut handle) = mock::pair();
 
-        fn ok_response() -> Response<&'static str> {
-            Response::builder()
-                .status(StatusCode::OK)
-                .body("ok")
-                .unwrap()
-        }
-
         // 5 requests should reach the inner service,
         // then one request is denied,
         // then 2 requests should reach the inner service
@@ -358,20 +352,23 @@ mod tests {
             RateLimitLayer::with_clock(config, clock.clone(), |_req| Ok::<_, tower::BoxError>(()))
                 .layer(mock_service);
 
+        let req = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
         for _ in 0..5 {
-            let req = Request::get("/").body(()).unwrap();
             let res = service
                 .clone()
-                .oneshot(req)
+                .oneshot(req.clone())
                 .await
                 .expect("should return a response");
             assert_eq!(res.status(), StatusCode::OK);
         }
 
-        let req = Request::get("/").body(()).unwrap();
         let res = service
             .clone()
-            .oneshot(req)
+            .oneshot(req.clone())
             .await
             .expect("should return a response");
         assert_eq!(
@@ -384,26 +381,39 @@ mod tests {
         clock.advance(Duration::from_secs(2));
 
         for _ in 0..2 {
-            let req = Request::get("/").body(()).unwrap();
             let res = service
                 .clone()
-                .oneshot(req)
+                .oneshot(req.clone())
                 .await
                 .expect("should return a response");
             assert_eq!(res.status(), StatusCode::OK);
         }
 
         // ...And then we should run out again
-        let req = Request::get("/").body(()).unwrap();
         let res = service
             .clone()
-            .oneshot(req)
+            .oneshot(req.clone())
             .await
             .expect("should return a response");
         assert_eq!(
             res.status(),
             StatusCode::TOO_MANY_REQUESTS,
             "should be rate limited"
+        );
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .expect("should receive full body")
+            .to_bytes();
+
+        let json: serde_json::Value = serde_json::from_slice(&bytes).expect("body should be json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+              "error": "qos::rate_limited",
+              "message": "Your request was rate limited"
+            })
         );
 
         drop(service);

@@ -117,22 +117,29 @@ mod tests {
     use http::Request;
     use http::Response;
     use http::StatusCode;
+    use http_body_util::BodyExt as _;
     use std::time::Duration;
     use tower::Layer as _;
     use tower::Service as _;
     use tower::ServiceExt as _;
     use tower_test::mock;
 
-    fn ok_response() -> Response<&'static str> {
+    fn ok_response() -> Response<String> {
         Response::builder()
             .status(StatusCode::OK)
-            .body("ok")
+            // Owned `String` implements Body
+            .body("ok".to_string())
             .unwrap()
     }
 
     #[tokio::test]
     async fn test_concurrency_limited() {
         let (mock_service, mut handle) = mock::pair();
+
+        let req = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
 
         // 10 requests should reach the inner service,
         // the 11th concurrent request should be rejected.
@@ -155,10 +162,9 @@ mod tests {
         let service = ConcurrencyLimitLayer::new(expected_calls).layer(mock_service);
 
         let responses = join_all((0..expected_calls * 2).map(async |_| {
-            let req = Request::get("/").body(()).unwrap();
             service
                 .clone()
-                .oneshot(req)
+                .oneshot(req.clone())
                 .await
                 .expect("service call should not error")
         }))
@@ -171,6 +177,23 @@ mod tests {
         assert_eq!(successes.len(), expected_calls);
         for error in errors {
             assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+            let bytes = error
+                .into_body()
+                .collect()
+                .await
+                .expect("should receive full body")
+                .to_bytes();
+
+            let json: serde_json::Value =
+                serde_json::from_slice(&bytes).expect("body should be json");
+            assert_eq!(
+                json,
+                serde_json::json!({
+                  "error": "qos::overloaded",
+                  "message": "Service unavailable"
+                })
+            );
         }
 
         drop(service);
@@ -203,12 +226,16 @@ mod tests {
 
         let service = ConcurrencyLimitLayer::new(expected_calls).layer(mock_service);
 
+        let req = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
         {
             let responses = join_all((0..expected_calls * 2).map(async |_| {
-                let req = Request::get("/").body(()).unwrap();
                 service
                     .clone()
-                    .oneshot(req)
+                    .oneshot(req.clone())
                     .await
                     .expect("service call should not error")
             }))
@@ -226,10 +253,9 @@ mod tests {
 
         // After consuming responses, we should be able to send more requests again
         join_all((0..expected_calls).map(async |_| {
-            let req = Request::get("/").body(()).unwrap();
             let response = service
                 .clone()
-                .oneshot(req)
+                .oneshot(req.clone())
                 .await
                 .expect("service call should not error");
             assert_eq!(response.status(), StatusCode::OK);
