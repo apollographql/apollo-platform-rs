@@ -25,4 +25,8 @@ pub(crate) struct FieldDefinition {
 
     /// Whether this field is `Option<T>` (affects serialization - None values are omitted)
     pub(crate) is_option: bool,
+
+    /// HTTP header name if this field should be returned as a header
+    /// From `#[http_header("Header-Name")]`
+    pub(crate) http_header: Option<String>,
 }
