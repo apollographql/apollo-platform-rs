@@ -1,5 +1,6 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+assertion_line: 235
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -182,7 +183,9 @@ impl ::apollo_errors::Error for ConfigError {
             ),
         )
     }
-    fn http_headers(&self) -> Vec<(&'static str, String)> {
+    fn http_headers(
+        &self,
+    ) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
         Vec::new()
     }
 }
@@ -355,7 +358,9 @@ fn _apollo_error_configerror_render_jsonrpc(
 }
 fn _apollo_error_configerror_http_headers(
     error: &(dyn std::error::Error + 'static),
-) -> Option<Vec<(&'static str, String)>> {
+) -> Option<
+    Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)>,
+> {
     if let Some(concrete) = error.downcast_ref::<ConfigError>() {
         return Some(::apollo_errors::Error::http_headers(concrete));
     }

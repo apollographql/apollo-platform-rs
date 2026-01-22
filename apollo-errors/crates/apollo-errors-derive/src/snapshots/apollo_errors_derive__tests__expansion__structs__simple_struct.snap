@@ -1,5 +1,6 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+assertion_line: 218
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -93,7 +94,9 @@ impl ::apollo_errors::Error for SimpleStructError {
             ),
         )
     }
-    fn http_headers(&self) -> Vec<(&'static str, String)> {
+    fn http_headers(
+        &self,
+    ) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
         Vec::new()
     }
 }
@@ -258,7 +261,9 @@ fn _apollo_error_simplestructerror_render_jsonrpc(
 }
 fn _apollo_error_simplestructerror_http_headers(
     error: &(dyn std::error::Error + 'static),
-) -> Option<Vec<(&'static str, String)>> {
+) -> Option<
+    Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)>,
+> {
     if let Some(concrete) = error.downcast_ref::<SimpleStructError>() {
         return Some(::apollo_errors::Error::http_headers(concrete));
     }

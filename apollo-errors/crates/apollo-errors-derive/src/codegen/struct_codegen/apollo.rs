@@ -64,7 +64,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
                 #to_jsonrpc_body
             }
 
-            fn http_headers(&self) -> Vec<(&'static str, String)> {
+            fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
                 #http_headers_body
             }
         }
@@ -85,15 +85,26 @@ fn generate_http_headers_body(ir: &StructDefinition) -> TokenStream {
             .iter()
             .map(|(field, header_name)| {
                 let rust_name = &field.rust_name;
+                let header_name_lower = header_name.to_ascii_lowercase();
                 if field.is_option {
                     quote! {
-                        if let Some(__apollo_value) = self.#rust_name.as_ref() {
-                            __apollo_headers.push((#header_name, __apollo_value.to_string()));
+                        if let Some(__apollo_inner) = self.#rust_name.as_ref() {
+                            if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(__apollo_inner) {
+                                __apollo_headers.push((
+                                    ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
+                                    __apollo_val,
+                                ));
+                            }
                         }
                     }
                 } else {
                     quote! {
-                        __apollo_headers.push((#header_name, self.#rust_name.to_string()));
+                        if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(&self.#rust_name) {
+                            __apollo_headers.push((
+                                ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
+                                __apollo_val,
+                            ));
+                        }
                     }
                 }
             })
@@ -101,7 +112,7 @@ fn generate_http_headers_body(ir: &StructDefinition) -> TokenStream {
 
         quote! {
             {
-                let mut __apollo_headers: Vec<(&'static str, String)> = Vec::new();
+                let mut __apollo_headers = Vec::new();
                 #(#field_extractions)*
                 __apollo_headers
             }

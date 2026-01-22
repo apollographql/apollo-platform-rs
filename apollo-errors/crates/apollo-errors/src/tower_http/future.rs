@@ -146,15 +146,8 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
             .status(status_code)
             .header(header::CONTENT_TYPE, content_type);
 
-        // Add error-specific headers
         for (name, value) in error_headers {
-            // Convert to HeaderName/HeaderValue, skip invalid ones
-            if let (Ok(header_name), Ok(header_value)) = (
-                http::header::HeaderName::try_from(name),
-                http::header::HeaderValue::try_from(&value),
-            ) {
-                builder = builder.header(header_name, header_value);
-            }
+            builder = builder.header(name, value);
         }
 
         builder

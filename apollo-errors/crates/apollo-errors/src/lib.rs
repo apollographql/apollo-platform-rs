@@ -88,7 +88,8 @@
 //!
 //! ## HTTP Headers
 //!
-//! Mark fields to be returned as HTTP response headers:
+//! Mark fields to be returned as HTTP response headers. Field types must implement
+//! [`ToHeaderValue`] (integers, `bool`, `HeaderValue`, and `Redacted<T>` with `tower` feature):
 //!
 //! ```rust,ignore
 //! #[http_status(429)]
@@ -100,7 +101,8 @@
 //! },
 //! ```
 //!
-//! Headers are automatically set when using the Tower middleware. For `Option<T>` fields,
+//! Header names are validated at compile time against RFC 7230. Headers are
+//! automatically set when using the Tower middleware. For `Option<T>` fields,
 //! the header is only included when the value is `Some`.
 //!
 //! ## JSON-RPC Code
@@ -164,11 +166,14 @@ pub use apollo_errors_derive::Error;
 // Re-export miette for user convenience
 pub use miette;
 
-// Tower HTTP integration
+// Re-export http crate for derive macro generated code
+pub use http;
+
 mod catalog;
 mod error;
 mod ext;
 mod html;
+mod into_header_value;
 mod metadata;
 mod registry;
 
@@ -177,6 +182,7 @@ pub use catalog::CatalogVariantEntry as ErrorVariantMetadata;
 pub use catalog::error_catalog;
 pub use error::Error;
 pub use ext::{ErrorExt, HeapErrorExt};
+pub use into_header_value::ToHeaderValue;
 pub use metadata::FieldMetadata as ErrorFieldMetadata;
 
 #[cfg(feature = "tower")]

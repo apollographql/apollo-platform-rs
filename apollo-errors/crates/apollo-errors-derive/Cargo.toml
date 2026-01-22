@@ -9,6 +9,7 @@ version = "0.1.2"
 proc-macro = true
 
 [dependencies]
+http = { workspace = true }
 syn = { workspace = true }
 quote = { workspace = true }
 proc-macro2 = { workspace = true }

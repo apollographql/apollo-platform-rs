@@ -40,7 +40,8 @@ pub type JsonRpcRenderFn =
     fn(&(dyn StdError + 'static)) -> Option<Result<serde_json::Value, serde_json::Error>>;
 
 /// Function pointer type for getting HTTP headers from an error
-pub type HttpHeadersFn = fn(&(dyn StdError + 'static)) -> Option<Vec<(&'static str, String)>>;
+pub type HttpHeadersFn =
+    fn(&(dyn StdError + 'static)) -> Option<Vec<(http::HeaderName, http::HeaderValue)>>;
 
 /// Registry entry for each error type
 pub struct ErrorRegistryEntry {
@@ -145,7 +146,9 @@ pub(crate) fn render_jsonrpc(
 }
 
 /// Get HTTP headers from an error instance
-pub(crate) fn http_headers(error: &(dyn StdError + 'static)) -> Option<Vec<(&'static str, String)>> {
+pub(crate) fn http_headers(
+    error: &(dyn StdError + 'static),
+) -> Option<Vec<(http::HeaderName, http::HeaderValue)>> {
     render_with(error, |entry| entry.http_headers)
 }
 

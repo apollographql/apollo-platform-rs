@@ -139,7 +139,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #jsonrpc_body
         }
 
-        fn #http_headers_fn(error: &(dyn std::error::Error + 'static)) -> Option<Vec<(&'static str, String)>> {
+        fn #http_headers_fn(error: &(dyn std::error::Error + 'static)) -> Option<Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)>> {
             #http_headers_body
         }
 

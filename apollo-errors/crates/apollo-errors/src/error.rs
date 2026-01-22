@@ -104,5 +104,5 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     ///
     /// Returns header name-value pairs from fields marked with `#[http_header("...")]`.
     /// For Option fields, headers are only included if the value is Some.
-    fn http_headers(&self) -> Vec<(&'static str, String)>;
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
 }

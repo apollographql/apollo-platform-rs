@@ -97,7 +97,7 @@ pub trait ErrorExt {
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Get HTTP headers for this error
-    fn http_headers(&self) -> Vec<(&'static str, String)>;
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
 }
 
 /// Blanket implementation for any concrete error type
@@ -130,7 +130,7 @@ impl<E: std::error::Error + 'static> ErrorExt for E {
         render_jsonrpc(self).unwrap_or_else(|| Ok(fallback_jsonrpc(self)))
     }
 
-    fn http_headers(&self) -> Vec<(&'static str, String)> {
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
         http_headers(self).unwrap_or_default()
     }
 }
@@ -199,7 +199,7 @@ pub trait HeapErrorExt {
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Get HTTP headers for this heap-allocated error
-    fn http_headers(&self) -> Vec<(&'static str, String)>;
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
 }
 
 /// Implementation for Box<dyn Error + Send + Sync>
@@ -299,7 +299,7 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
     }
 
-    fn http_headers(&self) -> Vec<(&'static str, String)> {
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
         let error_ref: &dyn std::error::Error = self.as_ref();
 
         // Try to unwrap nested Arc wrapper
@@ -354,7 +354,7 @@ impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
         render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
     }
 
-    fn http_headers(&self) -> Vec<(&'static str, String)> {
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
         let error_ref: &dyn std::error::Error = self.as_ref();
         http_headers(error_ref).unwrap_or_default()
     }

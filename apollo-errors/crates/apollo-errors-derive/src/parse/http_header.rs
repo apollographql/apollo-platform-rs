@@ -10,17 +10,10 @@ pub(crate) fn parse_http_header(attrs: &[Attribute]) -> Result<Option<String>> {
             if let Lit::Str(s) = lit {
                 let header_name = s.value();
 
-                if header_name.is_empty() {
+                if let Err(e) = http::HeaderName::from_bytes(header_name.as_bytes()) {
                     return Err(syn::Error::new_spanned(
                         attr,
-                        "HTTP header name cannot be empty",
-                    ));
-                }
-
-                if !header_name.is_ascii() {
-                    return Err(syn::Error::new_spanned(
-                        attr,
-                        "HTTP header name must be ASCII",
+                        format!("invalid HTTP header name: {e}"),
                     ));
                 }
 
