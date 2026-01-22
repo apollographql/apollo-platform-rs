@@ -50,15 +50,17 @@ pin_project_lite::pin_project! {
 
 impl ErrorBody {
     pub(crate) fn new(error: BoxError) -> Self {
-        match error.to_json() {
-            Ok(json) => Self {
-                contents: Full::new(
-                    serde_json::to_vec(&json)
-                        .expect("serializing to vec does not fail")
-                        .into(),
-                ),
-            },
-            Err(err) => todo!("handle error: {err}"),
+        // This mimicks apollo_errors::ErrorLayer, but only the JSON response format.
+        // TODO(@goto-bus-stop): follow up with content negotiation support
+        Self {
+            contents: Full::new(match error.to_json() {
+                Ok(json) => serde_json::to_vec(&json)
+                    .expect("serializing to vec does not fail")
+                    .into(),
+                Err(_) => {
+                    Bytes::from_static(br#"{"errors":[{"message":"Internal server error"}]}"#)
+                }
+            }),
         }
     }
 }
