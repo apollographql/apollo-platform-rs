@@ -271,3 +271,22 @@ pub enum TransparentWithHeaders {
     #[diagnostic(transparent)]
     Inner(InnerErrorWithHeaders),
 }
+
+/// Error with a boolean http_header field
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[error("Feature flagged")]
+#[diagnostic(code(feature::flagged))]
+pub struct BoolHeaderError {
+    #[http_header("X-Feature-Enabled")]
+    pub enabled: bool,
+}
+
+/// Error with Redacted http_header field (requires tower feature)
+#[cfg(feature = "tower")]
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[error("Auth error")]
+#[diagnostic(code(auth::error))]
+pub struct RedactedHeaderError {
+    #[http_header("X-Request-Id")]
+    pub request_id: apollo_redaction::Redacted<u64>,
+}
