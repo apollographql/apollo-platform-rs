@@ -170,7 +170,7 @@ Defaults to 500 if not specified.
 
 ## HTTP Headers
 
-Fields marked with `#[http_header("Header-Name")]` are automatically set as response headers:
+Fields marked with `#[http_header("Header-Name")]` are automatically set as response headers. Field types must implement `ToHeaderValue`, which provides infallible conversion to `http::HeaderValue`:
 
 ```rust
 #[derive(Debug, Error, Diagnostic)]
@@ -200,9 +200,10 @@ X-RateLimit-Remaining: 0
 ```
 
 **Behavior:**
+- Header names are validated at compile time against RFC 7230
 - Headers are set alongside the `Content-Type` header
 - `Option<T>` fields only set headers when the value is `Some`
-- Invalid header names or values are silently skipped to avoid breaking the response
+- `Redacted<T>` fields (with `tower` feature) are unredacted when set as headers
 
 ## Error Handling Guarantee
 
