@@ -162,6 +162,45 @@ pub enum ApiError {
 - INTERNAL, EXECUTION -> 500 Internal Server Error
 - NETWORK -> 502 Bad Gateway
 
+## HTTP Headers
+
+Mark fields to be returned as HTTP response headers using `#[http_header("Header-Name")]`:
+
+```rust
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Error, Diagnostic)]
+pub enum RateLimitError {
+    #[error("Rate limit exceeded")]
+    #[diagnostic(code(api::rate_limit_exceeded))]
+    #[http_status(429)]
+    Exceeded {
+        #[http_header("Retry-After")]
+        retry_after: u64,
+
+        #[http_header("X-RateLimit-Remaining")]
+        remaining: u32,
+    },
+}
+```
+
+**Behavior:**
+- Headers are automatically set when using the Tower middleware
+- For `Option<T>` fields, the header is only included when the value is `Some`
+- Field values are converted to strings using `Display`
+- Invalid header names or values are silently skipped
+
+**Optional header fields:**
+```rust
+#[error("Quota warning")]
+#[diagnostic(code(api::quota_warning))]
+QuotaWarning {
+    #[http_header("X-RateLimit-Remaining")]
+    remaining: Option<u32>,  // Header omitted when None
+},
+```
+
 ## JSON-RPC Error Codes
 
 Override the default JSON-RPC error code (-32000) at the variant level:

@@ -86,6 +86,23 @@
 //! NotFound,
 //! ```
 //!
+//! ## HTTP Headers
+//!
+//! Mark fields to be returned as HTTP response headers:
+//!
+//! ```rust,ignore
+//! #[http_status(429)]
+//! RateLimitExceeded {
+//!     #[http_header("Retry-After")]
+//!     retry_after: u64,
+//!     #[http_header("X-RateLimit-Remaining")]
+//!     remaining: u32,
+//! },
+//! ```
+//!
+//! Headers are automatically set when using the Tower middleware. For `Option<T>` fields,
+//! the header is only included when the value is `Some`.
+//!
 //! ## JSON-RPC Code
 //!
 //! Specify a JSON-RPC 2.0 error code (defaults to -32000, "Server error"):
