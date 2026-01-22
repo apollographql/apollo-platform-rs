@@ -306,6 +306,13 @@ impl ::apollo_errors::Error for MultiError {
             }
         }
     }
+    fn http_headers(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::First => Vec::new(),
+            Self::Second { value } => Vec::new(),
+            Self::Third => Vec::new(),
+        }
+    }
 }
 static _APOLLO_ERROR_MULTIERROR_FIELDS_FIRST: &[::apollo_errors::private::FieldMetadata] = &[];
 static _APOLLO_ERROR_MULTIERROR_FIELDS_SECOND: &[::apollo_errors::private::FieldMetadata] = &[
@@ -314,6 +321,7 @@ static _APOLLO_ERROR_MULTIERROR_FIELDS_SECOND: &[::apollo_errors::private::Field
         output_name: "value",
         ty: "i32",
         is_extension: true,
+        http_header: None,
     },
 ];
 static _APOLLO_ERROR_MULTIERROR_FIELDS_THIRD: &[::apollo_errors::private::FieldMetadata] = &[];
@@ -490,6 +498,23 @@ fn _apollo_error_multierror_render_jsonrpc(
     }
     None
 }
+fn _apollo_error_multierror_http_headers(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<Vec<(&'static str, String)>> {
+    if let Some(concrete) = error.downcast_ref::<MultiError>() {
+        return Some(::apollo_errors::Error::http_headers(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<MultiError>>() {
+        return Some(::apollo_errors::Error::http_headers(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MultiError>>() {
+        return Some(::apollo_errors::Error::http_headers(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MultiError>>>() {
+        return Some(::apollo_errors::Error::http_headers(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -506,4 +531,5 @@ static _APOLLO_ERROR_MULTIERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorR
     render_text: _apollo_error_multierror_render_text,
     http_status: _apollo_error_multierror_http_status,
     render_jsonrpc: _apollo_error_multierror_render_jsonrpc,
+    http_headers: _apollo_error_multierror_http_headers,
 };

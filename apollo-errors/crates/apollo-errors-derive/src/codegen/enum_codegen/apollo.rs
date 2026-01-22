@@ -70,6 +70,18 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
             quote! { ::apollo_errors::Error::http_status(inner) }
         });
 
+    // Generate http_headers() method for regular variants
+    let http_headers_regular_arms =
+        generate_regular_match_arms(&ir.variants, |variant, _pattern| {
+            generate_http_headers_body(&variant.fields)
+        });
+
+    // Generate http_headers() method for transparent variants (delegates to inner)
+    let http_headers_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::apollo_errors::Error::http_headers(inner) }
+        });
+
     quote! {
         #[automatically_derived]
         impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
@@ -116,6 +128,52 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
                 match self {
                     #(#to_jsonrpc_arms)*
                 }
+            }
+
+            fn http_headers(&self) -> Vec<(&'static str, String)> {
+                match self {
+                    #(#http_headers_regular_arms)*
+                    #(#http_headers_transparent_arms)*
+                }
+            }
+        }
+    }
+}
+
+/// Generate code to extract HTTP headers from fields
+fn generate_http_headers_body(fields: &[FieldDefinition]) -> TokenStream {
+    let header_fields: Vec<_> = fields
+        .iter()
+        .filter_map(|f| f.http_header.as_ref().map(|h| (f, h)))
+        .collect();
+
+    if header_fields.is_empty() {
+        quote! { Vec::new() }
+    } else {
+        let field_extractions: Vec<_> = header_fields
+            .iter()
+            .map(|(field, header_name)| {
+                let rust_name = &field.rust_name;
+                if field.is_option {
+                    // Use as_ref() instead of ref pattern to avoid Rust 2024 binding modifier issues
+                    quote! {
+                        if let Some(__apollo_value) = #rust_name.as_ref() {
+                            __apollo_headers.push((#header_name, __apollo_value.to_string()));
+                        }
+                    }
+                } else {
+                    quote! {
+                        __apollo_headers.push((#header_name, #rust_name.to_string()));
+                    }
+                }
+            })
+            .collect();
+
+        quote! {
+            {
+                let mut __apollo_headers: Vec<(&'static str, String)> = Vec::new();
+                #(#field_extractions)*
+                __apollo_headers
             }
         }
     }

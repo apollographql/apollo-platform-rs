@@ -167,6 +167,10 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         &format!("{}_render_jsonrpc", static_prefix.to_lowercase()),
         name.span(),
     );
+    let http_headers_fn = syn::Ident::new(
+        &format!("{}_http_headers", static_prefix.to_lowercase()),
+        name.span(),
+    );
 
     // Generate downcast bodies for each render function
     let json_body = generate_downcast_attempts(name, "to_json");
@@ -176,6 +180,7 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     let text_body = generate_downcast_attempts(name, "to_text");
     let http_status_body = generate_downcast_attempts(name, "http_status");
     let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc");
+    let http_headers_body = generate_downcast_attempts(name, "http_headers");
 
     quote! {
         // Field metadata statics
@@ -222,6 +227,10 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             #jsonrpc_body
         }
 
+        fn #http_headers_fn(error: &(dyn std::error::Error + 'static)) -> Option<Vec<(&'static str, String)>> {
+            #http_headers_body
+        }
+
         #[#linkme_crate::distributed_slice(::apollo_errors::private::ERROR_REGISTRY)]
         #[linkme(crate = #linkme_crate)]
         #[doc(hidden)]
@@ -237,6 +246,7 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
                 render_text: #render_text_fn,
                 http_status: #http_status_fn,
                 render_jsonrpc: #render_jsonrpc_fn,
+                http_headers: #http_headers_fn,
             };
     }
 }

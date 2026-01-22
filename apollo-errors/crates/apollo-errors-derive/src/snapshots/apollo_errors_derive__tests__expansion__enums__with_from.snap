@@ -136,6 +136,11 @@ impl ::apollo_errors::Error for ErrorWithFrom {
             }
         }
     }
+    fn http_headers(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Io { source } => Vec::new(),
+        }
+    }
 }
 #[automatically_derived]
 impl ::std::convert::From<std::io::Error> for ErrorWithFrom {
@@ -149,6 +154,7 @@ static _APOLLO_ERROR_ERRORWITHFROM_FIELDS_IO: &[::apollo_errors::private::FieldM
         output_name: "source",
         ty: "std :: io :: Error",
         is_extension: false,
+        http_header: None,
     },
 ];
 static _APOLLO_ERROR_ERRORWITHFROM_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
@@ -302,6 +308,23 @@ fn _apollo_error_errorwithfrom_render_jsonrpc(
     }
     None
 }
+fn _apollo_error_errorwithfrom_http_headers(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<Vec<(&'static str, String)>> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithFrom>() {
+        return Some(::apollo_errors::Error::http_headers(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithFrom>>() {
+        return Some(::apollo_errors::Error::http_headers(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithFrom>>() {
+        return Some(::apollo_errors::Error::http_headers(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ErrorWithFrom>>>() {
+        return Some(::apollo_errors::Error::http_headers(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -318,4 +341,5 @@ static _APOLLO_ERROR_ERRORWITHFROM_REGISTRY_ENTRY: ::apollo_errors::private::Err
     render_text: _apollo_error_errorwithfrom_render_text,
     http_status: _apollo_error_errorwithfrom_http_status,
     render_jsonrpc: _apollo_error_errorwithfrom_render_jsonrpc,
+    http_headers: _apollo_error_errorwithfrom_http_headers,
 };

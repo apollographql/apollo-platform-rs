@@ -127,6 +127,11 @@ impl ::apollo_errors::Error for ErrorWithHelp {
             }
         }
     }
+    fn http_headers(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::InvalidConfig => Vec::new(),
+        }
+    }
 }
 static _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG: &[::apollo_errors::private::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
@@ -280,6 +285,23 @@ fn _apollo_error_errorwithhelp_render_jsonrpc(
     }
     None
 }
+fn _apollo_error_errorwithhelp_http_headers(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<Vec<(&'static str, String)>> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithHelp>() {
+        return Some(::apollo_errors::Error::http_headers(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithHelp>>() {
+        return Some(::apollo_errors::Error::http_headers(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithHelp>>() {
+        return Some(::apollo_errors::Error::http_headers(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ErrorWithHelp>>>() {
+        return Some(::apollo_errors::Error::http_headers(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -296,4 +318,5 @@ static _APOLLO_ERROR_ERRORWITHHELP_REGISTRY_ENTRY: ::apollo_errors::private::Err
     render_text: _apollo_error_errorwithhelp_render_text,
     http_status: _apollo_error_errorwithhelp_http_status,
     render_jsonrpc: _apollo_error_errorwithhelp_render_jsonrpc,
+    http_headers: _apollo_error_errorwithhelp_http_headers,
 };
