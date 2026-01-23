@@ -6,7 +6,7 @@ use quote::quote;
 use crate::ir::StructDefinition;
 
 use super::helpers::generate_field_value;
-use crate::codegen::helpers::{generate_http_headers_body, DEFAULT_JSONRPC_CODE};
+use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {

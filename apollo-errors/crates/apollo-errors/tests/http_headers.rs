@@ -26,9 +26,7 @@ fn enum_multiple_headers() {
 
 #[test]
 fn enum_option_header_some() {
-    let error = ErrorWithHeaders::QuotaWarning {
-        remaining: Some(5),
-    };
+    let error = ErrorWithHeaders::QuotaWarning { remaining: Some(5) };
 
     let headers = error.http_headers();
     assert_eq!(headers.len(), 1);

@@ -6,7 +6,7 @@ use quote::quote;
 use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, VariantDefinition};
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
-use crate::codegen::helpers::{generate_http_headers_body, DEFAULT_JSONRPC_CODE};
+use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
 
 /// Generate code to serialize a field value.
 /// Returns `Option<(&str, Value)>` - None if the field is Option and value is None.

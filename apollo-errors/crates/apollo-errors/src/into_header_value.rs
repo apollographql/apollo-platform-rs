@@ -25,7 +25,11 @@ impl ToHeaderValue for HeaderValue {
 
 impl ToHeaderValue for bool {
     fn to_header_value(&self) -> Option<HeaderValue> {
-        Some(HeaderValue::from_static(if *self { "true" } else { "false" }))
+        Some(HeaderValue::from_static(if *self {
+            "true"
+        } else {
+            "false"
+        }))
     }
 }
 
