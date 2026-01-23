@@ -1,8 +1,8 @@
 //! ErrorExt extension trait for dynamic error formatting
 
 use crate::registry::{
-    http_status, render_debug, render_graphql, render_html, render_json, render_jsonrpc,
-    render_text,
+    http_headers, http_status, render_debug, render_graphql, render_html, render_json,
+    render_jsonrpc, render_text,
 };
 
 /// Create a fallback JSON error for unregistered errors
@@ -95,6 +95,9 @@ pub trait ErrorExt {
     ///
     /// Returns an error if any field fails to serialize to JSON
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Get HTTP headers for this error
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
 }
 
 /// Blanket implementation for any concrete error type
@@ -125,6 +128,10 @@ impl<E: std::error::Error + 'static> ErrorExt for E {
 
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
         render_jsonrpc(self).unwrap_or_else(|| Ok(fallback_jsonrpc(self)))
+    }
+
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
+        http_headers(self).unwrap_or_default()
     }
 }
 
@@ -190,6 +197,9 @@ pub trait HeapErrorExt {
     ///
     /// Returns an error if any field fails to serialize to JSON
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Get HTTP headers for this heap-allocated error
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
 }
 
 /// Implementation for Box<dyn Error + Send + Sync>
@@ -288,6 +298,19 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
 
         render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
     }
+
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::http_headers(nested_arc);
+        }
+
+        http_headers(error_ref).unwrap_or_default()
+    }
 }
 
 /// Implementation for Arc<dyn Error + Send + Sync>
@@ -329,5 +352,10 @@ impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
         render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
+    }
+
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        http_headers(error_ref).unwrap_or_default()
     }
 }

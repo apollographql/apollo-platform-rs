@@ -379,6 +379,7 @@ name = "apollo-errors"
 version = "0.2.2"
 dependencies = [
  "apollo-errors-derive",
+ "apollo-redaction",
  "bytes",
  "http",
  "http-body",
@@ -399,6 +400,7 @@ dependencies = [
 name = "apollo-errors-derive"
 version = "0.1.2"
 dependencies = [
+ "http",
  "insta",
  "prettyplease",
  "proc-macro2",

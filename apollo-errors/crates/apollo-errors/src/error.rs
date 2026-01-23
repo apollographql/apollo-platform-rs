@@ -99,4 +99,10 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     ///
     /// Returns an error if any field fails to serialize to JSON
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Get HTTP headers that should be returned with this error
+    ///
+    /// Returns header name-value pairs from fields marked with `#[http_header("...")]`.
+    /// For Option fields, headers are only included if the value is Some.
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
 }

@@ -1,5 +1,6 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+assertion_line: 168
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -136,6 +137,13 @@ impl ::apollo_errors::Error for ErrorWithSource {
             }
         }
     }
+    fn http_headers(
+        &self,
+    ) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
+        match self {
+            Self::IoError { source } => Vec::new(),
+        }
+    }
 }
 static _APOLLO_ERROR_ERRORWITHSOURCE_FIELDS_IOERROR: &[::apollo_errors::private::FieldMetadata] = &[
     ::apollo_errors::private::FieldMetadata {
@@ -143,6 +151,7 @@ static _APOLLO_ERROR_ERRORWITHSOURCE_FIELDS_IOERROR: &[::apollo_errors::private:
         output_name: "source",
         ty: "std :: io :: Error",
         is_extension: false,
+        http_header: None,
     },
 ];
 static _APOLLO_ERROR_ERRORWITHSOURCE_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
@@ -296,6 +305,25 @@ fn _apollo_error_errorwithsource_render_jsonrpc(
     }
     None
 }
+fn _apollo_error_errorwithsource_http_headers(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)>,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithSource>() {
+        return Some(::apollo_errors::Error::http_headers(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithSource>>() {
+        return Some(::apollo_errors::Error::http_headers(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithSource>>() {
+        return Some(::apollo_errors::Error::http_headers(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ErrorWithSource>>>() {
+        return Some(::apollo_errors::Error::http_headers(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -312,4 +340,5 @@ static _APOLLO_ERROR_ERRORWITHSOURCE_REGISTRY_ENTRY: ::apollo_errors::private::E
     render_text: _apollo_error_errorwithsource_render_text,
     http_status: _apollo_error_errorwithsource_http_status,
     render_jsonrpc: _apollo_error_errorwithsource_render_jsonrpc,
+    http_headers: _apollo_error_errorwithsource_http_headers,
 };

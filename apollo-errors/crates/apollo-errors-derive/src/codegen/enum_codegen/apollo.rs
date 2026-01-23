@@ -70,6 +70,18 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
             quote! { ::apollo_errors::Error::http_status(inner) }
         });
 
+    // Generate http_headers() method for regular variants
+    let http_headers_regular_arms =
+        generate_regular_match_arms(&ir.variants, |variant, _pattern| {
+            generate_http_headers_body(&variant.fields)
+        });
+
+    // Generate http_headers() method for transparent variants (delegates to inner)
+    let http_headers_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::apollo_errors::Error::http_headers(inner) }
+        });
+
     quote! {
         #[automatically_derived]
         impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
@@ -116,6 +128,62 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
                 match self {
                     #(#to_jsonrpc_arms)*
                 }
+            }
+
+            fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
+                match self {
+                    #(#http_headers_regular_arms)*
+                    #(#http_headers_transparent_arms)*
+                }
+            }
+        }
+    }
+}
+
+/// Generate code to extract HTTP headers from fields
+fn generate_http_headers_body(fields: &[FieldDefinition]) -> TokenStream {
+    let header_fields: Vec<_> = fields
+        .iter()
+        .filter_map(|f| f.http_header.as_ref().map(|h| (f, h)))
+        .collect();
+
+    if header_fields.is_empty() {
+        quote! { Vec::new() }
+    } else {
+        let field_extractions: Vec<_> = header_fields
+            .iter()
+            .map(|(field, header_name)| {
+                let rust_name = &field.rust_name;
+                let header_name_lower = header_name.to_ascii_lowercase();
+                if field.is_option {
+                    quote! {
+                        if let Some(__apollo_inner) = #rust_name.as_ref() {
+                            if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(__apollo_inner) {
+                                __apollo_headers.push((
+                                    ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
+                                    __apollo_val,
+                                ));
+                            }
+                        }
+                    }
+                } else {
+                    quote! {
+                        if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(#rust_name) {
+                            __apollo_headers.push((
+                                ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
+                                __apollo_val,
+                            ));
+                        }
+                    }
+                }
+            })
+            .collect();
+
+        quote! {
+            {
+                let mut __apollo_headers = Vec::new();
+                #(#field_extractions)*
+                __apollo_headers
             }
         }
     }

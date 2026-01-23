@@ -48,6 +48,7 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let ty = &field.ty;
     let ty_str = quote!(#ty).to_string();
     let is_extension = field.is_extension;
+    let http_header = quote_option_str(&field.http_header);
 
     quote! {
         ::apollo_errors::private::FieldMetadata {
@@ -55,6 +56,7 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
             output_name: #output_name,
             ty: #ty_str,
             is_extension: #is_extension,
+            http_header: #http_header,
         }
     }
 }

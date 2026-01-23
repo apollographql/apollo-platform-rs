@@ -1,5 +1,6 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+assertion_line: 218
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -92,6 +93,11 @@ impl ::apollo_errors::Error for SimpleStructError {
                 "diagnostic_code" : __apollo_diagnostic_code } }
             ),
         )
+    }
+    fn http_headers(
+        &self,
+    ) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
+        Vec::new()
     }
 }
 static _APOLLO_ERROR_SIMPLESTRUCTERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] = &[];
@@ -253,6 +259,26 @@ fn _apollo_error_simplestructerror_render_jsonrpc(
     }
     None
 }
+fn _apollo_error_simplestructerror_http_headers(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)>,
+> {
+    if let Some(concrete) = error.downcast_ref::<SimpleStructError>() {
+        return Some(::apollo_errors::Error::http_headers(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<SimpleStructError>>() {
+        return Some(::apollo_errors::Error::http_headers(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleStructError>>() {
+        return Some(::apollo_errors::Error::http_headers(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleStructError>>>()
+    {
+        return Some(::apollo_errors::Error::http_headers(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -269,4 +295,5 @@ static _APOLLO_ERROR_SIMPLESTRUCTERROR_REGISTRY_ENTRY: ::apollo_errors::private:
     render_text: _apollo_error_simplestructerror_render_text,
     http_status: _apollo_error_simplestructerror_http_status,
     render_jsonrpc: _apollo_error_simplestructerror_render_jsonrpc,
+    http_headers: _apollo_error_simplestructerror_http_headers,
 };
