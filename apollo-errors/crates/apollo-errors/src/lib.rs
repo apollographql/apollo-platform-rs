@@ -166,7 +166,7 @@ pub use apollo_errors_derive::Error;
 // Re-export miette for user convenience
 pub use miette;
 
-// Re-export http crate for derive macro generated code
+// Re-export http crate for Error trait return types
 pub use http;
 
 mod catalog;
@@ -233,8 +233,9 @@ pub mod private {
         };
     }
 
-    impl_to_header_value_for_int!(u8, u16, u32, u64, i8, i16, i32, i64);
+    impl_to_header_value_for_int!(u16, u32, u64, i16, i32, i64);
 
+    #[cfg(feature = "tower")]
     impl<T: ToHeaderValue, R> ToHeaderValue for apollo_redaction::Redacted<T, R> {
         fn to_header_value(&self) -> Option<HeaderValue> {
             self.unredact().to_header_value()
