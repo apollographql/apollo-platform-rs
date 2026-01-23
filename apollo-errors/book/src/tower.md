@@ -170,7 +170,7 @@ Defaults to 500 if not specified.
 
 ## HTTP Headers
 
-Fields marked with `#[http_header("Header-Name")]` are automatically set as response headers. Field types must implement `ToHeaderValue`, which provides infallible conversion to `http::HeaderValue`:
+Fields marked with `#[http_header("Header-Name")]` are automatically set as response headers. Supported field types are integers (`u16`, `u32`, `u64`, `i16`, `i32`, `i64`), `bool`, `http::HeaderValue`, and `Redacted<T>` wrappers:
 
 ```rust
 #[derive(Debug, Error, Diagnostic)]

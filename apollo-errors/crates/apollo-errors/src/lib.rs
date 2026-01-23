@@ -88,8 +88,8 @@
 //!
 //! ## HTTP Headers
 //!
-//! Mark fields to be returned as HTTP response headers. Field types must implement
-//! [`ToHeaderValue`] (integers, `bool`, `HeaderValue`, and `Redacted<T>` with `tower` feature):
+//! Mark fields to be returned as HTTP response headers. Supported types are integers,
+//! `bool`, `HeaderValue`, and `Redacted<T>` (with `tower` feature):
 //!
 //! ```rust,ignore
 //! #[http_status(429)]
@@ -173,7 +173,6 @@ mod catalog;
 mod error;
 mod ext;
 mod html;
-mod into_header_value;
 mod metadata;
 mod registry;
 
@@ -182,7 +181,6 @@ pub use catalog::CatalogVariantEntry as ErrorVariantMetadata;
 pub use catalog::error_catalog;
 pub use error::Error;
 pub use ext::{ErrorExt, HeapErrorExt};
-pub use into_header_value::ToHeaderValue;
 pub use metadata::FieldMetadata as ErrorFieldMetadata;
 
 #[cfg(feature = "tower")]
@@ -199,4 +197,47 @@ pub mod private {
 
     /// Default JSON-RPC error code when not specified (-32000 = "Server error")
     pub const DEFAULT_JSONRPC_CODE: i32 = -32000;
+
+    // ToHeaderValue trait for http_header attribute support
+    use http::HeaderValue;
+
+    pub trait ToHeaderValue {
+        fn to_header_value(&self) -> Option<HeaderValue>;
+    }
+
+    impl ToHeaderValue for HeaderValue {
+        fn to_header_value(&self) -> Option<HeaderValue> {
+            Some(self.clone())
+        }
+    }
+
+    impl ToHeaderValue for bool {
+        fn to_header_value(&self) -> Option<HeaderValue> {
+            Some(HeaderValue::from_static(if *self {
+                "true"
+            } else {
+                "false"
+            }))
+        }
+    }
+
+    macro_rules! impl_to_header_value_for_int {
+        ($($ty:ty),*) => {
+            $(
+                impl ToHeaderValue for $ty {
+                    fn to_header_value(&self) -> Option<HeaderValue> {
+                        Some(HeaderValue::from(*self))
+                    }
+                }
+            )*
+        };
+    }
+
+    impl_to_header_value_for_int!(u16, u32, u64, i16, i32, i64);
+
+    impl<T: ToHeaderValue, R> ToHeaderValue for apollo_redaction::Redacted<T, R> {
+        fn to_header_value(&self) -> Option<HeaderValue> {
+            self.unredact().to_header_value()
+        }
+    }
 }

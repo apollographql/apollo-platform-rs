@@ -92,7 +92,7 @@ pub(crate) fn generate_http_headers_body(
                 if field.is_option {
                     quote! {
                         if let Some(__apollo_inner) = #field_access.as_ref() {
-                            if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(__apollo_inner) {
+                            if let Some(__apollo_val) = ::apollo_errors::private::ToHeaderValue::to_header_value(__apollo_inner) {
                                 __apollo_headers.push((
                                     ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
                                     __apollo_val,
@@ -102,7 +102,7 @@ pub(crate) fn generate_http_headers_body(
                     }
                 } else {
                     quote! {
-                        if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(#field_ref) {
+                        if let Some(__apollo_val) = ::apollo_errors::private::ToHeaderValue::to_header_value(#field_ref) {
                             __apollo_headers.push((
                                 ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
                                 __apollo_val,

@@ -191,12 +191,10 @@ Header names are validated at compile time against RFC 7230. Only valid token ch
 
 **Supported field types:**
 
-Fields must implement the `ToHeaderValue` trait. Built-in implementations exist for types where conversion is infallible:
-
 - Integer types: `u16`, `u32`, `u64`, `i16`, `i32`, `i64`
 - `bool` (produces `"true"` or `"false"`)
 - `http::HeaderValue` (used directly)
-- `Redacted<T>` where `T: ToHeaderValue` (requires `tower` feature) — unredacts and converts the inner value
+- `Redacted<T>` (requires `tower` feature) — unredacts and converts the inner value
 
 Types like `String` are intentionally unsupported since they may contain characters invalid in header values.
 
