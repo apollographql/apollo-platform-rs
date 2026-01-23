@@ -6,7 +6,7 @@ use quote::quote;
 use crate::ir::StructDefinition;
 
 use super::helpers::generate_field_value;
-use crate::codegen::helpers::DEFAULT_JSONRPC_CODE;
+use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
@@ -31,6 +31,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     let to_text_body = generate_to_text_body();
     let to_html_body = generate_to_html_body(ir);
     let to_jsonrpc_body = generate_to_jsonrpc_body(ir);
+    let http_headers_body = generate_http_headers_body(&ir.fields, true);
 
     quote! {
         #[automatically_derived]
@@ -55,12 +56,16 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
                 #to_text_body
             }
 
-            fn http_status(&self) -> u16 {
-                #http_status
-            }
-
             fn to_jsonrpc(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_jsonrpc_body
+            }
+
+            fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+                ::apollo_errors::http::StatusCode::from_u16(#http_status).unwrap()
+            }
+
+            fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
+                #http_headers_body
             }
         }
     }

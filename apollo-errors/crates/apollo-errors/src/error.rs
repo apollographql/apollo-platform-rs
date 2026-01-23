@@ -82,12 +82,6 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     /// Returns a human-readable plain text representation
     fn to_text(&self) -> String;
 
-    /// Get the HTTP status code for this error
-    ///
-    /// Returns the appropriate HTTP status code (e.g., 400, 404, 500).
-    /// Defaults to 500 if not specified.
-    fn http_status(&self) -> u16;
-
     /// Render this error as JSON-RPC 2.0 error format
     ///
     /// Returns a serde_json::Value with:
@@ -99,4 +93,16 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     ///
     /// Returns an error if any field fails to serialize to JSON
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Get the HTTP status code for this error
+    ///
+    /// Returns the appropriate HTTP status code (e.g., 400, 404, 500).
+    /// Defaults to 500 if not specified.
+    fn http_status(&self) -> http::StatusCode;
+
+    /// Get HTTP headers that should be returned with this error
+    ///
+    /// Returns header name-value pairs from fields marked with `#[http_header("...")]`.
+    /// For Option fields, headers are only included if the value is Some.
+    fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
 }

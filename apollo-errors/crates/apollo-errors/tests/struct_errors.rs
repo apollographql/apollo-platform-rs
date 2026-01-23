@@ -4,6 +4,7 @@ mod common;
 
 use apollo_errors::Error as ErrorTrait;
 use common::{ConfigStructError, SimpleStructError};
+use http::StatusCode;
 use insta::assert_json_snapshot;
 
 // ============================================================================
@@ -102,7 +103,7 @@ fn test_struct_with_fields_graphql() {
 #[test]
 fn test_simple_struct_default_http_status() {
     let error = SimpleStructError;
-    assert_eq!(error.http_status(), 500);
+    assert_eq!(error.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
 }
 
 #[test]
@@ -111,7 +112,7 @@ fn test_struct_custom_http_status() {
         port: 8080,
         config_path: "/etc/config.toml".to_string(),
     };
-    assert_eq!(error.http_status(), 400);
+    assert_eq!(error.http_status(), StatusCode::BAD_REQUEST);
 }
 
 // ============================================================================

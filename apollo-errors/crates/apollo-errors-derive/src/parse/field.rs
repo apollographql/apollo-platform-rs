@@ -2,6 +2,7 @@
 
 use syn::{Attribute, Result, Type};
 
+use super::http_header::parse_http_header;
 use crate::ir::FieldDefinition;
 
 /// Parse a field
@@ -14,6 +15,9 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
 
     // Check if field has #[source] attribute (or #[from] which implies #[source])
     let is_source = has_attribute(&field.attrs, "source") || is_from;
+
+    // Parse #[http_header("...")] attribute
+    let http_header = parse_http_header(&field.attrs)?;
 
     let rust_name = field
         .ident
@@ -31,6 +35,7 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         is_source,
         is_from,
         is_option,
+        http_header,
     })
 }
 
