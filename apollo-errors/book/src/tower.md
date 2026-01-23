@@ -168,6 +168,43 @@ pub enum ApiError {
 
 Defaults to 500 if not specified.
 
+## HTTP Headers
+
+Fields marked with `#[http_header("Header-Name")]` are automatically set as response headers. Field types must implement `ToHeaderValue`, which provides infallible conversion to `http::HeaderValue`:
+
+```rust
+#[derive(Debug, Error, Diagnostic)]
+pub enum RateLimitError {
+    #[error("Rate limit exceeded")]
+    #[diagnostic(code(api::rate_limit_exceeded))]
+    #[http_status(429)]
+    Exceeded {
+        #[http_header("Retry-After")]
+        retry_after: u64,
+
+        #[http_header("X-RateLimit-Remaining")]
+        remaining: u32,
+    },
+}
+```
+
+When this error is rendered, the response includes:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/json
+Retry-After: 60
+X-RateLimit-Remaining: 0
+
+{"error":"api::rate_limit_exceeded","message":"Rate limit exceeded","retry_after":60,"remaining":0}
+```
+
+**Behavior:**
+- Header names are validated at compile time against RFC 7230
+- Headers are set alongside the `Content-Type` header
+- `Option<T>` fields only set headers when the value is `Some`
+- `Redacted<T>` fields (with `tower` feature) are unredacted when set as headers
+
 ## Error Handling Guarantee
 
 `ErrorService` never returns an error - it converts service errors to HTTP responses. The service type is:
