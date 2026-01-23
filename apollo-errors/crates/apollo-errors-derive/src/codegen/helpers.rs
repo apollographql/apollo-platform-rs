@@ -60,3 +60,65 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
         }
     }
 }
+
+/// Generate code to extract HTTP headers from fields
+///
+/// When `use_self_prefix` is true, generates `self.field` access (for structs).
+/// When false, generates just `field` access (for enum match patterns).
+pub(crate) fn generate_http_headers_body(
+    fields: &[FieldDefinition],
+    use_self_prefix: bool,
+) -> TokenStream {
+    let header_fields: Vec<_> = fields
+        .iter()
+        .filter_map(|f| f.http_header.as_ref().map(|h| (f, h)))
+        .collect();
+
+    if header_fields.is_empty() {
+        quote! { Vec::new() }
+    } else {
+        let field_extractions: Vec<_> = header_fields
+            .iter()
+            .map(|(field, header_name)| {
+                let rust_name = &field.rust_name;
+                let header_name_lower = header_name.to_ascii_lowercase();
+
+                let (field_access, field_ref) = if use_self_prefix {
+                    (quote! { self.#rust_name }, quote! { &self.#rust_name })
+                } else {
+                    (quote! { #rust_name }, quote! { #rust_name })
+                };
+
+                if field.is_option {
+                    quote! {
+                        if let Some(__apollo_inner) = #field_access.as_ref() {
+                            if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(__apollo_inner) {
+                                __apollo_headers.push((
+                                    ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
+                                    __apollo_val,
+                                ));
+                            }
+                        }
+                    }
+                } else {
+                    quote! {
+                        if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(#field_ref) {
+                            __apollo_headers.push((
+                                ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
+                                __apollo_val,
+                            ));
+                        }
+                    }
+                }
+            })
+            .collect();
+
+        quote! {
+            {
+                let mut __apollo_headers = Vec::new();
+                #(#field_extractions)*
+                __apollo_headers
+            }
+        }
+    }
+}

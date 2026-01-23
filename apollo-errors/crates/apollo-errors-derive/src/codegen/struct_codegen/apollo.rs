@@ -6,7 +6,7 @@ use quote::quote;
 use crate::ir::StructDefinition;
 
 use super::helpers::generate_field_value;
-use crate::codegen::helpers::DEFAULT_JSONRPC_CODE;
+use crate::codegen::helpers::{generate_http_headers_body, DEFAULT_JSONRPC_CODE};
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
@@ -31,7 +31,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     let to_text_body = generate_to_text_body();
     let to_html_body = generate_to_html_body(ir);
     let to_jsonrpc_body = generate_to_jsonrpc_body(ir);
-    let http_headers_body = generate_http_headers_body(ir);
+    let http_headers_body = generate_http_headers_body(&ir.fields, true);
 
     quote! {
         #[automatically_derived]
@@ -66,55 +66,6 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
 
             fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
                 #http_headers_body
-            }
-        }
-    }
-}
-
-fn generate_http_headers_body(ir: &StructDefinition) -> TokenStream {
-    let header_fields: Vec<_> = ir
-        .fields
-        .iter()
-        .filter_map(|f| f.http_header.as_ref().map(|h| (f, h)))
-        .collect();
-
-    if header_fields.is_empty() {
-        quote! { Vec::new() }
-    } else {
-        let field_extractions: Vec<_> = header_fields
-            .iter()
-            .map(|(field, header_name)| {
-                let rust_name = &field.rust_name;
-                let header_name_lower = header_name.to_ascii_lowercase();
-                if field.is_option {
-                    quote! {
-                        if let Some(__apollo_inner) = self.#rust_name.as_ref() {
-                            if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(__apollo_inner) {
-                                __apollo_headers.push((
-                                    ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
-                                    __apollo_val,
-                                ));
-                            }
-                        }
-                    }
-                } else {
-                    quote! {
-                        if let Some(__apollo_val) = ::apollo_errors::ToHeaderValue::to_header_value(&self.#rust_name) {
-                            __apollo_headers.push((
-                                ::apollo_errors::http::HeaderName::from_static(#header_name_lower),
-                                __apollo_val,
-                            ));
-                        }
-                    }
-                }
-            })
-            .collect();
-
-        quote! {
-            {
-                let mut __apollo_headers = Vec::new();
-                #(#field_extractions)*
-                __apollo_headers
             }
         }
     }
