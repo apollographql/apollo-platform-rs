@@ -562,10 +562,7 @@ async fn test_http_headers_set_on_response() {
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
 
     // Verify custom headers from #[http_header] fields
-    assert_eq!(
-        response.headers().get("retry-after").unwrap(),
-        "60"
-    );
+    assert_eq!(response.headers().get("retry-after").unwrap(), "60");
     assert_eq!(
         response.headers().get("x-ratelimit-remaining").unwrap(),
         "0"
