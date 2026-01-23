@@ -100,18 +100,3 @@ fn bool_header_false() {
     assert_eq!(headers[0].0.as_str(), "x-feature-enabled");
     assert_eq!(headers[0].1, HeaderValue::from_static("false"));
 }
-
-#[cfg(feature = "tower")]
-#[test]
-fn redacted_header_exposes_value() {
-    use common::RedactedHeaderError;
-
-    let error = RedactedHeaderError {
-        request_id: apollo_redaction::Redacted::new(12345u64),
-    };
-
-    let headers = error.http_headers();
-    assert_eq!(headers.len(), 1);
-    assert_eq!(headers[0].0.as_str(), "x-request-id");
-    assert_eq!(headers[0].1, HeaderValue::from(12345u64));
-}

@@ -170,7 +170,7 @@ Defaults to 500 if not specified.
 
 ## HTTP Headers
 
-Fields marked with `#[http_header("Header-Name")]` are automatically set as response headers. Supported field types are integers (`u16`, `u32`, `u64`, `i16`, `i32`, `i64`), `bool`, `http::HeaderValue`, and `Redacted<T>` wrappers:
+Fields marked with `#[http_header("Header-Name")]` are automatically set as response headers. Supported field types are integers (`u16`, `u32`, `u64`, `i16`, `i32`, `i64`), `bool`, and `http::HeaderValue`:
 
 ```rust
 #[derive(Debug, Error, Diagnostic)]
@@ -203,7 +203,6 @@ X-RateLimit-Remaining: 0
 - Header names are validated at compile time against RFC 7230
 - Headers are set alongside the `Content-Type` header
 - `Option<T>` fields only set headers when the value is `Some`
-- `Redacted<T>` fields are unredacted when set as headers
 
 ## Error Handling Guarantee
 

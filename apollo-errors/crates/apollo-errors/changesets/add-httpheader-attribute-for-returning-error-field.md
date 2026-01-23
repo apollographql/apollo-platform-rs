@@ -10,7 +10,7 @@ automatically include them as HTTP response headers when using the Tower middlew
 #[http_status(429)]
 RateLimitExceeded {
     #[http_header("Retry-After")]
-    retry_after: u64,
+    retry_after: u64
 },
 ```
 

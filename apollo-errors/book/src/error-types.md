@@ -194,7 +194,6 @@ Header names are validated at compile time against RFC 7230. Only valid token ch
 - Integer types: `u16`, `u32`, `u64`, `i16`, `i32`, `i64`
 - `bool` (produces `"true"` or `"false"`)
 - `http::HeaderValue` (used directly)
-- `Redacted<T>` — unredacts and converts the inner value
 
 Types like `String` are intentionally unsupported since they may contain characters invalid in header values.
 

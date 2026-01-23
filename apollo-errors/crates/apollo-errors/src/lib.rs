@@ -89,7 +89,7 @@
 //! ## HTTP Headers
 //!
 //! Mark fields to be returned as HTTP response headers. Supported types are integers,
-//! `bool`, `HeaderValue`, and `Redacted<T>`:
+//! `bool`, and `HeaderValue`:
 //!
 //! ```rust,ignore
 //! #[http_status(429)]
@@ -234,11 +234,4 @@ pub mod private {
     }
 
     impl_to_header_value_for_int!(u16, u32, u64, i16, i32, i64);
-
-    #[cfg(feature = "tower")]
-    impl<T: ToHeaderValue, R> ToHeaderValue for apollo_redaction::Redacted<T, R> {
-        fn to_header_value(&self) -> Option<HeaderValue> {
-            self.unredact().to_header_value()
-        }
-    }
 }
