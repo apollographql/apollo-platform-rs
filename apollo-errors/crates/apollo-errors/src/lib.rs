@@ -102,7 +102,7 @@
 //! ```
 //!
 //! Header names are validated at compile time against RFC 7230. Headers are
-//! automatically set when using the Tower middleware. For `Option<T>` fields,
+//! automatically set when using [`tower_http::ErrorLayer`]. For `Option<T>` fields,
 //! the header is only included when the value is `Some`.
 //!
 //! ## JSON-RPC Code

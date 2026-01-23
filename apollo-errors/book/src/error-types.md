@@ -199,7 +199,7 @@ Header names are validated at compile time against RFC 7230. Only valid token ch
 Types like `String` are intentionally unsupported since they may contain characters invalid in header values.
 
 **Behavior:**
-- Headers are automatically set when using the Tower middleware
+- Headers are automatically set when using [`ErrorLayer`](./tower.md)
 - For `Option<T>` fields, the header is only included when the value is `Some`
 - Header names are lowercased in the response (HTTP headers are case-insensitive)
 
