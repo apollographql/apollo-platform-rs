@@ -31,7 +31,7 @@ pub type GraphqlRenderFn =
 pub type TextRenderFn = fn(&(dyn StdError + 'static)) -> Option<String>;
 
 /// Function pointer type for getting the HTTP status code from an error
-pub type HttpStatusFn = fn(&(dyn StdError + 'static)) -> Option<u16>;
+pub type HttpStatusFn = fn(&(dyn StdError + 'static)) -> Option<http::StatusCode>;
 
 /// Function pointer type for rendering an error to JSON-RPC format
 /// Returns None if the error is not of the expected type.
@@ -134,7 +134,7 @@ pub(crate) fn render_text(error: &(dyn StdError + 'static)) -> Option<String> {
 }
 
 /// Get HTTP status code from an error instance
-pub(crate) fn http_status(error: &(dyn StdError + 'static)) -> Option<u16> {
+pub(crate) fn http_status(error: &(dyn StdError + 'static)) -> Option<http::StatusCode> {
     render_with(error, |entry| entry.http_status)
 }
 

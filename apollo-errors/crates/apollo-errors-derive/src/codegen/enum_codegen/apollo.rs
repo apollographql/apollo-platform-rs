@@ -61,7 +61,7 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
         generate_regular_match_arms(&ir.variants, |variant, _pattern| {
             // Default to 500 if not specified
             let status = variant.http_status.unwrap_or(500);
-            quote! { #status }
+            quote! { ::apollo_errors::http::StatusCode::from_u16(#status).unwrap() }
         });
 
     // Generate http_status() method for transparent variants (delegates to inner)
@@ -115,18 +115,18 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
                 }
             }
 
-            fn http_status(&self) -> u16 {
-                match self {
-                    #(#http_status_regular_arms)*
-                    #(#http_status_transparent_arms)*
-                }
-            }
-
             fn to_jsonrpc(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
                 match self {
                     #(#to_jsonrpc_arms)*
+                }
+            }
+
+            fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+                match self {
+                    #(#http_status_regular_arms)*
+                    #(#http_status_transparent_arms)*
                 }
             }
 

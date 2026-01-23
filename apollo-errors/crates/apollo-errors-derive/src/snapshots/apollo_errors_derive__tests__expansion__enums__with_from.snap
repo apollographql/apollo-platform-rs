@@ -107,11 +107,6 @@ impl ::apollo_errors::Error for ErrorWithFrom {
             }
         }
     }
-    fn http_status(&self) -> u16 {
-        match self {
-            Self::Io { source } => 500u16,
-        }
-    }
     fn to_jsonrpc(
         &self,
     ) -> ::std::result::Result<
@@ -134,6 +129,13 @@ impl ::apollo_errors::Error for ErrorWithFrom {
                         __apollo_data }
                     ),
                 )
+            }
+        }
+    }
+    fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+        match self {
+            Self::Io { source } => {
+                ::apollo_errors::http::StatusCode::from_u16(500u16).unwrap()
             }
         }
     }
@@ -274,7 +276,7 @@ fn _apollo_error_errorwithfrom_render_text(
 }
 fn _apollo_error_errorwithfrom_http_status(
     error: &(dyn std::error::Error + 'static),
-) -> Option<u16> {
+) -> Option<::apollo_errors::http::StatusCode> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithFrom>() {
         return Some(::apollo_errors::Error::http_status(concrete));
     }

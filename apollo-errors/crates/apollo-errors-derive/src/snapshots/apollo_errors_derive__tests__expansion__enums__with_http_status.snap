@@ -190,13 +190,6 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
             }
         }
     }
-    fn http_status(&self) -> u16 {
-        match self {
-            Self::NotFound => 404u16,
-            Self::Unauthorized => 401u16,
-            Self::InternalError => 500u16,
-        }
-    }
     fn to_jsonrpc(
         &self,
     ) -> ::std::result::Result<
@@ -247,6 +240,19 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
                         __apollo_data }
                     ),
                 )
+            }
+        }
+    }
+    fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+        match self {
+            Self::NotFound => {
+                ::apollo_errors::http::StatusCode::from_u16(404u16).unwrap()
+            }
+            Self::Unauthorized => {
+                ::apollo_errors::http::StatusCode::from_u16(401u16).unwrap()
+            }
+            Self::InternalError => {
+                ::apollo_errors::http::StatusCode::from_u16(500u16).unwrap()
             }
         }
     }
@@ -409,7 +415,7 @@ fn _apollo_error_errorwithhttpstatus_render_text(
 }
 fn _apollo_error_errorwithhttpstatus_http_status(
     error: &(dyn std::error::Error + 'static),
-) -> Option<u16> {
+) -> Option<::apollo_errors::http::StatusCode> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithHttpStatus>() {
         return Some(::apollo_errors::Error::http_status(concrete));
     }

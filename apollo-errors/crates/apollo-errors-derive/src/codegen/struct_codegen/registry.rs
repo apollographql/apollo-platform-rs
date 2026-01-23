@@ -131,7 +131,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #text_body
         }
 
-        fn #http_status_fn(error: &(dyn std::error::Error + 'static)) -> Option<u16> {
+        fn #http_status_fn(error: &(dyn std::error::Error + 'static)) -> Option<::apollo_errors::http::StatusCode> {
             #http_status_body
         }
 

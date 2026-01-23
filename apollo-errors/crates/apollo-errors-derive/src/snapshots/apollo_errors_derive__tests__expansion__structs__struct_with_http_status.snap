@@ -121,9 +121,6 @@ impl ::apollo_errors::Error for NotFoundError {
         let __apollo_message = ::std::string::ToString::to_string(self);
         format!("[{__apollo_code}] {__apollo_message}")
     }
-    fn http_status(&self) -> u16 {
-        404u16
-    }
     fn to_jsonrpc(
         &self,
     ) -> ::std::result::Result<
@@ -152,6 +149,9 @@ impl ::apollo_errors::Error for NotFoundError {
                 __apollo_data }
             ),
         )
+    }
+    fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+        ::apollo_errors::http::StatusCode::from_u16(404u16).unwrap()
     }
     fn http_headers(
         &self,
@@ -282,7 +282,7 @@ fn _apollo_error_notfounderror_render_text(
 }
 fn _apollo_error_notfounderror_http_status(
     error: &(dyn std::error::Error + 'static),
-) -> Option<u16> {
+) -> Option<::apollo_errors::http::StatusCode> {
     if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
         return Some(::apollo_errors::Error::http_status(concrete));
     }

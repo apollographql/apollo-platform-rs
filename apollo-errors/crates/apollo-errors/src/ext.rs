@@ -86,15 +86,15 @@ pub trait ErrorExt {
     /// Render this error as debug format
     fn to_debug(&self) -> String;
 
-    /// Get the HTTP status code for this error
-    fn http_status(&self) -> u16;
-
     /// Render this error as JSON-RPC 2.0 error format
     ///
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Get the HTTP status code for this error
+    fn http_status(&self) -> http::StatusCode;
 
     /// Get HTTP headers for this error
     fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
@@ -122,12 +122,12 @@ impl<E: std::error::Error + 'static> ErrorExt for E {
         render_debug(self).unwrap_or_else(|| format!("{self:?}"))
     }
 
-    fn http_status(&self) -> u16 {
-        http_status(self).unwrap_or(500)
-    }
-
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
         render_jsonrpc(self).unwrap_or_else(|| Ok(fallback_jsonrpc(self)))
+    }
+
+    fn http_status(&self) -> http::StatusCode {
+        http_status(self).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR)
     }
 
     fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
@@ -188,15 +188,15 @@ pub trait HeapErrorExt {
     /// Render this heap-allocated error as debug format
     fn to_debug(&self) -> String;
 
-    /// Get the HTTP status code for this heap-allocated error
-    fn http_status(&self) -> u16;
-
     /// Render this heap-allocated error as JSON-RPC 2.0 error format
     ///
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
+
+    /// Get the HTTP status code for this heap-allocated error
+    fn http_status(&self) -> http::StatusCode;
 
     /// Get HTTP headers for this heap-allocated error
     fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)>;
@@ -273,19 +273,6 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         render_debug(error_ref).unwrap_or_else(|| format!("{error_ref:?}"))
     }
 
-    fn http_status(&self) -> u16 {
-        let error_ref: &dyn std::error::Error = self.as_ref();
-
-        // Try to unwrap nested Arc wrapper
-        if let Some(nested_arc) =
-            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
-        {
-            return HeapErrorExt::http_status(nested_arc);
-        }
-
-        http_status(error_ref).unwrap_or(500)
-    }
-
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
 
@@ -297,6 +284,19 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         }
 
         render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
+    }
+
+    fn http_status(&self) -> http::StatusCode {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+
+        // Try to unwrap nested Arc wrapper
+        if let Some(nested_arc) =
+            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
+        {
+            return HeapErrorExt::http_status(nested_arc);
+        }
+
+        http_status(error_ref).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR)
     }
 
     fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {
@@ -344,14 +344,14 @@ impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
         render_debug(error_ref).unwrap_or_else(|| format!("{error_ref:?}"))
     }
 
-    fn http_status(&self) -> u16 {
-        let error_ref: &dyn std::error::Error = self.as_ref();
-        http_status(error_ref).unwrap_or(500)
-    }
-
     fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
         render_jsonrpc(error_ref).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
+    }
+
+    fn http_status(&self) -> http::StatusCode {
+        let error_ref: &dyn std::error::Error = self.as_ref();
+        http_status(error_ref).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR)
     }
 
     fn http_headers(&self) -> Vec<(http::HeaderName, http::HeaderValue)> {

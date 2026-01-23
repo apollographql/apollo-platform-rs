@@ -98,11 +98,6 @@ impl ::apollo_errors::Error for ErrorWithSeverity {
             }
         }
     }
-    fn http_status(&self) -> u16 {
-        match self {
-            Self::DeprecatedApi => 500u16,
-        }
-    }
     fn to_jsonrpc(
         &self,
     ) -> ::std::result::Result<
@@ -125,6 +120,13 @@ impl ::apollo_errors::Error for ErrorWithSeverity {
                         __apollo_data }
                     ),
                 )
+            }
+        }
+    }
+    fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+        match self {
+            Self::DeprecatedApi => {
+                ::apollo_errors::http::StatusCode::from_u16(500u16).unwrap()
             }
         }
     }
@@ -256,7 +258,7 @@ fn _apollo_error_errorwithseverity_render_text(
 }
 fn _apollo_error_errorwithseverity_http_status(
     error: &(dyn std::error::Error + 'static),
-) -> Option<u16> {
+) -> Option<::apollo_errors::http::StatusCode> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithSeverity>() {
         return Some(::apollo_errors::Error::http_status(concrete));
     }
