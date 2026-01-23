@@ -203,7 +203,7 @@ X-RateLimit-Remaining: 0
 - Header names are validated at compile time against RFC 7230
 - Headers are set alongside the `Content-Type` header
 - `Option<T>` fields only set headers when the value is `Some`
-- `Redacted<T>` fields (with `tower` feature) are unredacted when set as headers
+- `Redacted<T>` fields are unredacted when set as headers
 
 ## Error Handling Guarantee
 
