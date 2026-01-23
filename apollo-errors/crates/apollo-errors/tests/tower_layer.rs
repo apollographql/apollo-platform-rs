@@ -10,7 +10,7 @@ use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithStatus, JsonRpcError};
+use common::{ErrorWithFields, ErrorWithHeaders, ErrorWithStatus, JsonRpcError};
 use http::{Request, Response, StatusCode, header};
 use http_body::Body;
 use http_body_util::{Full, combinators::UnsyncBoxBody};
@@ -518,4 +518,103 @@ async fn test_jsonrpc_with_custom_code() {
       "jsonrpc": "2.0"
     }
     "#);
+}
+
+// Service that returns errors with http_header fields
+#[derive(Clone)]
+struct HeaderErrorService {
+    error: ErrorWithHeaders,
+}
+
+impl Service<Request<()>> for HeaderErrorService {
+    type Response = Response<TestBody>;
+    type Error = ErrorWithHeaders;
+    type Future = Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _req: Request<()>) -> Self::Future {
+        std::future::ready(Err(self.error.clone()))
+    }
+}
+
+#[tokio::test]
+async fn test_http_headers_set_on_response() {
+    let layer = ErrorLayer::new();
+    let service = HeaderErrorService {
+        error: ErrorWithHeaders::RateLimitExceeded {
+            retry_after: 60,
+            remaining: 0,
+        },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Verify status code from #[http_status(429)]
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Verify custom headers from #[http_header] fields
+    assert_eq!(
+        response.headers().get("retry-after").unwrap(),
+        "60"
+    );
+    assert_eq!(
+        response.headers().get("x-ratelimit-remaining").unwrap(),
+        "0"
+    );
+
+    // Verify content-type is still set
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
+    );
+}
+
+#[tokio::test]
+async fn test_http_headers_option_none_omitted() {
+    let layer = ErrorLayer::new();
+    let service = HeaderErrorService {
+        error: ErrorWithHeaders::QuotaWarning { remaining: None },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Header should not be present when Option is None
+    assert!(response.headers().get("x-ratelimit-remaining").is_none());
+}
+
+#[tokio::test]
+async fn test_http_headers_option_some_included() {
+    let layer = ErrorLayer::new();
+    let service = HeaderErrorService {
+        error: ErrorWithHeaders::QuotaWarning { remaining: Some(5) },
+    };
+    let mut service = layer.layer(service);
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Header should be present when Option is Some
+    assert_eq!(
+        response.headers().get("x-ratelimit-remaining").unwrap(),
+        "5"
+    );
 }
