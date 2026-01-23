@@ -139,7 +139,6 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
         // Get HTTP status code from the error, or use 500 as default
         let status_code = boxed_error.http_status();
 
-        // Get HTTP headers from the error
         let error_headers = boxed_error.http_headers();
 
         let mut builder = Response::builder()

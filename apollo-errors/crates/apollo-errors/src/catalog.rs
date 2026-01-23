@@ -68,8 +68,8 @@ impl From<&RegularVariantMetadata> for CatalogVariantEntry {
             name: v.name,
             message: v.message,
             code: v.code,
-            // Safe: http_status was validated at compile-time by the derive macro
-            http_status: http::StatusCode::from_u16(v.http_status).unwrap(),
+            http_status: http::StatusCode::from_u16(v.http_status)
+                .expect("validated at compile-time by the derive macro"),
             help: v.help,
             url: v.url,
             severity: v.severity,
