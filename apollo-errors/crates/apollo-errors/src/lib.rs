@@ -88,8 +88,8 @@
 //!
 //! ## HTTP Headers
 //!
-//! Mark fields to be returned as HTTP response headers. Supported types are integers,
-//! `bool`, and `HeaderValue`:
+//! Mark fields to be returned as HTTP response headers. Supported types are `u16`, `u32`,
+//! `u64`, `i16`, `i32`, `i64`, `bool`, and `HeaderValue`:
 //!
 //! ```rust,ignore
 //! #[http_status(429)]
