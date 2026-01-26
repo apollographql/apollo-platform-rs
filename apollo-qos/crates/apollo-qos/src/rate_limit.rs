@@ -16,6 +16,7 @@ use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
 use http::Request;
 use http::Response;
+use std::fmt::Display;
 use std::hash::Hash;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -59,6 +60,8 @@ type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 
 /// A rate limiting key inside request extensions. Used by the default [`RateLimitLayer`] key
 /// function, see [`RateLimitLayer::new`].
+///
+/// This is a cheaply cloneable wrapper around a string value.
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct RateLimitKey {
     value: Arc<str>,
@@ -72,6 +75,31 @@ where
         Self {
             value: value.into(),
         }
+    }
+}
+
+impl RateLimitKey {
+    /// Return the key value as a string.
+    pub fn as_str(&self) -> &str {
+        self.value.as_ref()
+    }
+}
+
+impl AsRef<[u8]> for RateLimitKey {
+    fn as_ref(&self) -> &[u8] {
+        self.value.as_bytes()
+    }
+}
+
+impl AsRef<str> for RateLimitKey {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl Display for RateLimitKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", &self.value)
     }
 }
 
