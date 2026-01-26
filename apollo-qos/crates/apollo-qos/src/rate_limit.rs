@@ -208,12 +208,12 @@ impl RateLimitKey {
 /// # Layer placement
 /// Rate limiting is security-critical and should be placed towards the front of your layer stack.
 ///
-/// But if you have web browser clients, the rate limiting layer should be placed **after** the
-/// [CorsLayer]. `RateLimitLayer` can short-circuit with a response, and browser clients would not
-/// be able to understand the response if [CorsLayer] is not applied in front.
-///
 /// The `RateLimitLayer` returns an error when the rate limit is reached. It must be placed
 /// **after** the apollo-errors [ErrorLayer].
+///
+/// If you have web browser clients, the rate limiting layer and the [ErrorLayer] should be placed
+/// **after** the [CorsLayer]. `RateLimitLayer` can short-circuit with a response, and browser
+/// clients would not be able to understand the response if [CorsLayer] is not applied in front.
 ///
 /// [HTTP 429]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429
 /// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer

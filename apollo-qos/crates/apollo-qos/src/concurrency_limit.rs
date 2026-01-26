@@ -18,12 +18,16 @@ use crate::response::ResponseFuture;
 /// # Layer placement
 /// Concurrency limiting is security-critical and should be placed towards the front of your layer stack.
 ///
-/// But if you have web browser clients, the concurrency limiting layer should be placed **after** the
-/// [CorsLayer]. `ConcurrencyLimitLayer` can short-circuit with a response, and browser clients would not
-/// be able to understand the response if [CorsLayer] is not applied in front.
+/// The `ConcurrencyLimitLayer` returns an error when the concurrency limit is reached. It must be placed
+/// **after** the apollo-errors [ErrorLayer].
+///
+/// If you have web browser clients, the concurrency limiting layer and the [ErrorLayer] should be placed
+/// **after** the [CorsLayer]. `ConcurrencyLimitLayer` can short-circuit with a response, and browser
+/// clients would not be able to understand the response if [CorsLayer] is not applied in front.
 ///
 /// [HTTP 503]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503
 /// [CorsLayer]: apollo_cors::CorsLayer
+/// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
 pub struct ConcurrencyLimitLayer {
     limit: NonZeroUsize,
 }
@@ -48,7 +52,6 @@ impl<S> Layer<S> for ConcurrencyLimitLayer {
 /// Service that rejects requests when the inner (concurrency-limited) service is not ready.
 pub struct ConcurrencyLimit<S> {
     inner: S,
-    // TODO: test that this is *not* carried over in a Clone (right now it is but this is BROKEN!!)
     is_ready: bool,
 }
 
@@ -80,6 +83,8 @@ where
     type Future = ResponseFuture<S::Future>;
 
     fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> Poll<Result<(), Self::Error>> {
+        // The inner service will be unready if the concurrency limit is reached. We store that so
+        // we can essentially load-shed in our `.call()` implementation.
         self.is_ready = match self.inner.poll_ready(cx) {
             Poll::Pending => false,
             Poll::Ready(Ok(())) => true,
