@@ -37,7 +37,7 @@
 //! // This is the recommended order to apply layers in!
 //! let service = tower::ServiceBuilder::new()
 //!     .option_layer(
-//!         config.concurrency.map(|limit| ConcurrencyLimitLayer::new(limit.get())),
+//!         config.concurrency.map(ConcurrencyLimitLayer::new),
 //!     )
 //!     .option_layer(
 //!         config.rate_limit.map(RateLimitLayer::<_, _, ()>::by_proxied_ip),

@@ -5,6 +5,7 @@ use http::Request;
 use http::Response;
 use http::StatusCode;
 use http_body_util::Either;
+use std::num::NonZeroUsize;
 use std::task::Poll;
 use tower::BoxError;
 use tower::Layer;
@@ -28,12 +29,12 @@ use crate::response::ResponseFuture;
 /// [HTTP 503]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503
 /// [CorsLayer]: apollo_cors::CorsLayer
 pub struct ConcurrencyLimitLayer {
-    limit: usize,
+    limit: NonZeroUsize,
 }
 
 impl ConcurrencyLimitLayer {
     /// Create a concurrency limiting layer.
-    pub fn new(limit: usize) -> Self {
+    pub fn new(limit: NonZeroUsize) -> Self {
         Self { limit }
     }
 }
@@ -44,7 +45,7 @@ impl<S> Layer<S> for ConcurrencyLimitLayer {
     fn layer(&self, inner: S) -> Self::Service {
         // We can use Tower's built-in global concurrency limit, and just apply custom error
         // handling.
-        ConcurrencyLimit::new(GlobalConcurrencyLimitLayer::new(self.limit).layer(inner))
+        ConcurrencyLimit::new(GlobalConcurrencyLimitLayer::new(self.limit.get()).layer(inner))
     }
 }
 
@@ -118,7 +119,9 @@ mod tests {
     use http::Response;
     use http::StatusCode;
     use http_body_util::BodyExt as _;
-    use std::time::Duration;
+    use std::num::NonZeroUsize;
+    use std::sync::Arc;
+    use tokio::sync::Barrier;
     use tower::Layer as _;
     use tower::Service as _;
     use tower::ServiceExt as _;
@@ -145,13 +148,17 @@ mod tests {
         // the 11th concurrent request should be rejected.
         let expected_calls = 10;
 
+        let barrier = Arc::new(Barrier::new(expected_calls));
         let handle_task = tokio::spawn(async move {
             for _ in 0..expected_calls {
                 let (_request, send_response) =
                     handle.next_request().await.expect("service not called");
-                // Spend some time so we don't release the concurrency count too early
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                send_response.send_response(ok_response());
+                let barrier = barrier.clone();
+                tokio::task::spawn(async move {
+                    // Use the barrier to ensure that all requests are in-flight at the same time
+                    barrier.wait().await;
+                    send_response.send_response(ok_response());
+                });
             }
 
             // We need to await the next request, so that the mock service can still be readied,
@@ -159,7 +166,8 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let service = ConcurrencyLimitLayer::new(expected_calls).layer(mock_service);
+        let service = ConcurrencyLimitLayer::new(NonZeroUsize::new(expected_calls).unwrap())
+            .layer(mock_service);
 
         let responses = join_all((0..expected_calls * 2).map(async |_| {
             service
@@ -209,14 +217,18 @@ mod tests {
         // the 6th concurrent request should be rejected.
         let expected_calls = 5;
 
+        let barrier = Arc::new(Barrier::new(expected_calls));
         let handle_task = tokio::spawn(async move {
             // 5 requests (+ 5 dropped), then 5 more requests
             for _ in 0..expected_calls * 2 {
                 let (_request, send_response) =
                     handle.next_request().await.expect("service not called");
-                // Spend some time so we don't release the concurrency count too early
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                send_response.send_response(ok_response());
+                let barrier = barrier.clone();
+                tokio::task::spawn(async move {
+                    // Use the barrier to ensure that all requests are in-flight at the same time
+                    barrier.wait().await;
+                    send_response.send_response(ok_response());
+                });
             }
 
             // We need to await the next request, so that the mock service can still be readied,
@@ -224,7 +236,8 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let service = ConcurrencyLimitLayer::new(expected_calls).layer(mock_service);
+        let service = ConcurrencyLimitLayer::new(NonZeroUsize::new(expected_calls).unwrap())
+            .layer(mock_service);
 
         let req = Request::get("/")
             .header(http::header::ACCEPT, "application/json")
@@ -284,7 +297,8 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let mut service = ConcurrencyLimitLayer::new(10).layer(mock_service);
+        let mut service =
+            ConcurrencyLimitLayer::new(NonZeroUsize::new(10).unwrap()).layer(mock_service);
         let readied = service.ready().await.unwrap();
         let mut unready = readied.clone();
 
