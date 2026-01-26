@@ -18,12 +18,13 @@
 //! // Use the provided shared configuration that supports all security layers
 //! use apollo_qos::QosConfig;
 //! use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
+//! use apollo_qos::rate_limit::RateLimitKey;
 //! use apollo_qos::rate_limit::RateLimitLayer;
 //! use apollo_qos::timeout::TimeoutLayer;
 //!
 //! // A simple example service to protect
-//! let service = tower::service_fn(|req: http::Request<()>| {
-//!     Ok::<_, std::convert::Infallible>(http::Response::new("example".to_string()))
+//! let service = tower::service_fn(async |req: http::Request<()>| {
+//!     Ok::<_, tower::BoxError>(http::Response::new("example".to_string()))
 //! });
 //!
 //! let config: QosConfig = apollo_configuration::parse_yaml(r#"
@@ -36,11 +37,13 @@
 //!
 //! // This is the recommended order to apply layers in!
 //! let service = tower::ServiceBuilder::new()
+//!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
+//!     .layer(RateLimitKey::by_proxied_ip())
 //!     .option_layer(
 //!         config.concurrency.map(ConcurrencyLimitLayer::new),
 //!     )
 //!     .option_layer(
-//!         config.rate_limit.map(RateLimitLayer::<_, _, ()>::by_proxied_ip),
+//!         config.rate_limit.map(RateLimitLayer::<_, _, ()>::new),
 //!     )
 //!     .option_layer(
 //!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),

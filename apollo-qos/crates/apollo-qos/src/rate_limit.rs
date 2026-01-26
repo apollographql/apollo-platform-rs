@@ -22,6 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
+use tower::ServiceExt as _;
 
 /// Configuration for rate limiting requests.
 ///
@@ -56,6 +57,110 @@ type Governor<K, C> = Arc<
 >;
 type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 
+/// A rate limiting key inside request extensions. Used by the default [`RateLimitLayer`] key
+/// function, see [`RateLimitLayer::new`].
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub struct RateLimitKey {
+    value: Arc<str>,
+}
+
+impl<T> From<T> for RateLimitKey
+where
+    T: Into<Arc<str>>,
+{
+    fn from(value: T) -> Self {
+        Self {
+            value: value.into(),
+        }
+    }
+}
+
+impl RateLimitKey {
+    /// Returns a tower layer that stores a rate limit key on the request extensions, based on a
+    /// custom key function.
+    ///
+    /// # Async
+    /// This layer only supports synchronous key functions. If you need to do an asynchronous
+    /// lookup, like fetching data about a user, you have two options:
+    /// - Do asynchronous work separately in an earlier layer, and store the result in request extensions. You can then retrieve the result in your key function.
+    /// - Instead of using a key function, build your own asynchronous layer that stores
+    ///   [`RateLimitKey`] in request extensions before calling the inner service.
+    ///
+    /// Be careful with doing asynchronous work to compute a key: key computation is not rate
+    /// limited.
+    ///
+    /// # Errors
+    /// When the key function returns an error, it's returned as an error from the tower service,
+    /// not as an error _response_. Such errors can be turned into a response with
+    /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
+    /// for any errors you return.
+    ///
+    /// # Example
+    /// ```rust
+    /// use tower::ServiceBuilder;
+    /// use apollo_qos::rate_limit::RateLimitConfig;
+    /// use apollo_qos::rate_limit::RateLimitKey;
+    /// use apollo_qos::rate_limit::RateLimitLayer;
+    ///
+    /// // Allow 10 requests per second
+    /// let config: RateLimitConfig = apollo_configuration::parse_yaml(r#"
+    ///     period: 1s
+    ///     limit: 10
+    /// "#, &Default::default()).expect("valid config");
+    ///
+    /// let service = tower::service_fn(async |_req: http::Request<()>| {
+    ///     Ok::<_, tower::BoxError>(http::Response::new("ok".to_string()))
+    /// });
+    ///
+    /// let service = ServiceBuilder::new()
+    ///     // Key by client IP as specified in the X-Forwarded-For header
+    ///     .layer(RateLimitKey::provide(|req| {
+    ///         client_ip::rightmost_x_forwarded_for(req.headers())
+    ///             .map(|ip| ip.to_string())
+    ///     }))
+    ///     // <- Here, you can insert any other layers that may override the rate limit key, such
+    ///     //    as user extensibility layers.
+    ///     .layer(RateLimitLayer::new(config))
+    ///     .service(service);
+    /// ```
+    pub fn provide<K, KeyErr, ReqBody, S>(
+        key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
+    ) -> impl tower::Layer<S>
+    where
+        K: Into<Self>,
+        KeyErr: Into<BoxError>,
+        S: Service<Request<ReqBody>>,
+        S::Error: Into<BoxError>,
+    {
+        let key_fn: KeyFn<_, _> = Arc::new(move |req| key_fn(req).map_err(Into::into));
+
+        tower::layer::layer_fn(move |inner: S| {
+            let key_fn = key_fn.clone();
+            inner.filter(move |mut req| {
+                let key: RateLimitKey = key_fn(&req)?.into();
+                req.extensions_mut().insert(key);
+                Ok::<_, BoxError>(req)
+            })
+        })
+    }
+
+    /// Returns a tower layer that stores a rate limit key in request extensions, based on client IP,
+    /// behind a reverse proxy, using the `X-Forwarded-For` header.
+    ///
+    /// This is just one possible way of keying by IP. It is not suitable for all use cases.
+    /// Consider implementing your own key function using the [`client_ip`] crate, as shown in
+    /// [`RateLimitKey::provide`].
+    pub fn by_proxied_ip<ReqBody, S>() -> impl tower::Layer<S>
+    where
+        S: Service<Request<ReqBody>>,
+        S::Error: Into<BoxError>,
+    {
+        Self::provide(|req| {
+            client_ip::rightmost_x_forwarded_for(req.headers()).map(|ip| ip.to_string())
+        })
+    }
+}
+
 /// A layer that temporarily blocks requests with [HTTP 429] once a quota is exceeded.
 ///
 /// # Purpose
@@ -65,6 +170,13 @@ type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 /// necessarily protect the stability of your application as a whole.
 /// For that, use the [ConcurrencyLimitLayer].
 ///
+/// Keys can be provided in two ways:
+/// - By storing a [RateLimitKey] in request extensions. This is recommended if you want key
+///   computation to be user-extensible, for example using WebAssembly plugins. In this case, use
+///   [`RateLimitLayer::new`].
+/// - By hardcoding a key function. This is recommended if you do not require user extensibility.
+///   In this case, use [`RateLimitLayer::with_key`].
+///
 /// # Layer placement
 /// Rate limiting is security-critical and should be placed towards the front of your layer stack.
 ///
@@ -72,9 +184,13 @@ type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 /// [CorsLayer]. `RateLimitLayer` can short-circuit with a response, and browser clients would not
 /// be able to understand the response if [CorsLayer] is not applied in front.
 ///
+/// The `RateLimitLayer` returns an error when the rate limit is reached. It must be placed
+/// **after** the apollo-errors [ErrorLayer].
+///
 /// [HTTP 429]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429
 /// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 /// [CorsLayer]: apollo_cors::CorsLayer
+/// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
 pub struct RateLimitLayer<K, C, ReqBody>
 where
     K: Eq + Hash + Clone,
@@ -82,27 +198,6 @@ where
 {
     governor: Governor<K, C>,
     key_fn: KeyFn<K, ReqBody>,
-}
-
-impl<K, ReqBody> RateLimitLayer<K, DefaultClock, ReqBody>
-where
-    K: Eq + Hash + Clone,
-{
-    /// Create a rate limiting layer with a custom key function.
-    ///
-    /// When the key function returns an error, it's returned as an error from the tower service,
-    /// not as an error _response_. Such errors can be turned into a response with
-    /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
-    /// for any errors you return.
-    pub fn new<KeyErr>(
-        config: RateLimitConfig,
-        key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
-    ) -> Self
-    where
-        KeyErr: Into<BoxError>,
-    {
-        Self::with_clock(config, DefaultClock::default(), key_fn)
-    }
 }
 
 impl<K, C, ReqBody> RateLimitLayer<K, C, ReqBody>
@@ -131,14 +226,47 @@ where
     }
 }
 
-impl<ReqBody> RateLimitLayer<std::net::IpAddr, governor::clock::DefaultClock, ReqBody> {
-    /// Create a rate limiting layer keyed by client IP, behind a reverse proxy, using the `X-Forwarded-For` header.
+impl<K, ReqBody> RateLimitLayer<K, DefaultClock, ReqBody>
+where
+    K: Eq + Hash + Clone,
+{
+    /// Create a rate limiting layer with a custom key function.
     ///
-    /// This is just one possible way of keying by IP. It is not suitable for all use cases.
-    /// Consider implementing your own key function using the [`client_ip`] crate.
-    pub fn by_proxied_ip(config: RateLimitConfig) -> Self {
-        Self::new(config, |req| {
-            client_ip::rightmost_x_forwarded_for(req.headers())
+    /// **Important**: The recommended way to provide a rate limiting key is through request
+    /// extensions, which is the *default key function* used by [`RateLimitLayer::new`]. You should
+    /// only use `with_key` if you do _not_ want this.
+    ///
+    /// # Errors
+    /// When the key function returns an error, it's returned as an error from the tower service,
+    /// not as an error _response_. Such errors can be turned into a response with
+    /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
+    /// for any errors you return.
+    pub fn with_key<KeyErr>(
+        config: RateLimitConfig,
+        key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
+    ) -> Self
+    where
+        KeyErr: Into<BoxError>,
+    {
+        Self::with_clock(config, DefaultClock::default(), key_fn)
+    }
+}
+
+impl<ReqBody> RateLimitLayer<RateLimitKey, DefaultClock, ReqBody> {
+    /// Create a rate limiting layer. Rate limiting operates on a key, which is taken from the
+    /// request extensions, and which you must populate separately.
+    ///
+    /// This approach is recommended because it allows user extensibility of the rate limiting key,
+    /// for example through WebAssembly plugins.
+    ///
+    /// If the request does not have a [`RateLimitKey`] in extensions, an internal server error is
+    /// returned.
+    pub fn new(config: RateLimitConfig) -> Self {
+        Self::with_key(config, |req| {
+            req.extensions()
+                .get::<RateLimitKey>()
+                .cloned()
+                .ok_or(QosError::RateLimitKeyMissing)
         })
     }
 }
@@ -162,7 +290,7 @@ where
 /// Service that calls the inner service only if allowed by the rate limiter.
 ///
 /// The readiness of the `RateLimitService` is not affected by the state of the rate limit. The
-/// service will be considered ready but return an error response when called.
+/// service will be considered ready but return an error when called.
 #[derive(Clone)]
 pub struct RateLimitService<K, C, S, ReqBody>
 where
@@ -293,8 +421,8 @@ mod tests {
         )
         .expect("valid config");
 
-        let service =
-            RateLimitLayer::new(config, |_req| Ok::<_, tower::BoxError>(())).layer(mock_service);
+        let service = RateLimitLayer::with_key(config, |_req| Ok::<_, tower::BoxError>(()))
+            .layer(mock_service);
 
         for _ in 0..10 {
             let req = Request::get("/").body(()).unwrap();

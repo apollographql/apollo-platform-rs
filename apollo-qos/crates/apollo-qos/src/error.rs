@@ -15,6 +15,11 @@ pub(crate) enum QosError {
         retry_after: u64,
     },
 
+    #[error("Missing rate limit key in request extensions")]
+    #[diagnostic(code(qos::rate_limit_unkeyed))]
+    #[http_status(500)]
+    RateLimitKeyMissing,
+
     #[error("Service unavailable")]
     #[diagnostic(code(qos::overloaded))]
     #[http_status(503)]

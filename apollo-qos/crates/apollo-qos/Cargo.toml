@@ -12,7 +12,7 @@ client-ip = "0.1.1"
 governor = "0.10.0"
 http = { workspace = true }
 pin-project-lite = "0.2"
-tower = { workspace = true, features = ["limit", "timeout"] }
+tower = { workspace = true, features = ["filter", "limit", "timeout"] }
 tower-http = "0.6.8"
 
 # Just for references in docs
