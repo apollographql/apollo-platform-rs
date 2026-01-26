@@ -6,6 +6,7 @@
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
 use crate::error::QosError;
+use crate::rate_limit::key::KeyFn;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
@@ -16,14 +17,14 @@ use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
 use http::Request;
 use http::Response;
-use std::fmt::Display;
 use std::hash::Hash;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
-use tower::ServiceExt as _;
+
+mod key;
 
 /// Configuration for rate limiting requests.
 ///
@@ -56,138 +57,8 @@ type Governor<K, C> = Arc<
         StateInformationMiddleware,
     >,
 >;
-type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 
-/// A rate limiting key inside request extensions. Used by the default [`RateLimitLayer`] key
-/// function, see [`RateLimitLayer::new`].
-///
-/// This is a cheaply cloneable wrapper around a string value.
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
-pub struct RateLimitKey {
-    value: Arc<str>,
-}
-
-impl<T> From<T> for RateLimitKey
-where
-    T: Into<Arc<str>>,
-{
-    fn from(value: T) -> Self {
-        Self {
-            value: value.into(),
-        }
-    }
-}
-
-impl RateLimitKey {
-    /// Return the key value as a string.
-    pub fn as_str(&self) -> &str {
-        self.value.as_ref()
-    }
-}
-
-impl AsRef<[u8]> for RateLimitKey {
-    fn as_ref(&self) -> &[u8] {
-        self.value.as_bytes()
-    }
-}
-
-impl AsRef<str> for RateLimitKey {
-    fn as_ref(&self) -> &str {
-        self.as_str()
-    }
-}
-
-impl Display for RateLimitKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.value)
-    }
-}
-
-impl RateLimitKey {
-    /// Returns a tower layer that stores a rate limit key on the request extensions, based on a
-    /// custom key function.
-    ///
-    /// # Async
-    /// This layer only supports synchronous key functions. If you need to do an asynchronous
-    /// lookup, like fetching data about a user, you have two options:
-    /// - Do asynchronous work separately in an earlier layer, and store the result in request extensions. You can then retrieve the result in your key function.
-    /// - Instead of using a key function, build your own asynchronous layer that stores
-    ///   [`RateLimitKey`] in request extensions before calling the inner service.
-    ///
-    /// Be careful with doing asynchronous work to compute a key: key computation is not rate
-    /// limited.
-    ///
-    /// # Errors
-    /// When the key function returns an error, it's returned as an error from the tower service,
-    /// not as an error _response_. Such errors can be turned into a response with
-    /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
-    /// for any errors you return.
-    ///
-    /// # Example
-    /// ```rust
-    /// use tower::ServiceBuilder;
-    /// use apollo_qos::rate_limit::RateLimitConfig;
-    /// use apollo_qos::rate_limit::RateLimitKey;
-    /// use apollo_qos::rate_limit::RateLimitLayer;
-    ///
-    /// // Allow 10 requests per second
-    /// let config: RateLimitConfig = apollo_configuration::parse_yaml(r#"
-    ///     period: 1s
-    ///     limit: 10
-    /// "#, &Default::default()).expect("valid config");
-    ///
-    /// let service = tower::service_fn(async |_req: http::Request<()>| {
-    ///     Ok::<_, tower::BoxError>(http::Response::new("ok".to_string()))
-    /// });
-    ///
-    /// let service = ServiceBuilder::new()
-    ///     // Key by client IP as specified in the X-Forwarded-For header
-    ///     .layer(RateLimitKey::provide(|req| {
-    ///         client_ip::rightmost_x_forwarded_for(req.headers())
-    ///             .map(|ip| ip.to_string())
-    ///     }))
-    ///     // <- Here, you can insert any other layers that may override the rate limit key, such
-    ///     //    as user extensibility layers.
-    ///     .layer(RateLimitLayer::new(config))
-    ///     .service(service);
-    /// ```
-    pub fn provide<K, KeyErr, ReqBody, S>(
-        key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
-    ) -> impl tower::Layer<S>
-    where
-        K: Into<Self>,
-        KeyErr: Into<BoxError>,
-        S: Service<Request<ReqBody>>,
-        S::Error: Into<BoxError>,
-    {
-        let key_fn: KeyFn<_, _> = Arc::new(move |req| key_fn(req).map_err(Into::into));
-
-        tower::layer::layer_fn(move |inner: S| {
-            let key_fn = key_fn.clone();
-            inner.filter(move |mut req| {
-                let key: RateLimitKey = key_fn(&req)?.into();
-                req.extensions_mut().insert(key);
-                Ok::<_, BoxError>(req)
-            })
-        })
-    }
-
-    /// Returns a tower layer that stores a rate limit key in request extensions, based on client IP,
-    /// behind a reverse proxy, using the `X-Forwarded-For` header.
-    ///
-    /// This is just one possible way of keying by IP. It is not suitable for all use cases.
-    /// Consider implementing your own key function using the [`client_ip`] crate, as shown in
-    /// [`RateLimitKey::provide`].
-    pub fn by_proxied_ip<ReqBody, S>() -> impl tower::Layer<S>
-    where
-        S: Service<Request<ReqBody>>,
-        S::Error: Into<BoxError>,
-    {
-        Self::provide(|req| {
-            client_ip::rightmost_x_forwarded_for(req.headers()).map(|ip| ip.to_string())
-        })
-    }
-}
+pub use key::RateLimitKey;
 
 /// A layer that temporarily blocks requests with [HTTP 429] once a quota is exceeded.
 ///
@@ -379,12 +250,14 @@ where
 #[cfg(test)]
 mod tests {
     use crate::error::QosError;
+    use crate::rate_limit::RateLimitKey;
 
     use super::RateLimitLayer;
     use apollo_configuration::ParseYamlOptions;
     use apollo_errors::Error;
     use apollo_errors::tower_http::ErrorLayer;
     use governor::clock::FakeRelativeClock;
+    use http::HeaderName;
     use http::Request;
     use http::Response;
     use http::StatusCode;
@@ -470,6 +343,71 @@ mod tests {
         handle_task.await.unwrap();
     }
 
+    #[tokio::test]
+    async fn test_burst_by_independent_keys() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, _>();
+
+        // 5 requests from each of our two clients should reach the inner service,
+        // any additional requests should be rejected
+        let expected_calls = 10;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 5
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::by_proxied_ip())
+            .layer(RateLimitLayer::new(config))
+            .service(mock_service);
+
+        const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
+
+        let req_a = Request::get("/")
+            .header(X_FORWARDED_FOR, "1.0.0.1")
+            .body(())
+            .unwrap();
+        let req_b = Request::get("/")
+            .header(X_FORWARDED_FOR, "1.0.0.2")
+            .body(())
+            .unwrap();
+
+        let requests: Vec<_> = [vec![req_a; 5], vec![req_b; 5]].concat();
+
+        // Maxing out the rate limit for both clients independently should not return an error yet
+        for req in &requests {
+            let res = service
+                .clone()
+                .oneshot(req.clone())
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        for req in requests {
+            expect_rate_limit_err(service.clone().oneshot(req).await);
+        }
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
     #[tokio::test]
     async fn test_rate_limit_bucket_refills() {
         let (mock_service, mut handle) = mock::pair();
