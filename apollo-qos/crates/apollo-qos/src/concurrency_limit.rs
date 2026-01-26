@@ -1,10 +1,7 @@
 //! Provides a global concurrency limiting tower layer.
 
-use apollo_errors::Error as _;
 use http::Request;
 use http::Response;
-use http::StatusCode;
-use http_body_util::Either;
 use std::num::NonZeroUsize;
 use std::task::Poll;
 use tower::BoxError;
@@ -13,7 +10,6 @@ use tower::Service;
 use tower::limit::concurrency::GlobalConcurrencyLimitLayer;
 
 use crate::error::QosError;
-use crate::response::ErrorBody;
 use crate::response::ResponseFuture;
 
 /// A layer that applies a global concurrency limit, and blocks requests with [HTTP 503] when this many
@@ -79,7 +75,7 @@ where
     S: Service<Request<ReqBody>, Response = Response<RespBody>>,
     S::Error: Into<BoxError>,
 {
-    type Response = Response<Either<RespBody, ErrorBody>>;
+    type Response = Response<RespBody>;
     type Error = BoxError;
     type Future = ResponseFuture<S::Future>;
 
@@ -96,17 +92,7 @@ where
         if std::mem::replace(&mut self.is_ready, false) {
             ResponseFuture::inner(self.inner.call(req))
         } else {
-            // Build an error response
-            // XXX(@goto-bus-stop): will follow up to add support for this (with content
-            // negotiation) in apollo-errors
-            let error = QosError::Overloaded;
-            let status = StatusCode::from_u16(error.http_status())
-                .expect("guaranteed valid by apollo-errors-derive");
-            let body = ErrorBody::new(error.into());
-            let mut response = Response::new(body);
-            *response.status_mut() = status;
-
-            ResponseFuture::short_circuit(response)
+            ResponseFuture::error(QosError::Overloaded.into())
         }
     }
 }
@@ -114,6 +100,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::ConcurrencyLimitLayer;
+    use apollo_errors::HeapErrorExt as _;
+    use apollo_errors::tower_http::ErrorLayer;
     use futures::future::join_all;
     use http::Request;
     use http::Response;
@@ -122,8 +110,10 @@ mod tests {
     use std::num::NonZeroUsize;
     use std::sync::Arc;
     use tokio::sync::Barrier;
+    use tokio::sync::Notify;
     use tower::Layer as _;
     use tower::Service as _;
+    use tower::ServiceBuilder;
     use tower::ServiceExt as _;
     use tower_test::mock;
 
@@ -169,39 +159,22 @@ mod tests {
         let service = ConcurrencyLimitLayer::new(NonZeroUsize::new(expected_calls).unwrap())
             .layer(mock_service);
 
-        let responses = join_all((0..expected_calls * 2).map(async |_| {
-            service
-                .clone()
-                .oneshot(req.clone())
-                .await
-                .expect("service call should not error")
-        }))
+        let responses = join_all(
+            (0..expected_calls * 2).map(async |_| service.clone().oneshot(req.clone()).await),
+        )
         .await;
 
         let (successes, errors) = responses
             .into_iter()
-            .partition::<Vec<_>, _>(|res| res.status() == StatusCode::OK);
+            .partition::<Vec<_>, _>(|res| res.is_ok());
 
         assert_eq!(successes.len(), expected_calls);
         for error in errors {
-            assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
-
-            let bytes = error
-                .into_body()
-                .collect()
-                .await
-                .expect("should receive full body")
-                .to_bytes();
-
-            let json: serde_json::Value =
-                serde_json::from_slice(&bytes).expect("body should be json");
-            assert_eq!(
-                json,
-                serde_json::json!({
-                  "error": "qos::overloaded",
-                  "message": "Service unavailable"
-                })
-            );
+            let Err(error) = error else {
+                unreachable!("we partitioned by is_ok()");
+            };
+            assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(error.to_string(), "Service unavailable");
         }
 
         drop(service);
@@ -245,22 +218,21 @@ mod tests {
             .unwrap();
 
         {
-            let responses = join_all((0..expected_calls * 2).map(async |_| {
-                service
-                    .clone()
-                    .oneshot(req.clone())
-                    .await
-                    .expect("service call should not error")
-            }))
+            let responses = join_all(
+                (0..expected_calls * 2).map(async |_| service.clone().oneshot(req.clone()).await),
+            )
             .await;
 
             let (successes, errors) = responses
                 .into_iter()
-                .partition::<Vec<_>, _>(|res| res.status() == StatusCode::OK);
+                .partition::<Vec<_>, _>(|res| res.is_ok());
 
             assert_eq!(successes.len(), expected_calls);
             for error in errors {
-                assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+                let Err(error) = error else {
+                    unreachable!("we partitioned by is_ok()");
+                };
+                assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
             }
         }
 
@@ -311,8 +283,103 @@ mod tests {
         // `ConcurrencyLimit` service (or its inner service) is not readied, it instead returns a
         // response immediately. So we are asserting that the cloned service returns a response
         // immediately, implying that readiness state was correctly _not_ cloned.
-        let response = unready.call(Request::new(())).await.unwrap();
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let Err(error) = unready.call(Request::new(())).await else {
+            panic!("unready service should not be able to return a response");
+        };
+        assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_concurrency_limit_response_shape() {
+        let (mock_service, mut handle) = mock::pair();
+
+        let notify = Arc::new(Notify::new());
+        let waiter = notify.clone();
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            // Keep this request in flight
+            waiter.notified().await;
+            send_response.send_response(ok_response());
+        });
+
+        let service = ServiceBuilder::new()
+            .layer(ErrorLayer::new())
+            .layer(ConcurrencyLimitLayer::new(NonZeroUsize::new(1).unwrap()))
+            .service(mock_service);
+
+        let json_request = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
+        let text_request = Request::get("/")
+            .header(http::header::ACCEPT, "text/plain")
+            .body(())
+            .unwrap();
+
+        // Consume our entire limit.
+        let mut readied = service.clone().ready_oneshot().await.unwrap();
+        let limit_consuming_service_call = readied.call(Request::get("/").body(()).unwrap());
+
+        // With ErrorLayer, we should get a formatted response
+        let res = service
+            .clone()
+            .oneshot(json_request.clone())
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "should be unavailable"
+        );
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .expect("should receive full body")
+            .to_bytes();
+
+        let json: serde_json::Value = serde_json::from_slice(&bytes).expect("body should be json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+              "error": "qos::overloaded",
+              "message": "Service unavailable"
+            })
+        );
+
+        // ...in any format
+        let res = service
+            .clone()
+            .oneshot(text_request.clone())
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "should be unavailable"
+        );
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .expect("should receive full body")
+            .to_bytes();
+
+        let text = std::str::from_utf8(&bytes).expect("body should be utf-8");
+        assert_eq!(text, "[qos::overloaded] Service unavailable");
+
+        // Complete the initial request
+        notify.notify_one();
+        let res = limit_consuming_service_call
+            .await
+            .expect("should return a response");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        drop(service);
 
         handle_task.await.unwrap();
     }

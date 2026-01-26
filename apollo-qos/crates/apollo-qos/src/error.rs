@@ -10,7 +10,10 @@ pub(crate) enum QosError {
     #[error("Your request was rate limited")]
     #[diagnostic(code(qos::rate_limited))]
     #[http_status(429)]
-    RateLimited,
+    RateLimited {
+        #[http_header("Retry-After")]
+        retry_after: u64,
+    },
 
     #[error("Service unavailable")]
     #[diagnostic(code(qos::overloaded))]

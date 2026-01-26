@@ -6,21 +6,16 @@
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
 use crate::error::QosError;
-use crate::response::ErrorBody;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
-use apollo_errors::Error as _;
 use governor::Quota;
 use governor::RateLimiter;
 use governor::clock::DefaultClock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
-use http::HeaderValue;
 use http::Request;
 use http::Response;
-use http::StatusCode;
-use http_body_util::Either;
 use std::hash::Hash;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -186,7 +181,7 @@ where
     S: Service<Request<ReqBody>, Response = Response<RespBody>>,
     S::Error: Into<BoxError>,
 {
-    type Response = Response<Either<RespBody, ErrorBody>>;
+    type Response = Response<RespBody>;
     type Error = BoxError;
     type Future = ResponseFuture<S::Future>;
 
@@ -215,22 +210,11 @@ where
                 let instant = not_until.earliest_possible();
                 let retry_after = Duration::from(instant.duration_since(now));
 
-                // Build an error response
-                // XXX(@goto-bus-stop): will follow up to add support for this (with content
-                // negotiation) in apollo-errors
-                let error = QosError::RateLimited;
-                let status = StatusCode::from_u16(error.http_status())
-                    .expect("checked at compile time by apollo-errors-derive");
-                let body = ErrorBody::new(error.into());
-                let mut response = Response::new(body);
-                *response.status_mut() = status;
+                let error = QosError::RateLimited {
+                    retry_after: retry_after.as_secs(),
+                };
 
-                response.headers_mut().insert(
-                    http::header::RETRY_AFTER,
-                    HeaderValue::from_str(&retry_after.as_secs().to_string()).unwrap(),
-                );
-
-                ResponseFuture::short_circuit(response)
+                ResponseFuture::error(error.into())
             }
         }
     }
@@ -238,15 +222,22 @@ where
 
 #[cfg(test)]
 mod tests {
+    use crate::error::QosError;
+
     use super::RateLimitLayer;
     use apollo_configuration::ParseYamlOptions;
+    use apollo_errors::Error;
+    use apollo_errors::tower_http::ErrorLayer;
     use governor::clock::FakeRelativeClock;
     use http::Request;
     use http::Response;
     use http::StatusCode;
+    use http::header;
     use http_body_util::BodyExt as _;
     use std::time::Duration;
+    use tower::BoxError;
     use tower::Layer as _;
+    use tower::ServiceBuilder;
     use tower::ServiceExt as _;
     use tower_test::mock;
 
@@ -256,6 +247,21 @@ mod tests {
             // Owned `String` implements Body
             .body("ok".to_string())
             .unwrap()
+    }
+
+    /// Asserts a response from a service call is a rate-limited `QosError`.
+    fn expect_rate_limit_err<B>(result: Result<Response<B>, BoxError>) {
+        let Err(err) = result else {
+            panic!("should return an error when rate limited");
+        };
+        let Ok(err) = err.downcast::<QosError>() else {
+            panic!("should return a rate limit error");
+        };
+        assert_eq!(
+            err.http_status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "should have 429 status code"
+        );
     }
 
     #[tokio::test]
@@ -301,16 +307,7 @@ mod tests {
         }
 
         let req = Request::get("/").body(()).unwrap();
-        let res = service
-            .clone()
-            .oneshot(req)
-            .await
-            .expect("should return a response");
-        assert_eq!(
-            res.status(),
-            StatusCode::TOO_MANY_REQUESTS,
-            "should be rate limited"
-        );
+        expect_rate_limit_err(service.clone().oneshot(req).await);
 
         drop(service);
 
@@ -348,9 +345,11 @@ mod tests {
         .expect("valid config");
 
         let clock = FakeRelativeClock::default();
-        let service =
-            RateLimitLayer::with_clock(config, clock.clone(), |_req| Ok::<_, tower::BoxError>(()))
-                .layer(mock_service);
+        let service = ServiceBuilder::new()
+            .layer(RateLimitLayer::with_clock(config, clock.clone(), |_req| {
+                Ok::<_, tower::BoxError>(())
+            }))
+            .service(mock_service);
 
         let req = Request::get("/")
             .header(http::header::ACCEPT, "application/json")
@@ -366,16 +365,7 @@ mod tests {
             assert_eq!(res.status(), StatusCode::OK);
         }
 
-        let res = service
-            .clone()
-            .oneshot(req.clone())
-            .await
-            .expect("should return a response");
-        assert_eq!(
-            res.status(),
-            StatusCode::TOO_MANY_REQUESTS,
-            "should be rate limited"
-        );
+        expect_rate_limit_err(service.clone().oneshot(req.clone()).await);
 
         // Waiting 2 seconds should refill by 2 tokens
         clock.advance(Duration::from_secs(2));
@@ -390,15 +380,76 @@ mod tests {
         }
 
         // ...And then we should run out again
+        expect_rate_limit_err(service.clone().oneshot(req.clone()).await);
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_rate_limit_response_shape() {
+        let (mock_service, mut handle) = mock::pair();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 24 hours
+            limit: 1
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let clock = FakeRelativeClock::default();
+        let service = ServiceBuilder::new()
+            .layer(ErrorLayer::new())
+            .layer(RateLimitLayer::with_clock(config, clock.clone(), |_req| {
+                Ok::<_, tower::BoxError>(())
+            }))
+            .service(mock_service);
+
+        let json_request = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
+        let text_request = Request::get("/")
+            .header(http::header::ACCEPT, "text/plain")
+            .body(())
+            .unwrap();
+
+        // Consume our entire limit.
         let res = service
             .clone()
-            .oneshot(req.clone())
+            .oneshot(json_request.clone())
+            .await
+            .expect("should return a response");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        // With ErrorLayer, we should get a formatted response
+        let res = service
+            .clone()
+            .oneshot(json_request.clone())
             .await
             .expect("should return a response");
         assert_eq!(
             res.status(),
             StatusCode::TOO_MANY_REQUESTS,
             "should be rate limited"
+        );
+        assert!(
+            res.headers().contains_key(header::RETRY_AFTER),
+            "must have Retry-After header"
         );
         let bytes = res
             .into_body()
@@ -415,6 +466,31 @@ mod tests {
               "message": "Your request was rate limited"
             })
         );
+
+        // ...in any format
+        let res = service
+            .clone()
+            .oneshot(text_request.clone())
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "should be rate limited"
+        );
+        assert!(
+            res.headers().contains_key(header::RETRY_AFTER),
+            "must have Retry-After header"
+        );
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .expect("should receive full body")
+            .to_bytes();
+
+        let text = std::str::from_utf8(&bytes).expect("body should be utf-8");
+        assert_eq!(text, "[qos::rate_limited] Your request was rate limited");
 
         drop(service);
 
