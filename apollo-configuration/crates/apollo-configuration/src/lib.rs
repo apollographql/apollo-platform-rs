@@ -517,6 +517,28 @@ impl YamlLocationData {
         }
         None
     }
+
+    fn resolve_error_path(&self, path: &serde_path_to_error::Path) -> Option<miette::SourceSpan> {
+        // XXX(@goto-bus-stop): we can do this in a single pass in the future, rather than
+        // translating to a temporary jsonschema location
+        let mut location = Location::new();
+        for segment in path.iter() {
+            match segment {
+                serde_path_to_error::Segment::Unknown => return None,
+                serde_path_to_error::Segment::Seq { index } => {
+                    location = location.join(*index);
+                }
+                serde_path_to_error::Segment::Map { key } => {
+                    location = location.join(key);
+                }
+                serde_path_to_error::Segment::Enum { variant } => {
+                    location = location.join(variant);
+                }
+            }
+        }
+
+        self.resolve_instance_span(&location)
+    }
 }
 
 /// Options for parsing configuration from YAML.
@@ -610,7 +632,17 @@ pub fn parse_yaml<T: Configuration>(
     }
 
     // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
-    let instance: T = serde_json::from_value(instance)?;
+    let instance: T = match serde_path_to_error::deserialize(&instance) {
+        Ok(instance) => instance,
+        Err(err) => {
+            return Err(ConfigError::InvalidValue {
+                source_code: location_data.source_code.clone(),
+                label: location_data.resolve_error_path(err.path()),
+                // Unwrap it, so the path is not included again in the error message
+                message: err.into_inner().to_string(),
+            });
+        }
+    };
 
     let mut errors = vec![];
     instance.validate(ErrorCollector::new(&location_data, &mut errors));

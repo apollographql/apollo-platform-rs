@@ -121,9 +121,15 @@ pub enum ConfigError {
     // TODO: Split this between parse error and JsonConversionError?
     ParseError2(#[from] saphyr::ScanError),
 
-    #[error(transparent)]
+    #[error("{message}")]
     #[diagnostic(code(apollo::configuration::parse))]
-    StructureError(#[from] serde_json::Error),
+    InvalidValue {
+        #[source_code]
+        source_code: Option<Arc<str>>,
+        #[label("{message}")]
+        label: Option<SourceSpan>,
+        message: String,
+    },
 
     #[error(transparent)]
     #[diagnostic(transparent)]

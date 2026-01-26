@@ -37,9 +37,8 @@ struct ApqSubgraphConfig {
 #[test]
 fn incorrect_type_raises_error() {
     // Test that an incorrect YAML type gives a helpful error
-    let err =
-        parse_yaml::<ApqSubgraphConfig>("{ enabled: 1, cache_size: 1 }", &Default::default())
-            .expect_err("should be error");
+    let err = parse_yaml::<ApqSubgraphConfig>("{ enabled: 1, cache_size: 1 }", &Default::default())
+        .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r#"
       × schema validation error
 
@@ -80,8 +79,9 @@ fn correct_schema_type_but_not_deserializable() {
 
     impl<'de> Deserialize<'de> for Oops {
         fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-            where
-                D: serde::Deserializer<'de> {
+        where
+            D: serde::Deserializer<'de>,
+        {
             struct Visitor;
             impl<'de> serde::de::Visitor<'de> for Visitor {
                 type Value = Oops;
@@ -89,8 +89,9 @@ fn correct_schema_type_but_not_deserializable() {
                     write!(formatter, "")
                 }
                 fn visit_i64<E>(self, _v: i64) -> Result<Self::Value, E>
-                    where
-                        E: serde::de::Error, {
+                where
+                    E: serde::de::Error,
+                {
                     Err(E::custom("always fails"))
                 }
             }
@@ -106,9 +107,8 @@ fn correct_schema_type_but_not_deserializable() {
         value: Oops,
     }
 
-    let err =
-        parse_yaml::<NonZeroConfig>("{ value: 0 }", &Default::default())
-            .expect_err("should be error");
+    let err = parse_yaml::<NonZeroConfig>("{ value: 0 }", &Default::default())
+        .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r#"
       × schema validation error
 

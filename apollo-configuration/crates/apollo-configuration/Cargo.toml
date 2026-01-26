@@ -19,6 +19,7 @@ serde_yaml.workspace = true
 shellexpand = "3.1.1"
 thiserror.workspace = true
 derive_more = { workspace = true, features = ["deref", "from", "display"] }
+serde_path_to_error = "0.1.20"
 
 [dependencies.serde]
 workspace = true
