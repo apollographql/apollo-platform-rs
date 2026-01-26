@@ -37,16 +37,16 @@
 //!
 //! // This is the recommended order to apply layers in!
 //! let service = tower::ServiceBuilder::new()
-//!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
-//!     .layer(RateLimitKey::by_proxied_ip())
+//!     .option_layer(
+//!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
+//!     )
 //!     .option_layer(
 //!         config.concurrency.map(ConcurrencyLimitLayer::new),
 //!     )
+//!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
+//!     .layer(RateLimitKey::by_proxied_ip())
 //!     .option_layer(
 //!         config.rate_limit.map(RateLimitLayer::<_, _, ()>::new),
-//!     )
-//!     .option_layer(
-//!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
 //!     )
 //!     .service(service);
 //! ```
