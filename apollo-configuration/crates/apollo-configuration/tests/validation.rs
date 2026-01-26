@@ -35,6 +35,95 @@ struct ApqSubgraphConfig {
 }
 
 #[test]
+fn incorrect_type_raises_error() {
+    // Test that an incorrect YAML type gives a helpful error
+    let err =
+        parse_yaml::<ApqSubgraphConfig>("{ enabled: 1, cache_size: 1 }", &Default::default())
+            .expect_err("should be error");
+    insta::assert_snapshot!(print_miette(&err), @r#"
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × 1 is not of type "boolean"
+       ╭────
+     1 │ { enabled: 1, cache_size: 1 }
+       ·            ┬
+       ·            ╰── 1 is not of type "boolean"
+       ╰────
+    "#);
+}
+
+#[test]
+fn correct_schema_type_but_not_deserializable() {
+    /// A configuration type that's a number in the schema,
+    /// but always fails to deserialize in practice.
+    #[derive(Debug, Clone)]
+    struct Oops;
+
+    impl JsonSchema for Oops {
+        fn schema_id() -> std::borrow::Cow<'static, str> {
+            "oops".into()
+        }
+        fn schema_name() -> std::borrow::Cow<'static, str> {
+            "Oops".into()
+        }
+        fn inline_schema() -> bool {
+            true
+        }
+        fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+            schemars::json_schema!({ "type": "number" })
+        }
+    }
+
+    impl Validate for Oops {}
+
+    impl<'de> Deserialize<'de> for Oops {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de> {
+            struct Visitor;
+            impl<'de> serde::de::Visitor<'de> for Visitor {
+                type Value = Oops;
+                fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    write!(formatter, "")
+                }
+                fn visit_i64<E>(self, _v: i64) -> Result<Self::Value, E>
+                    where
+                        E: serde::de::Error, {
+                    Err(E::custom("always fails"))
+                }
+            }
+            deserializer.deserialize_i64(Visitor)
+        }
+    }
+
+    // Test that a value that is valid according to the schema, but can't be deserialized gives a
+    // helpful error
+    #[configuration]
+    struct NonZeroConfig {
+        #[config(default = Oops)]
+        value: Oops,
+    }
+
+    let err =
+        parse_yaml::<NonZeroConfig>("{ value: 0 }", &Default::default())
+            .expect_err("should be error");
+    insta::assert_snapshot!(print_miette(&err), @r#"
+      × schema validation error
+
+    Error: apollo::configuration::parse
+
+      × always fails
+       ╭────
+     1 │ { value: 0 }
+       ·          ┬
+       ·          ╰── always fails
+       ╰────
+    "#);
+}
+
+#[test]
 fn nan_is_not_supported() {
     // Test that a value that's not representable in the Rust struct gives a helpful error
     let err =
