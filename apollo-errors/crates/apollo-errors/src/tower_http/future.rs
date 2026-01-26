@@ -139,9 +139,17 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
         // Get HTTP status code from the error, or use 500 as default
         let status_code = boxed_error.http_status();
 
-        Response::builder()
+        let error_headers = boxed_error.http_headers();
+
+        let mut builder = Response::builder()
             .status(status_code)
-            .header(header::CONTENT_TYPE, content_type)
+            .header(header::CONTENT_TYPE, content_type);
+
+        for (name, value) in error_headers {
+            builder = builder.header(name, value);
+        }
+
+        builder
             .body(ErrorBody::error(Bytes::from(body_bytes)))
             .unwrap_or_else(|_e| {
                 // If we can't build the error response, return a minimal 500

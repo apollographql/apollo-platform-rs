@@ -5,40 +5,28 @@
 mod common;
 
 use std::convert::Infallible;
-use std::future::Ready;
-use std::task::{Context, Poll};
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithStatus, JsonRpcError};
+use common::{ErrorWithFields, ErrorWithHeaders, ErrorWithStatus, JsonRpcError};
 use http::{Request, Response, StatusCode, header};
 use http_body::Body;
 use http_body_util::{Full, combinators::UnsyncBoxBody};
-use tower::{BoxError, Layer, Service, ServiceExt};
+use tower::{BoxError, Layer, Service, ServiceExt, service_fn};
 use tower_test::mock;
 
 // Use UnsyncBoxBody as the test body type - this ensures that the tower layer will work with any
 // service that uses !Sync body types, including tower-http's Full body type.
 type TestBody = UnsyncBoxBody<Bytes, Infallible>;
 
-// Service that returns our real error types
-#[derive(Clone)]
-struct RealErrorService {
-    error: ErrorWithFields,
-}
-
-impl Service<Request<()>> for RealErrorService {
-    type Response = Response<TestBody>;
-    type Error = ErrorWithFields;
-    type Future = Ready<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, _req: Request<()>) -> Self::Future {
-        std::future::ready(Err(self.error.clone()))
-    }
+// Helper to create a service that always returns the given error
+fn error_service<E: Clone + Send + 'static>(
+    error: E,
+) -> impl Service<Request<()>, Response = Response<TestBody>, Error = E> {
+    service_fn(move |_req: Request<()>| {
+        let error = error.clone();
+        async move { Err(error) }
+    })
 }
 
 // Helper to collect response body
@@ -54,14 +42,10 @@ where
 
 #[tokio::test]
 async fn test_real_error_with_fields_json() {
-    let layer = ErrorLayer::new();
-    let service = RealErrorService {
-        error: ErrorWithFields::InvalidPort {
-            port: 8080,
-            config_file: "/etc/config.toml".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "application/json")
@@ -91,13 +75,9 @@ async fn test_real_error_with_fields_json() {
 
 #[tokio::test]
 async fn test_real_error_with_fields_graphql() {
-    let layer = ErrorLayer::new();
-    let service = RealErrorService {
-        error: ErrorWithFields::MissingConfig {
-            expected_path: "/app/config.yaml".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithFields::MissingConfig {
+        expected_path: "/app/config.yaml".to_string(),
+    }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "application/graphql-response+json")
@@ -128,21 +108,15 @@ async fn test_real_error_with_fields_graphql() {
 
 #[tokio::test]
 async fn test_error_with_custom_http_status() {
-    // Create mock service using tower_test
     let (mock_service, mut handle) = mock::pair::<Request<()>, Response<TestBody>>();
     let mut service = ErrorLayer::new().layer(mock_service);
 
-    // Spawn task to handle mock service
     let handle_task = tokio::spawn(async move {
         let (request, send_response) = handle.next_request().await.expect("service not called");
-
-        // Verify request
         assert_eq!(
             request.headers().get(header::ACCEPT).unwrap(),
             "application/json"
         );
-
-        // Send error
         let error: BoxError = Box::new(ErrorWithStatus::NotFound);
         send_response.send_error(error);
     });
@@ -153,8 +127,6 @@ async fn test_error_with_custom_http_status() {
         .unwrap();
 
     let response = service.ready().await.unwrap().call(req).await.unwrap();
-
-    // Should use the custom 404 status
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
     handle_task.await.unwrap();
@@ -162,21 +134,15 @@ async fn test_error_with_custom_http_status() {
 
 #[tokio::test]
 async fn test_error_with_503_status() {
-    // Create mock service using tower_test
     let (mock_service, mut handle) = mock::pair::<Request<()>, Response<TestBody>>();
     let mut service = ErrorLayer::new().layer(mock_service);
 
-    // Spawn task to handle mock service
     let handle_task = tokio::spawn(async move {
         let (request, send_response) = handle.next_request().await.expect("service not called");
-
-        // Verify request
         assert_eq!(
             request.headers().get(header::ACCEPT).unwrap(),
             "application/json"
         );
-
-        // Send error
         let error: BoxError = Box::new(ErrorWithStatus::ServiceUnavailable);
         send_response.send_error(error);
     });
@@ -187,7 +153,6 @@ async fn test_error_with_503_status() {
         .unwrap();
 
     let response = service.ready().await.unwrap().call(req).await.unwrap();
-
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     handle_task.await.unwrap();
@@ -195,14 +160,10 @@ async fn test_error_with_503_status() {
 
 #[tokio::test]
 async fn test_html_rendering() {
-    let layer = ErrorLayer::new();
-    let service = RealErrorService {
-        error: ErrorWithFields::InvalidPort {
-            port: 9000,
-            config_file: "/etc/app.conf".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithFields::InvalidPort {
+        port: 9000,
+        config_file: "/etc/app.conf".to_string(),
+    }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "text/html")
@@ -234,14 +195,10 @@ async fn test_html_rendering() {
 
 #[tokio::test]
 async fn test_text_rendering() {
-    let layer = ErrorLayer::new();
-    let service = RealErrorService {
-        error: ErrorWithFields::InvalidPort {
-            port: 9000,
-            config_file: "/etc/app.conf".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithFields::InvalidPort {
+        port: 9000,
+        config_file: "/etc/app.conf".to_string(),
+    }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "text/plain")
@@ -263,16 +220,12 @@ async fn test_text_rendering() {
 
 #[tokio::test]
 async fn test_graphql_legacy_content_type() {
-    // When client requests application/json but we map it to GraphQL renderer
     let config = NegotiationConfig::new().with_mapping("application/json", Renderer::GraphQL);
-    let layer = ErrorLayer::with_config(config);
-    let service = RealErrorService {
-        error: ErrorWithFields::InvalidPort {
+    let mut service =
+        ErrorLayer::with_config(config).layer(error_service(ErrorWithFields::InvalidPort {
             port: 8080,
             config_file: "/etc/config.toml".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+        }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "application/json")
@@ -308,21 +261,15 @@ async fn test_graphql_legacy_content_type() {
 
 #[tokio::test]
 async fn test_content_negotiation_quality() {
-    // Create mock service using tower_test
     let (mock_service, mut handle) = mock::pair::<Request<()>, Response<TestBody>>();
     let mut service = ErrorLayer::new().layer(mock_service);
 
-    // Spawn task to handle mock service
     let handle_task = tokio::spawn(async move {
         let (request, send_response) = handle.next_request().await.expect("service not called");
-
-        // Verify request
         assert_eq!(
             request.headers().get(header::ACCEPT).unwrap(),
             "application/json;q=0.5, text/html;q=0.9"
         );
-
-        // Send error
         let error: BoxError = Box::new(ErrorWithStatus::BadRequest);
         send_response.send_error(error);
     });
@@ -344,34 +291,15 @@ async fn test_content_negotiation_quality() {
     handle_task.await.unwrap();
 }
 
-// Service that returns successful responses with a known body size
-#[derive(Clone)]
-struct SuccessService {
-    body: Bytes,
-}
-
-impl Service<Request<()>> for SuccessService {
-    type Response = Response<Full<Bytes>>;
-    type Error = Infallible;
-    type Future = Ready<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, _req: Request<()>) -> Self::Future {
-        std::future::ready(Ok(Response::new(Full::new(self.body.clone()))))
-    }
-}
-
 #[tokio::test]
 async fn test_size_hint_preserved_for_success_response() {
     let body_content = Bytes::from_static(b"Hello, World!");
     let expected_size = body_content.len() as u64;
 
-    let layer = ErrorLayer::new();
-    let service = SuccessService { body: body_content };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(service_fn(move |_req: Request<()>| {
+        let body = body_content.clone();
+        async move { Ok::<_, Infallible>(Response::new(Full::new(body))) }
+    }));
 
     let req = Request::builder().body(()).unwrap();
     let response = service.ready().await.unwrap().call(req).await.unwrap();
@@ -387,14 +315,10 @@ async fn test_size_hint_preserved_for_success_response() {
 
 #[tokio::test]
 async fn test_size_hint_preserved_for_error_response() {
-    let layer = ErrorLayer::new();
-    let service = RealErrorService {
-        error: ErrorWithFields::InvalidPort {
-            port: 8080,
-            config_file: "/etc/config.toml".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "application/json")
@@ -413,14 +337,10 @@ async fn test_size_hint_preserved_for_error_response() {
 
 #[tokio::test]
 async fn test_jsonrpc_rendering() {
-    let layer = ErrorLayer::new();
-    let service = RealErrorService {
-        error: ErrorWithFields::InvalidPort {
-            port: 9000,
-            config_file: "/etc/app.conf".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithFields::InvalidPort {
+        port: 9000,
+        config_file: "/etc/app.conf".to_string(),
+    }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "application/json-rpc")
@@ -457,35 +377,11 @@ async fn test_jsonrpc_rendering() {
     "#);
 }
 
-// Service that returns JsonRpcError with custom JSON-RPC codes
-#[derive(Clone)]
-struct JsonRpcErrorService {
-    error: JsonRpcError,
-}
-
-impl Service<Request<()>> for JsonRpcErrorService {
-    type Response = Response<TestBody>;
-    type Error = JsonRpcError;
-    type Future = Ready<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, _req: Request<()>) -> Self::Future {
-        std::future::ready(Err(self.error.clone()))
-    }
-}
-
 #[tokio::test]
 async fn test_jsonrpc_with_custom_code() {
-    let layer = ErrorLayer::new();
-    let service = JsonRpcErrorService {
-        error: JsonRpcError::MethodNotFound {
-            method: "eth_call".to_string(),
-        },
-    };
-    let mut service = layer.layer(service);
+    let mut service = ErrorLayer::new().layer(error_service(JsonRpcError::MethodNotFound {
+        method: "eth_call".to_string(),
+    }));
 
     let req = Request::builder()
         .header(header::ACCEPT, "application/json-rpc")
@@ -518,4 +414,72 @@ async fn test_jsonrpc_with_custom_code() {
       "jsonrpc": "2.0"
     }
     "#);
+}
+
+#[tokio::test]
+async fn test_http_headers_set_on_response() {
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithHeaders::RateLimitExceeded {
+        retry_after: 60,
+        remaining: 0,
+    }));
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Verify status code from #[http_status(429)]
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Verify custom headers from #[http_header] fields
+    assert_eq!(response.headers().get("retry-after").unwrap(), "60");
+    assert_eq!(
+        response.headers().get("x-ratelimit-remaining").unwrap(),
+        "0"
+    );
+
+    // Verify content-type is still set
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
+    );
+}
+
+#[tokio::test]
+async fn test_http_headers_option_none_omitted() {
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithHeaders::QuotaWarning {
+        remaining: None,
+    }));
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Header should not be present when Option is None
+    assert!(response.headers().get("x-ratelimit-remaining").is_none());
+}
+
+#[tokio::test]
+async fn test_http_headers_option_some_included() {
+    let mut service = ErrorLayer::new().layer(error_service(ErrorWithHeaders::QuotaWarning {
+        remaining: Some(5),
+    }));
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    // Header should be present when Option is Some
+    assert_eq!(
+        response.headers().get("x-ratelimit-remaining").unwrap(),
+        "5"
+    );
 }

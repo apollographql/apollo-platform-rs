@@ -6,7 +6,7 @@ use quote::quote;
 use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, VariantDefinition};
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
-use crate::codegen::helpers::DEFAULT_JSONRPC_CODE;
+use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
 
 /// Generate code to serialize a field value.
 /// Returns `Option<(&str, Value)>` - None if the field is Option and value is None.
@@ -61,13 +61,25 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
         generate_regular_match_arms(&ir.variants, |variant, _pattern| {
             // Default to 500 if not specified
             let status = variant.http_status.unwrap_or(500);
-            quote! { #status }
+            quote! { ::apollo_errors::http::StatusCode::from_u16(#status).unwrap() }
         });
 
     // Generate http_status() method for transparent variants (delegates to inner)
     let http_status_transparent_arms =
         generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
             quote! { ::apollo_errors::Error::http_status(inner) }
+        });
+
+    // Generate http_headers() method for regular variants
+    let http_headers_regular_arms =
+        generate_regular_match_arms(&ir.variants, |variant, _pattern| {
+            generate_http_headers_body(&variant.fields, false)
+        });
+
+    // Generate http_headers() method for transparent variants (delegates to inner)
+    let http_headers_transparent_arms =
+        generate_transparent_match_arms(&ir.variants, |_variant, _pattern| {
+            quote! { ::apollo_errors::Error::http_headers(inner) }
         });
 
     quote! {
@@ -103,18 +115,25 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
                 }
             }
 
-            fn http_status(&self) -> u16 {
+            fn to_jsonrpc(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+                match self {
+                    #(#to_jsonrpc_arms)*
+                }
+            }
+
+            fn http_status(&self) -> ::apollo_errors::http::StatusCode {
                 match self {
                     #(#http_status_regular_arms)*
                     #(#http_status_transparent_arms)*
                 }
             }
 
-            fn to_jsonrpc(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
-                let __apollo_message = ::std::string::ToString::to_string(self);
-                let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+            fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
                 match self {
-                    #(#to_jsonrpc_arms)*
+                    #(#http_headers_regular_arms)*
+                    #(#http_headers_transparent_arms)*
                 }
             }
         }

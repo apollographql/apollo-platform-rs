@@ -7,6 +7,8 @@ version = "0.2.2"
 
 [dependencies]
 apollo-errors-derive = { path = "../apollo-errors-derive", version = "0.1.2", registry = "apollographql-apollo-platform"}
+apollo-redaction = { path = "../../../apollo-redaction/crates/apollo-redaction", version = "0.0.2", optional = true }
+http = { workspace = true }
 linkme = { workspace = true }
 miette = { workspace = true }
 serde = { workspace = true }
@@ -14,7 +16,6 @@ serde_json = { workspace = true }
 
 # Tower integration dependencies
 tower = { version = "0.5", optional = true }
-http = { version = "1.0", optional = true }
 http-body = { version = "1.0", optional = true }
 http-body-util = { version = "0.1", optional = true }
 bytes = { version = "1.0", optional = true }
@@ -24,9 +25,9 @@ pin-project-lite = { version = "0.2", optional = true }
 simple-mermaid = { version = "0.2.0", optional = true }
 
 [dev-dependencies]
+apollo-redaction = { workspace = true, version = "0.0.2" }
 insta = { workspace = true }
 tokio = { version = "1.0", features = ["rt", "macros"] }
-http = "1.0"
 http-body = "1.0"
 http-body-util = "0.1"
 bytes = "1.0"
@@ -35,7 +36,7 @@ tower-test = { workspace = true }
 
 [features]
 default = []
-tower = ["dep:tower", "dep:http", "dep:http-body", "dep:http-body-util", "dep:bytes", "dep:pin-project-lite"]
+tower = ["dep:tower", "dep:http-body", "dep:http-body-util", "dep:bytes", "dep:pin-project-lite", "dep:apollo-redaction"]
 
 # Re-export proc macro
 [lib]

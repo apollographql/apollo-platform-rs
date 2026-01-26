@@ -162,6 +162,56 @@ pub enum ApiError {
 - INTERNAL, EXECUTION -> 500 Internal Server Error
 - NETWORK -> 502 Bad Gateway
 
+## HTTP Headers
+
+Mark fields to be returned as HTTP response headers using `#[http_header("Header-Name")]`:
+
+```rust
+use apollo_errors::Error;
+use miette::Diagnostic;
+
+#[derive(Debug, Error, Diagnostic)]
+pub enum RateLimitError {
+    #[error("Rate limit exceeded")]
+    #[diagnostic(code(api::rate_limit_exceeded))]
+    #[http_status(429)]
+    Exceeded {
+        #[http_header("Retry-After")]
+        retry_after: u64,
+
+        #[http_header("X-RateLimit-Remaining")]
+        remaining: u32,
+    },
+}
+```
+
+**Header name validation:**
+
+Header names are validated at compile time against RFC 7230. Only valid token characters are allowed: alphanumeric and `!#$%&'*+-.^_`|~`. Invalid names produce a clear compile error.
+
+**Supported field types:**
+
+- Integer types: `u16`, `u32`, `u64`, `i16`, `i32`, `i64`
+- `bool` (produces `"true"` or `"false"`)
+- `http::HeaderValue` (used directly)
+
+Types like `String` are intentionally unsupported since they may contain characters invalid in header values.
+
+**Behavior:**
+- Headers are automatically set when using [`ErrorLayer`](./tower.md)
+- For `Option<T>` fields, the header is only included when the value is `Some`
+- Header names are lowercased in the response (HTTP headers are case-insensitive)
+
+**Optional header fields:**
+```rust
+#[error("Quota warning")]
+#[diagnostic(code(api::quota_warning))]
+QuotaWarning {
+    #[http_header("X-RateLimit-Remaining")]
+    remaining: Option<u32>,  // Header omitted when None
+},
+```
+
 ## JSON-RPC Error Codes
 
 Override the default JSON-RPC error code (-32000) at the variant level:
