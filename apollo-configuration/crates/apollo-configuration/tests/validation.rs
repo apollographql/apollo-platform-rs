@@ -91,14 +91,14 @@ fn correct_schema_type_but_not_deserializable() {
                 fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
                     write!(formatter, "")
                 }
-                fn visit_i64<E>(self, _v: i64) -> Result<Self::Value, E>
+                fn visit_u64<E>(self, _v: u64) -> Result<Self::Value, E>
                 where
                     E: serde::de::Error,
                 {
                     Err(E::custom("always fails"))
                 }
             }
-            deserializer.deserialize_i64(Visitor)
+            deserializer.deserialize_u64(Visitor)
         }
     }
 
