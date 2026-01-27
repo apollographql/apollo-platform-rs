@@ -420,16 +420,17 @@ fn yaml_to_json<'a, 'b>(
             serde_json::Value::Number(if let Some(inner) = value.as_i64() {
                 inner.into()
             } else if let Some(inner) = value.as_f64() {
-                serde_json::Number::from_f64(inner).ok_or_else(|| InvalidNumberError {
-                    source_code: source_code.clone(),
-                    label: make_span(),
+                serde_json::Number::from_f64(inner).ok_or_else(|| {
+                    YamlToJsonError::InvalidNumberError {
+                        source_code: source_code.clone(),
+                        label: make_span(),
+                    }
                 })?
             } else {
-                return Err(InvalidNumberError {
+                return Err(YamlToJsonError::InvalidNumberError {
                     source_code: source_code.clone(),
                     label: make_span(),
-                }
-                .into());
+                });
             })
         }
         serde_yaml::Value::String(value) => serde_json::Value::String(value),
@@ -438,10 +439,12 @@ fn yaml_to_json<'a, 'b>(
             value
                 .into_iter()
                 .map(|(key, value)| {
-                    let key = key.as_str().ok_or_else(|| InvalidMappingError {
-                        source_code: source_code.clone(),
-                        label: make_span(),
-                    })?;
+                    let key = key
+                        .as_str()
+                        .ok_or_else(|| YamlToJsonError::InvalidMappingError {
+                            source_code: source_code.clone(),
+                            label: make_span(),
+                        })?;
                     Ok::<_, YamlToJsonError>((
                         key.to_string(),
                         yaml_to_json(location_data, location.push(key), value)?,
