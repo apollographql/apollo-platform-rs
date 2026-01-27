@@ -1,0 +1,313 @@
+//! HTTP server setup with middleware stack.
+//!
+//! This module demonstrates the recommended pattern for building an axum server with tower
+//! middleware. The key concepts are:
+//!
+//! - **Layer ordering**: Layers are applied in the order they're added to `ServiceBuilder`.
+//!   The first layer receives the request first and the response last (like an onion).
+//! - **Error handling**: `ErrorLayer` from `apollo-errors` must be outermost to catch errors
+//!   from inner layers and convert them to appropriate HTTP responses.
+//! - **Graceful shutdown**: The server listens for SIGTERM/SIGINT and completes in-flight
+//!   requests before shutting down.
+
+mod health;
+
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{Arc, atomic::AtomicBool},
+};
+
+use axum::{Router, routing::get};
+use miette::{Context, IntoDiagnostic, Result};
+use rmcp::transport::streamable_http_server::{
+    StreamableHttpService, session::local::LocalSessionManager,
+};
+use tower::ServiceBuilder;
+use tower_http::{
+    ServiceBuilderExt,
+    request_id::MakeRequestUuid,
+    trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer},
+};
+use tracing::Level;
+
+use crate::{
+    auth::AuthLayer,
+    config::Config,
+    mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
+};
+
+/// Runs the HTTP server with the given configuration.
+pub(crate) async fn run(config: Config) -> Result<()> {
+    let addr = config.socket_addr()?;
+    let app = build_app(&config)?;
+
+    tracing::info!("listening on {addr}");
+    tracing::info!("MCP gateway: http://{}{}", addr, config.mcp.path);
+    tracing::info!("mock calculator: http://{}/mock/calculator", addr);
+    tracing::info!("mock weather: http://{}/mock/weather", addr);
+    tracing::info!("health endpoint: http://{}{}", addr, config.health.path);
+
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .into_diagnostic()
+        .wrap_err("failed to bind to address")?;
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = shutdown_rx.await;
+    });
+
+    // Wait for shutdown signal, then give server time to drain connections
+    tokio::select! {
+        result = server => {
+            result.into_diagnostic().wrap_err("server error")?;
+        }
+        () = shutdown_signal() => {
+            tracing::info!("starting graceful shutdown");
+            let _ = shutdown_tx.send(());
+
+            // Give connections time to drain before forcing exit
+            tokio::time::sleep(SHUTDOWN_TIMEOUT).await;
+            tracing::warn!("shutdown timeout reached, forcing exit");
+        }
+    }
+
+    tracing::info!("shutdown complete");
+    Ok(())
+}
+
+const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Builds the axum router with all routes and middleware.
+///
+/// # Route Structure
+///
+/// - `/health` - Health check endpoint
+/// - `/mock/calculator` - Mock calculator MCP server (requires calc:use claim)
+/// - `/mock/weather` - Mock weather MCP server (public)
+/// - `/mcp` - Gateway that proxies to downstream servers, filtering by claims
+///
+/// # Middleware Stack (request order, top to bottom)
+///
+/// 1. **RequestId** - Generates a unique request ID for tracing.
+/// 2. **TraceLayer** - Logs request/response with the request ID in the span.
+/// 3. **CorsLayer** - Handles CORS preflight requests.
+/// 4. **ErrorLayer** - Catches errors and converts them to HTTP responses.
+/// 5. **PropagateRequestId** - Copies the request ID to the response headers.
+fn build_app(config: &Config) -> Result<Router> {
+    // Create mock MCP services
+    let calculator_service = StreamableHttpService::new(
+        || Ok(CalculatorServer::new()),
+        LocalSessionManager::default().into(),
+        Default::default(),
+    );
+
+    // Share forecast state across all weather server sessions so toggle persists
+    let weather_forecast_enabled = Arc::new(AtomicBool::new(true));
+    let weather_service = StreamableHttpService::new(
+        {
+            let forecast_enabled = weather_forecast_enabled.clone();
+            move || Ok(WeatherServer::with_state(forecast_enabled.clone()))
+        },
+        LocalSessionManager::default().into(),
+        Default::default(),
+    );
+
+    // Create gateway configuration
+    let servers: HashMap<String, ServerConfig> = config
+        .mcp_servers
+        .iter()
+        .map(|(name, cfg)| {
+            (
+                name.clone(),
+                ServerConfig {
+                    url: cfg.url.to_string(),
+                    required_claims: cfg.required_claims.clone(),
+                },
+            )
+        })
+        .collect();
+
+    let gateway_config = GatewayConfig {
+        servers: Arc::new(servers),
+        jwt_secret: Arc::from(config.auth.jwt_secret.unredact().to_string()),
+    };
+
+    // Create gateway MCP service with auth and error layers
+    // Auth layer validates JWT before request reaches rmcp (avoids session cleanup noise)
+    // Error layer converts auth errors to proper HTTP responses
+    let gateway_service = ServiceBuilder::new()
+        .layer(apollo_errors::tower_http::ErrorLayer::new())
+        .layer(AuthLayer::new(
+            config.auth.jwt_secret.unredact().to_string(),
+        ))
+        .service(StreamableHttpService::new(
+            McpGateway::factory(gateway_config),
+            LocalSessionManager::default().into(),
+            Default::default(),
+        ));
+
+    let middleware = ServiceBuilder::new()
+        .set_x_request_id(MakeRequestUuid)
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
+        .layer(apollo_cors::CorsLayer::new(config.cors.clone())) // @readme:cors-layer
+        .layer(apollo_errors::tower_http::ErrorLayer::new()) // @readme:error-layer
+        .propagate_x_request_id();
+
+    Ok(Router::new()
+        .route(&config.health.path, get(health::health))
+        .nest_service("/mock/calculator", calculator_service)
+        .nest_service("/mock/weather", weather_service)
+        .nest_service(&config.mcp.path, gateway_service)
+        .layer(middleware))
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => tracing::info!("received Ctrl+C"),
+        () = terminate => tracing::info!("received SIGTERM"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    fn test_config() -> Config {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(
+            &path,
+            r#"
+auth:
+  jwt_secret: "test-secret"
+mcp_servers:
+  calculator:
+    url: "http://localhost:9999/mock/calculator"
+    required_claims:
+      - "calc:use"
+"#,
+        )
+        .unwrap();
+        Config::load(&path).unwrap()
+    }
+
+    #[tokio::test]
+    async fn build_app_creates_router() {
+        let config = test_config();
+        let app = build_app(&config);
+        assert!(app.is_ok(), "build_app should succeed");
+    }
+
+    #[tokio::test]
+    async fn health_endpoint_returns_ok() {
+        let config = test_config();
+        let app = build_app(&config).unwrap();
+
+        let request = Request::builder()
+            .uri("/health")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn custom_health_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(
+            &path,
+            r#"
+health:
+  path: "/healthz"
+auth:
+  jwt_secret: "test-secret"
+"#,
+        )
+        .unwrap();
+        let config = Config::load(&path).unwrap();
+        let app = build_app(&config).unwrap();
+
+        // Custom path should work
+        let request = Request::builder()
+            .uri("/healthz")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Default path should not exist
+        let request = Request::builder()
+            .uri("/health")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn unknown_route_returns_404() {
+        let config = test_config();
+        let app = build_app(&config).unwrap();
+
+        let request = Request::builder()
+            .uri("/nonexistent")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn response_includes_request_id() {
+        let config = test_config();
+        let app = build_app(&config).unwrap();
+
+        let request = Request::builder()
+            .uri("/health")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+
+        assert!(
+            response.headers().contains_key("x-request-id"),
+            "response should include x-request-id header"
+        );
+    }
+}
