@@ -326,7 +326,10 @@ mod tests {
         allow_origins:
           - "*"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::wildcard
 
@@ -344,7 +347,10 @@ mod tests {
         allow_origins:
           - https://studio.apollographql.com/
         "#, @r"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::trailing_slash
 
@@ -379,7 +385,10 @@ mod tests {
           - allow_headers:
             - "bad\nname"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::header_name
 
@@ -413,7 +422,10 @@ mod tests {
           - allow_methods:
             - "bad\nname"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::method_name
 
@@ -434,7 +446,10 @@ mod tests {
           - allow_origins:
             - "bad\norigin"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::allow_origins
 
@@ -461,14 +476,24 @@ mod tests {
             allow_headers: []
             expose_headers: []
             allow_methods: ["GET", "POST", "OPTIONS"]
-        "#, @r"
+        "#, @r#"
         apollo::configuration::parse
 
           × regex parse error:
           │     [
           │     ^
           │ error: unclosed character class
-        ");
+           ╭─[3:21]
+         2 │   - allow_origins: ["https://studio.apollographql.com"]
+         3 │     match_origins: ["["]
+           ·                     ─┬─
+           ·                      ╰─┤ regex parse error:
+           ·                        │     [
+           ·                        │     ^
+           ·                        │ error: unclosed character class
+         4 │     allow_credentials: false
+           ╰────
+        "#);
     }
 
     // Test that wildcard origins in Policy are rejected
@@ -479,7 +504,10 @@ mod tests {
           - allow_origins:
             - "*"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::wildcard
 
@@ -503,7 +531,10 @@ mod tests {
           - allow_origins: "*"
             allow_credentials: true
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::illegal_allow_credentials
 
@@ -529,7 +560,10 @@ mod tests {
           - allow_headers: "*"
             allow_credentials: true
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::illegal_allow_credentials
 
@@ -555,7 +589,10 @@ mod tests {
           - allow_methods: "*"
             allow_credentials: true
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::illegal_allow_credentials
 
@@ -581,7 +618,10 @@ mod tests {
           - expose_headers: "*"
             allow_credentials: true
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::illegal_allow_credentials
 
@@ -657,7 +697,10 @@ mod tests {
         policies:
           - expose_headers: ["invalid\nheader"]
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::header_name
 
@@ -724,7 +767,10 @@ mod tests {
         - private_network_access:
             access_name: ""
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::pna_name
 
@@ -745,7 +791,10 @@ mod tests {
         - private_network_access:
             access_name: "Bad name" # spaces not allowed
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::pna_name
 
@@ -767,7 +816,10 @@ mod tests {
             # 250 characters: max is 248
             access_name: "long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_long_name_"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::pna_name
 
@@ -788,7 +840,10 @@ mod tests {
         - private_network_access:
             access_id: "01:23:45:56:78"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::pna_id
 
@@ -809,7 +864,10 @@ mod tests {
         - private_network_access:
             access_id: "0:1:2:3:4:5:5:6:7"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::pna_id
 
@@ -831,7 +889,10 @@ mod tests {
             # O is not hexadecimal
             access_id: "O1:23:45:56:78:9A"
         "#, @r#"
+        apollo::configuration::schema
+
           × schema validation error
+          ╰─▶ schema validation error
 
         Error: cors::config::pna_id
 
