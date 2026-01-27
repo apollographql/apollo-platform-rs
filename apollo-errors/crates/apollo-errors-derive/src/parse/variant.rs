@@ -6,6 +6,7 @@ use crate::ir::{RegularVariantDefinition, TransparentVariantDefinition, VariantD
 
 use super::diagnostic::parse_diagnostic_attrs;
 use super::field::parse_field;
+use super::field::parse_transparent_field;
 use super::http_status::parse_http_status;
 use super::jsonrpc_code::parse_jsonrpc_code;
 
@@ -90,9 +91,9 @@ fn parse_regular_variant(variant: syn::Variant) -> Result<VariantDefinition> {
 /// Parse a transparent variant
 fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition> {
     // Transparent variants must have exactly one unnamed field
-    let inner_type = match variant.fields {
+    let field = match variant.fields {
         Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
-            fields.unnamed.into_iter().next().unwrap().ty
+            parse_transparent_field(fields.unnamed.into_iter().next().unwrap())?
         }
         _ => {
             return Err(syn::Error::new_spanned(
@@ -105,7 +106,7 @@ fn parse_transparent_variant(variant: syn::Variant) -> Result<VariantDefinition>
     Ok(VariantDefinition::Transparent(
         TransparentVariantDefinition {
             name: variant.ident,
-            inner_type,
+            field,
         },
     ))
 }

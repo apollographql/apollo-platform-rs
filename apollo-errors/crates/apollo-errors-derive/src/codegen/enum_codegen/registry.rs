@@ -79,7 +79,7 @@ fn generate_transparent_variant_metadata(
     variant: &TransparentVariantDefinition,
 ) -> (TokenStream, TokenStream) {
     let variant_name = variant.name.to_string();
-    let inner_type = &variant.inner_type;
+    let inner_type = &variant.field.ty;
     let forward_to = quote!(#inner_type).to_string();
 
     // Transparent variants don't have field statics
