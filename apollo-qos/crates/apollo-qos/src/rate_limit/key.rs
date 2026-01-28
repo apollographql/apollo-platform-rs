@@ -116,18 +116,6 @@ impl RateLimitKey {
 
         ProvideRateLimitKeyLayer { key_fn }
     }
-
-    /// Returns a tower layer that stores a rate limit key in request extensions, based on client IP,
-    /// behind a reverse proxy, using the `X-Forwarded-For` header.
-    ///
-    /// This is just one possible way of keying by IP. It is not suitable for all use cases.
-    /// Consider implementing your own key function using the [`client_ip`] crate, as shown in
-    /// [`RateLimitKey::provide`].
-    pub fn by_proxied_ip<ReqBody>() -> ProvideRateLimitKeyLayer<ReqBody> {
-        Self::provide(|req| {
-            client_ip::rightmost_x_forwarded_for(req.headers()).map(|ip| ip.to_string())
-        })
-    }
 }
 
 /// Layer that computes and stores a rate limit key before calling the inner service. See

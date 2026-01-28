@@ -44,9 +44,12 @@
 //!         config.concurrency.map(ConcurrencyLimitLayer::new),
 //!     )
 //!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
-//!     .layer(RateLimitKey::by_proxied_ip())
+//!     .layer(RateLimitKey::provide(|req: &http::Request<()>| {
+//!         client_ip::rightmost_x_forwarded_for(req.headers())
+//!             .map(|ip| ip.to_string())
+//!     }))
 //!     .option_layer(
-//!         config.rate_limit.map(RateLimitLayer::<_, _, ()>::new),
+//!         config.rate_limit.map(RateLimitLayer::new),
 //!     )
 //!     .service(service);
 //! ```

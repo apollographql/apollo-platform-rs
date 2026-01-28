@@ -373,7 +373,10 @@ mod tests {
         .expect("valid config");
 
         let service = ServiceBuilder::new()
-            .layer(RateLimitKey::by_proxied_ip())
+            .layer(RateLimitKey::provide(|req| {
+                client_ip::rightmost_x_forwarded_for(req.headers())
+                    .map(|ip| ip.to_string())
+            }))
             .layer(RateLimitLayer::new(config))
             .service(mock_service);
 
