@@ -8,12 +8,14 @@ use tower::Service;
 
 use crate::response::ResponseFuture;
 
-pub(crate) type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
+type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
 
-/// A rate limiting key inside request extensions. Used by the default [`RateLimitLayer`] key
-/// function, see [`RateLimitLayer::new`].
+/// A rate limiting key inside request extensions. This is how [`RateLimitLayer`] knows what to key
+/// the rate limit by.
 ///
 /// This is a cheaply cloneable wrapper around a string value.
+///
+/// [`RateLimitLayer`]: crate::rate_limit::RateLimitLayer
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct RateLimitKey {
     value: Arc<str>,
