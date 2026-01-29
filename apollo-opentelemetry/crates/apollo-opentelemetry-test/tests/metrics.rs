@@ -1,8 +1,6 @@
 //! Tests for metric capture and assertion macros.
 
-use apollo_opentelemetry_test::{
-    TelemetryContext, assert_metric, assert_metrics_snapshot, assert_metrics_snapshot_inline,
-};
+use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_metrics_snapshot};
 use opentelemetry::KeyValue;
 
 fn record_counter(name: &'static str, value: u64, attrs: &[KeyValue]) {
@@ -94,7 +92,7 @@ fn test_snapshot() {
 fn test_snapshot_inline() {
     let ctx = TelemetryContext::new();
     record_counter("inline-counter", 1, &[]);
-    assert_metrics_snapshot_inline!(ctx, @r#"
+    assert_metrics_snapshot!(ctx, @r#"
     - name: inline-counter
       data:
         type: Sum

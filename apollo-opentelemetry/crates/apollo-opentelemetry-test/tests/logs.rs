@@ -1,8 +1,6 @@
 //! Tests for log capture and assertion macros.
 
-use apollo_opentelemetry_test::{
-    TelemetryContext, assert_log, assert_logs_snapshot, assert_logs_snapshot_inline,
-};
+use apollo_opentelemetry_test::{TelemetryContext, assert_log, assert_logs_snapshot};
 use log::info;
 
 // --- Basic capture tests ---
@@ -101,7 +99,7 @@ fn test_snapshot() {
 fn test_snapshot_inline() {
     let ctx = TelemetryContext::new();
     info!("inline message");
-    assert_logs_snapshot_inline!(ctx, @r#"
+    assert_logs_snapshot!(ctx, @r#"
     - level: Info
       message: inline message
       target: logs

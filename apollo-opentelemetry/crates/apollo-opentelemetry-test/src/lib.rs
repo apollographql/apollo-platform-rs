@@ -63,9 +63,11 @@
 //!
 //! Use snapshot macros to capture all telemetry for review:
 //!
-//! - [`assert_spans_snapshot!`] / [`assert_spans_snapshot_inline!`]
-//! - [`assert_logs_snapshot!`] / [`assert_logs_snapshot_inline!`]
-//! - [`assert_metrics_snapshot!`] / [`assert_metrics_snapshot_inline!`]
+//! - [`assert_spans_snapshot!`]
+//! - [`assert_logs_snapshot!`]
+//! - [`assert_metrics_snapshot!`]
+//!
+//! These macros support both file and inline snapshots (use `@"..."` for inline).
 //!
 //! # Debugging with stdout
 //!

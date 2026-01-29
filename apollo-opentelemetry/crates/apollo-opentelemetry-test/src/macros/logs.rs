@@ -186,50 +186,48 @@ macro_rules! assert_log {
     }};
 }
 
-/// Asserts logs from the context against a file snapshot.
-///
-/// The snapshot name is automatically derived from the test function name.
-/// Use this in `#[test]` functions to generate snapshot files for review.
-#[macro_export]
-macro_rules! assert_logs_snapshot {
-    ($ctx:expr) => {{
-        fn f() {}
-        fn type_name_of<T>(_: T) -> &'static str {
-            std::any::type_name::<T>()
-        }
-        let name = $crate::private::extract_test_name(type_name_of(f));
-        let serializable: Vec<$crate::private::Log> = $ctx.logs().iter().map(Into::into).collect();
-        $crate::insta::assert_yaml_snapshot!(name, serializable);
-    }};
-    ($name:expr, $ctx:expr) => {{
-        let serializable: Vec<$crate::private::Log> = $ctx.logs().iter().map(Into::into).collect();
-        $crate::insta::assert_yaml_snapshot!($name, serializable);
-    }};
-}
-
-/// Asserts logs from the context against an inline snapshot.
+/// Asserts logs from the context against a snapshot.
 ///
 /// # Example
 ///
 /// ```
-/// use apollo_opentelemetry_test::{TelemetryContext, assert_logs_snapshot_inline};
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_logs_snapshot};
 /// use log::info;
 ///
 /// let ctx = TelemetryContext::new();
 ///
 /// info!(target: "my_app", "hello");
 ///
-/// assert_logs_snapshot_inline!(ctx, @r"
+/// // Inline snapshot
+/// assert_logs_snapshot!(ctx, @r"
 /// - level: Info
 ///   message: hello
 ///   target: my_app
 /// ");
 /// ```
 #[macro_export]
-macro_rules! assert_logs_snapshot_inline {
+macro_rules! assert_logs_snapshot {
+    // Inline snapshot
     ($ctx:expr, @$snapshot:literal) => {{
         let serializable: Vec<$crate::private::Log> =
             $ctx.logs().iter().map(Into::into).collect();
         $crate::insta::assert_yaml_snapshot!(serializable, @$snapshot);
+    }};
+    // Named file snapshot
+    ($name:expr, $ctx:expr) => {{
+        let serializable: Vec<$crate::private::Log> =
+            $ctx.logs().iter().map(Into::into).collect();
+        $crate::insta::assert_yaml_snapshot!($name, serializable);
+    }};
+    // Auto-named file snapshot (derives name from test function)
+    ($ctx:expr) => {{
+        fn f() {}
+        fn type_name_of<T>(_: T) -> &'static str {
+            std::any::type_name::<T>()
+        }
+        let name = $crate::private::extract_test_name(type_name_of(f));
+        let serializable: Vec<$crate::private::Log> =
+            $ctx.logs().iter().map(Into::into).collect();
+        $crate::insta::assert_yaml_snapshot!(name, serializable);
     }};
 }

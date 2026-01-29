@@ -1,8 +1,6 @@
 //! Tests for trace capture and assertion macros.
 
-use apollo_opentelemetry_test::{
-    TelemetryContext, assert_span, assert_spans_snapshot, assert_spans_snapshot_inline,
-};
+use apollo_opentelemetry_test::{TelemetryContext, assert_span, assert_spans_snapshot};
 use opentelemetry::KeyValue;
 use opentelemetry::trace::{Span, SpanKind, Tracer, TracerProvider};
 
@@ -116,7 +114,7 @@ fn test_span_events_snapshot() {
             &[KeyValue::new("exception.type", "RuntimeError")],
         )],
     );
-    assert_spans_snapshot_inline!(ctx, @r#"
+    assert_spans_snapshot!(ctx, @r#"
     - name: events-span
       span_kind: Internal
       is_sampled: true
@@ -141,7 +139,7 @@ fn test_snapshot() {
 fn test_snapshot_inline() {
     let ctx = TelemetryContext::new();
     create_span("inline-span");
-    assert_spans_snapshot_inline!(ctx, @r#"
+    assert_spans_snapshot!(ctx, @r#"
     - name: inline-span
       span_kind: Internal
       is_sampled: true

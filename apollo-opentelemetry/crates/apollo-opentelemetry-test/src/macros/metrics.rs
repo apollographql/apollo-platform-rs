@@ -201,12 +201,55 @@ macro_rules! assert_metric {
     }};
 }
 
-/// Asserts metrics from the context against a file snapshot.
+/// Asserts metrics from the context against a snapshot.
 ///
-/// The snapshot name is automatically derived from the test function name.
-/// Use this in `#[test]` functions to generate snapshot files for review.
+/// # Example
+///
+/// ```
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
+/// use opentelemetry::metrics::MeterProvider;
+///
+/// let ctx = TelemetryContext::new();
+///
+/// let provider = opentelemetry::global::meter_provider();
+/// let meter = provider.meter("test");
+/// let counter = meter.u64_counter("requests").build();
+/// counter.add(1, &[]);
+///
+/// // Inline snapshot
+/// assert_metrics_snapshot!(ctx, @r"
+/// - name: requests
+///   data:
+///     type: Sum
+///     data_points:
+///       - value: 1
+///     is_monotonic: true
+///     temporality: Cumulative
+/// ");
+/// ```
 #[macro_export]
 macro_rules! assert_metrics_snapshot {
+    // Inline snapshot
+    ($ctx:expr, @$snapshot:literal) => {{
+        let mut serializable: Vec<$crate::private::Metric> = $ctx
+            .metrics()
+            .iter()
+            .flat_map(|rm| $crate::private::ResourceMetrics::from(rm).metrics)
+            .collect();
+        serializable.sort_by(|a, b| a.name.cmp(&b.name));
+        $crate::insta::assert_yaml_snapshot!(serializable, @$snapshot);
+    }};
+    // Named file snapshot
+    ($name:expr, $ctx:expr) => {{
+        let mut serializable: Vec<$crate::private::Metric> = $ctx
+            .metrics()
+            .iter()
+            .flat_map(|rm| $crate::private::ResourceMetrics::from(rm).metrics)
+            .collect();
+        serializable.sort_by(|a, b| a.name.cmp(&b.name));
+        $crate::insta::assert_yaml_snapshot!($name, serializable);
+    }};
+    // Auto-named file snapshot (derives name from test function)
     ($ctx:expr) => {{
         fn f() {}
         fn type_name_of<T>(_: T) -> &'static str {
@@ -220,52 +263,5 @@ macro_rules! assert_metrics_snapshot {
             .collect();
         serializable.sort_by(|a, b| a.name.cmp(&b.name));
         $crate::insta::assert_yaml_snapshot!(name, serializable);
-    }};
-    ($name:expr, $ctx:expr) => {{
-        let mut serializable: Vec<$crate::private::Metric> = $ctx
-            .metrics()
-            .iter()
-            .flat_map(|rm| $crate::private::ResourceMetrics::from(rm).metrics)
-            .collect();
-        serializable.sort_by(|a, b| a.name.cmp(&b.name));
-        $crate::insta::assert_yaml_snapshot!($name, serializable);
-    }};
-}
-
-/// Asserts metrics from the context against an inline snapshot.
-///
-/// # Example
-///
-/// ```
-/// use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot_inline};
-/// use opentelemetry::metrics::MeterProvider;
-///
-/// let ctx = TelemetryContext::new();
-///
-/// let provider = opentelemetry::global::meter_provider();
-/// let meter = provider.meter("test");
-/// let counter = meter.u64_counter("requests").build();
-/// counter.add(1, &[]);
-///
-/// assert_metrics_snapshot_inline!(ctx, @r"
-/// - name: requests
-///   data:
-///     type: Sum
-///     data_points:
-///       - value: 1
-///     is_monotonic: true
-///     temporality: Cumulative
-/// ");
-/// ```
-#[macro_export]
-macro_rules! assert_metrics_snapshot_inline {
-    ($ctx:expr, @$snapshot:literal) => {{
-        let mut serializable: Vec<$crate::private::Metric> = $ctx
-            .metrics()
-            .iter()
-            .flat_map(|rm| $crate::private::ResourceMetrics::from(rm).metrics)
-            .collect();
-        serializable.sort_by(|a, b| a.name.cmp(&b.name));
-        $crate::insta::assert_yaml_snapshot!(serializable, @$snapshot);
     }};
 }

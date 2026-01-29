@@ -149,12 +149,42 @@ macro_rules! assert_span {
     }};
 }
 
-/// Asserts spans from the context against a file snapshot.
+/// Asserts spans from the context against a snapshot.
 ///
-/// The snapshot name is automatically derived from the test function name.
-/// Use this in `#[test]` functions to generate snapshot files for review.
+/// # Examples
+///
+/// ```
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+/// use opentelemetry::trace::{Tracer, TracerProvider};
+///
+/// let ctx = TelemetryContext::new();
+///
+/// let provider = opentelemetry::global::tracer_provider();
+/// let tracer = provider.tracer("test");
+/// tracer.in_span("my-span", |_| {});
+///
+/// // Inline snapshot
+/// assert_spans_snapshot!(ctx, @r"
+/// - name: my-span
+///   span_kind: Internal
+///   is_sampled: true
+/// ");
+/// ```
 #[macro_export]
 macro_rules! assert_spans_snapshot {
+    // Inline snapshot
+    ($ctx:expr, @$snapshot:literal) => {{
+        let serializable: Vec<$crate::private::Span> =
+            $ctx.spans().into_iter().map(Into::into).collect();
+        $crate::insta::assert_yaml_snapshot!(serializable, @$snapshot);
+    }};
+    // Named file snapshot
+    ($name:expr, $ctx:expr) => {{
+        let serializable: Vec<$crate::private::Span> =
+            $ctx.spans().into_iter().map(Into::into).collect();
+        $crate::insta::assert_yaml_snapshot!($name, serializable);
+    }};
+    // Auto-named file snapshot (derives name from test function)
     ($ctx:expr) => {{
         fn f() {}
         fn type_name_of<T>(_: T) -> &'static str {
@@ -164,39 +194,5 @@ macro_rules! assert_spans_snapshot {
         let serializable: Vec<$crate::private::Span> =
             $ctx.spans().into_iter().map(Into::into).collect();
         $crate::insta::assert_yaml_snapshot!(name, serializable);
-    }};
-    ($name:expr, $ctx:expr) => {{
-        let serializable: Vec<$crate::private::Span> =
-            $ctx.spans().into_iter().map(Into::into).collect();
-        $crate::insta::assert_yaml_snapshot!($name, serializable);
-    }};
-}
-
-/// Asserts spans from the context against an inline snapshot.
-///
-/// # Example
-///
-/// ```
-/// use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot_inline};
-/// use opentelemetry::trace::{Tracer, TracerProvider};
-///
-/// let ctx = TelemetryContext::new();
-///
-/// let provider = opentelemetry::global::tracer_provider();
-/// let tracer = provider.tracer("test");
-/// tracer.in_span("my-span", |_| {});
-///
-/// assert_spans_snapshot_inline!(ctx, @r"
-/// - name: my-span
-///   span_kind: Internal
-///   is_sampled: true
-/// ");
-/// ```
-#[macro_export]
-macro_rules! assert_spans_snapshot_inline {
-    ($ctx:expr, @$snapshot:literal) => {{
-        let serializable: Vec<$crate::private::Span> =
-            $ctx.spans().into_iter().map(Into::into).collect();
-        $crate::insta::assert_yaml_snapshot!(serializable, @$snapshot);
     }};
 }
