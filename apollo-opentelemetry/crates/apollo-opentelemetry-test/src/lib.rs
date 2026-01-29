@@ -117,7 +117,7 @@
 //!
 //! Telemetry context does **not** propagate to threads spawned via
 //! [`std::thread::spawn`]. Each thread must create its own `TelemetryContext`.
-//! Support will be added once (thread_spawn_hooks](https://github.com/rust-lang/rust/issues/132951) are stabilized.
+//! Support will be added once [thread_spawn_hooks](https://github.com/rust-lang/rust/issues/132951) are stabilized.
 //!
 //! ```
 //! use apollo_opentelemetry_test::TelemetryContext;
