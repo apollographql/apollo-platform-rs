@@ -106,10 +106,11 @@ impl TestProviders {
     /// Shutdown the providers and remove from the global registry.
     pub(crate) fn shutdown(&self) {
         // Remove from global registry (async tests only)
-        if let Some(id) = self.runtime_id
-            && let Ok(mut registry) = RUNTIME_REGISTRY.write()
-        {
-            registry.remove(&id);
+        if let Some(id) = self.runtime_id {
+            RUNTIME_REGISTRY
+                .write()
+                .expect("registry lock poisoned")
+                .remove(&id);
         }
 
         // Clear thread-local cache
@@ -148,7 +149,11 @@ pub(crate) fn get_test_providers() -> Option<Arc<TestProviders>> {
 
     // Slow path: look up in global registry by tokio runtime ID (spawned tasks)
     let handle = tokio::runtime::Handle::try_current().ok()?;
-    RUNTIME_REGISTRY.read().ok()?.get(&handle.id()).cloned()
+    RUNTIME_REGISTRY
+        .read()
+        .expect("registry lock poisoned")
+        .get(&handle.id())
+        .cloned()
 }
 
 /// Create and register test providers for the current thread.
@@ -173,10 +178,11 @@ pub(crate) fn create_test_providers(options: TestProviderOptions) -> Arc<TestPro
     let providers = Arc::new(TestProviders::new(runtime_id, options));
 
     // Register in global registry for async tests (allows spawned tasks to find providers)
-    if let Some(id) = runtime_id
-        && let Ok(mut registry) = RUNTIME_REGISTRY.write()
-    {
-        registry.insert(id, Arc::clone(&providers));
+    if let Some(id) = runtime_id {
+        RUNTIME_REGISTRY
+            .write()
+            .expect("registry lock poisoned")
+            .insert(id, Arc::clone(&providers));
     }
 
     // Set thread-local cache for fast access on this thread
