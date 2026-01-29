@@ -43,7 +43,11 @@ pub fn span_attrs_match(span: &SpanData, attrs: &[ExpectedSpanAttr<'_>]) -> bool
 fn collect_span_attr_mismatches(span: &SpanData, attrs: &[ExpectedSpanAttr<'_>]) -> Vec<String> {
     let mut mismatches = Vec::new();
     for expected in attrs {
-        if let Some(kv) = span.attributes.iter().find(|kv| kv.key.as_str() == expected.key) {
+        if let Some(kv) = span
+            .attributes
+            .iter()
+            .find(|kv| kv.key.as_str() == expected.key)
+        {
             if !expected.value.matches(&kv.value) {
                 mismatches.push(format_type_mismatch(
                     expected.key,
@@ -80,11 +84,14 @@ pub fn assert_span_with_attrs(
             match kind_for_error {
                 Some(k) => panic!(
                     "span {:?} with kind {:?} found but attribute mismatch:\n{}",
-                    name, k, mismatches.join("\n")
+                    name,
+                    k,
+                    mismatches.join("\n")
                 ),
                 None => panic!(
                     "span {:?} found but attribute mismatch:\n{}",
-                    name, mismatches.join("\n")
+                    name,
+                    mismatches.join("\n")
                 ),
             }
         }

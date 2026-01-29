@@ -110,7 +110,10 @@ fn collect_metric_attr_mismatches(
                     };
 
                     for expected in attrs {
-                        if let Some(kv) = metric_attrs.iter().find(|kv| kv.key.as_str() == expected.key) {
+                        if let Some(kv) = metric_attrs
+                            .iter()
+                            .find(|kv| kv.key.as_str() == expected.key)
+                        {
                             if !expected.value.matches(&kv.value) {
                                 mismatches.push(format_type_mismatch(
                                     expected.key,
