@@ -35,15 +35,8 @@ macro_rules! assert_log {
         );
     }};
     ($ctx:expr, $msg:expr, level = $level:expr) => {{
-        use opentelemetry::logs::Severity;
         let logs = $ctx.logs();
-        let expected_severity = match $level {
-            log::Level::Error => Severity::Error,
-            log::Level::Warn => Severity::Warn,
-            log::Level::Info => Severity::Info,
-            log::Level::Debug => Severity::Debug,
-            log::Level::Trace => Severity::Trace,
-        };
+        let expected_severity = $crate::private::level_to_severity($level);
         let has_match = logs.iter().any(|l| {
             l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg)
                 && l.record.severity_number() == Some(expected_severity)
@@ -99,16 +92,9 @@ macro_rules! assert_log {
         }
     }};
     ($ctx:expr, $msg:expr, level = $level:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use opentelemetry::logs::Severity;
         use $crate::private::AttributeMatcher;
         let logs = $ctx.logs();
-        let expected_severity = match $level {
-            log::Level::Error => Severity::Error,
-            log::Level::Warn => Severity::Warn,
-            log::Level::Info => Severity::Info,
-            log::Level::Debug => Severity::Debug,
-            log::Level::Trace => Severity::Trace,
-        };
+        let expected_severity = $crate::private::level_to_severity($level);
         let matching = logs.iter().find(|l| {
             l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg)
                 && l.record.severity_number() == Some(expected_severity)
