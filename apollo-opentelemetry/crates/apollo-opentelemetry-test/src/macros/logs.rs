@@ -1,5 +1,78 @@
 //! Log assertion and snapshot macros.
 
+use std::fmt::Debug;
+
+use opentelemetry::logs::Severity;
+use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
+
+use crate::macros::helpers::{format_attr_not_found, format_type_mismatch};
+use crate::ser::{AttributeMatcher, describe_any_value, expect_string_body};
+
+/// An expected attribute for log assertion.
+pub struct ExpectedAttr<'a> {
+    pub key: &'a str,
+    pub value: &'a dyn DynAttributeMatcher,
+}
+
+/// Object-safe wrapper for AttributeMatcher (logs use AnyValue).
+pub trait DynAttributeMatcher: Debug {
+    fn matches(&self, actual: &opentelemetry::logs::AnyValue) -> bool;
+    fn expected_type(&self) -> &'static str;
+}
+
+impl<T: AttributeMatcher + Debug> DynAttributeMatcher for T {
+    fn matches(&self, actual: &opentelemetry::logs::AnyValue) -> bool {
+        self.matches_any_value(actual)
+    }
+    fn expected_type(&self) -> &'static str {
+        AttributeMatcher::expected_type(self)
+    }
+}
+
+/// Finds a log matching the message and optional severity.
+pub fn find_log<'a>(
+    logs: &'a [LogDataWithResource],
+    msg: &str,
+    severity: Option<Severity>,
+) -> Option<&'a LogDataWithResource> {
+    logs.iter().find(|l| {
+        let body_matches = l.record.body().map(expect_string_body) == Some(msg);
+        let severity_matches = severity
+            .map(|s| l.record.severity_number() == Some(s))
+            .unwrap_or(true);
+        body_matches && severity_matches
+    })
+}
+
+/// Checks if a log's attributes match all expected attributes.
+pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> bool {
+    attrs.iter().all(|expected| {
+        log.record
+            .attributes_iter()
+            .any(|(k, v)| k.as_str() == expected.key && expected.value.matches(v))
+    })
+}
+
+/// Collects attribute mismatches for error reporting.
+pub fn collect_log_attr_mismatches(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
+    let mut mismatches = Vec::new();
+    for expected in attrs {
+        if let Some((_, v)) = log.record.attributes_iter().find(|(k, _)| k.as_str() == expected.key) {
+            if !expected.value.matches(v) {
+                mismatches.push(format_type_mismatch(
+                    expected.key,
+                    expected.value.expected_type(),
+                    &expected.value,
+                    &describe_any_value(v),
+                ));
+            }
+        } else {
+            mismatches.push(format_attr_not_found(expected.key));
+        }
+    }
+    mismatches
+}
+
 /// Asserts that a log with the given message exists in the context.
 ///
 /// # Example
@@ -22,11 +95,8 @@
 macro_rules! assert_log {
     ($ctx:expr, $msg:expr) => {{
         let logs = $ctx.logs();
-        let has_match = logs.iter().any(|l| {
-            l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg)
-        });
         assert!(
-            has_match,
+            $crate::private::find_log(&logs, $msg, None).is_some(),
             "expected log message {:?} not found in {:?}",
             $msg,
             logs.iter()
@@ -36,106 +106,51 @@ macro_rules! assert_log {
     }};
     ($ctx:expr, $msg:expr, level = $level:expr) => {{
         let logs = $ctx.logs();
-        let expected_severity = $crate::private::level_to_severity($level);
-        let has_match = logs.iter().any(|l| {
-            l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg)
-                && l.record.severity_number() == Some(expected_severity)
-        });
+        let severity = $crate::private::level_to_severity($level);
         assert!(
-            has_match,
+            $crate::private::find_log(&logs, $msg, Some(severity)).is_some(),
             "expected log message {:?} with level {:?} not found",
             $msg,
             $level
         );
     }};
     ($ctx:expr, $msg:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::AttributeMatcher;
+        use $crate::private::{ExpectedAttr, DynAttributeMatcher};
         let logs = $ctx.logs();
-        let matching = logs.iter().find(|l| {
-            l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg) && {
-                $(l.record.attributes_iter().any(|(k, v)| k.as_str() == $key && $value.matches_any_value(v)) &&)+ true
-            }
-        });
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
+
+        // Find log with matching message and attributes
+        let matching = $crate::private::find_log(&logs, $msg, None)
+            .filter(|log| $crate::private::log_attrs_match(log, attrs));
+
         if matching.is_none() {
-            // Find log by message to provide detailed type mismatch info
-            if let Some(log) = logs.iter().find(|l| {
-                l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg)
-            }) {
-                let mut mismatches = Vec::new();
-                $(
-                    if let Some((_, v)) = log.record.attributes_iter().find(|(k, _)| k.as_str() == $key) {
-                        if !$value.matches_any_value(v) {
-                            mismatches.push($crate::private::format_type_mismatch(
-                                $key,
-                                $value.expected_type(),
-                                &$value,
-                                &$crate::private::describe_any_value(v),
-                            ));
-                        }
-                    } else {
-                        mismatches.push($crate::private::format_attr_not_found($key));
-                    }
-                )+
+            if let Some(log) = $crate::private::find_log(&logs, $msg, None) {
+                let mismatches = $crate::private::collect_log_attr_mismatches(log, attrs);
                 if !mismatches.is_empty() {
-                    panic!(
-                        "log {:?} found but attribute mismatch:\n{}",
-                        $msg,
-                        mismatches.join("\n")
-                    );
+                    panic!("log {:?} found but attribute mismatch:\n{}", $msg, mismatches.join("\n"));
                 }
             }
-            panic!(
-                "expected log message {:?} not found",
-                $msg
-            );
+            panic!("expected log message {:?} not found", $msg);
         }
     }};
     ($ctx:expr, $msg:expr, level = $level:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::AttributeMatcher;
+        use $crate::private::{ExpectedAttr, DynAttributeMatcher};
         let logs = $ctx.logs();
-        let expected_severity = $crate::private::level_to_severity($level);
-        let matching = logs.iter().find(|l| {
-            l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg)
-                && l.record.severity_number() == Some(expected_severity)
-                && {
-                    $(l.record.attributes_iter().any(|(k, v)| k.as_str() == $key && $value.matches_any_value(v)) &&)+ true
-                }
-        });
+        let severity = $crate::private::level_to_severity($level);
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
+
+        // Find log with matching message, level, and attributes
+        let matching = $crate::private::find_log(&logs, $msg, Some(severity))
+            .filter(|log| $crate::private::log_attrs_match(log, attrs));
+
         if matching.is_none() {
-            // Find log by message and level to provide detailed type mismatch info
-            if let Some(log) = logs.iter().find(|l| {
-                l.record.body().map(|b| $crate::private::expect_string_body(b)) == Some($msg)
-                    && l.record.severity_number() == Some(expected_severity)
-            }) {
-                let mut mismatches = Vec::new();
-                $(
-                    if let Some((_, v)) = log.record.attributes_iter().find(|(k, _)| k.as_str() == $key) {
-                        if !$value.matches_any_value(v) {
-                            mismatches.push($crate::private::format_type_mismatch(
-                                $key,
-                                $value.expected_type(),
-                                &$value,
-                                &$crate::private::describe_any_value(v),
-                            ));
-                        }
-                    } else {
-                        mismatches.push($crate::private::format_attr_not_found($key));
-                    }
-                )+
+            if let Some(log) = $crate::private::find_log(&logs, $msg, Some(severity)) {
+                let mismatches = $crate::private::collect_log_attr_mismatches(log, attrs);
                 if !mismatches.is_empty() {
-                    panic!(
-                        "log {:?} with level {:?} found but attribute mismatch:\n{}",
-                        $msg,
-                        $level,
-                        mismatches.join("\n")
-                    );
+                    panic!("log {:?} with level {:?} found but attribute mismatch:\n{}", $msg, $level, mismatches.join("\n"));
                 }
             }
-            panic!(
-                "expected log message {:?} with level {:?} not found",
-                $msg,
-                $level
-            );
+            panic!("expected log message {:?} with level {:?} not found", $msg, $level);
         }
     }};
 }
