@@ -29,6 +29,18 @@ impl<T: AttributeMatcher + Debug> DynAttributeMatcher for T {
     }
 }
 
+/// Converts a `log::Level` to an OpenTelemetry `Severity`.
+pub fn level_to_severity(level: log::Level) -> opentelemetry::logs::Severity {
+    use opentelemetry::logs::Severity;
+    match level {
+        log::Level::Error => Severity::Error,
+        log::Level::Warn => Severity::Warn,
+        log::Level::Info => Severity::Info,
+        log::Level::Debug => Severity::Debug,
+        log::Level::Trace => Severity::Trace,
+    }
+}
+
 /// Finds a log matching the message and optional severity.
 pub fn find_log<'a>(
     logs: &'a [LogDataWithResource],
@@ -106,9 +118,18 @@ pub fn assert_log_with_attrs(
         }
     }
 
+    // List available logs for debugging
+    let available: Vec<_> = logs
+        .iter()
+        .filter_map(|l| l.record.body().map(expect_string_body))
+        .collect();
+
     match level_for_error {
-        Some(level) => panic!("expected log message {:?} with level {:?} not found", msg, level),
-        None => panic!("expected log message {:?} not found", msg),
+        Some(level) => panic!(
+            "expected log message {:?} with level {:?} not found in {:?}",
+            msg, level, available
+        ),
+        None => panic!("expected log message {:?} not found in {:?}", msg, available),
     }
 }
 
@@ -133,38 +154,22 @@ pub fn assert_log_with_attrs(
 #[macro_export]
 macro_rules! assert_log {
     ($ctx:expr, $msg:expr) => {{
-        let logs = $ctx.logs();
-        assert!(
-            $crate::private::find_log(&logs, $msg, None).is_some(),
-            "expected log message {:?} not found in {:?}",
-            $msg,
-            logs.iter()
-                .filter_map(|l| l.record.body().map(|b| $crate::private::expect_string_body(b)))
-                .collect::<Vec<_>>()
-        );
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, None, None, &[]);
     }};
     ($ctx:expr, $msg:expr, level = $level:expr) => {{
-        let logs = $ctx.logs();
         let severity = $crate::private::level_to_severity($level);
-        assert!(
-            $crate::private::find_log(&logs, $msg, Some(severity)).is_some(),
-            "expected log message {:?} with level {:?} not found",
-            $msg,
-            $level
-        );
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, Some(severity), Some(&$level), &[]);
     }};
     ($ctx:expr, $msg:expr, $($key:expr => $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, DynAttributeMatcher};
-        let logs = $ctx.logs();
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&logs, $msg, None, None, attrs);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, None, None, attrs);
     }};
     ($ctx:expr, $msg:expr, level = $level:expr, $($key:expr => $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, DynAttributeMatcher};
-        let logs = $ctx.logs();
         let severity = $crate::private::level_to_severity($level);
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&logs, $msg, Some(severity), Some(&$level), attrs);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, Some(severity), Some(&$level), attrs);
     }};
 }
 
