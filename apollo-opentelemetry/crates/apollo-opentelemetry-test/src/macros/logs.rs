@@ -54,7 +54,7 @@ pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) ->
 }
 
 /// Collects attribute mismatches for error reporting.
-pub fn collect_log_attr_mismatches(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
+fn collect_log_attr_mismatches(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
     let mut mismatches = Vec::new();
     for expected in attrs {
         if let Some((_, v)) = log.record.attributes_iter().find(|(k, _)| k.as_str() == expected.key) {
@@ -71,6 +71,45 @@ pub fn collect_log_attr_mismatches(log: &LogDataWithResource, attrs: &[ExpectedA
         }
     }
     mismatches
+}
+
+/// Asserts a log exists with the given message, optional severity, and attributes.
+///
+/// Panics with detailed mismatch info if the log is found but attributes don't match.
+pub fn assert_log_with_attrs(
+    logs: &[LogDataWithResource],
+    msg: &str,
+    severity: Option<Severity>,
+    level_for_error: Option<&dyn Debug>,
+    attrs: &[ExpectedAttr<'_>],
+) {
+    let matching = find_log(logs, msg, severity).filter(|log| log_attrs_match(log, attrs));
+
+    if matching.is_some() {
+        return;
+    }
+
+    // Not found - provide detailed error
+    if let Some(log) = find_log(logs, msg, severity) {
+        let mismatches = collect_log_attr_mismatches(log, attrs);
+        if !mismatches.is_empty() {
+            match level_for_error {
+                Some(level) => panic!(
+                    "log {:?} with level {:?} found but attribute mismatch:\n{}",
+                    msg, level, mismatches.join("\n")
+                ),
+                None => panic!(
+                    "log {:?} found but attribute mismatch:\n{}",
+                    msg, mismatches.join("\n")
+                ),
+            }
+        }
+    }
+
+    match level_for_error {
+        Some(level) => panic!("expected log message {:?} with level {:?} not found", msg, level),
+        None => panic!("expected log message {:?} not found", msg),
+    }
 }
 
 /// Asserts that a log with the given message exists in the context.
@@ -118,40 +157,14 @@ macro_rules! assert_log {
         use $crate::private::{ExpectedAttr, DynAttributeMatcher};
         let logs = $ctx.logs();
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
-
-        // Find log with matching message and attributes
-        let matching = $crate::private::find_log(&logs, $msg, None)
-            .filter(|log| $crate::private::log_attrs_match(log, attrs));
-
-        if matching.is_none() {
-            if let Some(log) = $crate::private::find_log(&logs, $msg, None) {
-                let mismatches = $crate::private::collect_log_attr_mismatches(log, attrs);
-                if !mismatches.is_empty() {
-                    panic!("log {:?} found but attribute mismatch:\n{}", $msg, mismatches.join("\n"));
-                }
-            }
-            panic!("expected log message {:?} not found", $msg);
-        }
+        $crate::private::assert_log_with_attrs(&logs, $msg, None, None, attrs);
     }};
     ($ctx:expr, $msg:expr, level = $level:expr, $($key:expr => $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, DynAttributeMatcher};
         let logs = $ctx.logs();
         let severity = $crate::private::level_to_severity($level);
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
-
-        // Find log with matching message, level, and attributes
-        let matching = $crate::private::find_log(&logs, $msg, Some(severity))
-            .filter(|log| $crate::private::log_attrs_match(log, attrs));
-
-        if matching.is_none() {
-            if let Some(log) = $crate::private::find_log(&logs, $msg, Some(severity)) {
-                let mismatches = $crate::private::collect_log_attr_mismatches(log, attrs);
-                if !mismatches.is_empty() {
-                    panic!("log {:?} with level {:?} found but attribute mismatch:\n{}", $msg, $level, mismatches.join("\n"));
-                }
-            }
-            panic!("expected log message {:?} with level {:?} not found", $msg, $level);
-        }
+        $crate::private::assert_log_with_attrs(&logs, $msg, Some(severity), Some(&$level), attrs);
     }};
 }
 
