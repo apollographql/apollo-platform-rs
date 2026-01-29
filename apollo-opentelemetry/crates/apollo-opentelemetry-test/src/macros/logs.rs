@@ -66,10 +66,17 @@ pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) ->
 }
 
 /// Collects attribute mismatches for error reporting.
-fn collect_log_attr_mismatches(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
+fn collect_log_attr_mismatches(
+    log: &LogDataWithResource,
+    attrs: &[ExpectedAttr<'_>],
+) -> Vec<String> {
     let mut mismatches = Vec::new();
     for expected in attrs {
-        if let Some((_, v)) = log.record.attributes_iter().find(|(k, _)| k.as_str() == expected.key) {
+        if let Some((_, v)) = log
+            .record
+            .attributes_iter()
+            .find(|(k, _)| k.as_str() == expected.key)
+        {
             if !expected.value.matches(v) {
                 mismatches.push(format_type_mismatch(
                     expected.key,
@@ -108,11 +115,14 @@ pub fn assert_log_with_attrs(
             match level_for_error {
                 Some(level) => panic!(
                     "log {:?} with level {:?} found but attribute mismatch:\n{}",
-                    msg, level, mismatches.join("\n")
+                    msg,
+                    level,
+                    mismatches.join("\n")
                 ),
                 None => panic!(
                     "log {:?} found but attribute mismatch:\n{}",
-                    msg, mismatches.join("\n")
+                    msg,
+                    mismatches.join("\n")
                 ),
             }
         }
@@ -129,7 +139,10 @@ pub fn assert_log_with_attrs(
             "expected log message {:?} with level {:?} not found in {:?}",
             msg, level, available
         ),
-        None => panic!("expected log message {:?} not found in {:?}", msg, available),
+        None => panic!(
+            "expected log message {:?} not found in {:?}",
+            msg, available
+        ),
     }
 }
 
