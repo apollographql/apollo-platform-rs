@@ -177,13 +177,9 @@ macro_rules! assert_spans_snapshot {
     }};
     // Auto-named file snapshot (derives name from test function)
     ($ctx:expr) => {{
-        fn f() {}
-        fn type_name_of<T>(_: T) -> &'static str {
-            std::any::type_name::<T>()
-        }
-        let name = $crate::private::extract_test_name(type_name_of(f));
         let serializable: Vec<$crate::private::Span> =
             $ctx.spans().into_iter().map(Into::into).collect();
+        let name = $crate::stdext::function_name!().rsplit("::").next().unwrap();
         $crate::insta::assert_yaml_snapshot!(name, serializable);
     }};
 }

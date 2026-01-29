@@ -27,6 +27,7 @@ serde = { workspace = true }
 
 # Snapshot testing
 insta = { workspace = true }
+stdext = "0.3"
 
 # Terminal colors
 owo-colors = { version = "4", features = ["supports-colors"] }

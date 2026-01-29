@@ -21,16 +21,6 @@ pub struct ExpectedAttr<'a> {
     pub value: &'a dyn AttributeMatcher,
 }
 
-/// Extracts the test function name from a type name string.
-///
-/// Used in snapshot macros with the `fn f() {}` pattern to derive snapshot names.
-/// Given a type name like `"my_crate::tests::test_foo::f"`, this removes the
-/// `::f` suffix (3 chars) and extracts the final segment to get `"test_foo"`.
-pub fn extract_test_name(full_type_name: &str) -> &str {
-    let name = &full_type_name[..full_type_name.len() - 3];
-    name.rsplit("::").next().unwrap_or(name)
-}
-
 /// Formats an attribute type mismatch error message.
 pub fn format_type_mismatch(
     key: &str,

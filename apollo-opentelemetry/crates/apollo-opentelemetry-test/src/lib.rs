@@ -144,12 +144,15 @@ pub use context::TelemetryContext;
 /// Re-export insta for use in snapshot macros.
 pub use insta;
 
+/// Re-export stdext for use in snapshot macros.
+pub use stdext;
+
 /// Internal module for macro implementation. Not part of the public API.
 #[doc(hidden)]
 pub mod private {
     pub use crate::macros::{
         AttributeMatcher, ExpectedAttr, assert_log_with_attrs, assert_metric_with_attrs,
-        assert_span_with_attrs, extract_test_name, level_to_severity,
+        assert_span_with_attrs, level_to_severity,
     };
     pub use crate::ser::metrics::Metric;
     pub use crate::ser::{Log, ResourceMetrics, Span};

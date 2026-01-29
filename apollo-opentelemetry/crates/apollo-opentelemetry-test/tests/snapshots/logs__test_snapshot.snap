@@ -1,6 +1,6 @@
 ---
 source: apollo-opentelemetry/crates/apollo-opentelemetry-test/tests/logs.rs
-expression: ctx.logs()
+expression: serializable
 ---
 - level: Info
   message: snapshot message

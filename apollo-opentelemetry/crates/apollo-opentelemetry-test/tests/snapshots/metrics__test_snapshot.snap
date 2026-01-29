@@ -1,6 +1,6 @@
 ---
 source: apollo-opentelemetry/crates/apollo-opentelemetry-test/tests/metrics.rs
-expression: ctx.metrics()
+expression: serializable
 ---
 - name: snapshot-counter
   data:

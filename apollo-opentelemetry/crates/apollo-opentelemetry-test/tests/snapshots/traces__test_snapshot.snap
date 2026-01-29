@@ -1,6 +1,6 @@
 ---
 source: apollo-opentelemetry/crates/apollo-opentelemetry-test/tests/traces.rs
-expression: ctx.spans()
+expression: serializable
 ---
 - name: snapshot-span
   span_kind: Internal
