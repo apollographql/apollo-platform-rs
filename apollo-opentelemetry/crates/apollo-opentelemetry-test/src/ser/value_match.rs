@@ -1,5 +1,7 @@
 //! Type-safe attribute value matching for assertions.
 
+use std::fmt::Debug;
+
 use opentelemetry::Value;
 use opentelemetry::logs::AnyValue;
 
@@ -7,7 +9,7 @@ use opentelemetry::logs::AnyValue;
 ///
 /// This enables type-safe comparisons in assertion macros - a string value
 /// will only match a string attribute, an integer only matches an integer, etc.
-pub trait AttributeMatcher {
+pub trait AttributeMatcher: Debug {
     /// Check if this value matches an OpenTelemetry `Value` (used in spans/metrics).
     fn matches_value(&self, actual: &Value) -> bool;
 

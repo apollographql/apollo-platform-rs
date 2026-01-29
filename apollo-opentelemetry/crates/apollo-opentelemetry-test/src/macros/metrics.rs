@@ -3,13 +3,13 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
 
-use super::{DynValueMatcher, format_attr_not_found, format_type_mismatch};
-use crate::ser::describe_value;
+use super::{format_attr_not_found, format_type_mismatch};
+use crate::ser::{AttributeMatcher, describe_value};
 
 /// An expected attribute for metric assertion.
 pub struct ExpectedMetricAttr<'a> {
     pub key: &'a str,
-    pub value: &'a dyn DynValueMatcher,
+    pub value: &'a dyn AttributeMatcher,
 }
 
 /// Checks if a metric with the given name exists.
@@ -46,7 +46,7 @@ fn metric_data_attrs_match<T>(data: &MetricData<T>, attrs: &[ExpectedMetricAttr<
         attrs.iter().all(|expected| {
             dp_attrs
                 .iter()
-                .any(|kv| kv.key.as_str() == expected.key && expected.value.matches(&kv.value))
+                .any(|kv| kv.key.as_str() == expected.key && expected.value.matches_value(&kv.value))
         })
     };
 
@@ -111,7 +111,7 @@ fn collect_metric_attr_mismatches(
                             .iter()
                             .find(|kv| kv.key.as_str() == expected.key)
                         {
-                            if !expected.value.matches(&kv.value) {
+                            if !expected.value.matches_value(&kv.value) {
                                 mismatches.push(format_type_mismatch(
                                     expected.key,
                                     expected.value.expected_type(),
@@ -192,8 +192,8 @@ macro_rules! assert_metric {
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, &[]);
     }};
     ($ctx:expr, $name:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedMetricAttr, DynValueMatcher};
-        let attrs: &[ExpectedMetricAttr<'_>] = &[$(ExpectedMetricAttr { key: $key, value: &$value as &dyn DynValueMatcher }),+];
+        use $crate::private::{ExpectedMetricAttr, AttributeMatcher};
+        let attrs: &[ExpectedMetricAttr<'_>] = &[$(ExpectedMetricAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, attrs);
     }};
 }

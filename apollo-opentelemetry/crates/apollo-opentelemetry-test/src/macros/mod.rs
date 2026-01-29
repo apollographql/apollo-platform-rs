@@ -6,34 +6,15 @@ mod traces;
 
 use std::fmt::Debug;
 
-use opentelemetry::Value;
-
-use crate::ser::AttributeMatcher;
-
 // Re-export assertion functions
 pub use logs::{assert_log_with_attrs, level_to_severity};
 pub use metrics::assert_metric_with_attrs;
 pub use traces::assert_span_with_attrs;
 
 // Re-export types for macros
-pub use logs::{DynLogMatcher, ExpectedLogAttr};
+pub use logs::ExpectedLogAttr;
 pub use metrics::ExpectedMetricAttr;
 pub use traces::ExpectedSpanAttr;
-
-/// Object-safe matcher for span/metric attributes (uses Value).
-pub trait DynValueMatcher: Debug {
-    fn matches(&self, actual: &Value) -> bool;
-    fn expected_type(&self) -> &'static str;
-}
-
-impl<T: AttributeMatcher + Debug> DynValueMatcher for T {
-    fn matches(&self, actual: &Value) -> bool {
-        self.matches_value(actual)
-    }
-    fn expected_type(&self) -> &'static str {
-        AttributeMatcher::expected_type(self)
-    }
-}
 
 /// Extracts the test function name from a type name string.
 ///
