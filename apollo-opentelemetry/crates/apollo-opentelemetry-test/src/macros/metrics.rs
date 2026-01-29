@@ -3,16 +3,13 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
 
-use super::{format_attr_not_found, format_type_mismatch};
+use super::{DynValueMatcher, format_attr_not_found, format_type_mismatch};
 use crate::ser::describe_value;
-
-/// Type alias for backwards compatibility with macros.
-pub use super::DynValueMatcher as DynMetricAttributeMatcher;
 
 /// An expected attribute for metric assertion.
 pub struct ExpectedMetricAttr<'a> {
     pub key: &'a str,
-    pub value: &'a dyn DynMetricAttributeMatcher,
+    pub value: &'a dyn DynValueMatcher,
 }
 
 /// Checks if a metric with the given name exists.
@@ -195,8 +192,8 @@ macro_rules! assert_metric {
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, &[]);
     }};
     ($ctx:expr, $name:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedMetricAttr, DynMetricAttributeMatcher};
-        let attrs: &[ExpectedMetricAttr<'_>] = &[$(ExpectedMetricAttr { key: $key, value: &$value as &dyn DynMetricAttributeMatcher }),+];
+        use $crate::private::{ExpectedMetricAttr, DynValueMatcher};
+        let attrs: &[ExpectedMetricAttr<'_>] = &[$(ExpectedMetricAttr { key: $key, value: &$value as &dyn DynValueMatcher }),+];
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, attrs);
     }};
 }

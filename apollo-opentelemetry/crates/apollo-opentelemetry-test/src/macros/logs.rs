@@ -9,12 +9,12 @@ use super::{format_attr_not_found, format_type_mismatch};
 use crate::ser::{AttributeMatcher, describe_any_value, expect_string_body};
 
 /// Object-safe matcher for log attributes (uses AnyValue).
-pub trait DynAttributeMatcher: Debug {
+pub trait DynLogMatcher: Debug {
     fn matches(&self, actual: &AnyValue) -> bool;
     fn expected_type(&self) -> &'static str;
 }
 
-impl<T: AttributeMatcher + Debug> DynAttributeMatcher for T {
+impl<T: AttributeMatcher + Debug> DynLogMatcher for T {
     fn matches(&self, actual: &AnyValue) -> bool {
         self.matches_any_value(actual)
     }
@@ -24,9 +24,9 @@ impl<T: AttributeMatcher + Debug> DynAttributeMatcher for T {
 }
 
 /// An expected attribute for log assertion.
-pub struct ExpectedAttr<'a> {
+pub struct ExpectedLogAttr<'a> {
     pub key: &'a str,
-    pub value: &'a dyn DynAttributeMatcher,
+    pub value: &'a dyn DynLogMatcher,
 }
 
 /// Converts a `log::Level` to an OpenTelemetry `Severity`.
@@ -57,7 +57,7 @@ pub fn find_log<'a>(
 }
 
 /// Checks if a log's attributes match all expected attributes.
-pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> bool {
+pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedLogAttr<'_>]) -> bool {
     attrs.iter().all(|expected| {
         log.record
             .attributes_iter()
@@ -68,7 +68,7 @@ pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) ->
 /// Collects attribute mismatches for error reporting.
 fn collect_log_attr_mismatches(
     log: &LogDataWithResource,
-    attrs: &[ExpectedAttr<'_>],
+    attrs: &[ExpectedLogAttr<'_>],
 ) -> Vec<String> {
     let mut mismatches = Vec::new();
     for expected in attrs {
@@ -100,7 +100,7 @@ pub fn assert_log_with_attrs(
     msg: &str,
     severity: Option<Severity>,
     level_for_error: Option<&dyn Debug>,
-    attrs: &[ExpectedAttr<'_>],
+    attrs: &[ExpectedLogAttr<'_>],
 ) {
     let matching = find_log(logs, msg, severity).filter(|log| log_attrs_match(log, attrs));
 
@@ -174,14 +174,14 @@ macro_rules! assert_log {
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, Some(severity), Some(&$level), &[]);
     }};
     ($ctx:expr, $msg:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, DynAttributeMatcher};
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
+        use $crate::private::{ExpectedLogAttr, DynLogMatcher};
+        let attrs: &[ExpectedLogAttr<'_>] = &[$(ExpectedLogAttr { key: $key, value: &$value as &dyn DynLogMatcher }),+];
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, None, None, attrs);
     }};
     ($ctx:expr, $msg:expr, level = $level:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, DynAttributeMatcher};
+        use $crate::private::{ExpectedLogAttr, DynLogMatcher};
         let severity = $crate::private::level_to_severity($level);
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn DynAttributeMatcher }),+];
+        let attrs: &[ExpectedLogAttr<'_>] = &[$(ExpectedLogAttr { key: $key, value: &$value as &dyn DynLogMatcher }),+];
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, Some(severity), Some(&$level), attrs);
     }};
 }

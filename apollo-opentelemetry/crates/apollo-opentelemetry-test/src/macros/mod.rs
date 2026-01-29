@@ -16,9 +16,9 @@ pub use metrics::assert_metric_with_attrs;
 pub use traces::assert_span_with_attrs;
 
 // Re-export types for macros
-pub use logs::{DynAttributeMatcher, ExpectedAttr};
-pub use metrics::{DynMetricAttributeMatcher, ExpectedMetricAttr};
-pub use traces::{DynSpanAttributeMatcher, ExpectedSpanAttr};
+pub use logs::{DynLogMatcher, ExpectedLogAttr};
+pub use metrics::ExpectedMetricAttr;
+pub use traces::ExpectedSpanAttr;
 
 /// Object-safe matcher for span/metric attributes (uses Value).
 pub trait DynValueMatcher: Debug {
