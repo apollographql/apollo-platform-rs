@@ -32,6 +32,15 @@ use crate::providers::{TestProviderOptions, TestProviders, create_test_providers
 /// Each thread can have at most one active `TelemetryContext`. Attempting to
 /// create a second context on the same thread will panic. Tests running on
 /// different threads are fully isolated.
+///
+/// ## Async Tasks vs Regular Threads
+///
+/// - **Tokio tasks** (`tokio::spawn`): Context is automatically shared. Tasks
+///   within the same tokio runtime inherit the parent's telemetry context via
+///   runtime ID lookup.
+/// - **Regular threads** (`std::thread::spawn`): Context does **not**
+///   propagate. Each thread must create its own `TelemetryContext` because
+///   thread-local storage is not inherited across thread boundaries.
 pub struct TelemetryContext {
     providers: Arc<TestProviders>,
 }

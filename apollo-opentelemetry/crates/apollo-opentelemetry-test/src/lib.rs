@@ -86,6 +86,50 @@
 //!
 //! Each [`TelemetryContext`] captures telemetry only from its thread. Tests
 //! running concurrently on different threads are fully isolated from each other.
+//!
+//! ## Async Tests and Tokio Tasks
+//!
+//! In async tests, telemetry context is automatically shared with tasks spawned
+//! via [`tokio::spawn`].
+//!
+//! ```
+//! use apollo_opentelemetry_test::{TelemetryContext, assert_span};
+//! use opentelemetry::trace::{Tracer, TracerProvider};
+//!
+//! let rt = tokio::runtime::Runtime::new().unwrap();
+//! rt.block_on(async {
+//!     let ctx = TelemetryContext::new();
+//!
+//!     tokio::spawn(async {
+//!         let provider = opentelemetry::global::tracer_provider();
+//!         let tracer = provider.tracer("test");
+//!         tracer.in_span("spawned-span", |_| {});
+//!     }).await.unwrap();
+//!
+//!     // Telemetry from spawned task is captured
+//!     assert_span!(ctx, "spawned-span");
+//! });
+//! ```
+//!
+//! ## Regular Threads
+//!
+//! Telemetry context does **not** propagate to threads spawned via
+//! [`std::thread::spawn`]. Each thread must create its own `TelemetryContext`.
+//! Support will be added once (thread_spawn_hooks](https://github.com/rust-lang/rust/issues/132951) are stabilized.
+//!
+//! ```
+//! use apollo_opentelemetry_test::TelemetryContext;
+//! use std::thread;
+//!
+//! let ctx = TelemetryContext::new();
+//!
+//! // This will NOT capture telemetry from the parent context!
+//! // The spawned thread needs its own TelemetryContext.
+//! thread::spawn(|| {
+//!     let thread_ctx = TelemetryContext::new();
+//!     // ... telemetry here goes to thread_ctx, not ctx
+//! }).join().unwrap();
+//! ```
 
 mod context;
 mod install;
