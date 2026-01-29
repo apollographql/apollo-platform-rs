@@ -138,9 +138,7 @@ macro_rules! assert_spans_snapshot {
         fn type_name_of<T>(_: T) -> &'static str {
             std::any::type_name::<T>()
         }
-        let name = type_name_of(f);
-        let name = &name[..name.len() - 3];
-        let name = name.rsplit("::").next().unwrap_or(name);
+        let name = $crate::private::extract_test_name(type_name_of(f));
         let serializable: Vec<$crate::private::Span> =
             $ctx.spans().into_iter().map(Into::into).collect();
         $crate::insta::assert_yaml_snapshot!(name, serializable);

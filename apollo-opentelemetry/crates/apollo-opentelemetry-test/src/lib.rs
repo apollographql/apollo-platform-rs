@@ -145,7 +145,7 @@ pub use insta;
 /// Internal module for macro implementation. Not part of the public API.
 #[doc(hidden)]
 pub mod private {
-    pub use crate::macros::level_to_severity;
+    pub use crate::macros::{extract_test_name, level_to_severity};
     pub use crate::ser::metrics::{Metric, MetricData};
     pub use crate::ser::{
         AttributeMatcher, Event, Link, Log, ResourceMetrics, Span, describe_any_value,

@@ -180,9 +180,7 @@ macro_rules! assert_metrics_snapshot {
         fn type_name_of<T>(_: T) -> &'static str {
             std::any::type_name::<T>()
         }
-        let name = type_name_of(f);
-        let name = &name[..name.len() - 3];
-        let name = name.rsplit("::").next().unwrap_or(name);
+        let name = $crate::private::extract_test_name(type_name_of(f));
         let mut serializable: Vec<$crate::private::Metric> = $ctx
             .metrics()
             .iter()
