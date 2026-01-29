@@ -9,5 +9,5 @@ mod value_match;
 
 pub use logs::Log;
 pub use metrics::ResourceMetrics;
-pub use traces::{Event, Link, Span};
+pub use traces::Span;
 pub use value_match::{AttributeMatcher, describe_any_value, describe_value, expect_string_body};

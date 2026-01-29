@@ -11,7 +11,7 @@ use opentelemetry::Value;
 use crate::ser::AttributeMatcher;
 
 // Re-export assertion functions
-pub use logs::{assert_log_with_attrs, find_log, level_to_severity, log_attrs_match};
+pub use logs::{assert_log_with_attrs, level_to_severity};
 pub use metrics::assert_metric_with_attrs;
 pub use traces::assert_span_with_attrs;
 
