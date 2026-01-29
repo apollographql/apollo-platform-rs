@@ -105,6 +105,11 @@ impl TestProviders {
 
     /// Shutdown the providers and remove from the global registry.
     pub(crate) fn shutdown(&self) {
+        // Shut down providers to stop background threads (e.g., PeriodicReader)
+        let _ = self.tracer_provider.shutdown();
+        let _ = self.meter_provider.shutdown();
+        let _ = self.logger_provider.shutdown();
+
         // Remove from global registry (async tests only)
         if let Some(id) = self.runtime_id {
             RUNTIME_REGISTRY
