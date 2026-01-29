@@ -10,3 +10,4 @@ pub use logs::{
     DynAttributeMatcher, ExpectedAttr, assert_log_with_attrs, find_log, level_to_severity,
     log_attrs_match,
 };
+pub use metrics::{DynMetricAttributeMatcher, ExpectedMetricAttr, assert_metric_with_attrs};
