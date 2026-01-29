@@ -1,6 +1,5 @@
 //! Implements a short-circuiting response future for QoS layers.
 
-use http::Response;
 use std::task::Poll;
 use std::task::ready;
 use tower::BoxError;
@@ -46,12 +45,12 @@ impl<Inner> ResponseFuture<Inner> {
     }
 }
 
-impl<Inner, RespBody, Error> std::future::Future for ResponseFuture<Inner>
+impl<Inner, Resp, Error> std::future::Future for ResponseFuture<Inner>
 where
-    Inner: std::future::Future<Output = Result<Response<RespBody>, Error>>,
+    Inner: std::future::Future<Output = Result<Resp, Error>>,
     Error: Into<BoxError>,
 {
-    type Output = Result<Response<RespBody>, BoxError>;
+    type Output = Result<Resp, BoxError>;
 
     fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
         let this = self.project();

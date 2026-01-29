@@ -18,8 +18,8 @@
 //! // Use the provided shared configuration that supports all security layers
 //! use apollo_qos::QosConfig;
 //! use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
-//! use apollo_qos::rate_limit::RateLimitKey;
 //! use apollo_qos::rate_limit::RateLimitLayer;
+//! use apollo_qos::rate_limit::strategy::ByForwardedIp;
 //! use apollo_qos::timeout::TimeoutLayer;
 //!
 //! // A simple example service to protect
@@ -43,13 +43,8 @@
 //!     .option_layer(
 //!         config.concurrency.map(ConcurrencyLimitLayer::new),
 //!     )
-//!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
-//!     .layer(RateLimitKey::provide(|req: &http::Request<()>| {
-//!         client_ip::rightmost_x_forwarded_for(req.headers())
-//!             .map(|ip| ip.to_string())
-//!     }))
 //!     .option_layer(
-//!         config.rate_limit.map(RateLimitLayer::new),
+//!         config.rate_limit.map(|cfg| RateLimitLayer::new(cfg, ByForwardedIp)),
 //!     )
 //!     .service(service);
 //! ```

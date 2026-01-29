@@ -84,6 +84,7 @@ impl RateLimitKey {
     /// use apollo_qos::rate_limit::RateLimitConfig;
     /// use apollo_qos::rate_limit::RateLimitKey;
     /// use apollo_qos::rate_limit::RateLimitLayer;
+    /// use apollo_qos::rate_limit::strategy::FromExtensions;
     ///
     /// // Allow 10 requests per second
     /// let config: RateLimitConfig = apollo_configuration::parse_yaml(r#"
@@ -103,7 +104,7 @@ impl RateLimitKey {
     ///     }))
     ///     // <- Here, you can insert any other layers that may override the rate limit key, such
     ///     //    as user extensibility layers.
-    ///     .layer(RateLimitLayer::new(config))
+    ///     .layer(RateLimitLayer::new(config, FromExtensions))
     ///     .service(service);
     /// ```
     pub fn provide<K, KeyErr, ReqBody>(
