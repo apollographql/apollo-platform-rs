@@ -38,9 +38,9 @@ fn metric_data_attrs_match<T>(data: &MetricData<T>, attrs: &[ExpectedAttr<'_>]) 
     let check_dp_attrs = |dp_attrs: &mut dyn Iterator<Item = &KeyValue>| {
         let dp_attrs: Vec<_> = dp_attrs.collect();
         attrs.iter().all(|expected| {
-            dp_attrs
-                .iter()
-                .any(|kv| kv.key.as_str() == expected.key && expected.value.matches_value(&kv.value))
+            dp_attrs.iter().any(|kv| {
+                kv.key.as_str() == expected.key && expected.value.matches_value(&kv.value)
+            })
         })
     };
 
