@@ -4,42 +4,33 @@
 //! that dispatches to test-specific logger providers based on thread context.
 
 use std::borrow::Cow;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use opentelemetry::InstrumentationScope;
 use opentelemetry::logs::{Logger, LoggerProvider};
 use opentelemetry_sdk::logs::{
-    InMemoryLogExporter, LogBatch, LogExporter, LogProcessor, SdkLogRecord, SdkLoggerProvider,
+    LogBatch, LogExporter, LogProcessor, SdkLogRecord, SdkLoggerProvider,
 };
 
 use super::get_test_providers;
 use super::print::print_log_record;
 
-/// A log processor that prints logs to stdout and forwards to an exporter.
+/// A log processor that prints logs to stdout and exports them.
 #[derive(Debug)]
 pub(crate) struct PrintingLogProcessor<E: LogExporter> {
     exporter: E,
-    print_enabled: Arc<AtomicBool>,
 }
 
 impl<E: LogExporter> PrintingLogProcessor<E> {
-    pub fn new(exporter: E, print_enabled: Arc<AtomicBool>) -> Self {
-        Self {
-            exporter,
-            print_enabled,
-        }
+    pub fn new(exporter: E) -> Self {
+        Self { exporter }
     }
 }
 
 impl<E: LogExporter + 'static> LogProcessor for PrintingLogProcessor<E> {
     fn emit(&self, record: &mut SdkLogRecord, scope: &InstrumentationScope) {
-        if self.print_enabled.load(Ordering::Relaxed) {
-            print_log_record(record, scope);
-        }
+        print_log_record(record, scope);
 
-        // Export the log record
         let log_tuple: (&SdkLogRecord, &InstrumentationScope) = (record, scope);
         let log_tuples = [log_tuple];
         let batch = LogBatch::new(&log_tuples);
@@ -136,16 +127,4 @@ impl Logger for RuntimeAwareLogger {
             logger.emit(record);
         }
     }
-}
-
-/// Create a logger provider and exporter for a test context.
-pub(crate) fn create_test_logger_provider(
-    print_enabled: Arc<AtomicBool>,
-) -> (SdkLoggerProvider, InMemoryLogExporter) {
-    let log_exporter = InMemoryLogExporter::default();
-    let processor = PrintingLogProcessor::new(log_exporter.clone(), print_enabled);
-    let logger_provider = SdkLoggerProvider::builder()
-        .with_log_processor(processor)
-        .build();
-    (logger_provider, log_exporter)
 }

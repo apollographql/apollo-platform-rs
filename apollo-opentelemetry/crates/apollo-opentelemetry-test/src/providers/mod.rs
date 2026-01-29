@@ -13,13 +13,12 @@ mod meter;
 mod print;
 mod tracer;
 
-pub(crate) use logger::{RuntimeAwareLoggerProvider, create_test_logger_provider};
+pub(crate) use logger::RuntimeAwareLoggerProvider;
 pub(crate) use meter::RuntimeAwareMeterProvider;
-pub(crate) use tracer::{PrintingSpanProcessor, RuntimeAwareTracerProvider};
+pub(crate) use tracer::RuntimeAwareTracerProvider;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
@@ -28,6 +27,9 @@ use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
+
+use crate::providers::logger::PrintingLogProcessor;
+use tracer::PrintingSpanProcessor;
 
 /// Options for creating test providers.
 #[derive(Default)]
@@ -51,15 +53,17 @@ pub(crate) struct TestProviders {
 impl TestProviders {
     /// Create new test providers with isolated span, log, and metric collection.
     fn new(runtime_id: Option<tokio::runtime::Id>, options: TestProviderOptions) -> Self {
-        let print_enabled = Arc::new(AtomicBool::new(options.stdout));
-
-        // Create tracer provider with in-memory span exporter and optional printing
+        // Create tracer provider with in-memory span exporter
         let span_exporter = InMemorySpanExporter::default();
-        let processor =
-            PrintingSpanProcessor::new(span_exporter.clone(), Arc::clone(&print_enabled));
-        let tracer_provider = SdkTracerProvider::builder()
-            .with_span_processor(processor)
-            .build();
+        let tracer_provider = if options.stdout {
+            SdkTracerProvider::builder()
+                .with_span_processor(PrintingSpanProcessor::new(span_exporter.clone()))
+                .build()
+        } else {
+            SdkTracerProvider::builder()
+                .with_simple_exporter(span_exporter.clone())
+                .build()
+        };
 
         // Create meter provider with in-memory metric exporter
         let metric_exporter = InMemoryMetricExporter::default();
@@ -69,8 +73,16 @@ impl TestProviders {
         let meter_provider = SdkMeterProvider::builder().with_reader(reader).build();
 
         // Create logger provider with in-memory log exporter and optional printing
-        let (logger_provider, log_exporter) =
-            create_test_logger_provider(Arc::clone(&print_enabled));
+        let log_exporter = InMemoryLogExporter::default();
+        let logger_provider = if options.stdout {
+            SdkLoggerProvider::builder()
+                .with_log_processor(PrintingLogProcessor::new(log_exporter.clone()))
+                .build()
+        } else {
+            SdkLoggerProvider::builder()
+                .with_simple_exporter(log_exporter.clone())
+                .build()
+        };
 
         Self {
             tracer_provider,

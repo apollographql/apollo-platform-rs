@@ -1,8 +1,6 @@
 //! Runtime-aware tracer provider for test isolation.
 
 use std::borrow::Cow;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use opentelemetry::InstrumentationScope;
@@ -12,32 +10,23 @@ use opentelemetry_sdk::trace::{SdkTracerProvider, SpanData, SpanExporter, SpanPr
 use super::get_test_providers;
 use super::print::print_span;
 
-/// A span processor that prints spans to stdout when they end.
+/// A span processor that prints spans to stdout and exports them.
 #[derive(Debug)]
 pub(crate) struct PrintingSpanProcessor<E: SpanExporter> {
     exporter: E,
-    print_enabled: Arc<AtomicBool>,
 }
 
 impl<E: SpanExporter> PrintingSpanProcessor<E> {
-    pub fn new(exporter: E, print_enabled: Arc<AtomicBool>) -> Self {
-        Self {
-            exporter,
-            print_enabled,
-        }
+    pub fn new(exporter: E) -> Self {
+        Self { exporter }
     }
 }
 
 impl<E: SpanExporter + 'static> SpanProcessor for PrintingSpanProcessor<E> {
-    fn on_start(&self, _span: &mut opentelemetry_sdk::trace::Span, _cx: &opentelemetry::Context) {
-        // Nothing to do on start
-    }
+    fn on_start(&self, _span: &mut opentelemetry_sdk::trace::Span, _cx: &opentelemetry::Context) {}
 
     fn on_end(&self, span: SpanData) {
-        if self.print_enabled.load(Ordering::Relaxed) {
-            print_span(&span);
-        }
-        // Export the span
+        print_span(&span);
         let _ = futures::executor::block_on(self.exporter.export(vec![span]));
     }
 
