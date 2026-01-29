@@ -1,5 +1,36 @@
 //! Trace assertion and snapshot macros.
 
+/// Checks if a span's attributes match the expected key-value pairs.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __internal_span_attrs_match {
+    ($span:expr, $($key:expr => $value:expr),+) => {{
+        $($span.attributes.iter().any(|kv| kv.key.as_str() == $key && $value.matches_value(&kv.value)) &&)+ true
+    }};
+}
+
+/// Collects attribute mismatches for a span into a Vec.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __internal_collect_span_attr_mismatches {
+    ($span:expr, $mismatches:expr, $($key:expr => $value:expr),+) => {{
+        $(
+            if let Some(kv) = $span.attributes.iter().find(|kv| kv.key.as_str() == $key) {
+                if !$value.matches_value(&kv.value) {
+                    $mismatches.push($crate::private::format_type_mismatch(
+                        $key,
+                        $value.expected_type(),
+                        &$value,
+                        &$crate::private::describe_value(&kv.value),
+                    ));
+                }
+            } else {
+                $mismatches.push($crate::private::format_attr_not_found($key));
+            }
+        )+
+    }};
+}
+
 /// Asserts that a span with the given name exists in the context.
 ///
 /// # Example
@@ -44,28 +75,12 @@ macro_rules! assert_span {
         use $crate::private::AttributeMatcher;
         let spans = $ctx.spans();
         let matching = spans.iter().find(|s| {
-            s.name == $name && {
-                $(s.attributes.iter().any(|kv| kv.key.as_str() == $key && $value.matches_value(&kv.value)) &&)+ true
-            }
+            s.name == $name && $crate::__internal_span_attrs_match!(s, $($key => $value),+)
         });
         if matching.is_none() {
-            // Find span by name to provide detailed type mismatch info
             if let Some(span) = spans.iter().find(|s| s.name == $name) {
                 let mut mismatches = Vec::new();
-                $(
-                    if let Some(kv) = span.attributes.iter().find(|kv| kv.key.as_str() == $key) {
-                        if !$value.matches_value(&kv.value) {
-                            mismatches.push($crate::private::format_type_mismatch(
-                                $key,
-                                $value.expected_type(),
-                                &$value,
-                                &$crate::private::describe_value(&kv.value),
-                            ));
-                        }
-                    } else {
-                        mismatches.push($crate::private::format_attr_not_found($key));
-                    }
-                )+
+                $crate::__internal_collect_span_attr_mismatches!(span, mismatches, $($key => $value),+);
                 if !mismatches.is_empty() {
                     panic!(
                         "span {:?} found but attribute mismatch:\n{}",
@@ -85,28 +100,12 @@ macro_rules! assert_span {
         use $crate::private::AttributeMatcher;
         let spans = $ctx.spans();
         let matching = spans.iter().find(|s| {
-            s.name == $name && s.span_kind == $kind && {
-                $(s.attributes.iter().any(|kv| kv.key.as_str() == $key && $value.matches_value(&kv.value)) &&)+ true
-            }
+            s.name == $name && s.span_kind == $kind && $crate::__internal_span_attrs_match!(s, $($key => $value),+)
         });
         if matching.is_none() {
-            // Find span by name to provide detailed type mismatch info
             if let Some(span) = spans.iter().find(|s| s.name == $name && s.span_kind == $kind) {
                 let mut mismatches = Vec::new();
-                $(
-                    if let Some(kv) = span.attributes.iter().find(|kv| kv.key.as_str() == $key) {
-                        if !$value.matches_value(&kv.value) {
-                            mismatches.push($crate::private::format_type_mismatch(
-                                $key,
-                                $value.expected_type(),
-                                &$value,
-                                &$crate::private::describe_value(&kv.value),
-                            ));
-                        }
-                    } else {
-                        mismatches.push($crate::private::format_attr_not_found($key));
-                    }
-                )+
+                $crate::__internal_collect_span_attr_mismatches!(span, mismatches, $($key => $value),+);
                 if !mismatches.is_empty() {
                     panic!(
                         "span {:?} with kind {:?} found but attribute mismatch:\n{}",
