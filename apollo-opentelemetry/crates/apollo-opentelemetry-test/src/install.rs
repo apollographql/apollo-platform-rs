@@ -35,6 +35,11 @@ fn install_test_telemetry() {
     // Default to "trace" if RUST_LOG is not set (capture everything in tests)
     let mut builder = env_filter::Builder::new();
     builder.filter_level(log::LevelFilter::Trace);
+    // Filter out OTel internal logs to prevent infinite recursion.
+    // OTel SDK emits tracing logs internally (via `internal-logs` feature),
+    // which get bridged to `log`, then to our OTel bridge, causing a cycle.
+    builder.filter_module("opentelemetry", log::LevelFilter::Off);
+    builder.filter_module("opentelemetry_sdk", log::LevelFilter::Off);
     if let Ok(rust_log) = std::env::var("RUST_LOG") {
         builder.parse(&rust_log);
     }
