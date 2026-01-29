@@ -65,16 +65,15 @@ macro_rules! assert_log {
                 $(
                     if let Some((_, v)) = log.record.attributes_iter().find(|(k, _)| k.as_str() == $key) {
                         if !$value.matches_any_value(v) {
-                            mismatches.push(format!(
-                                "  {}: expected {} with value {:?}, got {}",
+                            mismatches.push($crate::private::format_type_mismatch(
                                 $key,
                                 $value.expected_type(),
-                                $value,
-                                $crate::private::describe_any_value(v)
+                                &$value,
+                                &$crate::private::describe_any_value(v),
                             ));
                         }
                     } else {
-                        mismatches.push(format!("  {}: attribute not found", $key));
+                        mismatches.push($crate::private::format_attr_not_found($key));
                     }
                 )+
                 if !mismatches.is_empty() {
@@ -112,16 +111,15 @@ macro_rules! assert_log {
                 $(
                     if let Some((_, v)) = log.record.attributes_iter().find(|(k, _)| k.as_str() == $key) {
                         if !$value.matches_any_value(v) {
-                            mismatches.push(format!(
-                                "  {}: expected {} with value {:?}, got {}",
+                            mismatches.push($crate::private::format_type_mismatch(
                                 $key,
                                 $value.expected_type(),
-                                $value,
-                                $crate::private::describe_any_value(v)
+                                &$value,
+                                &$crate::private::describe_any_value(v),
                             ));
                         }
                     } else {
-                        mismatches.push(format!("  {}: attribute not found", $key));
+                        mismatches.push($crate::private::format_attr_not_found($key));
                     }
                 )+
                 if !mismatches.is_empty() {

@@ -84,16 +84,15 @@ macro_rules! assert_metric {
                             $(
                                 if let Some(kv) = attrs.iter().find(|kv| kv.key.as_str() == $key) {
                                     if !$value.matches_value(&kv.value) {
-                                        mismatches.push(format!(
-                                            "  {}: expected {} with value {:?}, got {}",
+                                        mismatches.push($crate::private::format_type_mismatch(
                                             $key,
                                             $value.expected_type(),
-                                            $value,
-                                            $crate::private::describe_value(&kv.value)
+                                            &$value,
+                                            &$crate::private::describe_value(&kv.value),
                                         ));
                                     }
                                 } else {
-                                    mismatches.push(format!("  {}: attribute not found", $key));
+                                    mismatches.push($crate::private::format_attr_not_found($key));
                                 }
                             )+
                         }
