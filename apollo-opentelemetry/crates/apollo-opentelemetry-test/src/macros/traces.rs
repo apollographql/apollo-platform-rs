@@ -144,17 +144,45 @@ macro_rules! assert_span {
 ///
 /// # Examples
 ///
+/// File snapshot (auto-named from test function):
+///
+/// ```no_run
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+/// use opentelemetry::trace::{Tracer, TracerProvider};
+///
+/// let ctx = TelemetryContext::new();
+/// let provider = opentelemetry::global::tracer_provider();
+/// let tracer = provider.tracer("test");
+/// tracer.in_span("my-span", |_| {});
+///
+/// assert_spans_snapshot!(ctx);
+/// ```
+///
+/// File snapshot with explicit name:
+///
+/// ```no_run
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+/// use opentelemetry::trace::{Tracer, TracerProvider};
+///
+/// let ctx = TelemetryContext::new();
+/// let provider = opentelemetry::global::tracer_provider();
+/// let tracer = provider.tracer("test");
+/// tracer.in_span("my-span", |_| {});
+///
+/// assert_spans_snapshot!("my_snapshot_name", ctx);
+/// ```
+///
+/// Inline snapshot:
+///
 /// ```
 /// use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
 /// use opentelemetry::trace::{Tracer, TracerProvider};
 ///
 /// let ctx = TelemetryContext::new();
-///
 /// let provider = opentelemetry::global::tracer_provider();
 /// let tracer = provider.tracer("test");
 /// tracer.in_span("my-span", |_| {});
 ///
-/// // Inline snapshot
 /// assert_spans_snapshot!(ctx, @r"
 /// - name: my-span
 ///   span_kind: Internal

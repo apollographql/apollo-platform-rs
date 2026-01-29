@@ -167,17 +167,41 @@ macro_rules! assert_log {
 
 /// Asserts logs from the context against a snapshot.
 ///
-/// # Example
+/// # Examples
+///
+/// File snapshot (auto-named from test function):
+///
+/// ```no_run
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_logs_snapshot};
+/// use log::info;
+///
+/// let ctx = TelemetryContext::new();
+/// info!(target: "my_app", "hello");
+///
+/// assert_logs_snapshot!(ctx);
+/// ```
+///
+/// File snapshot with explicit name:
+///
+/// ```no_run
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_logs_snapshot};
+/// use log::info;
+///
+/// let ctx = TelemetryContext::new();
+/// info!(target: "my_app", "hello");
+///
+/// assert_logs_snapshot!("my_snapshot_name", ctx);
+/// ```
+///
+/// Inline snapshot:
 ///
 /// ```
 /// use apollo_opentelemetry_test::{TelemetryContext, assert_logs_snapshot};
 /// use log::info;
 ///
 /// let ctx = TelemetryContext::new();
-///
 /// info!(target: "my_app", "hello");
 ///
-/// // Inline snapshot
 /// assert_logs_snapshot!(ctx, @r"
 /// - level: Info
 ///   message: hello

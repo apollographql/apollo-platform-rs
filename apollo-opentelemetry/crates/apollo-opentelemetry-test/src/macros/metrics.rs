@@ -194,20 +194,50 @@ macro_rules! assert_metric {
 
 /// Asserts metrics from the context against a snapshot.
 ///
-/// # Example
+/// # Examples
+///
+/// File snapshot (auto-named from test function):
+///
+/// ```no_run
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
+/// use opentelemetry::metrics::MeterProvider;
+///
+/// let ctx = TelemetryContext::new();
+/// let provider = opentelemetry::global::meter_provider();
+/// let meter = provider.meter("test");
+/// let counter = meter.u64_counter("requests").build();
+/// counter.add(1, &[]);
+///
+/// assert_metrics_snapshot!(ctx);
+/// ```
+///
+/// File snapshot with explicit name:
+///
+/// ```no_run
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
+/// use opentelemetry::metrics::MeterProvider;
+///
+/// let ctx = TelemetryContext::new();
+/// let provider = opentelemetry::global::meter_provider();
+/// let meter = provider.meter("test");
+/// let counter = meter.u64_counter("requests").build();
+/// counter.add(1, &[]);
+///
+/// assert_metrics_snapshot!("my_snapshot_name", ctx);
+/// ```
+///
+/// Inline snapshot:
 ///
 /// ```
 /// use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
 /// use opentelemetry::metrics::MeterProvider;
 ///
 /// let ctx = TelemetryContext::new();
-///
 /// let provider = opentelemetry::global::meter_provider();
 /// let meter = provider.meter("test");
 /// let counter = meter.u64_counter("requests").build();
 /// counter.add(1, &[]);
 ///
-/// // Inline snapshot
 /// assert_metrics_snapshot!(ctx, @r"
 /// - name: requests
 ///   data:
