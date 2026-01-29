@@ -146,9 +146,10 @@ pub use insta;
 #[doc(hidden)]
 pub mod private {
     pub use crate::macros::{
-        DynAttributeMatcher, DynMetricAttributeMatcher, ExpectedAttr, ExpectedMetricAttr,
-        assert_log_with_attrs, assert_metric_with_attrs, extract_test_name, find_log,
-        format_attr_not_found, format_type_mismatch, level_to_severity, log_attrs_match,
+        DynAttributeMatcher, DynMetricAttributeMatcher, DynSpanAttributeMatcher, ExpectedAttr,
+        ExpectedMetricAttr, ExpectedSpanAttr, assert_log_with_attrs, assert_metric_with_attrs,
+        assert_span_with_attrs, extract_test_name, find_log, format_attr_not_found,
+        format_type_mismatch, level_to_severity, log_attrs_match,
     };
     pub use crate::ser::metrics::{Metric, MetricData};
     pub use crate::ser::{

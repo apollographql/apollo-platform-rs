@@ -11,3 +11,4 @@ pub use logs::{
     log_attrs_match,
 };
 pub use metrics::{DynMetricAttributeMatcher, ExpectedMetricAttr, assert_metric_with_attrs};
+pub use traces::{DynSpanAttributeMatcher, ExpectedSpanAttr, assert_span_with_attrs};
