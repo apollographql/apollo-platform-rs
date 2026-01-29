@@ -3,8 +3,8 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
 
+use super::value_match::{AttributeMatcher, describe_value};
 use super::{format_attr_not_found, format_type_mismatch};
-use crate::ser::{AttributeMatcher, describe_value};
 
 /// An expected attribute for metric assertion.
 pub struct ExpectedMetricAttr<'a> {

@@ -5,8 +5,8 @@ use std::fmt::Debug;
 use opentelemetry::logs::Severity;
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 
+use super::value_match::{AttributeMatcher, describe_any_value, expect_string_body};
 use super::{format_attr_not_found, format_type_mismatch};
-use crate::ser::{AttributeMatcher, describe_any_value, expect_string_body};
 
 /// An expected attribute for log assertion.
 pub struct ExpectedLogAttr<'a> {

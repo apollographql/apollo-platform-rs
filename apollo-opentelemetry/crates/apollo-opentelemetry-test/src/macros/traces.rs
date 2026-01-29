@@ -5,8 +5,8 @@ use std::fmt::Debug;
 use opentelemetry::trace::SpanKind;
 use opentelemetry_sdk::trace::SpanData;
 
+use super::value_match::{AttributeMatcher, describe_value};
 use super::{format_attr_not_found, format_type_mismatch};
-use crate::ser::{AttributeMatcher, describe_value};
 
 /// An expected attribute for span assertion.
 pub struct ExpectedSpanAttr<'a> {

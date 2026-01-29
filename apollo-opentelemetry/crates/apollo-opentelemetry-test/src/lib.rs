@@ -148,9 +148,10 @@ pub use insta;
 #[doc(hidden)]
 pub mod private {
     pub use crate::macros::{
-        ExpectedLogAttr, ExpectedMetricAttr, ExpectedSpanAttr, assert_log_with_attrs,
-        assert_metric_with_attrs, assert_span_with_attrs, extract_test_name, level_to_severity,
+        AttributeMatcher, ExpectedLogAttr, ExpectedMetricAttr, ExpectedSpanAttr,
+        assert_log_with_attrs, assert_metric_with_attrs, assert_span_with_attrs, extract_test_name,
+        level_to_severity,
     };
     pub use crate::ser::metrics::Metric;
-    pub use crate::ser::{AttributeMatcher, Log, ResourceMetrics, Span};
+    pub use crate::ser::{Log, ResourceMetrics, Span};
 }

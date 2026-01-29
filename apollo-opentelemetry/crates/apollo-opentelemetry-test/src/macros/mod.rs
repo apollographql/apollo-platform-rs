@@ -3,6 +3,7 @@
 mod logs;
 mod metrics;
 mod traces;
+mod value_match;
 
 use std::fmt::Debug;
 
@@ -15,6 +16,7 @@ pub use traces::assert_span_with_attrs;
 pub use logs::ExpectedLogAttr;
 pub use metrics::ExpectedMetricAttr;
 pub use traces::ExpectedSpanAttr;
+pub use value_match::AttributeMatcher;
 
 /// Extracts the test function name from a type name string.
 ///
