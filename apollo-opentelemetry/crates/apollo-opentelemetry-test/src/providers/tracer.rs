@@ -49,17 +49,17 @@ impl<E: SpanExporter + 'static> SpanProcessor for PrintingSpanProcessor<E> {
 /// obtained from that test's isolated `SdkTracerProvider`. Otherwise, tracers
 /// come from a fallback provider (spans will be discarded).
 #[derive(Debug)]
-pub(crate) struct RuntimeAwareTracerProvider {
+pub(crate) struct TestScopedTracerProvider {
     fallback: SdkTracerProvider,
 }
 
-impl Default for RuntimeAwareTracerProvider {
+impl Default for TestScopedTracerProvider {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RuntimeAwareTracerProvider {
+impl TestScopedTracerProvider {
     /// Create a new runtime-aware tracer provider.
     pub fn new() -> Self {
         // Fallback provider with no processors - spans are discarded
@@ -68,7 +68,7 @@ impl RuntimeAwareTracerProvider {
     }
 }
 
-impl TracerProvider for RuntimeAwareTracerProvider {
+impl TracerProvider for TestScopedTracerProvider {
     type Tracer = <SdkTracerProvider as TracerProvider>::Tracer;
 
     fn tracer(&self, name: impl Into<Cow<'static, str>>) -> Self::Tracer {

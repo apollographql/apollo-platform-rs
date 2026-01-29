@@ -12,17 +12,17 @@ use super::get_test_providers;
 /// obtained from that test's isolated `SdkMeterProvider`. Otherwise, meters
 /// come from a fallback provider (metrics will be discarded).
 #[derive(Debug)]
-pub(crate) struct RuntimeAwareMeterProvider {
+pub(crate) struct TestScopedMeterProvider {
     fallback: SdkMeterProvider,
 }
 
-impl Default for RuntimeAwareMeterProvider {
+impl Default for TestScopedMeterProvider {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RuntimeAwareMeterProvider {
+impl TestScopedMeterProvider {
     /// Create a new runtime-aware meter provider.
     pub fn new() -> Self {
         // Fallback provider with no readers - metrics are discarded
@@ -31,7 +31,7 @@ impl RuntimeAwareMeterProvider {
     }
 }
 
-impl MeterProvider for RuntimeAwareMeterProvider {
+impl MeterProvider for TestScopedMeterProvider {
     fn meter(&self, name: &'static str) -> Meter {
         if let Some(providers) = get_test_providers() {
             providers.meter_provider.meter(name)

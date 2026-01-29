@@ -56,17 +56,17 @@ impl<E: LogExporter + 'static> LogProcessor for PrintingLogProcessor<E> {
 /// obtained from that test's isolated `SdkLoggerProvider`. Otherwise, loggers
 /// come from a fallback provider (logs will be discarded).
 #[derive(Debug, Clone)]
-pub(crate) struct RuntimeAwareLoggerProvider {
+pub(crate) struct TestScopedLoggerProvider {
     fallback: SdkLoggerProvider,
 }
 
-impl Default for RuntimeAwareLoggerProvider {
+impl Default for TestScopedLoggerProvider {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RuntimeAwareLoggerProvider {
+impl TestScopedLoggerProvider {
     /// Create a new runtime-aware logger provider.
     pub fn new() -> Self {
         // Fallback provider with no processors - logs are discarded
@@ -75,19 +75,19 @@ impl RuntimeAwareLoggerProvider {
     }
 }
 
-impl LoggerProvider for RuntimeAwareLoggerProvider {
-    type Logger = RuntimeAwareLogger;
+impl LoggerProvider for TestScopedLoggerProvider {
+    type Logger = TestScopedLogger;
 
     fn logger(&self, name: impl Into<Cow<'static, str>>) -> Self::Logger {
         let name = name.into();
-        RuntimeAwareLogger {
+        TestScopedLogger {
             scope: InstrumentationScope::builder(name).build(),
             fallback: self.fallback.clone(),
         }
     }
 
     fn logger_with_scope(&self, scope: InstrumentationScope) -> Self::Logger {
-        RuntimeAwareLogger {
+        TestScopedLogger {
             scope,
             fallback: self.fallback.clone(),
         }
@@ -96,12 +96,12 @@ impl LoggerProvider for RuntimeAwareLoggerProvider {
 
 /// A logger that dispatches to test-specific loggers based on thread context.
 #[derive(Debug, Clone)]
-pub(crate) struct RuntimeAwareLogger {
+pub(crate) struct TestScopedLogger {
     scope: InstrumentationScope,
     fallback: SdkLoggerProvider,
 }
 
-impl Logger for RuntimeAwareLogger {
+impl Logger for TestScopedLogger {
     type LogRecord = SdkLogRecord;
 
     fn create_log_record(&self) -> Self::LogRecord {

@@ -13,9 +13,9 @@ mod meter;
 mod print;
 mod tracer;
 
-pub(crate) use logger::RuntimeAwareLoggerProvider;
-pub(crate) use meter::RuntimeAwareMeterProvider;
-pub(crate) use tracer::RuntimeAwareTracerProvider;
+pub(crate) use logger::TestScopedLoggerProvider;
+pub(crate) use meter::TestScopedMeterProvider;
+pub(crate) use tracer::TestScopedTracerProvider;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

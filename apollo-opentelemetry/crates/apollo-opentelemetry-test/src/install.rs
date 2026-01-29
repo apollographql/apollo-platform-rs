@@ -6,7 +6,7 @@
 use opentelemetry_appender_log::OpenTelemetryLogBridge;
 
 use crate::providers::{
-    RuntimeAwareLoggerProvider, RuntimeAwareMeterProvider, RuntimeAwareTracerProvider,
+    TestScopedLoggerProvider, TestScopedMeterProvider, TestScopedTracerProvider,
 };
 
 /// Install the runtime-aware telemetry providers globally.
@@ -19,16 +19,16 @@ use crate::providers::{
 #[ctor::ctor]
 fn install_test_telemetry() {
     // Install runtime-aware tracer provider
-    let tracer_provider = RuntimeAwareTracerProvider::new();
+    let tracer_provider = TestScopedTracerProvider::new();
     opentelemetry::global::set_tracer_provider(tracer_provider);
 
     // Install runtime-aware meter provider
-    let meter_provider = RuntimeAwareMeterProvider::new();
+    let meter_provider = TestScopedMeterProvider::new();
     opentelemetry::global::set_meter_provider(meter_provider);
 
     // Install runtime-aware logger provider via OpenTelemetry log bridge
     // This bridges the `log` crate to OTel's logging subsystem
-    let logger_provider = RuntimeAwareLoggerProvider::new();
+    let logger_provider = TestScopedLoggerProvider::new();
     let otel_log_bridge = OpenTelemetryLogBridge::new(&logger_provider);
 
     // Apply RUST_LOG filtering
