@@ -1,32 +1,18 @@
 //! Metric assertion and snapshot macros.
 
-use std::fmt::Debug;
-
-use opentelemetry::{KeyValue, Value};
+use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
 
-use crate::macros::helpers::{format_attr_not_found, format_type_mismatch};
-use crate::ser::{AttributeMatcher, describe_value};
+use super::{format_attr_not_found, format_type_mismatch};
+use crate::ser::describe_value;
+
+/// Type alias for backwards compatibility with macros.
+pub use super::DynValueMatcher as DynMetricAttributeMatcher;
 
 /// An expected attribute for metric assertion.
 pub struct ExpectedMetricAttr<'a> {
     pub key: &'a str,
     pub value: &'a dyn DynMetricAttributeMatcher,
-}
-
-/// Object-safe wrapper for AttributeMatcher (metrics use Value).
-pub trait DynMetricAttributeMatcher: Debug {
-    fn matches(&self, actual: &Value) -> bool;
-    fn expected_type(&self) -> &'static str;
-}
-
-impl<T: AttributeMatcher + Debug> DynMetricAttributeMatcher for T {
-    fn matches(&self, actual: &Value) -> bool {
-        self.matches_value(actual)
-    }
-    fn expected_type(&self) -> &'static str {
-        AttributeMatcher::expected_type(self)
-    }
 }
 
 /// Checks if a metric with the given name exists.

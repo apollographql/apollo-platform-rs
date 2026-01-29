@@ -2,31 +2,31 @@
 
 use std::fmt::Debug;
 
-use opentelemetry::logs::Severity;
+use opentelemetry::logs::{AnyValue, Severity};
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 
-use crate::macros::helpers::{format_attr_not_found, format_type_mismatch};
+use super::{format_attr_not_found, format_type_mismatch};
 use crate::ser::{AttributeMatcher, describe_any_value, expect_string_body};
 
-/// An expected attribute for log assertion.
-pub struct ExpectedAttr<'a> {
-    pub key: &'a str,
-    pub value: &'a dyn DynAttributeMatcher,
-}
-
-/// Object-safe wrapper for AttributeMatcher (logs use AnyValue).
+/// Object-safe matcher for log attributes (uses AnyValue).
 pub trait DynAttributeMatcher: Debug {
-    fn matches(&self, actual: &opentelemetry::logs::AnyValue) -> bool;
+    fn matches(&self, actual: &AnyValue) -> bool;
     fn expected_type(&self) -> &'static str;
 }
 
 impl<T: AttributeMatcher + Debug> DynAttributeMatcher for T {
-    fn matches(&self, actual: &opentelemetry::logs::AnyValue) -> bool {
+    fn matches(&self, actual: &AnyValue) -> bool {
         self.matches_any_value(actual)
     }
     fn expected_type(&self) -> &'static str {
         AttributeMatcher::expected_type(self)
     }
+}
+
+/// An expected attribute for log assertion.
+pub struct ExpectedAttr<'a> {
+    pub key: &'a str,
+    pub value: &'a dyn DynAttributeMatcher,
 }
 
 /// Converts a `log::Level` to an OpenTelemetry `Severity`.

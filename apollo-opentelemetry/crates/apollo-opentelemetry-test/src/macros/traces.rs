@@ -5,11 +5,11 @@ use std::fmt::Debug;
 use opentelemetry::trace::SpanKind;
 use opentelemetry_sdk::trace::SpanData;
 
-use crate::macros::helpers::{format_attr_not_found, format_type_mismatch};
+use super::{format_attr_not_found, format_type_mismatch};
 use crate::ser::describe_value;
 
-// Re-use the same trait as metrics since spans also use Value
-pub use crate::macros::metrics::DynMetricAttributeMatcher as DynSpanAttributeMatcher;
+/// Type alias for backwards compatibility with macros.
+pub use super::DynValueMatcher as DynSpanAttributeMatcher;
 
 /// An expected attribute for span assertion.
 pub struct ExpectedSpanAttr<'a> {
