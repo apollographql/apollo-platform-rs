@@ -13,10 +13,13 @@ pub use metrics::assert_metric_with_attrs;
 pub use traces::assert_span_with_attrs;
 
 // Re-export types for macros
-pub use logs::ExpectedLogAttr;
-pub use metrics::ExpectedMetricAttr;
-pub use traces::ExpectedSpanAttr;
 pub use value_match::AttributeMatcher;
+
+/// An expected attribute key-value pair for assertions.
+pub struct ExpectedAttr<'a> {
+    pub key: &'a str,
+    pub value: &'a dyn AttributeMatcher,
+}
 
 /// Extracts the test function name from a type name string.
 ///

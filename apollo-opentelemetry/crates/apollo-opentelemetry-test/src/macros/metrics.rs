@@ -3,14 +3,8 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
 
-use super::value_match::{AttributeMatcher, describe_value};
-use super::{format_attr_not_found, format_type_mismatch};
-
-/// An expected attribute for metric assertion.
-pub struct ExpectedMetricAttr<'a> {
-    pub key: &'a str,
-    pub value: &'a dyn AttributeMatcher,
-}
+use super::value_match::describe_value;
+use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
 
 /// Checks if a metric with the given name exists.
 pub fn find_metric_by_name(metrics: &[ResourceMetrics], name: &str) -> bool {
@@ -40,7 +34,7 @@ fn collect_metric_attrs<T>(data: &MetricData<T>) -> Vec<KeyValue> {
 }
 
 /// Checks if any data point has all the expected attributes.
-fn metric_data_attrs_match<T>(data: &MetricData<T>, attrs: &[ExpectedMetricAttr<'_>]) -> bool {
+fn metric_data_attrs_match<T>(data: &MetricData<T>, attrs: &[ExpectedAttr<'_>]) -> bool {
     let check_dp_attrs = |dp_attrs: &mut dyn Iterator<Item = &KeyValue>| {
         let dp_attrs: Vec<_> = dp_attrs.collect();
         attrs.iter().all(|expected| {
@@ -68,7 +62,7 @@ fn metric_data_attrs_match<T>(data: &MetricData<T>, attrs: &[ExpectedMetricAttr<
 fn metric_with_attrs_exists(
     metrics: &[ResourceMetrics],
     name: &str,
-    attrs: &[ExpectedMetricAttr<'_>],
+    attrs: &[ExpectedAttr<'_>],
 ) -> bool {
     metrics.iter().any(|rm| {
         rm.scope_metrics().any(|sm| {
@@ -90,7 +84,7 @@ fn metric_with_attrs_exists(
 fn collect_metric_attr_mismatches(
     metrics: &[ResourceMetrics],
     name: &str,
-    attrs: &[ExpectedMetricAttr<'_>],
+    attrs: &[ExpectedAttr<'_>],
 ) -> (bool, Vec<String>) {
     let mut found_metric = false;
     let mut mismatches = Vec::new();
@@ -137,7 +131,7 @@ fn collect_metric_attr_mismatches(
 pub fn assert_metric_with_attrs(
     metrics: &[ResourceMetrics],
     name: &str,
-    attrs: &[ExpectedMetricAttr<'_>],
+    attrs: &[ExpectedAttr<'_>],
 ) {
     // Fast path for no attributes
     if attrs.is_empty() {
@@ -192,8 +186,8 @@ macro_rules! assert_metric {
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, &[]);
     }};
     ($ctx:expr, $name:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedMetricAttr, AttributeMatcher};
-        let attrs: &[ExpectedMetricAttr<'_>] = &[$(ExpectedMetricAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
+        use $crate::private::{ExpectedAttr, AttributeMatcher};
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, attrs);
     }};
 }

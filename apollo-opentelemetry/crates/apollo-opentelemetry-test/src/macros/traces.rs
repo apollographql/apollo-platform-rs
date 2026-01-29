@@ -5,14 +5,8 @@ use std::fmt::Debug;
 use opentelemetry::trace::SpanKind;
 use opentelemetry_sdk::trace::SpanData;
 
-use super::value_match::{AttributeMatcher, describe_value};
-use super::{format_attr_not_found, format_type_mismatch};
-
-/// An expected attribute for span assertion.
-pub struct ExpectedSpanAttr<'a> {
-    pub key: &'a str,
-    pub value: &'a dyn AttributeMatcher,
-}
+use super::value_match::describe_value;
+use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
 
 /// Finds a span matching the name and optional kind.
 pub fn find_span<'a>(
@@ -28,7 +22,7 @@ pub fn find_span<'a>(
 }
 
 /// Checks if a span's attributes match all expected attributes.
-pub fn span_attrs_match(span: &SpanData, attrs: &[ExpectedSpanAttr<'_>]) -> bool {
+pub fn span_attrs_match(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> bool {
     attrs.iter().all(|expected| {
         span.attributes
             .iter()
@@ -37,7 +31,7 @@ pub fn span_attrs_match(span: &SpanData, attrs: &[ExpectedSpanAttr<'_>]) -> bool
 }
 
 /// Collects attribute mismatches for error reporting.
-fn collect_span_attr_mismatches(span: &SpanData, attrs: &[ExpectedSpanAttr<'_>]) -> Vec<String> {
+fn collect_span_attr_mismatches(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
     let mut mismatches = Vec::new();
     for expected in attrs {
         if let Some(kv) = span
@@ -66,7 +60,7 @@ pub fn assert_span_with_attrs(
     name: &str,
     kind: Option<&SpanKind>,
     kind_for_error: Option<&dyn Debug>,
-    attrs: &[ExpectedSpanAttr<'_>],
+    attrs: &[ExpectedAttr<'_>],
 ) {
     let matching = find_span(spans, name, kind).filter(|span| span_attrs_match(span, attrs));
 
@@ -135,13 +129,13 @@ macro_rules! assert_span {
         $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), &[]);
     }};
     ($ctx:expr, $name:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedSpanAttr, AttributeMatcher};
-        let attrs: &[ExpectedSpanAttr<'_>] = &[$(ExpectedSpanAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
+        use $crate::private::{ExpectedAttr, AttributeMatcher};
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, None, attrs);
     }};
     ($ctx:expr, $name:expr, kind = $kind:expr, $($key:expr => $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedSpanAttr, AttributeMatcher};
-        let attrs: &[ExpectedSpanAttr<'_>] = &[$(ExpectedSpanAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
+        use $crate::private::{ExpectedAttr, AttributeMatcher};
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), attrs);
     }};
 }
