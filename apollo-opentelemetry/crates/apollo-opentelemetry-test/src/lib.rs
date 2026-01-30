@@ -128,8 +128,8 @@
 //! // This will NOT capture telemetry from the parent context!
 //! // The spawned thread needs its own TelemetryContext.
 //! thread::spawn(|| {
-//!     let thread_ctx = TelemetryContext::new();
-//!     // ... telemetry here goes to thread_ctx, not ctx
+//!     // ... telemetry here is not captured
+//!     // Factor out your code and unit test that separately.
 //! }).join().unwrap();
 //! ```
 

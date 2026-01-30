@@ -39,8 +39,8 @@ use crate::providers::{TestProviderOptions, TestProviders, create_test_providers
 ///   within the same tokio runtime inherit the parent's telemetry context via
 ///   runtime ID lookup.
 /// - **Regular threads** (`std::thread::spawn`): Context does **not**
-///   propagate. Each thread must create its own `TelemetryContext` because
-///   thread-local storage is not inherited across thread boundaries.
+///   propagate. Use unit tests for the functionality that you execute within
+///   a thread.
 pub struct TelemetryContext {
     providers: Arc<TestProviders>,
 }
