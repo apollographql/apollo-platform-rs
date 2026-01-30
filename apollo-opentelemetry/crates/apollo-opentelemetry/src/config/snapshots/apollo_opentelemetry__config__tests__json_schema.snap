@@ -1,6 +1,6 @@
 ---
 source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/tests.rs
-expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
+expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >()"
 ---
 {
   "$defs": {
@@ -525,12 +525,12 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
       "description": "Custom header key-value pair.",
       "properties": {
         "name": {
-          "description": "Header name.",
-          "type": "string"
+          "$ref": "#/$defs/HeaderName",
+          "description": "Header name."
         },
         "value": {
-          "description": "Header value (may contain sensitive data like API keys).",
-          "type": "string"
+          "$ref": "#/$defs/HeaderValue",
+          "description": "Header value (may contain sensitive data like API keys)."
         }
       },
       "required": [
@@ -538,6 +538,12 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
         "value"
       ],
       "type": "object"
+    },
+    "HeaderName": {
+      "type": "string"
+    },
+    "HeaderValue": {
+      "type": "string"
     },
     "HoneycombGrpcExporterConfig": {
       "additionalProperties": false,

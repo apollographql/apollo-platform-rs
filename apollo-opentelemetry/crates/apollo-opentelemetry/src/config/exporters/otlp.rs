@@ -4,6 +4,8 @@
 //! for details on configuration options and defaults.
 
 use apollo_configuration::configuration;
+use apollo_configuration::types::HeaderName;
+use apollo_configuration::types::HeaderValue;
 use apollo_redaction::Redacted;
 
 /// OTLP HTTP exporter configuration.
@@ -110,11 +112,11 @@ pub(crate) enum Compression {
 pub(crate) struct Header {
     /// Header name.
     #[config(required)]
-    pub(crate) name: String,
+    pub(crate) name: HeaderName,
 
     /// Header value (may contain sensitive data like API keys).
     #[config(required)]
-    pub(crate) value: Redacted<String>,
+    pub(crate) value: Redacted<HeaderValue>,
 }
 
 /// TLS configuration for OTLP connections.

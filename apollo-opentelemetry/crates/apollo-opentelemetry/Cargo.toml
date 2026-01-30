@@ -6,7 +6,7 @@ license.workspace = true
 description = "OpenTelemetry configuration types for Apollo platform"
 
 [dependencies]
-apollo-configuration = { path = "../../../apollo-configuration/crates/apollo-configuration", version = "0.0.1", registry = "apollographql-apollo-platform" }
+apollo-configuration = { workspace = true, features = ["http"] }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 serde = { workspace = true }
 schemars = { workspace = true }
