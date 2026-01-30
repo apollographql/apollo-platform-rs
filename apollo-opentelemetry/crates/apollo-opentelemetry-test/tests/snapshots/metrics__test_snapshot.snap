@@ -1,0 +1,11 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry-test/tests/metrics.rs
+expression: serializable
+---
+- name: snapshot-counter
+  data:
+    type: Sum
+    data_points:
+      - value: 42
+    is_monotonic: true
+    temporality: Cumulative
