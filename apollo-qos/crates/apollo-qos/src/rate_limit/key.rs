@@ -1,3 +1,12 @@
+//! Types related to rate limit keying.
+//!
+//! See the documentation for the [`RateLimitLayer`] type and the [`RateLimitKey::provide`]
+//! function.
+//!
+//! [`RateLimitLayer`]: crate::rate_limit::RateLimitLayer
+
+use crate::error::QosError;
+use crate::response::ResponseFuture;
 use http::Request;
 use http::Response;
 use std::fmt::Display;
@@ -6,9 +15,47 @@ use std::sync::Arc;
 use tower::BoxError;
 use tower::Service;
 
-use crate::response::ResponseFuture;
-
 type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
+
+pub(crate) trait ExtractKey<R> {
+    fn extract(&self, input: &R) -> Result<RateLimitKey, BoxError>;
+}
+
+/// Type for extracting a rate limit key with a custom function. Not directly constructible, but
+/// used through [`RateLimitLayer::with_key`] or [`RateLimitKey::provide`].
+///
+/// [`RateLimitLayer::with_key`]: crate::rate_limit::RateLimitLayer::with_key
+#[derive(Clone)]
+pub struct KeyFromFn<F>(pub(crate) F);
+
+impl<R, K, E, F> ExtractKey<R> for KeyFromFn<F>
+where
+    K: Into<RateLimitKey>,
+    E: Into<BoxError>,
+    F: Fn(&R) -> Result<K, E>,
+{
+    fn extract(&self, input: &R) -> Result<RateLimitKey, BoxError> {
+        (self.0)(input).map(Into::into).map_err(Into::into)
+    }
+}
+
+/// Type for extracting a rate limit key from extensions. Not directly constructible, but used
+/// through [`RateLimitLayer::new`].
+///
+/// [`RateLimitLayer::new`]: crate::rate_limit::RateLimitLayer::new
+#[derive(Clone)]
+pub struct KeyFromExtension;
+
+impl<R> ExtractKey<Request<R>> for KeyFromExtension {
+    fn extract(&self, input: &Request<R>) -> Result<RateLimitKey, BoxError> {
+        input
+            .extensions()
+            .get::<RateLimitKey>()
+            .cloned()
+            .ok_or(QosError::RateLimitKeyMissing)
+            .map_err(Into::into)
+    }
+}
 
 /// A rate limiting key inside request extensions. This is how [`RateLimitLayer`] knows what to key
 /// the rate limit by.

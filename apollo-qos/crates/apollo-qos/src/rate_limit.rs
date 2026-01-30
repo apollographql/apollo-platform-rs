@@ -6,6 +6,9 @@
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
 use crate::error::QosError;
+use crate::rate_limit::key::ExtractKey;
+use crate::rate_limit::key::KeyFromExtension;
+use crate::rate_limit::key::KeyFromFn;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
@@ -14,15 +17,13 @@ use governor::RateLimiter;
 use governor::clock::DefaultClock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
-use http::Request;
-use http::Response;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
 
-mod key;
+pub mod key;
 
 /// Configuration for rate limiting requests.
 ///
@@ -68,10 +69,12 @@ pub use key::RateLimitKey;
 /// For that, use the [ConcurrencyLimitLayer].
 ///
 /// # Keying
-/// The rate limit layer **requires** a [RateLimitKey] in request extensions. This allows key
-/// computation to be user-extensible, for example using WebAssembly plugins. If an incoming
-/// request in the rate limit layer does *not* have a [RateLimitKey], it will be outright rejected
-/// with an internal server error.
+/// Keys can be provided in two ways:
+/// - By storing a [RateLimitKey] in request extensions. This is recommended if you want key
+///   computation to be user-extensible, for example using WebAssembly plugins. In this case, use
+///   [`RateLimitLayer::new`].
+/// - By hardcoding a key function. This is recommended if you do not require user extensibility.
+///   In this case, use [`RateLimitLayer::with_key`].
 ///
 /// You can add a key to extensions in a custom layer, or using [`RateLimitKey::provide`].
 ///
@@ -89,31 +92,51 @@ pub use key::RateLimitKey;
 /// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 /// [CorsLayer]: apollo_cors::CorsLayer
 /// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
-pub struct RateLimitLayer<C>
+pub struct RateLimitLayer<C, K>
 where
     C: governor::clock::Clock,
 {
     governor: Governor<RateLimitKey, C>,
+    extractor: K,
 }
 
-impl<C> RateLimitLayer<C>
+impl<C, K> RateLimitLayer<C, K>
 where
     C: governor::clock::Clock,
 {
-    /// Create a rate limiting layer with a custom clock. Usage is not recommended outside of
-    /// tests.
-    pub fn with_clock(config: RateLimitConfig, clock: C) -> Self {
+    /// Create a rate limiting layer with a custom clock, for tests.
+    pub(crate) fn with_clock(config: RateLimitConfig, clock: C, extractor: K) -> Self {
         let quota = Quota::with_period(*config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();
         let governor = Arc::new(RateLimiter::new(quota, state, clock));
 
-        Self { governor }
+        Self {
+            governor,
+            extractor,
+        }
     }
 }
 
-impl RateLimitLayer<DefaultClock> {
+impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
+    /// Create a rate limiting layer with a custom key function.
+    ///
+    /// **Important**: The recommended way to provide a rate limiting key is through request
+    /// extensions, which is the *default key function* used by [`RateLimitLayer::new`]. You should
+    /// only use `with_key` if you do _not_ want this.
+    ///
+    /// # Errors
+    /// When the key function returns an error, it's returned as an error from the tower service,
+    /// not as an error _response_. Such errors can be turned into a response with
+    /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
+    /// for any errors you return.
+    pub fn with_key(config: RateLimitConfig, key_fn: F) -> Self {
+        Self::with_clock(config, DefaultClock::default(), KeyFromFn(key_fn))
+    }
+}
+
+impl RateLimitLayer<DefaultClock, KeyFromExtension> {
     /// Create a rate limiting layer. Rate limiting operates on a key, which is taken from the
     /// request extensions, and which you must populate separately. See the [RateLimitLayer]
     /// documentation.
@@ -121,19 +144,21 @@ impl RateLimitLayer<DefaultClock> {
     /// If the request does not have a [`RateLimitKey`] in extensions, an internal server error is
     /// returned.
     pub fn new(config: RateLimitConfig) -> Self {
-        Self::with_clock(config, DefaultClock::default())
+        Self::with_clock(config, DefaultClock::default(), KeyFromExtension)
     }
 }
 
-impl<C, S> tower::Layer<S> for RateLimitLayer<C>
+impl<C, K, S> tower::Layer<S> for RateLimitLayer<C, K>
 where
     C: governor::clock::Clock,
+    K: Clone,
 {
-    type Service = RateLimitService<C, S>;
+    type Service = RateLimitService<C, K, S>;
 
     fn layer(&self, inner: S) -> Self::Service {
         RateLimitService {
             governor: self.governor.clone(),
+            extractor: self.extractor.clone(),
             inner,
         }
     }
@@ -144,21 +169,23 @@ where
 /// The readiness of the `RateLimitService` is not affected by the state of the rate limit. The
 /// service will be considered ready but return an error when called.
 #[derive(Clone)]
-pub struct RateLimitService<C, S>
+pub struct RateLimitService<C, K, S>
 where
     C: governor::clock::Clock,
 {
     governor: Governor<RateLimitKey, C>,
+    extractor: K,
     inner: S,
 }
 
-impl<C, S, ReqBody, RespBody> Service<Request<ReqBody>> for RateLimitService<C, S>
+impl<C, K, S, Req> Service<Req> for RateLimitService<C, K, S>
 where
     C: governor::clock::Clock,
-    S: Service<Request<ReqBody>, Response = Response<RespBody>>,
+    K: ExtractKey<Req>,
+    S: Service<Req>,
     S::Error: Into<BoxError>,
 {
-    type Response = Response<RespBody>;
+    type Response = S::Response;
     type Error = BoxError;
     type Future = ResponseFuture<S::Future>;
 
@@ -171,16 +198,10 @@ where
         self.inner.poll_ready(cx).map_err(Into::into)
     }
 
-    fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
-        let key = req
-            .extensions()
-            .get::<RateLimitKey>()
-            .cloned()
-            .ok_or(QosError::RateLimitKeyMissing);
-
-        let key = match key {
+    fn call(&mut self, req: Req) -> Self::Future {
+        let key = match self.extractor.extract(&req) {
             Ok(key) => key,
-            Err(err) => return ResponseFuture::error(err.into()),
+            Err(err) => return ResponseFuture::error(err),
         };
 
         match self.governor.check_key(&key) {
@@ -208,6 +229,7 @@ where
 mod tests {
     use crate::error::QosError;
     use crate::rate_limit::RateLimitKey;
+    use crate::rate_limit::key::KeyFromExtension;
 
     use super::RateLimitLayer;
     use apollo_configuration::ParseYamlOptions;
@@ -408,6 +430,70 @@ mod tests {
 
         handle_task.await.unwrap();
     }
+
+    #[tokio::test]
+    async fn test_custom_key_function() {
+        let (mock_service, mut handle) = mock::pair();
+
+        // 3 requests to /a should reach the inner service,
+        // the 4th request to /a should be rejected,
+        // plus 1 request to /b makes 4
+        let expected_calls = 4;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 3
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitLayer::with_key(config, |req: &Request<()>| {
+                Ok::<_, BoxError>(req.uri().to_string())
+            }))
+            .service(mock_service);
+
+        for _ in 0..3 {
+            let req = Request::get("/a").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        // Different key should not be affected
+        let req = Request::get("/b").body(()).unwrap();
+        let res = service
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("should return a response");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        let req = Request::get("/a").body(()).unwrap();
+        expect_rate_limit_err(service.clone().oneshot(req).await);
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
     #[tokio::test]
     async fn test_rate_limit_bucket_refills() {
         let (mock_service, mut handle) = mock::pair();
@@ -441,7 +527,11 @@ mod tests {
         let clock = FakeRelativeClock::default();
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
-            .layer(RateLimitLayer::with_clock(config, clock.clone()))
+            .layer(RateLimitLayer::with_clock(
+                config,
+                clock.clone(),
+                KeyFromExtension,
+            ))
             .service(mock_service);
 
         let req = Request::get("/")
@@ -507,7 +597,11 @@ mod tests {
         let service = ServiceBuilder::new()
             .layer(ErrorLayer::new())
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
-            .layer(RateLimitLayer::with_clock(config, clock.clone()))
+            .layer(RateLimitLayer::with_clock(
+                config,
+                clock.clone(),
+                KeyFromExtension,
+            ))
             .service(mock_service);
 
         let json_request = Request::get("/")
