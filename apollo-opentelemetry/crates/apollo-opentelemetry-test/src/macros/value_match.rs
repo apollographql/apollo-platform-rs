@@ -387,15 +387,15 @@ mod tests {
 
     #[test]
     fn test_expected_type_floats() {
-        assert_eq!(3.14f64.expected_type(), "F64");
-        assert_eq!(3.14f32.expected_type(), "F64");
+        assert_eq!(1.5f64.expected_type(), "F64");
+        assert_eq!(1.5f32.expected_type(), "F64");
     }
 
     #[test]
     fn test_describe_value() {
         assert_eq!(describe_value(&Value::Bool(true)), "Bool(true)");
         assert_eq!(describe_value(&Value::I64(42)), "I64(42)");
-        assert_eq!(describe_value(&Value::F64(3.14)), "F64(3.14)");
+        assert_eq!(describe_value(&Value::F64(2.5)), "F64(2.5)");
         assert_eq!(
             describe_value(&Value::String(StringValue::from("hello"))),
             "String(\"hello\")"
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn test_describe_any_value() {
         assert_eq!(describe_any_value(&AnyValue::Int(42)), "Int(42)");
-        assert_eq!(describe_any_value(&AnyValue::Double(3.14)), "Double(3.14)");
+        assert_eq!(describe_any_value(&AnyValue::Double(2.5)), "Double(2.5)");
         assert_eq!(
             describe_any_value(&AnyValue::String(StringValue::from("hello"))),
             "String(\"hello\")"

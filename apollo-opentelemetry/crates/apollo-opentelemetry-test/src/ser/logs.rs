@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn test_format_any_value_double() {
-        assert_eq!(format_any_value(&AnyValue::Double(3.14)), "3.14");
+        assert_eq!(format_any_value(&AnyValue::Double(2.5)), "2.5");
     }
 
     #[test]
