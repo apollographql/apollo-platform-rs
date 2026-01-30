@@ -165,10 +165,7 @@ mod tests {
 
     #[test]
     fn test_format_any_value_string() {
-        assert_eq!(
-            format_any_value(&AnyValue::String("hello".into())),
-            "hello"
-        );
+        assert_eq!(format_any_value(&AnyValue::String("hello".into())), "hello");
     }
 
     #[test]

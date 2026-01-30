@@ -410,7 +410,10 @@ mod tests {
             describe_any_value(&AnyValue::String(StringValue::from("hello"))),
             "String(\"hello\")"
         );
-        assert_eq!(describe_any_value(&AnyValue::Boolean(false)), "Boolean(false)");
+        assert_eq!(
+            describe_any_value(&AnyValue::Boolean(false)),
+            "Boolean(false)"
+        );
         assert_eq!(
             describe_any_value(&AnyValue::Bytes(vec![1, 2, 3].into())),
             "Bytes(3 bytes)"
