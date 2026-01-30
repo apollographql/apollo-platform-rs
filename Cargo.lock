@@ -419,6 +419,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-opentelemetry"
+version = "0.1.0"
+dependencies = [
+ "apollo-configuration",
+ "apollo-errors",
+ "apollo-redaction",
+ "indoc",
+ "insta",
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "apollo-opentelemetry-test"
 version = "0.1.0"
 dependencies = [

@@ -148,4 +148,5 @@ apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
 apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }
 
 # Internal crates - apollo-opentelemetry
+apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" }
 apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" }
