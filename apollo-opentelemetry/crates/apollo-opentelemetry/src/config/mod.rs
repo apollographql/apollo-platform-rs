@@ -8,6 +8,9 @@ mod propagator;
 mod resource;
 pub(crate) mod traces;
 
+#[cfg(test)]
+mod tests;
+
 use attribute_limits::AttributeLimitsConfig;
 pub(crate) use exporters::LogExporter;
 pub(crate) use exporters::MetricExporter;
