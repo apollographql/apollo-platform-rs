@@ -31,14 +31,14 @@ fn create_span_with_events(name: &'static str, events: &[(&'static str, &[KeyVal
 // --- Basic capture tests ---
 
 #[test]
-fn test_capture_sync() {
+fn test_capture_no_async_runtime() {
     let ctx = TelemetryContext::new();
     create_span("test-span");
     assert_eq!(ctx.spans().len(), 1);
 }
 
 #[tokio::test]
-async fn test_capture_async() {
+async fn test_capture_tokio_runtime() {
     let ctx = TelemetryContext::new();
     create_span("test-span");
     assert_eq!(ctx.spans().len(), 1);

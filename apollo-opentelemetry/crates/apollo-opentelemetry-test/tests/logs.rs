@@ -6,14 +6,14 @@ use log::info;
 // --- Basic capture tests ---
 
 #[test]
-fn test_capture_sync() {
+fn test_capture_no_async_runtime() {
     let ctx = TelemetryContext::new();
     info!("test message");
     assert_eq!(ctx.logs().len(), 1);
 }
 
 #[tokio::test]
-async fn test_capture_async() {
+async fn test_capture_tokio_runtime() {
     let ctx = TelemetryContext::new();
     info!("test message");
     assert_eq!(ctx.logs().len(), 1);

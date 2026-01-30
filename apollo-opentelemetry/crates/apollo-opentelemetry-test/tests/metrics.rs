@@ -13,14 +13,14 @@ fn record_counter(name: &'static str, value: u64, attrs: &[KeyValue]) {
 // --- Basic capture tests ---
 
 #[test]
-fn test_capture_sync() {
+fn test_capture_no_async_runtime() {
     let ctx = TelemetryContext::new();
     record_counter("test-counter", 1, &[]);
     assert_eq!(ctx.metrics().len(), 1);
 }
 
 #[tokio::test]
-async fn test_capture_async() {
+async fn test_capture_tokio_runtime() {
     let ctx = TelemetryContext::new();
     record_counter("test-counter", 1, &[]);
     assert_eq!(ctx.metrics().len(), 1);
