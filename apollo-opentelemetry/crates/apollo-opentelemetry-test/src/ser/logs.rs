@@ -105,3 +105,99 @@ fn format_any_value(value: &AnyValue) -> String {
         _ => format!("{:?}", value),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opentelemetry::Key;
+    use std::collections::HashMap;
+
+    #[test]
+    fn test_severity_to_string_trace() {
+        assert_eq!(severity_to_string(Severity::Trace), "Trace");
+        assert_eq!(severity_to_string(Severity::Trace2), "Trace");
+        assert_eq!(severity_to_string(Severity::Trace3), "Trace");
+        assert_eq!(severity_to_string(Severity::Trace4), "Trace");
+    }
+
+    #[test]
+    fn test_severity_to_string_debug() {
+        assert_eq!(severity_to_string(Severity::Debug), "Debug");
+        assert_eq!(severity_to_string(Severity::Debug2), "Debug");
+    }
+
+    #[test]
+    fn test_severity_to_string_info() {
+        assert_eq!(severity_to_string(Severity::Info), "Info");
+        assert_eq!(severity_to_string(Severity::Info2), "Info");
+    }
+
+    #[test]
+    fn test_severity_to_string_warn() {
+        assert_eq!(severity_to_string(Severity::Warn), "Warn");
+        assert_eq!(severity_to_string(Severity::Warn2), "Warn");
+    }
+
+    #[test]
+    fn test_severity_to_string_error() {
+        assert_eq!(severity_to_string(Severity::Error), "Error");
+        assert_eq!(severity_to_string(Severity::Error2), "Error");
+    }
+
+    #[test]
+    fn test_severity_to_string_fatal() {
+        assert_eq!(severity_to_string(Severity::Fatal), "Fatal");
+        assert_eq!(severity_to_string(Severity::Fatal2), "Fatal");
+        assert_eq!(severity_to_string(Severity::Fatal3), "Fatal");
+        assert_eq!(severity_to_string(Severity::Fatal4), "Fatal");
+    }
+
+    #[test]
+    fn test_format_any_value_int() {
+        assert_eq!(format_any_value(&AnyValue::Int(42)), "42");
+        assert_eq!(format_any_value(&AnyValue::Int(-100)), "-100");
+    }
+
+    #[test]
+    fn test_format_any_value_double() {
+        assert_eq!(format_any_value(&AnyValue::Double(3.14)), "3.14");
+    }
+
+    #[test]
+    fn test_format_any_value_string() {
+        assert_eq!(
+            format_any_value(&AnyValue::String("hello".into())),
+            "hello"
+        );
+    }
+
+    #[test]
+    fn test_format_any_value_boolean() {
+        assert_eq!(format_any_value(&AnyValue::Boolean(true)), "true");
+        assert_eq!(format_any_value(&AnyValue::Boolean(false)), "false");
+    }
+
+    #[test]
+    fn test_format_any_value_bytes() {
+        let bytes = vec![0x48, 0x65, 0x6c, 0x6c, 0x6f]; // "Hello" in ASCII
+        let result = format_any_value(&AnyValue::Bytes(bytes.into()));
+        assert!(result.contains("72")); // 0x48 = 72
+    }
+
+    #[test]
+    fn test_format_any_value_list() {
+        let list = vec![AnyValue::Int(1), AnyValue::Int(2), AnyValue::Int(3)];
+        assert_eq!(
+            format_any_value(&AnyValue::ListAny(list.into())),
+            "[1, 2, 3]"
+        );
+    }
+
+    #[test]
+    fn test_format_any_value_map() {
+        let mut map = HashMap::new();
+        map.insert(Key::new("key"), AnyValue::Int(42));
+        let result = format_any_value(&AnyValue::Map(map.into()));
+        assert_eq!(result, "{key=42}");
+    }
+}
