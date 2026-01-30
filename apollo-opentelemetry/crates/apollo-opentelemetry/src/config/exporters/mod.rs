@@ -6,6 +6,7 @@
 mod console;
 mod datadog;
 mod datadog_otlp;
+mod grafana_cloud;
 mod honeycomb;
 mod new_relic;
 mod otlp;
@@ -13,6 +14,7 @@ mod otlp;
 pub(crate) use console::ConsoleExporterConfig;
 pub(crate) use datadog::DatadogExporterConfig;
 pub(crate) use datadog_otlp::DatadogOtlpExporterConfig;
+pub(crate) use grafana_cloud::GrafanaCloudExporterConfig;
 pub(crate) use honeycomb::{HoneycombGrpcExporterConfig, HoneycombHttpExporterConfig};
 pub(crate) use new_relic::{NewRelicGrpcExporterConfig, NewRelicHttpExporterConfig};
 pub(crate) use otlp::{OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
@@ -38,6 +40,8 @@ pub(crate) enum SpanExporter {
     HoneycombHttp(HoneycombHttpExporterConfig),
     /// Honeycomb over gRPC.
     HoneycombGrpc(HoneycombGrpcExporterConfig),
+    /// Grafana Cloud OTLP exporter.
+    GrafanaCloud(GrafanaCloudExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -59,6 +63,8 @@ pub(crate) enum MetricExporter {
     HoneycombHttp(HoneycombHttpExporterConfig),
     /// Honeycomb over gRPC.
     HoneycombGrpc(HoneycombGrpcExporterConfig),
+    /// Grafana Cloud OTLP exporter.
+    GrafanaCloud(GrafanaCloudExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -80,6 +86,8 @@ pub(crate) enum LogExporter {
     HoneycombHttp(HoneycombHttpExporterConfig),
     /// Honeycomb over gRPC.
     HoneycombGrpc(HoneycombGrpcExporterConfig),
+    /// Grafana Cloud OTLP exporter.
+    GrafanaCloud(GrafanaCloudExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
