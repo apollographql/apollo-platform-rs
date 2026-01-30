@@ -339,6 +339,54 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
       ],
       "type": "object"
     },
+    "DatadogOtlpExporterConfig": {
+      "additionalProperties": false,
+      "description": "Datadog OTLP direct intake exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless).\nUses HTTP only with site-specific endpoints:\n- traces: `https://trace-otlp.intake.{site}/api/v0.2/traces`\n- metrics: `https://api.{site}/api/v2/otlp/v1/metrics`\n- logs: `https://http-intake.logs.{site}/api/v2/otlp/v1/logs`",
+      "properties": {
+        "api_key": {
+          "description": "Datadog API key.",
+          "type": "string"
+        },
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "endpoint": {
+          "default": null,
+          "description": "Custom endpoint URL override (e.g., for proxies).\n\nWhen set, overrides the site-based endpoint. Signal-specific paths\nare still appended automatically.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site": {
+          "$ref": "#/$defs/DatadogSite",
+          "description": "Datadog site region."
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        }
+      },
+      "required": [
+        "api_key"
+      ],
+      "type": "object"
+    },
     "DatadogSite": {
       "description": "Datadog site regions.\n\nSee [Datadog Sites](https://docs.datadoghq.com/getting_started/site/) for details.",
       "oneOf": [
@@ -418,6 +466,60 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
       },
       "type": "object"
     },
+    "GrafanaCloudExporterConfig": {
+      "additionalProperties": false,
+      "description": "Grafana Cloud OTLP exporter configuration.\n\nUses Basic authentication with instance ID and API key.\nEndpoint pattern: `https://otlp-gateway-{zone}.grafana.net/otlp`",
+      "properties": {
+        "api_key": {
+          "description": "Grafana Cloud API key (typically starts with `glc_...`).",
+          "type": "string"
+        },
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "endpoint": {
+          "default": null,
+          "description": "Custom endpoint URL override (e.g., for proxies).\n\nWhen set, overrides the zone-based endpoint.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "description": "Grafana Cloud instance ID.",
+          "type": "string"
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        },
+        "zone": {
+          "description": "Grafana Cloud zone (e.g., `prod-us-central-0`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance_id",
+        "api_key",
+        "zone"
+      ],
+      "type": "object"
+    },
     "Header": {
       "additionalProperties": false,
       "description": "Custom header key-value pair.",
@@ -436,6 +538,133 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
         "value"
       ],
       "type": "object"
+    },
+    "HoneycombGrpcExporterConfig": {
+      "additionalProperties": false,
+      "description": "Honeycomb gRPC exporter configuration.\n\nEndpoints by region:\n- US: `api.honeycomb.io:443`\n- EU: `api.eu1.honeycomb.io:443`",
+      "properties": {
+        "api_key": {
+          "description": "Honeycomb API key.",
+          "type": "string"
+        },
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "dataset": {
+          "default": null,
+          "description": "Dataset name (required for Honeycomb Classic).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endpoint": {
+          "default": null,
+          "description": "Custom endpoint URL override (e.g., for proxies).\n\nWhen set, overrides the region-based endpoint.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "$ref": "#/$defs/HoneycombRegion",
+          "description": "Honeycomb region."
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        }
+      },
+      "required": [
+        "api_key"
+      ],
+      "type": "object"
+    },
+    "HoneycombHttpExporterConfig": {
+      "additionalProperties": false,
+      "description": "Honeycomb HTTP exporter configuration.\n\nEndpoints by region:\n- US: `api.honeycomb.io:443`\n- EU: `api.eu1.honeycomb.io:443`",
+      "properties": {
+        "api_key": {
+          "description": "Honeycomb API key.",
+          "type": "string"
+        },
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "dataset": {
+          "default": null,
+          "description": "Dataset name (required for Honeycomb Classic).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endpoint": {
+          "default": null,
+          "description": "Custom endpoint URL override (e.g., for proxies).\n\nWhen set, overrides the region-based endpoint.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "$ref": "#/$defs/HoneycombRegion",
+          "description": "Honeycomb region."
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        }
+      },
+      "required": [
+        "api_key"
+      ],
+      "type": "object"
+    },
+    "HoneycombRegion": {
+      "description": "Honeycomb region.",
+      "oneOf": [
+        {
+          "const": "us",
+          "description": "US instance (api.honeycomb.io).",
+          "type": "string"
+        },
+        {
+          "const": "eu",
+          "description": "EU instance (api.eu1.honeycomb.io).",
+          "type": "string"
+        }
+      ]
     },
     "InstrumentType": {
       "description": "Instrument types for view selection.",
@@ -476,6 +705,84 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
           },
           "required": [
             "otlp_grpc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Datadog OTLP direct intake (agentless).",
+          "properties": {
+            "datadog_otlp": {
+              "$ref": "#/$defs/DatadogOtlpExporterConfig"
+            }
+          },
+          "required": [
+            "datadog_otlp"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "New Relic over HTTP.",
+          "properties": {
+            "new_relic_http": {
+              "$ref": "#/$defs/NewRelicHttpExporterConfig"
+            }
+          },
+          "required": [
+            "new_relic_http"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "New Relic over gRPC.",
+          "properties": {
+            "new_relic_grpc": {
+              "$ref": "#/$defs/NewRelicGrpcExporterConfig"
+            }
+          },
+          "required": [
+            "new_relic_grpc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Honeycomb over HTTP.",
+          "properties": {
+            "honeycomb_http": {
+              "$ref": "#/$defs/HoneycombHttpExporterConfig"
+            }
+          },
+          "required": [
+            "honeycomb_http"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Honeycomb over gRPC.",
+          "properties": {
+            "honeycomb_grpc": {
+              "$ref": "#/$defs/HoneycombGrpcExporterConfig"
+            }
+          },
+          "required": [
+            "honeycomb_grpc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Grafana Cloud OTLP exporter.",
+          "properties": {
+            "grafana_cloud": {
+              "$ref": "#/$defs/GrafanaCloudExporterConfig"
+            }
+          },
+          "required": [
+            "grafana_cloud"
           ],
           "type": "object"
         },
@@ -630,6 +937,84 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
         },
         {
           "additionalProperties": false,
+          "description": "Datadog OTLP direct intake (agentless).",
+          "properties": {
+            "datadog_otlp": {
+              "$ref": "#/$defs/DatadogOtlpExporterConfig"
+            }
+          },
+          "required": [
+            "datadog_otlp"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "New Relic over HTTP.",
+          "properties": {
+            "new_relic_http": {
+              "$ref": "#/$defs/NewRelicHttpExporterConfig"
+            }
+          },
+          "required": [
+            "new_relic_http"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "New Relic over gRPC.",
+          "properties": {
+            "new_relic_grpc": {
+              "$ref": "#/$defs/NewRelicGrpcExporterConfig"
+            }
+          },
+          "required": [
+            "new_relic_grpc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Honeycomb over HTTP.",
+          "properties": {
+            "honeycomb_http": {
+              "$ref": "#/$defs/HoneycombHttpExporterConfig"
+            }
+          },
+          "required": [
+            "honeycomb_http"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Honeycomb over gRPC.",
+          "properties": {
+            "honeycomb_grpc": {
+              "$ref": "#/$defs/HoneycombGrpcExporterConfig"
+            }
+          },
+          "required": [
+            "honeycomb_grpc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Grafana Cloud OTLP exporter.",
+          "properties": {
+            "grafana_cloud": {
+              "$ref": "#/$defs/GrafanaCloudExporterConfig"
+            }
+          },
+          "required": [
+            "grafana_cloud"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Console exporter for debugging.",
           "properties": {
             "console": {
@@ -671,6 +1056,122 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
             "pull"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "NewRelicGrpcExporterConfig": {
+      "additionalProperties": false,
+      "description": "New Relic gRPC exporter configuration.\n\nEndpoints by region:\n- US: `otlp.nr-data.net:4317`\n- EU: `otlp.eu01.nr-data.net:4317`\n- FedRAMP: `gov-otlp.nr-data.net:4317`",
+      "properties": {
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "endpoint": {
+          "default": null,
+          "description": "Custom endpoint URL override (e.g., for proxies).\n\nWhen set, overrides the region-based endpoint.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "license_key": {
+          "description": "New Relic license key (Ingest type).",
+          "type": "string"
+        },
+        "region": {
+          "$ref": "#/$defs/NewRelicRegion",
+          "description": "New Relic region."
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        }
+      },
+      "required": [
+        "license_key"
+      ],
+      "type": "object"
+    },
+    "NewRelicHttpExporterConfig": {
+      "additionalProperties": false,
+      "description": "New Relic HTTP exporter configuration.\n\nEndpoints by region:\n- US: `otlp.nr-data.net:4318`\n- EU: `otlp.eu01.nr-data.net:4318`\n- FedRAMP: `gov-otlp.nr-data.net:4318`",
+      "properties": {
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "endpoint": {
+          "default": null,
+          "description": "Custom endpoint URL override (e.g., for proxies).\n\nWhen set, overrides the region-based endpoint.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "license_key": {
+          "description": "New Relic license key (Ingest type).",
+          "type": "string"
+        },
+        "region": {
+          "$ref": "#/$defs/NewRelicRegion",
+          "description": "New Relic region."
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        }
+      },
+      "required": [
+        "license_key"
+      ],
+      "type": "object"
+    },
+    "NewRelicRegion": {
+      "description": "New Relic region.",
+      "oneOf": [
+        {
+          "const": "us",
+          "description": "US datacenter (otlp.nr-data.net).",
+          "type": "string"
+        },
+        {
+          "const": "eu",
+          "description": "EU datacenter (otlp.eu01.nr-data.net).",
+          "type": "string"
+        },
+        {
+          "const": "fedramp",
+          "description": "US FedRAMP (gov-otlp.nr-data.net).",
+          "type": "string"
         }
       ]
     },
@@ -1130,6 +1631,84 @@ expression: "apollo_configuration::export_json_schema::<OpenTelemetryConfig>()"
           },
           "required": [
             "datadog"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Datadog OTLP direct intake (agentless).",
+          "properties": {
+            "datadog_otlp": {
+              "$ref": "#/$defs/DatadogOtlpExporterConfig"
+            }
+          },
+          "required": [
+            "datadog_otlp"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "New Relic over HTTP.",
+          "properties": {
+            "new_relic_http": {
+              "$ref": "#/$defs/NewRelicHttpExporterConfig"
+            }
+          },
+          "required": [
+            "new_relic_http"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "New Relic over gRPC.",
+          "properties": {
+            "new_relic_grpc": {
+              "$ref": "#/$defs/NewRelicGrpcExporterConfig"
+            }
+          },
+          "required": [
+            "new_relic_grpc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Honeycomb over HTTP.",
+          "properties": {
+            "honeycomb_http": {
+              "$ref": "#/$defs/HoneycombHttpExporterConfig"
+            }
+          },
+          "required": [
+            "honeycomb_http"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Honeycomb over gRPC.",
+          "properties": {
+            "honeycomb_grpc": {
+              "$ref": "#/$defs/HoneycombGrpcExporterConfig"
+            }
+          },
+          "required": [
+            "honeycomb_grpc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Grafana Cloud OTLP exporter.",
+          "properties": {
+            "grafana_cloud": {
+              "$ref": "#/$defs/GrafanaCloudExporterConfig"
+            }
+          },
+          "required": [
+            "grafana_cloud"
           ],
           "type": "object"
         },

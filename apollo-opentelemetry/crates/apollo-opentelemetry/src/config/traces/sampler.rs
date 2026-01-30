@@ -1,8 +1,8 @@
 //! Span sampling configuration.
 
-use apollo_configuration::configuration;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::Validate;
+use apollo_configuration::configuration;
 
 /// Sampler configuration for controlling which spans are recorded.
 #[configuration]

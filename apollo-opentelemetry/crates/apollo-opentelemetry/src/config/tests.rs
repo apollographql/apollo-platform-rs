@@ -84,6 +84,88 @@ fn parse_datadog_exporter() {
 }
 
 #[test]
+fn parse_datadog_otlp_exporter() {
+    let config: OpenTelemetryConfig = parse_yaml(
+        indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      datadog_otlp:
+                        api_key: test-api-key
+                        site: datadoghq.eu
+        "},
+        &Default::default(),
+    )
+    .unwrap();
+
+    let provider = config.tracer_provider.unwrap();
+    assert!(!provider.processors.is_empty());
+}
+
+#[test]
+fn parse_new_relic_http_exporter() {
+    let config: OpenTelemetryConfig = parse_yaml(
+        indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      new_relic_http:
+                        license_key: test-license-key
+                        region: eu
+        "},
+        &Default::default(),
+    )
+    .unwrap();
+
+    let provider = config.tracer_provider.unwrap();
+    assert!(!provider.processors.is_empty());
+}
+
+#[test]
+fn parse_honeycomb_http_exporter() {
+    let config: OpenTelemetryConfig = parse_yaml(
+        indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      honeycomb_http:
+                        api_key: test-api-key
+                        region: eu
+                        dataset: my-dataset
+        "},
+        &Default::default(),
+    )
+    .unwrap();
+
+    let provider = config.tracer_provider.unwrap();
+    assert!(!provider.processors.is_empty());
+}
+
+#[test]
+fn parse_grafana_cloud_exporter() {
+    let config: OpenTelemetryConfig = parse_yaml(
+        indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      grafana_cloud:
+                        instance_id: '123456'
+                        api_key: glc_test_key
+                        zone: prod-us-central-0
+        "},
+        &Default::default(),
+    )
+    .unwrap();
+
+    let provider = config.tracer_provider.unwrap();
+    assert!(!provider.processors.is_empty());
+}
+
+#[test]
 fn parse_console_exporter() {
     let config: OpenTelemetryConfig = parse_yaml(
         indoc::indoc! {"
@@ -292,5 +374,7 @@ fn parse_full_config() {
 
 #[test]
 fn test_json_schema() {
-    insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<OpenTelemetryConfig>());
+    insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<
+        OpenTelemetryConfig,
+    >());
 }
