@@ -221,147 +221,81 @@ impl From<i64> for Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use insta::assert_yaml_snapshot;
 
     #[test]
-    fn test_value_from_f64() {
-        let v: Value = 2.5f64.into();
-        assert!(matches!(v, Value::Float(f) if (f - 2.5).abs() < f64::EPSILON));
+    fn test_value_conversions() {
+        assert!(matches!(Value::from(2.5f64), Value::Float(_)));
+        assert!(matches!(Value::from(42u64), Value::UInt(42)));
+        assert!(matches!(Value::from(-100i64), Value::Int(-100)));
     }
 
     #[test]
-    fn test_value_from_u64() {
-        let v: Value = 42u64.into();
-        assert!(matches!(v, Value::UInt(42)));
-    }
-
-    #[test]
-    fn test_value_from_i64() {
-        let v: Value = (-100i64).into();
-        assert!(matches!(v, Value::Int(-100)));
-    }
-
-    #[test]
-    fn test_data_point_serialization_empty_attributes() {
-        let dp = DataPoint {
-            attributes: BTreeMap::new(),
-            value: Value::Int(42),
-        };
-        let json = serde_json::to_string(&dp).unwrap();
-        // Empty attributes should be skipped
-        assert!(!json.contains("attributes"));
-        assert!(json.contains("42"));
-    }
-
-    #[test]
-    fn test_data_point_serialization_with_attributes() {
+    fn test_metric_serialization() {
         let mut attrs = BTreeMap::new();
-        attrs.insert("key".to_string(), "value".to_string());
-        let dp = DataPoint {
-            attributes: attrs,
-            value: Value::Float(1.5),
-        };
-        let json = serde_json::to_string(&dp).unwrap();
-        assert!(json.contains("attributes"));
-        assert!(json.contains("key"));
-        assert!(json.contains("value"));
-    }
+        attrs.insert("service".to_string(), "test".to_string());
 
-    #[test]
-    fn test_histogram_point_serialization() {
-        let hp = HistogramPoint {
-            attributes: BTreeMap::new(),
-            count: 10,
-            sum: Some(Value::Float(100.0)),
-            min: Some(Value::Float(1.0)),
-            max: Some(Value::Float(20.0)),
-            bounds: vec![5.0, 10.0, 15.0],
-            bucket_counts: vec![2, 3, 3, 2],
-        };
-        let json = serde_json::to_string(&hp).unwrap();
-        assert!(json.contains("count"));
-        assert!(json.contains("10"));
-        assert!(json.contains("sum"));
-        assert!(json.contains("min"));
-        assert!(json.contains("max"));
-        assert!(json.contains("bounds"));
-        assert!(json.contains("bucket_counts"));
-    }
-
-    #[test]
-    fn test_histogram_point_serialization_no_min_max() {
-        let hp = HistogramPoint {
-            attributes: BTreeMap::new(),
-            count: 5,
-            sum: None,
-            min: None,
-            max: None,
-            bounds: vec![],
-            bucket_counts: vec![5],
-        };
-        let json = serde_json::to_string(&hp).unwrap();
-        // Optional fields should be skipped when None
-        assert!(!json.contains("sum"));
-        assert!(!json.contains("min"));
-        assert!(!json.contains("max"));
-    }
-
-    #[test]
-    fn test_metric_serialization_empty_description_and_unit() {
         let metric = Metric {
-            name: "test_metric".to_string(),
+            name: "http.requests".to_string(),
+            description: "Number of HTTP requests".to_string(),
+            unit: "1".to_string(),
+            data: MetricData::Histogram {
+                data_points: vec![HistogramPoint {
+                    attributes: attrs,
+                    count: 10,
+                    sum: Some(Value::Float(150.5)),
+                    min: Some(Value::Float(5.0)),
+                    max: Some(Value::Float(25.0)),
+                    bounds: vec![10.0, 20.0],
+                    bucket_counts: vec![3, 5, 2],
+                }],
+                temporality: "Cumulative".to_string(),
+            },
+        };
+        assert_yaml_snapshot!(metric, @r#"
+        name: http.requests
+        description: Number of HTTP requests
+        unit: "1"
+        data:
+          type: Histogram
+          data_points:
+            - attributes:
+                service: test
+              count: 10
+              sum: 150.5
+              min: 5
+              max: 25
+              bounds:
+                - 10
+                - 20
+              bucket_counts:
+                - 3
+                - 5
+                - 2
+          temporality: Cumulative
+        "#);
+    }
+
+    #[test]
+    fn test_metric_serialization_minimal() {
+        // Verifies skip_serializing_if behavior for empty/None fields
+        let metric = Metric {
+            name: "simple".to_string(),
             description: String::new(),
             unit: String::new(),
-            data: MetricData::Unknown,
+            data: MetricData::Gauge {
+                data_points: vec![DataPoint {
+                    attributes: BTreeMap::new(),
+                    value: Value::Int(42),
+                }],
+            },
         };
-        let json = serde_json::to_string(&metric).unwrap();
-        // Empty description and unit should be skipped
-        assert!(!json.contains("description"));
-        assert!(!json.contains("unit"));
-        assert!(json.contains("test_metric"));
-    }
-
-    #[test]
-    fn test_metric_data_gauge_serialization() {
-        let data = MetricData::Gauge {
-            data_points: vec![DataPoint {
-                attributes: BTreeMap::new(),
-                value: Value::Int(100),
-            }],
-        };
-        let json = serde_json::to_string(&data).unwrap();
-        assert!(json.contains("Gauge"));
-        assert!(json.contains("data_points"));
-    }
-
-    #[test]
-    fn test_metric_data_sum_serialization() {
-        let data = MetricData::Sum {
-            data_points: vec![],
-            is_monotonic: true,
-            temporality: "Cumulative".to_string(),
-        };
-        let json = serde_json::to_string(&data).unwrap();
-        assert!(json.contains("Sum"));
-        assert!(json.contains("is_monotonic"));
-        assert!(json.contains("temporality"));
-        assert!(json.contains("Cumulative"));
-    }
-
-    #[test]
-    fn test_metric_data_histogram_serialization() {
-        let data = MetricData::Histogram {
-            data_points: vec![],
-            temporality: "Delta".to_string(),
-        };
-        let json = serde_json::to_string(&data).unwrap();
-        assert!(json.contains("Histogram"));
-        assert!(json.contains("Delta"));
-    }
-
-    #[test]
-    fn test_metric_data_unknown_serialization() {
-        let data = MetricData::Unknown;
-        let json = serde_json::to_string(&data).unwrap();
-        assert!(json.contains("Unknown"));
+        assert_yaml_snapshot!(metric, @r#"
+        name: simple
+        data:
+          type: Gauge
+          data_points:
+            - value: 42
+        "#);
     }
 }

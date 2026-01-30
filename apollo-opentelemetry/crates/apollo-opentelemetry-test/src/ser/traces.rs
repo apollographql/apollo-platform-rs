@@ -137,45 +137,67 @@ fn redact_span_id(id: SpanId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use insta::assert_yaml_snapshot;
 
     #[test]
-    fn test_is_status_unset_true() {
-        assert!(is_status_unset("Unset"));
-    }
-
-    #[test]
-    fn test_is_status_unset_false() {
-        assert!(!is_status_unset("Ok"));
-        assert!(!is_status_unset("Error"));
-        assert!(!is_status_unset(""));
-    }
-
-    #[test]
-    fn test_redact_trace_id_invalid() {
+    fn test_redact_ids() {
         assert_eq!(redact_trace_id(TraceId::INVALID), "invalid");
-    }
-
-    #[test]
-    fn test_redact_trace_id_valid() {
-        let id = TraceId::from_hex("4bf92f3577b34da6a3ce929d0e0e4736").unwrap();
-        assert_eq!(redact_trace_id(id), "[trace_id]");
-    }
-
-    #[test]
-    fn test_redact_span_id_invalid() {
         assert_eq!(redact_span_id(SpanId::INVALID), "invalid");
+
+        let trace_id = TraceId::from_hex("4bf92f3577b34da6a3ce929d0e0e4736").unwrap();
+        let span_id = SpanId::from_hex("00f067aa0ba902b7").unwrap();
+        assert_eq!(redact_trace_id(trace_id), "[trace_id]");
+        assert_eq!(redact_span_id(span_id), "[span_id]");
     }
 
     #[test]
-    fn test_redact_span_id_valid() {
-        let id = SpanId::from_hex("00f067aa0ba902b7").unwrap();
-        assert_eq!(redact_span_id(id), "[span_id]");
+    fn test_span_serialization() {
+        let mut attributes = BTreeMap::new();
+        attributes.insert("http.method".to_string(), "GET".to_string());
+
+        let span = Span {
+            name: "http-request".to_string(),
+            span_kind: "Client".to_string(),
+            has_parent: true,
+            is_sampled: true,
+            trace_state: BTreeMap::new(),
+            attributes,
+            events: vec![Event {
+                name: "exception".to_string(),
+                attributes: vec![("message".to_string(), "timeout".to_string())],
+            }],
+            links: vec![Link {
+                trace_id: "[trace_id]".to_string(),
+                span_id: "[span_id]".to_string(),
+                attributes: vec![],
+            }],
+            status: "Error".to_string(),
+        };
+        assert_yaml_snapshot!(span, @r#"
+        name: http-request
+        span_kind: Client
+        has_parent: true
+        is_sampled: true
+        attributes:
+          http.method: GET
+        events:
+          - name: exception
+            attributes:
+              - - message
+                - timeout
+        links:
+          - trace_id: "[trace_id]"
+            span_id: "[span_id]"
+            attributes: []
+        status: Error
+        "#);
     }
 
     #[test]
     fn test_span_serialization_minimal() {
+        // Verifies skip_serializing_if behavior
         let span = Span {
-            name: "test-span".to_string(),
+            name: "simple".to_string(),
             span_kind: "Internal".to_string(),
             has_parent: false,
             is_sampled: true,
@@ -185,98 +207,10 @@ mod tests {
             links: vec![],
             status: "Unset".to_string(),
         };
-        let json = serde_json::to_string(&span).unwrap();
-        // Empty collections and "Unset" status should be skipped
-        assert!(!json.contains("trace_state"));
-        assert!(!json.contains("attributes"));
-        assert!(!json.contains("events"));
-        assert!(!json.contains("links"));
-        assert!(!json.contains("status"));
-        assert!(!json.contains("has_parent")); // false should be skipped
-        assert!(json.contains("test-span"));
-    }
-
-    #[test]
-    fn test_span_serialization_with_parent() {
-        let span = Span {
-            name: "child-span".to_string(),
-            span_kind: "Client".to_string(),
-            has_parent: true,
-            is_sampled: false,
-            trace_state: BTreeMap::new(),
-            attributes: BTreeMap::new(),
-            events: vec![],
-            links: vec![],
-            status: "Unset".to_string(),
-        };
-        let json = serde_json::to_string(&span).unwrap();
-        // has_parent: true should be included
-        assert!(json.contains("has_parent"));
-        assert!(json.contains("true"));
-    }
-
-    #[test]
-    fn test_span_serialization_with_status() {
-        let span = Span {
-            name: "error-span".to_string(),
-            span_kind: "Server".to_string(),
-            has_parent: false,
-            is_sampled: true,
-            trace_state: BTreeMap::new(),
-            attributes: BTreeMap::new(),
-            events: vec![],
-            links: vec![],
-            status: "Error".to_string(),
-        };
-        let json = serde_json::to_string(&span).unwrap();
-        // Non-Unset status should be included
-        assert!(json.contains("status"));
-        assert!(json.contains("Error"));
-    }
-
-    #[test]
-    fn test_span_serialization_with_attributes() {
-        let mut attributes = BTreeMap::new();
-        attributes.insert("http.method".to_string(), "GET".to_string());
-        let span = Span {
-            name: "http-span".to_string(),
-            span_kind: "Client".to_string(),
-            has_parent: false,
-            is_sampled: true,
-            trace_state: BTreeMap::new(),
-            attributes,
-            events: vec![],
-            links: vec![],
-            status: "Unset".to_string(),
-        };
-        let json = serde_json::to_string(&span).unwrap();
-        assert!(json.contains("attributes"));
-        assert!(json.contains("http.method"));
-        assert!(json.contains("GET"));
-    }
-
-    #[test]
-    fn test_event_serialization() {
-        let event = Event {
-            name: "exception".to_string(),
-            attributes: vec![("message".to_string(), "error occurred".to_string())],
-        };
-        let json = serde_json::to_string(&event).unwrap();
-        assert!(json.contains("exception"));
-        assert!(json.contains("message"));
-        assert!(json.contains("error occurred"));
-    }
-
-    #[test]
-    fn test_link_serialization() {
-        let link = Link {
-            trace_id: "[trace_id]".to_string(),
-            span_id: "[span_id]".to_string(),
-            attributes: vec![("link.type".to_string(), "parent".to_string())],
-        };
-        let json = serde_json::to_string(&link).unwrap();
-        assert!(json.contains("[trace_id]"));
-        assert!(json.contains("[span_id]"));
-        assert!(json.contains("link.type"));
+        assert_yaml_snapshot!(span, @r#"
+        name: simple
+        span_kind: Internal
+        is_sampled: true
+        "#);
     }
 }

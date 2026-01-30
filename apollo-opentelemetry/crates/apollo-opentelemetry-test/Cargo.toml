@@ -34,4 +34,3 @@ owo-colors = { version = "4", features = ["supports-colors"] }
 
 [dev-dependencies]
 regex = "1"
-serde_json = { workspace = true }

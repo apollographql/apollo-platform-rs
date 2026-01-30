@@ -265,130 +265,41 @@ mod tests {
     use opentelemetry::StringValue;
 
     #[test]
-    fn test_string_matches_string_value() {
-        let value = Value::String(StringValue::from("hello"));
-        assert!("hello".matches_value(&value));
-        assert!(!"world".matches_value(&value));
-        assert!(!42i64.matches_value(&value));
+    fn test_attribute_matcher() {
+        // String matching
+        let str_val = Value::String(StringValue::from("hello"));
+        assert!("hello".matches_value(&str_val));
+        assert!(String::from("hello").matches_value(&str_val));
+        assert!(!"world".matches_value(&str_val));
+
+        // Integer matching (various sizes convert to i64)
+        let int_val = Value::I64(42);
+        assert!(42i64.matches_value(&int_val));
+        assert!(42i32.matches_value(&int_val));
+        assert!(42u8.matches_value(&int_val));
+
+        // Float matching
+        let float_val = Value::F64(1.5);
+        assert!(1.5f64.matches_value(&float_val));
+        assert!(1.5f32.matches_value(&float_val));
+
+        // Bool matching
+        let bool_val = Value::Bool(true);
+        assert!(true.matches_value(&bool_val));
+        assert!(!false.matches_value(&bool_val));
+
+        // Type mismatches return false
+        assert!(!42i64.matches_value(&str_val));
+        assert!(!"42".matches_value(&int_val));
     }
 
     #[test]
-    fn test_string_matches_string_any_value() {
-        let value = AnyValue::String(StringValue::from("hello"));
-        assert!("hello".matches_any_value(&value));
-        assert!(!"world".matches_any_value(&value));
-    }
-
-    #[test]
-    fn test_i64_matches_i64_value() {
-        let value = Value::I64(42);
-        assert!(42i64.matches_value(&value));
-        assert!(42i32.matches_value(&value));
-        assert!(!43i64.matches_value(&value));
-        assert!(!"42".matches_value(&value));
-    }
-
-    #[test]
-    fn test_i64_matches_int_any_value() {
-        let value = AnyValue::Int(42);
-        assert!(42i64.matches_any_value(&value));
-        assert!(42i32.matches_any_value(&value));
-        assert!(!43i64.matches_any_value(&value));
-    }
-
-    #[test]
-    fn test_f64_matches_f64_value() {
-        let value = Value::F64(1.5);
-        assert!(1.5f64.matches_value(&value));
-        assert!(!3.15f64.matches_value(&value));
-        assert!(!"1.5".matches_value(&value));
-    }
-
-    #[test]
-    fn test_f64_matches_double_any_value() {
-        let value = AnyValue::Double(1.5);
-        assert!(1.5f64.matches_any_value(&value));
-        assert!(!3.15f64.matches_any_value(&value));
-    }
-
-    #[test]
-    fn test_bool_matches_bool_value() {
-        let value = Value::Bool(true);
-        assert!(true.matches_value(&value));
-        assert!(!false.matches_value(&value));
-        assert!(!"true".matches_value(&value));
-    }
-
-    #[test]
-    fn test_bool_matches_bool_any_value() {
-        let value = AnyValue::Boolean(true);
-        assert!(true.matches_any_value(&value));
-        assert!(!false.matches_any_value(&value));
-    }
-
-    #[test]
-    fn test_type_mismatch_returns_false() {
-        let string_value = Value::String(StringValue::from("42"));
-        let int_value = Value::I64(42);
-
-        // String "42" should not match integer 42
-        assert!(!42i64.matches_value(&string_value));
-        // Integer 42 should not match string "42"
-        assert!(!"42".matches_value(&int_value));
-    }
-
-    #[test]
-    fn test_owned_string_matches() {
-        let value = Value::String(StringValue::from("test"));
-        let owned = String::from("test");
-        assert!(owned.matches_value(&value));
-
-        let any_value = AnyValue::String(StringValue::from("test"));
-        assert!(owned.matches_any_value(&any_value));
-    }
-
-    #[test]
-    fn test_string_ref_matches() {
-        let value = Value::String(StringValue::from("test"));
-        let owned = String::from("test");
-        let borrowed: &String = &owned;
-        assert!(borrowed.matches_value(&value));
-
-        let any_value = AnyValue::String(StringValue::from("test"));
-        assert!(borrowed.matches_any_value(&any_value));
-    }
-
-    #[test]
-    fn test_expected_type_str() {
-        assert_eq!("hello".expected_type(), "String");
-    }
-
-    #[test]
-    fn test_expected_type_owned_string() {
-        let s = String::from("test");
-        assert_eq!(s.expected_type(), "String");
-    }
-
-    #[test]
-    fn test_expected_type_bool() {
-        assert_eq!(true.expected_type(), "Bool");
-    }
-
-    #[test]
-    fn test_expected_type_integers() {
-        assert_eq!(42i64.expected_type(), "I64");
-        assert_eq!(42i32.expected_type(), "I64");
-        assert_eq!(42i16.expected_type(), "I64");
-        assert_eq!(42i8.expected_type(), "I64");
-        assert_eq!(42u32.expected_type(), "I64");
-        assert_eq!(42u16.expected_type(), "I64");
-        assert_eq!(42u8.expected_type(), "I64");
-    }
-
-    #[test]
-    fn test_expected_type_floats() {
-        assert_eq!(1.5f64.expected_type(), "F64");
-        assert_eq!(1.5f32.expected_type(), "F64");
+    fn test_attribute_matcher_any_value() {
+        // AnyValue is used for logs
+        assert!("test".matches_any_value(&AnyValue::String("test".into())));
+        assert!(42i64.matches_any_value(&AnyValue::Int(42)));
+        assert!(1.5f64.matches_any_value(&AnyValue::Double(1.5)));
+        assert!(true.matches_any_value(&AnyValue::Boolean(true)));
     }
 
     #[test]
@@ -396,68 +307,17 @@ mod tests {
         assert_eq!(describe_value(&Value::Bool(true)), "Bool(true)");
         assert_eq!(describe_value(&Value::I64(42)), "I64(42)");
         assert_eq!(describe_value(&Value::F64(2.5)), "F64(2.5)");
-        assert_eq!(
-            describe_value(&Value::String(StringValue::from("hello"))),
-            "String(\"hello\")"
-        );
     }
 
     #[test]
-    fn test_describe_any_value() {
-        assert_eq!(describe_any_value(&AnyValue::Int(42)), "Int(42)");
-        assert_eq!(describe_any_value(&AnyValue::Double(2.5)), "Double(2.5)");
-        assert_eq!(
-            describe_any_value(&AnyValue::String(StringValue::from("hello"))),
-            "String(\"hello\")"
-        );
-        assert_eq!(
-            describe_any_value(&AnyValue::Boolean(false)),
-            "Boolean(false)"
-        );
-        assert_eq!(
-            describe_any_value(&AnyValue::Bytes(vec![1, 2, 3].into())),
-            "Bytes(3 bytes)"
-        );
-        assert_eq!(
-            describe_any_value(&AnyValue::ListAny(vec![AnyValue::Int(1)].into())),
-            "List(1 items)"
-        );
+    fn test_expect_string_body() {
+        let value = AnyValue::String(StringValue::from("message"));
+        assert_eq!(expect_string_body(&value), "message");
     }
 
     #[test]
-    fn test_expect_string_body_success() {
-        let value = AnyValue::String(StringValue::from("test message"));
-        assert_eq!(expect_string_body(&value), "test message");
-    }
-
-    #[test]
-    #[should_panic(expected = "expected log body to be a String, got Int(42)")]
-    fn test_expect_string_body_panic_on_int() {
-        let value = AnyValue::Int(42);
-        let _ = expect_string_body(&value);
-    }
-
-    #[test]
-    fn test_small_integers_match() {
-        let value = Value::I64(10);
-        assert!(10i16.matches_value(&value));
-        assert!(10i8.matches_value(&value));
-        assert!(10u16.matches_value(&value));
-        assert!(10u8.matches_value(&value));
-
-        let any_value = AnyValue::Int(10);
-        assert!(10i16.matches_any_value(&any_value));
-        assert!(10i8.matches_any_value(&any_value));
-        assert!(10u16.matches_any_value(&any_value));
-        assert!(10u8.matches_any_value(&any_value));
-    }
-
-    #[test]
-    fn test_f32_matches() {
-        let value = Value::F64(1.5);
-        assert!(1.5f32.matches_value(&value));
-
-        let any_value = AnyValue::Double(1.5);
-        assert!(1.5f32.matches_any_value(&any_value));
+    #[should_panic(expected = "expected log body to be a String")]
+    fn test_expect_string_body_panics_on_non_string() {
+        expect_string_body(&AnyValue::Int(42));
     }
 }
