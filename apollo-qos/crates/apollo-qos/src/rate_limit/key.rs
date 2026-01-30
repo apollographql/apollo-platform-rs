@@ -8,15 +8,14 @@
 use crate::error::QosError;
 use crate::response::ResponseFuture;
 use http::Request;
-use http::Response;
 use std::fmt::Display;
 use std::hash::Hash;
 use std::sync::Arc;
 use tower::BoxError;
 use tower::Service;
 
-type KeyFn<K, ReqBody> = Arc<dyn Fn(&Request<ReqBody>) -> Result<K, BoxError>>;
-
+/// Internal trait for extracting keys. Users can provide custom key extraction as a closure,
+/// not as a trait implementation.
 pub(crate) trait ExtractKey<R> {
     fn extract(&self, input: &R) -> Result<RateLimitKey, BoxError>;
 }
@@ -153,33 +152,38 @@ impl RateLimitKey {
     ///     .layer(RateLimitLayer::new(config))
     ///     .service(service);
     /// ```
-    pub fn provide<K, KeyErr, ReqBody>(
-        key_fn: impl Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
-    ) -> ProvideRateLimitKeyLayer<ReqBody>
+    pub fn provide<F, K, KeyErr, ReqBody>(key_fn: F) -> ProvideRateLimitKeyLayer<KeyFromFn<F>>
     where
         K: Into<Self>,
         KeyErr: Into<BoxError>,
+        F: Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
     {
-        let key_fn: KeyFn<_, _> =
-            Arc::new(move |req| key_fn(req).map(Into::into).map_err(Into::into));
-
-        ProvideRateLimitKeyLayer { key_fn }
+        ProvideRateLimitKeyLayer::new(KeyFromFn(key_fn))
     }
 }
 
 /// Layer that computes and stores a rate limit key before calling the inner service. See
 /// [`RateLimitKey::provide`].
-pub struct ProvideRateLimitKeyLayer<ReqBody> {
-    key_fn: KeyFn<RateLimitKey, ReqBody>,
+pub struct ProvideRateLimitKeyLayer<K> {
+    extractor: K,
 }
 
-impl<S, ReqBody> tower::Layer<S> for ProvideRateLimitKeyLayer<ReqBody> {
-    type Service = ProvideRateLimitKey<S, ReqBody>;
+impl<K> ProvideRateLimitKeyLayer<K> {
+    pub(crate) fn new(extractor: K) -> Self {
+        Self { extractor }
+    }
+}
+
+impl<S, K> tower::Layer<S> for ProvideRateLimitKeyLayer<K>
+where
+    K: Clone,
+{
+    type Service = ProvideRateLimitKey<K, S>;
 
     fn layer(&self, inner: S) -> Self::Service {
         ProvideRateLimitKey {
             inner,
-            key_fn: self.key_fn.clone(),
+            extractor: self.extractor.clone(),
         }
     }
 }
@@ -187,14 +191,15 @@ impl<S, ReqBody> tower::Layer<S> for ProvideRateLimitKeyLayer<ReqBody> {
 /// Service that computes and stores a rate limit key before calling the inner service. See
 /// [`RateLimitKey::provide`].
 #[derive(Clone)]
-pub struct ProvideRateLimitKey<S, ReqBody> {
+pub struct ProvideRateLimitKey<K, S> {
+    extractor: K,
     inner: S,
-    key_fn: KeyFn<RateLimitKey, ReqBody>,
 }
 
-impl<S, ReqBody, RespBody> Service<Request<ReqBody>> for ProvideRateLimitKey<S, ReqBody>
+impl<K, ReqBody, S> Service<Request<ReqBody>> for ProvideRateLimitKey<K, S>
 where
-    S: Service<Request<ReqBody>, Response = Response<RespBody>>,
+    K: ExtractKey<Request<ReqBody>>,
+    S: Service<Request<ReqBody>>,
     S::Error: Into<BoxError>,
 {
     type Response = S::Response;
@@ -209,7 +214,7 @@ where
     }
 
     fn call(&mut self, mut req: Request<ReqBody>) -> Self::Future {
-        match (self.key_fn)(&req) {
+        match self.extractor.extract(&req) {
             Ok(key) => {
                 req.extensions_mut().insert(key);
                 ResponseFuture::inner(self.inner.call(req))
