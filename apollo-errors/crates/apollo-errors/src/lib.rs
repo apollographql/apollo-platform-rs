@@ -86,6 +86,25 @@
 //! NotFound,
 //! ```
 //!
+//! ## HTTP Headers
+//!
+//! Mark fields to be returned as HTTP response headers. Supported types are `u16`, `u32`,
+//! `u64`, `i16`, `i32`, `i64`, `bool`, and `HeaderValue`:
+//!
+//! ```rust,ignore
+//! #[http_status(429)]
+//! RateLimitExceeded {
+//!     #[http_header("Retry-After")]
+//!     retry_after: u64,
+//!     #[http_header("X-RateLimit-Remaining")]
+//!     remaining: u32,
+//! },
+//! ```
+//!
+//! Header names are validated at compile time against RFC 7230. Headers are
+//! automatically set when using [`tower_http::ErrorLayer`]. For `Option<T>` fields,
+//! the header is only included when the value is `Some`.
+//!
 //! ## JSON-RPC Code
 //!
 //! Specify a JSON-RPC 2.0 error code (defaults to -32000, "Server error"):
@@ -147,7 +166,9 @@ pub use apollo_errors_derive::Error;
 // Re-export miette for user convenience
 pub use miette;
 
-// Tower HTTP integration
+// Re-export http crate for Error trait return types
+pub use http;
+
 mod catalog;
 mod error;
 mod ext;
@@ -176,4 +197,41 @@ pub mod private {
 
     /// Default JSON-RPC error code when not specified (-32000 = "Server error")
     pub const DEFAULT_JSONRPC_CODE: i32 = -32000;
+
+    // ToHeaderValue trait for http_header attribute support
+    use http::HeaderValue;
+
+    pub trait ToHeaderValue {
+        fn to_header_value(&self) -> Option<HeaderValue>;
+    }
+
+    impl ToHeaderValue for HeaderValue {
+        fn to_header_value(&self) -> Option<HeaderValue> {
+            Some(self.clone())
+        }
+    }
+
+    impl ToHeaderValue for bool {
+        fn to_header_value(&self) -> Option<HeaderValue> {
+            Some(HeaderValue::from_static(if *self {
+                "true"
+            } else {
+                "false"
+            }))
+        }
+    }
+
+    macro_rules! impl_to_header_value_for_int {
+        ($($ty:ty),*) => {
+            $(
+                impl ToHeaderValue for $ty {
+                    fn to_header_value(&self) -> Option<HeaderValue> {
+                        Some(HeaderValue::from(*self))
+                    }
+                }
+            )*
+        };
+    }
+
+    impl_to_header_value_for_int!(u16, u32, u64, i16, i32, i64);
 }

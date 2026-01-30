@@ -17,6 +17,10 @@ pub struct FieldMetadata {
 
     /// Whether this field is an extension field
     pub is_extension: bool,
+
+    /// HTTP header name if this field should be returned as a header
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub http_header: Option<&'static str>,
 }
 
 /// Metadata for a regular error variant with its own message, code, and status

@@ -1,5 +1,6 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+assertion_line: 111
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -97,11 +98,6 @@ impl ::apollo_errors::Error for ErrorWithSeverity {
             }
         }
     }
-    fn http_status(&self) -> u16 {
-        match self {
-            Self::DeprecatedApi => 500u16,
-        }
-    }
     fn to_jsonrpc(
         &self,
     ) -> ::std::result::Result<
@@ -125,6 +121,20 @@ impl ::apollo_errors::Error for ErrorWithSeverity {
                     ),
                 )
             }
+        }
+    }
+    fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+        match self {
+            Self::DeprecatedApi => {
+                ::apollo_errors::http::StatusCode::from_u16(500u16).unwrap()
+            }
+        }
+    }
+    fn http_headers(
+        &self,
+    ) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
+        match self {
+            Self::DeprecatedApi => Vec::new(),
         }
     }
 }
@@ -248,7 +258,7 @@ fn _apollo_error_errorwithseverity_render_text(
 }
 fn _apollo_error_errorwithseverity_http_status(
     error: &(dyn std::error::Error + 'static),
-) -> Option<u16> {
+) -> Option<::apollo_errors::http::StatusCode> {
     if let Some(concrete) = error.downcast_ref::<ErrorWithSeverity>() {
         return Some(::apollo_errors::Error::http_status(concrete));
     }
@@ -287,6 +297,26 @@ fn _apollo_error_errorwithseverity_render_jsonrpc(
     }
     None
 }
+fn _apollo_error_errorwithseverity_http_headers(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)>,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithSeverity>() {
+        return Some(::apollo_errors::Error::http_headers(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithSeverity>>() {
+        return Some(::apollo_errors::Error::http_headers(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithSeverity>>() {
+        return Some(::apollo_errors::Error::http_headers(arc.as_ref()));
+    }
+    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ErrorWithSeverity>>>()
+    {
+        return Some(::apollo_errors::Error::http_headers(box_arc.as_ref().as_ref()));
+    }
+    None
+}
 #[::apollo_errors::private::linkme::distributed_slice(
     ::apollo_errors::private::ERROR_REGISTRY
 )]
@@ -303,4 +333,5 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_REGISTRY_ENTRY: ::apollo_errors::private:
     render_text: _apollo_error_errorwithseverity_render_text,
     http_status: _apollo_error_errorwithseverity_http_status,
     render_jsonrpc: _apollo_error_errorwithseverity_render_jsonrpc,
+    http_headers: _apollo_error_errorwithseverity_http_headers,
 };

@@ -9,11 +9,10 @@ pub(crate) fn parse_http_status(attrs: &[Attribute]) -> Result<Option<u16>> {
             let lit: syn::LitInt = attr.parse_args()?;
             let status: u16 = lit.base10_parse()?;
 
-            // Validate that it's a valid HTTP status code (100-599)
-            if !(100..=599).contains(&status) {
+            if let Err(e) = http::StatusCode::from_u16(status) {
                 return Err(syn::Error::new_spanned(
                     lit,
-                    "HTTP status code must be between 100 and 599",
+                    format!("invalid HTTP status code: {e}"),
                 ));
             }
 

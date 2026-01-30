@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=./config.schema.json
+
+listen:
+  address: "127.0.0.1"
+  port: 8081
+
+health:
+  path: "/health"
+
+mcp:
+  path: "/mcp"
+
+cors:
+  policies:
+    - allow_origins:
+        - http://localhost:3000
+      expose_headers:
+        - Mcp-Session-Id
+
+# JWT authentication configuration
+auth:
+  # JWT signing secret - use environment variable in production
+  jwt_secret: "${env.JWT_SECRET:-demo-secret-key-change-in-production}"
+
+# Downstream MCP servers with required claims
+mcp_servers:
+  calculator:
+    url: "http://localhost:8081/mock/calculator"
+    required_claims:
+      - "calc:use"
+  weather:
+    url: "http://localhost:8081/mock/weather"
+    required_claims: []  # Public - no claims required

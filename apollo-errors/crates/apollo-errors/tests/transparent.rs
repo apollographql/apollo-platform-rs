@@ -7,6 +7,7 @@ use common::{
     ConfigStructError, InnerError, SimpleStructError, TransparentToStructError,
     TransparentWrapperError,
 };
+use http::StatusCode;
 use insta::assert_json_snapshot;
 
 // ============================================================================
@@ -143,13 +144,13 @@ fn test_transparent_jsonrpc_with_extension_fields() {
 #[test]
 fn test_transparent_http_status_forwards_to_inner() {
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
-    assert_eq!(error.http_status(), 503);
+    assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[test]
 fn test_transparent_http_status_with_different_status() {
     let error = TransparentWrapperError::Inner(InnerError::NetworkTimeout { timeout_ms: 1000 });
-    assert_eq!(error.http_status(), 504);
+    assert_eq!(error.http_status(), StatusCode::GATEWAY_TIMEOUT);
 }
 
 // ============================================================================
@@ -294,7 +295,7 @@ fn test_transparent_to_struct_jsonrpc() {
 fn test_transparent_to_struct_http_status() {
     // SimpleStructError uses default 500
     let error = TransparentToStructError::Simple(SimpleStructError);
-    assert_eq!(error.http_status(), 500);
+    assert_eq!(error.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
 }
 
 #[test]
@@ -304,7 +305,7 @@ fn test_transparent_to_struct_custom_http_status() {
         port: 80,
         config_path: "config".to_string(),
     });
-    assert_eq!(error.http_status(), 400);
+    assert_eq!(error.http_status(), StatusCode::BAD_REQUEST);
 }
 
 #[test]

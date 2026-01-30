@@ -5,7 +5,15 @@
 
 use crate::metadata::{ErrorMetadata, FieldMetadata, RegularVariantMetadata, VariantMetadata};
 use crate::registry::ERROR_REGISTRY;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
+
+/// Serialize StatusCode as its u16 value for JSON output
+fn serialize_status_code<S: Serializer>(
+    status: &http::StatusCode,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_u16(status.as_u16())
+}
 
 /// An error type entry in the expanded catalog
 #[derive(Debug, Clone, Serialize)]
@@ -35,7 +43,8 @@ pub struct CatalogVariantEntry {
     pub code: &'static str,
 
     /// HTTP status code
-    pub http_status: u16,
+    #[serde(serialize_with = "serialize_status_code")]
+    pub http_status: http::StatusCode,
 
     /// Optional help text
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -59,7 +68,8 @@ impl From<&RegularVariantMetadata> for CatalogVariantEntry {
             name: v.name,
             message: v.message,
             code: v.code,
-            http_status: v.http_status,
+            http_status: http::StatusCode::from_u16(v.http_status)
+                .expect("validated at compile-time by the derive macro"),
             help: v.help,
             url: v.url,
             severity: v.severity,
