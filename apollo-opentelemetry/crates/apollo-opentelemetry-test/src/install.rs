@@ -1,0 +1,52 @@
+//! Automatic installation of test telemetry providers.
+//!
+//! This module uses `ctor` to automatically install runtime-aware providers
+//! when the test crate is loaded.
+
+use opentelemetry_appender_log::OpenTelemetryLogBridge;
+
+use crate::providers::{
+    TestScopedLoggerProvider, TestScopedMeterProvider, TestScopedTracerProvider,
+};
+
+/// Install the runtime-aware telemetry providers globally.
+///
+/// This is called automatically via `ctor` when the crate is loaded.
+/// It sets up:
+/// - A global tracer provider that dispatches to test contexts
+/// - A global meter provider that dispatches to test contexts
+/// - A global logger that dispatches to test contexts (via OpenTelemetry log bridge)
+#[ctor::ctor]
+fn install_test_telemetry() {
+    // Install runtime-aware tracer provider
+    let tracer_provider = TestScopedTracerProvider::new();
+    opentelemetry::global::set_tracer_provider(tracer_provider);
+
+    // Install runtime-aware meter provider
+    let meter_provider = TestScopedMeterProvider::new();
+    opentelemetry::global::set_meter_provider(meter_provider);
+
+    // Install runtime-aware logger provider via OpenTelemetry log bridge
+    // This bridges the `log` crate to OTel's logging subsystem
+    let logger_provider = TestScopedLoggerProvider::new();
+    let otel_log_bridge = OpenTelemetryLogBridge::new(&logger_provider);
+
+    // Apply RUST_LOG filtering
+    // Default to "trace" if RUST_LOG is not set (capture everything in tests)
+    let mut builder = env_filter::Builder::new();
+    builder.filter_level(log::LevelFilter::Trace);
+    // Filter out OTel internal logs to prevent infinite recursion.
+    // OTel SDK emits tracing logs internally (via `internal-logs` feature),
+    // which get bridged to `log`, then to our OTel bridge, causing a cycle.
+    builder.filter_module("opentelemetry", log::LevelFilter::Off);
+    builder.filter_module("opentelemetry_sdk", log::LevelFilter::Off);
+    if let Ok(rust_log) = std::env::var("RUST_LOG") {
+        builder.parse(&rust_log);
+    }
+    let filter = builder.build();
+    let max_level = filter.filter();
+    let logger = env_filter::FilteredLog::new(otel_log_bridge, filter);
+    log::set_logger(Box::leak(Box::new(logger)))
+        .expect("failed to install test logger - another logger is already set");
+    log::set_max_level(max_level);
+}

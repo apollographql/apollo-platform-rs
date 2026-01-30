@@ -1,0 +1,7 @@
+---
+source: apollo-opentelemetry/crates/apollo-opentelemetry-test/tests/logs.rs
+expression: serializable
+---
+- level: Info
+  message: snapshot message
+  target: logs

@@ -1,0 +1,208 @@
+//! Runtime-aware providers that dispatch to test-specific providers.
+//!
+//! Each test gets its own `SdkTracerProvider` and `SdkMeterProvider` with
+//! isolated span, log, and metric collection. The runtime-aware providers
+//! dispatch to the correct test's provider based on the tokio runtime ID
+//! (for async tests) or thread ID (for sync tests).
+//!
+//! This design allows `tokio::spawn`ed tasks to share telemetry context with
+//! their parent test, since all tasks in the same runtime share the same ID.
+
+mod logger;
+mod meter;
+mod print;
+mod tracer;
+
+pub(crate) use logger::TestScopedLoggerProvider;
+pub(crate) use meter::TestScopedMeterProvider;
+pub(crate) use print::SharedWriter;
+pub(crate) use tracer::TestScopedTracerProvider;
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, RwLock};
+use std::time::Duration;
+
+use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
+use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
+use opentelemetry_sdk::metrics::data::ResourceMetrics;
+use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
+use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
+
+use crate::providers::logger::PrintingLogProcessor;
+use tracer::PrintingSpanProcessor;
+
+/// Options for creating test providers.
+#[derive(Default)]
+pub(crate) struct TestProviderOptions {
+    /// Output writer for telemetry. If None, telemetry is not printed.
+    pub output: Option<SharedWriter>,
+}
+
+/// Providers and telemetry collection for a single test.
+pub(crate) struct TestProviders {
+    pub(crate) tracer_provider: SdkTracerProvider,
+    pub(crate) meter_provider: SdkMeterProvider,
+    pub(crate) logger_provider: SdkLoggerProvider,
+    pub(crate) metric_exporter: InMemoryMetricExporter,
+    pub(crate) span_exporter: InMemorySpanExporter,
+    pub(crate) log_exporter: InMemoryLogExporter,
+    /// Runtime ID for async tests, used for cleanup.
+    runtime_id: Option<tokio::runtime::Id>,
+}
+
+impl TestProviders {
+    /// Create new test providers with isolated span, log, and metric collection.
+    fn new(runtime_id: Option<tokio::runtime::Id>, options: TestProviderOptions) -> Self {
+        // Create tracer provider with in-memory span exporter
+        let span_exporter = InMemorySpanExporter::default();
+        let tracer_provider = match options.output.clone() {
+            Some(writer) => SdkTracerProvider::builder()
+                .with_span_processor(PrintingSpanProcessor::new(span_exporter.clone(), writer))
+                .build(),
+            None => SdkTracerProvider::builder()
+                .with_simple_exporter(span_exporter.clone())
+                .build(),
+        };
+
+        // Create meter provider with in-memory metric exporter
+        let metric_exporter = InMemoryMetricExporter::default();
+        let reader = PeriodicReader::builder(metric_exporter.clone())
+            .with_interval(Duration::from_millis(100))
+            .build();
+        let meter_provider = SdkMeterProvider::builder().with_reader(reader).build();
+
+        // Create logger provider with in-memory log exporter and optional printing
+        let log_exporter = InMemoryLogExporter::default();
+        let logger_provider = match options.output {
+            Some(writer) => SdkLoggerProvider::builder()
+                .with_log_processor(PrintingLogProcessor::new(log_exporter.clone(), writer))
+                .build(),
+            None => SdkLoggerProvider::builder()
+                .with_simple_exporter(log_exporter.clone())
+                .build(),
+        };
+
+        Self {
+            tracer_provider,
+            meter_provider,
+            logger_provider,
+            metric_exporter,
+            span_exporter,
+            log_exporter,
+            runtime_id,
+        }
+    }
+
+    /// Collect spans from this test's tracer provider.
+    pub(crate) fn collect_spans(&self) -> Vec<SpanData> {
+        let _ = self.tracer_provider.force_flush();
+        self.span_exporter.get_finished_spans().unwrap_or_default()
+    }
+
+    /// Collect logs from this test's logger provider.
+    pub(crate) fn collect_logs(&self) -> Vec<LogDataWithResource> {
+        let _ = self.logger_provider.force_flush();
+        self.log_exporter.get_emitted_logs().unwrap_or_default()
+    }
+
+    /// Collect metrics from this test's meter provider.
+    pub(crate) fn collect_metrics(&self) -> Vec<ResourceMetrics> {
+        let _ = self.meter_provider.force_flush();
+        self.metric_exporter
+            .get_finished_metrics()
+            .unwrap_or_default()
+    }
+
+    /// Shutdown the providers and remove from the global registry.
+    pub(crate) fn shutdown(&self) {
+        // Shut down providers to stop background threads (e.g., PeriodicReader)
+        let _ = self.tracer_provider.shutdown();
+        let _ = self.meter_provider.shutdown();
+        let _ = self.logger_provider.shutdown();
+
+        // Remove from global registry (async tests only)
+        if let Some(id) = self.runtime_id {
+            RUNTIME_REGISTRY
+                .write()
+                .expect("registry lock poisoned")
+                .remove(&id);
+        }
+
+        // Clear thread-local cache
+        CURRENT_PROVIDERS.with(|p| *p.borrow_mut() = None);
+
+        // Clear the context-active guard
+        CONTEXT_ACTIVE.set(false);
+    }
+}
+
+/// Global registry of test providers indexed by tokio runtime ID.
+/// Only used for async tests; sync tests use thread-local only.
+pub(crate) static RUNTIME_REGISTRY: LazyLock<
+    RwLock<HashMap<tokio::runtime::Id, Arc<TestProviders>>>,
+> = LazyLock::new(|| RwLock::new(HashMap::new()));
+
+thread_local! {
+    /// Thread-local cache for fast provider lookup on the creating thread.
+    /// Spawned tasks fall back to the global registry lookup.
+    pub(crate) static CURRENT_PROVIDERS: RefCell<Option<Arc<TestProviders>>> = const { RefCell::new(None) };
+    /// Guard to detect nested context creation on the same thread.
+    static CONTEXT_ACTIVE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Get the test providers for the current execution context, if any.
+///
+/// First checks thread-local cache, then falls back to the global registry
+/// lookup by runtime ID. This allows spawned tasks to access the same
+/// providers as their parent test.
+pub(crate) fn get_test_providers() -> Option<Arc<TestProviders>> {
+    // Fast path: check thread-local cache (works for both sync and async on creating thread)
+    let cached = CURRENT_PROVIDERS.with(|p| p.borrow().clone());
+    if cached.is_some() {
+        return cached;
+    }
+
+    // Slow path: look up in global registry by tokio runtime ID (spawned tasks)
+    let handle = tokio::runtime::Handle::try_current().ok()?;
+    RUNTIME_REGISTRY
+        .read()
+        .expect("registry lock poisoned")
+        .get(&handle.id())
+        .cloned()
+}
+
+/// Create and register test providers for the current thread.
+///
+/// Returns the providers wrapped in Arc for the caller to hold.
+///
+/// # Panics
+///
+/// Panics if a `TelemetryContext` is already active on this thread.
+pub(crate) fn create_test_providers(options: TestProviderOptions) -> Arc<TestProviders> {
+    if CONTEXT_ACTIVE.get() {
+        panic!(
+            "TelemetryContext already active on this thread. \
+             Only one TelemetryContext can be active per thread at a time. \
+             Drop the existing context before creating a new one."
+        );
+    }
+    CONTEXT_ACTIVE.set(true);
+
+    // Check if we're in a tokio runtime (async test)
+    let runtime_id = tokio::runtime::Handle::try_current().ok().map(|h| h.id());
+    let providers = Arc::new(TestProviders::new(runtime_id, options));
+
+    // Register in global registry for async tests (allows spawned tasks to find providers)
+    if let Some(id) = runtime_id {
+        RUNTIME_REGISTRY
+            .write()
+            .expect("registry lock poisoned")
+            .insert(id, Arc::clone(&providers));
+    }
+
+    // Set thread-local cache for fast access on this thread
+    CURRENT_PROVIDERS.with(|p| *p.borrow_mut() = Some(Arc::clone(&providers)));
+
+    providers
+}

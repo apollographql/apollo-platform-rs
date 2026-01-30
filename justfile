@@ -4,6 +4,8 @@ import "build/just/common.just"
 import "build/just/setup.just"
 import "build/just/changelog.just"
 
+mod demo "apollo-platform-demo/justfile"
+
 # List available recipes
 default:
     @just --list
@@ -91,3 +93,11 @@ build-crate crate="":
 # Check a specific crate (interactive if not specified)
 check-crate crate="":
     cargo check -p {{ if crate != "" { crate } else { `cargo run -q -p apollo-build-tools -- info select` } }}
+
+# Run test coverage for a specific crate (interactive if not specified)
+coverage crate="":
+    cargo llvm-cov --package {{ if crate != "" { crate } else { `cargo run -q -p apollo-build-tools -- info select` } }} --show-missing-lines
+
+# Run test coverage and open HTML report (interactive if not specified)
+coverage-html crate="":
+    cargo llvm-cov --package {{ if crate != "" { crate } else { `cargo run -q -p apollo-build-tools -- info select` } }} --html --open

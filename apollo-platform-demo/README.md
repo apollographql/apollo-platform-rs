@@ -1,0 +1,160 @@
+# Apollo Platform Demo
+
+A practical example demonstrating how to use the Apollo platform libraries to build an MCP (Model Context Protocol) gateway with JWT-based authorization.
+
+## Platform Crates
+
+### apollo-configuration
+
+Type-safe YAML configuration with JSON Schema generation and environment variable expansion.
+
+- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L29-L50) - Derives parsing, validation, and schema generation
+- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L107) - Type-safe parsing with detailed error messages
+- [Export JSON Schema for IDE autocompletion](<!---@readme:export-schema-->src/cli/init.rs#L78) - Generate schema with `export_json_schema::<T>()`
+
+### apollo-cors
+
+Configurable CORS middleware for Tower/Axum applications.
+
+- [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L36) - Embeddable CORS configuration type
+- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L163) - `CorsLayer::new(config.cors.clone())`
+- [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
+
+### apollo-errors
+
+Structured error handling with HTTP status codes, error catalogs, and Tower middleware.
+
+- [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L48-L70) - Auto-generates Display, HTTP status, and catalog registration
+- [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L61) - Fields exposed in error responses
+- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L164) - Converts errors to structured HTTP responses
+- [Export error catalog](<!---@readme:error-catalog-->src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
+
+### apollo-redaction
+
+Protect sensitive values from accidental logging exposure.
+
+- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L48) - Type-safe secret protection
+- [Access value with `.unredact()`](<!---@readme:unredact-->src/cli/config.rs#L224) - Explicit unwrapping prevents accidental exposure
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Gateway
+        subgraph Session["GatewaySession (per user)"]
+            subgraph Downstream["DownstreamConnections (lazy)"]
+                calc_client["calculator → persistent MCP client"]
+                weather_client["weather → persistent MCP client"]
+            end
+            list["tools/list → persistent connections"]
+            call["tools/call → ephemeral connection per call"]
+        end
+        subgraph Mock["Mock Servers"]
+            mock_calc["/mock/calculator (requires calc:use)"]
+            mock_weather["/mock/weather (public)"]
+        end
+    end
+
+    calc_client --> mock_calc
+    weather_client --> mock_weather
+```
+
+### Key Features
+
+- **Tool aggregation**: Combines tools from multiple downstream MCP servers into a single endpoint
+- **JWT authorization**: Filters accessible servers based on JWT claims
+- **Persistent connections**: Maintains connections to downstream servers per session for `tools/list`
+- **Ephemeral connections**: Creates fresh connections for `tools/call` to ensure proper auth forwarding
+- **Lazy initialization**: Downstream connections are created on first access
+- **Automatic reconnection**: Failed connections are retried on the next request
+
+## Running the Server
+
+```bash
+# With default config (config.yaml)
+cargo run -p apollo-platform-demo
+
+# With custom config
+cargo run -p apollo-platform-demo -- --config apollo-platform-demo/config.example.yaml
+```
+
+The server exposes:
+- **Gateway**: `http://127.0.0.1:8080/mcp` - Aggregates tools from downstream servers
+- **Mock calculator**: `http://127.0.0.1:8080/mock/calculator` - Demo MCP server with `add` and `multiply` tools
+- **Mock weather**: `http://127.0.0.1:8080/mock/weather` - Demo MCP server with `get_weather` and `get_forecast` tools
+- **Health check**: `http://127.0.0.1:8080/health`
+
+## Configuration
+
+Initialize a new configuration with JSON Schema for IDE autocompletion:
+
+```bash
+cargo run -p apollo-platform-demo -- init
+```
+
+This creates:
+- `config.yaml` - Example configuration with documentation comments
+- `config.schema.json` - JSON Schema for IDE autocompletion
+
+Open `config.yaml` in VS Code with the YAML extension for autocompletion and validation.
+
+Options:
+- `--output <dir>` - Output directory (default: current directory)
+- `--config-name <name>` - Config file name (default: `config.yaml`)
+- `--schema-name <name>` - Schema file name (default: `config.schema.json`)
+- `--force` - Overwrite existing files
+
+## Authentication
+
+The gateway uses JWT tokens for authorization. Include a Bearer token in the Authorization header:
+
+```
+Authorization: Bearer <jwt-token>
+```
+
+JWT payload should include a `claims` array:
+
+```json
+{
+  "sub": "user-id",
+  "exp": 1234567890,
+  "claims": ["calc:use", "other:permission"]
+}
+```
+
+Users only see tools from servers where they have all required claims. Anonymous access (no token) only grants access to servers with empty `required_claims`.
+
+## Configuring Claude Code
+
+```bash
+# Add the gateway to Claude Code with specific claims
+cargo run -p apollo-platform-demo -- config claude add --claim calc:use
+
+# Remove the gateway from Claude Code
+cargo run -p apollo-platform-demo -- config claude remove
+```
+
+The `config claude add` command generates a JWT with the specified claims and configures Claude Code to connect to the gateway.
+
+## Mock Servers
+
+### Calculator (`/mock/calculator`)
+
+Requires the `calc:use` claim.
+
+| Tool | Description | Parameters |
+|------|-------------|------------|
+| `add` | Add two numbers | `a: i32`, `b: i32` |
+| `multiply` | Multiply two numbers | `a: i32`, `b: i32` |
+
+### Weather (`/mock/weather`)
+
+Public (no claims required).
+
+| Tool | Description | Parameters |
+|------|-------------|------------|
+| `get_weather` | Get current weather | `city: string` |
+| `get_forecast` | Get weather forecast | `city: string`, `days: i32` |
+| `toggle_forecast` | Toggle forecast tool on/off | none |
+
+Tool names are prefixed with their server name (e.g., `calculator/add`, `weather/get_weather`).

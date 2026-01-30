@@ -1,0 +1,13 @@
+# Justfile for apollo-platform-demo
+
+# Run the demo server
+run *args:
+    cargo run -p apollo-platform-demo -- {{args}}
+
+# Sync README code references with actual source line numbers
+sync-readme:
+    ./scripts/sync-readme.sh
+
+# Check README code references are in sync (for CI)
+check-readme:
+    ./scripts/sync-readme.sh --check
