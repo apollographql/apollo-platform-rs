@@ -6,12 +6,14 @@
 mod console;
 mod datadog;
 mod datadog_otlp;
+mod honeycomb;
 mod new_relic;
 mod otlp;
 
 pub(crate) use console::ConsoleExporterConfig;
 pub(crate) use datadog::DatadogExporterConfig;
 pub(crate) use datadog_otlp::DatadogOtlpExporterConfig;
+pub(crate) use honeycomb::{HoneycombGrpcExporterConfig, HoneycombHttpExporterConfig};
 pub(crate) use new_relic::{NewRelicGrpcExporterConfig, NewRelicHttpExporterConfig};
 pub(crate) use otlp::{OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
 
@@ -32,6 +34,10 @@ pub(crate) enum SpanExporter {
     NewRelicHttp(NewRelicHttpExporterConfig),
     /// New Relic over gRPC.
     NewRelicGrpc(NewRelicGrpcExporterConfig),
+    /// Honeycomb over HTTP.
+    HoneycombHttp(HoneycombHttpExporterConfig),
+    /// Honeycomb over gRPC.
+    HoneycombGrpc(HoneycombGrpcExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -49,6 +55,10 @@ pub(crate) enum MetricExporter {
     NewRelicHttp(NewRelicHttpExporterConfig),
     /// New Relic over gRPC.
     NewRelicGrpc(NewRelicGrpcExporterConfig),
+    /// Honeycomb over HTTP.
+    HoneycombHttp(HoneycombHttpExporterConfig),
+    /// Honeycomb over gRPC.
+    HoneycombGrpc(HoneycombGrpcExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -66,6 +76,10 @@ pub(crate) enum LogExporter {
     NewRelicHttp(NewRelicHttpExporterConfig),
     /// New Relic over gRPC.
     NewRelicGrpc(NewRelicGrpcExporterConfig),
+    /// Honeycomb over HTTP.
+    HoneycombHttp(HoneycombHttpExporterConfig),
+    /// Honeycomb over gRPC.
+    HoneycombGrpc(HoneycombGrpcExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
