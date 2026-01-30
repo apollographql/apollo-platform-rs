@@ -1,0 +1,76 @@
+//! Resource attributes configuration.
+//!
+//! See the [resource specification](https://opentelemetry.io/docs/specs/otel/resource/sdk/)
+//! for details.
+
+use apollo_configuration::Validate;
+use apollo_configuration::configuration;
+
+/// Configuration for resource attributes that identify the service.
+///
+/// See the [resource specification](https://opentelemetry.io/docs/specs/otel/resource/sdk/)
+/// for details.
+#[configuration]
+pub(crate) struct ResourceConfig {
+    /// Key-value pairs for resource attributes.
+    ///
+    /// Common attributes include `service.name`, `service.version`, `deployment.environment`.
+    pub(crate) attributes: Vec<ResourceAttribute>,
+
+    /// Resource detectors to use.
+    #[config(default)]
+    pub(crate) detectors: ResourceDetectors,
+
+    /// Schema URL for the resource.
+    pub(crate) schema_url: Option<String>,
+}
+
+/// A resource attribute key-value pair.
+#[configuration]
+pub(crate) struct ResourceAttribute {
+    /// Attribute name.
+    #[config(required)]
+    pub(crate) name: String,
+
+    /// Attribute value.
+    #[config(required)]
+    pub(crate) value: AttributeValue,
+}
+
+/// Possible attribute value types.
+///
+/// Supports all OTel attribute value types: strings, integers, floats, booleans,
+/// and arrays of each.
+#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum AttributeValue {
+    String(String),
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    StringArray(Vec<String>),
+    IntArray(Vec<i64>),
+    FloatArray(Vec<f64>),
+    BoolArray(Vec<bool>),
+}
+
+impl Validate for AttributeValue {}
+
+/// Configuration for automatic resource detection.
+#[configuration]
+pub(crate) struct ResourceDetectors {
+    /// Resource attributes provided by the environment.
+    #[config(default)]
+    pub(crate) attributes: EnvironmentResourceDetector,
+}
+
+/// Environment-based resource detector configuration.
+#[configuration]
+pub(crate) struct EnvironmentResourceDetector {
+    /// Included resource attribute keys.
+    pub(crate) included: Vec<String>,
+
+    /// Excluded resource attribute keys.
+    pub(crate) excluded: Vec<String>,
+}
