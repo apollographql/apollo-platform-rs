@@ -5,12 +5,13 @@
 
 mod console;
 mod datadog;
+mod datadog_otlp;
 mod otlp;
 
 pub(crate) use console::ConsoleExporterConfig;
 pub(crate) use datadog::DatadogExporterConfig;
-pub(crate) use otlp::OtlpGrpcExporterConfig;
-pub(crate) use otlp::OtlpHttpExporterConfig;
+pub(crate) use datadog_otlp::DatadogOtlpExporterConfig;
+pub(crate) use otlp::{OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
 
 use apollo_configuration::configuration;
 
@@ -23,6 +24,8 @@ pub(crate) enum SpanExporter {
     OtlpGrpc(OtlpGrpcExporterConfig),
     /// Datadog exporter.
     Datadog(DatadogExporterConfig),
+    /// Datadog OTLP direct intake (agentless).
+    DatadogOtlp(DatadogOtlpExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -34,6 +37,8 @@ pub(crate) enum MetricExporter {
     OtlpHttp(OtlpHttpExporterConfig),
     /// OTLP over gRPC (default port 4317).
     OtlpGrpc(OtlpGrpcExporterConfig),
+    /// Datadog OTLP direct intake (agentless).
+    DatadogOtlp(DatadogOtlpExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -45,6 +50,8 @@ pub(crate) enum LogExporter {
     OtlpHttp(OtlpHttpExporterConfig),
     /// OTLP over gRPC (default port 4317).
     OtlpGrpc(OtlpGrpcExporterConfig),
+    /// Datadog OTLP direct intake (agentless).
+    DatadogOtlp(DatadogOtlpExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
