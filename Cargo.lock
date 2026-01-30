@@ -431,6 +431,7 @@ dependencies = [
  "opentelemetry-appender-log",
  "opentelemetry_sdk",
  "owo-colors",
+ "regex",
  "serde",
  "stdext",
  "tokio",

@@ -1,6 +1,7 @@
 //! Unified telemetry printing for spans and logs.
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use opentelemetry::logs::{AnyValue, Severity};
@@ -10,6 +11,9 @@ use opentelemetry_sdk::logs::SdkLogRecord;
 use opentelemetry_sdk::trace::SpanData;
 use owo_colors::Stream::Stdout;
 use owo_colors::{OwoColorize, Style};
+
+/// A writer that can be shared across threads.
+pub(crate) type SharedWriter = Arc<Mutex<dyn Write + Send>>;
 
 /// Format an OTel AnyValue as a string.
 fn format_any_value(value: &AnyValue) -> String {
@@ -42,17 +46,16 @@ pub(crate) struct SpanInfo<'a> {
     pub events: &'a [Event],
 }
 
-/// Print a span to stdout.
+/// Print a span to the given writer.
 fn print_span_telemetry(
+    writer: &SharedWriter,
     time: SystemTime,
     name: &str,
     scope: &str,
     attributes: Attributes<'_>,
     info: SpanInfo<'_>,
+    use_color: bool,
 ) {
-    let use_color = std::io::stdout().is_terminal();
-
-    // Format time (dimmed)
     let time_str = format_system_time(time);
     let time_str = if use_color {
         time_str
@@ -61,11 +64,10 @@ fn print_span_telemetry(
     } else {
         time_str
     };
-
-    // Format attributes
     let attrs_str = format_attributes(attributes, use_color);
 
     print_span_line(
+        writer,
         &time_str,
         scope,
         name,
@@ -75,11 +77,12 @@ fn print_span_telemetry(
         &attrs_str,
         use_color,
     );
-    print_span_events(info.events, use_color);
+    print_span_events(writer, info.events, use_color);
 }
 
 #[allow(clippy::too_many_arguments)]
 fn print_span_line(
+    writer: &SharedWriter,
     time_str: &str,
     scope: &str,
     name: &str,
@@ -89,7 +92,6 @@ fn print_span_line(
     attrs_str: &str,
     use_color: bool,
 ) {
-    // Format status as the tag
     let (tag_text, tag_style) = match status {
         Status::Unset => ("UNSET", Style::new().cyan()),
         Status::Ok => ("OK", Style::new().green()),
@@ -103,17 +105,14 @@ fn print_span_line(
         tag
     };
 
-    // Format span name (bold)
     let name_str = if use_color {
         name.if_supports_color(Stdout, |s| s.bold()).to_string()
     } else {
         name.to_string()
     };
 
-    // Format span kind
     let kind_str = format!("{span_kind:?}");
 
-    // Format duration (dimmed)
     let duration_str = format_duration(duration);
     let duration_str = if use_color {
         duration_str
@@ -138,10 +137,12 @@ fn print_span_line(
     info_parts.push(duration_str);
     let info_str = info_parts.join(", ");
 
-    println!("{time_str} {tag} {info_str}{attrs_str}");
+    let line = format!("{time_str} {tag} {info_str}{attrs_str}");
+    let mut guard = writer.lock().expect("writer lock poisoned");
+    writeln!(guard, "{line}").expect("write failed");
 }
 
-fn print_span_events(events: &[Event], use_color: bool) {
+fn print_span_events(writer: &SharedWriter, events: &[Event], use_color: bool) {
     for event in events {
         let event_name = if use_color {
             event
@@ -152,13 +153,15 @@ fn print_span_events(events: &[Event], use_color: bool) {
             event.name.to_string()
         };
         let event_attrs = format_attributes(Attributes::KeyValue(&event.attributes), use_color);
-        if event_attrs.is_empty() {
-            println!("  • {event_name}");
+        let line = if event_attrs.is_empty() {
+            format!("  • {event_name}")
         } else {
             // Remove leading ", " from attrs
             let event_attrs = event_attrs.trim_start_matches(", ");
-            println!("  • {event_name}, {event_attrs}");
-        }
+            format!("  • {event_name}, {event_attrs}")
+        };
+        let mut guard = writer.lock().expect("writer lock poisoned");
+        writeln!(guard, "{line}").expect("write failed");
     }
 }
 
@@ -224,14 +227,16 @@ fn format_system_time(time: SystemTime) -> String {
     format!("{hours:02}:{minutes:02}:{seconds:02}.{millis:03}")
 }
 
-/// Convenience function to print a span.
-pub(crate) fn print_span(span: &SpanData) {
+/// Convenience function to print a span to the given writer.
+pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData) {
+    let use_color = std::io::stdout().is_terminal();
     let duration = span
         .end_time
         .duration_since(span.start_time)
         .unwrap_or_default();
 
     print_span_telemetry(
+        writer,
         span.end_time,
         &span.name,
         span.instrumentation_scope.name(),
@@ -242,29 +247,26 @@ pub(crate) fn print_span(span: &SpanData) {
             duration,
             events: &span.events,
         },
+        use_color,
     );
 }
 
-/// Convenience function to print an OTel log record.
-pub(crate) fn print_log_record(record: &SdkLogRecord, scope: &InstrumentationScope) {
+/// Convenience function to print an OTel log record to the given writer.
+pub(crate) fn print_log_record(
+    writer: &SharedWriter,
+    record: &SdkLogRecord,
+    scope: &InstrumentationScope,
+) {
     let use_color = std::io::stdout().is_terminal();
-
-    // Extract body as message
     let message = record.body().map(format_any_value).unwrap_or_default();
-
-    // Extract scope name (may be empty)
     let scope_name = scope.name();
-
-    // Extract target
     let target = record.target().map(|t| t.to_string()).unwrap_or_default();
 
-    // Convert attributes
     let attrs: Vec<(Key, String)> = record
         .attributes_iter()
         .map(|(k, v)| (k.clone(), format_any_value(v)))
         .collect();
 
-    // Format time
     let time_str = format_system_time(SystemTime::now());
     let time_str = if use_color {
         time_str
@@ -274,7 +276,6 @@ pub(crate) fn print_log_record(record: &SdkLogRecord, scope: &InstrumentationSco
         time_str
     };
 
-    // Format level tag
     let severity = record.severity_number();
     let (level_name, level_style) = match severity {
         Some(Severity::Error | Severity::Error2 | Severity::Error3 | Severity::Error4) => {
@@ -306,7 +307,6 @@ pub(crate) fn print_log_record(record: &SdkLogRecord, scope: &InstrumentationSco
         level_tag
     };
 
-    // Format attributes
     let attrs_str = format_attributes(Attributes::LogRecord(attrs), use_color);
 
     // Build the output: <time> [LEVEL] <scope?>, <target>, <message>, <attrs>
@@ -332,7 +332,9 @@ pub(crate) fn print_log_record(record: &SdkLogRecord, scope: &InstrumentationSco
     parts.push(message);
 
     let info_str = parts.join(", ");
-    println!("{time_str} {level_str} {info_str}{attrs_str}");
+    let line = format!("{time_str} {level_str} {info_str}{attrs_str}");
+    let mut guard = writer.lock().expect("writer lock poisoned");
+    writeln!(guard, "{line}").expect("write failed");
 }
 
 #[cfg(test)]

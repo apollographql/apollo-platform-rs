@@ -154,16 +154,3 @@ async fn test_spawned_tasks_share_context() {
     assert_eq!(ctx.logs().len(), 1);
     assert_log!(ctx, "spawned-log");
 }
-
-#[test]
-fn test_stdout_output() {
-    use log::{error, warn};
-    // This doesn't actually test the output. It just makes sure that we don't end up in an infinite look when logging to console.
-    // This can happen because telemetry itself emits logs.
-    // Actual formatting is tested elsewhere.
-    let ctx = TelemetryContext::with_stdout();
-    info!(request_id = "abc123"; "processing request");
-    warn!("slow response");
-    error!("connection failed");
-    assert_eq!(ctx.logs().len(), 3);
-}

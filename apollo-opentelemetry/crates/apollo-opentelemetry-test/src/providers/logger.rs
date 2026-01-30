@@ -13,23 +13,29 @@ use opentelemetry_sdk::logs::{
 };
 
 use super::get_test_providers;
-use super::print::print_log_record;
+use super::print::{SharedWriter, print_log_record};
 
-/// A log processor that prints logs to stdout and exports them.
-#[derive(Debug)]
+/// A log processor that prints logs to a writer and exports them.
 pub(crate) struct PrintingLogProcessor<E: LogExporter> {
     exporter: E,
+    writer: SharedWriter,
 }
 
 impl<E: LogExporter> PrintingLogProcessor<E> {
-    pub fn new(exporter: E) -> Self {
-        Self { exporter }
+    pub fn new(exporter: E, writer: SharedWriter) -> Self {
+        Self { exporter, writer }
+    }
+}
+
+impl<E: LogExporter> std::fmt::Debug for PrintingLogProcessor<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrintingLogProcessor").finish()
     }
 }
 
 impl<E: LogExporter + 'static> LogProcessor for PrintingLogProcessor<E> {
     fn emit(&self, record: &mut SdkLogRecord, scope: &InstrumentationScope) {
-        print_log_record(record, scope);
+        print_log_record(&self.writer, record, scope);
 
         let log_tuple: (&SdkLogRecord, &InstrumentationScope) = (record, scope);
         let log_tuples = [log_tuple];

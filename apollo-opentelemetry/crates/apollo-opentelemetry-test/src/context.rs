@@ -1,12 +1,38 @@
 //! Test context for isolated telemetry capture.
 
-use std::sync::Arc;
+use std::io::{self, Write};
+use std::sync::{Arc, Mutex};
 
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::trace::SpanData;
 
-use crate::providers::{TestProviderOptions, TestProviders, create_test_providers};
+use crate::providers::{SharedWriter, TestProviderOptions, TestProviders, create_test_providers};
+
+/// A buffer for capturing telemetry output.
+///
+/// Create with [`OutputBuffer::default()`] and pass to [`TelemetryContext::with_out`].
+/// After emitting telemetry, call [`to_string()`](ToString::to_string) to retrieve the output.
+#[derive(Clone, Default)]
+pub struct OutputBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl std::fmt::Display for OutputBuffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let guard = self.0.lock().expect("output buffer poisoned");
+        write!(f, "{}", String::from_utf8_lossy(&guard))
+    }
+}
+
+impl Write for OutputBuffer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let mut guard = self.0.lock().expect("output buffer poisoned");
+        guard.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 /// A test context that captures telemetry in isolation.
 ///
@@ -76,10 +102,9 @@ impl TelemetryContext {
         Self { providers }
     }
 
-    /// Create a new telemetry context with stdout output enabled.
+    /// Create a new telemetry context with output to the specified writer.
     ///
-    /// Spans and logs are printed to stdout in real-time as they are captured.
-    /// Useful for debugging tests. Run with `cargo test -- --nocapture` to see output.
+    /// Spans and logs are printed in real-time as they are captured.
     ///
     /// Output format:
     /// ```text
@@ -87,13 +112,46 @@ impl TelemetryContext {
     /// 12:34:56.790 [INFO] my_module, Starting service
     /// ```
     ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry_test::{TelemetryContext, OutputBuffer};
+    /// use log::info;
+    ///
+    /// // Capture to a buffer for verification
+    /// let buffer = OutputBuffer::default();
+    /// let ctx = TelemetryContext::with_out(buffer.clone());
+    /// info!("test message");
+    ///
+    /// assert!(buffer.to_string().contains("test message"));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics if a `TelemetryContext` is already active on this thread.
+    #[must_use]
+    pub fn with_out<W: Write + Send + 'static>(writer: W) -> Self {
+        let shared_writer: SharedWriter = Arc::new(Mutex::new(writer));
+        let providers = create_test_providers(TestProviderOptions {
+            output: Some(shared_writer),
+        });
+        Self { providers }
+    }
+
+    /// Create a new telemetry context with stdout output enabled.
+    ///
+    /// Spans and logs are printed to stdout in real-time as they are captured.
+    /// Output includes ANSI colors when stdout is a terminal.
+    /// Useful for debugging tests. Run with `cargo test -- --nocapture` to see output.
+    ///
+    /// This is equivalent to `TelemetryContext::with_out(std::io::stdout())`.
+    ///
     /// # Panics
     ///
     /// Panics if a `TelemetryContext` is already active on this thread.
     #[must_use]
     pub fn with_stdout() -> Self {
-        let providers = create_test_providers(TestProviderOptions { stdout: true });
-        Self { providers }
+        Self::with_out(io::stdout())
     }
 
     // ---- Span methods ----

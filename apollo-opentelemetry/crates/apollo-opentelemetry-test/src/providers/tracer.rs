@@ -8,17 +8,23 @@ use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{SdkTracerProvider, SpanData, SpanExporter, SpanProcessor};
 
 use super::get_test_providers;
-use super::print::print_span;
+use super::print::{SharedWriter, print_span};
 
-/// A span processor that prints spans to stdout and exports them.
-#[derive(Debug)]
+/// A span processor that prints spans to a writer and exports them.
 pub(crate) struct PrintingSpanProcessor<E: SpanExporter> {
     exporter: E,
+    writer: SharedWriter,
 }
 
 impl<E: SpanExporter> PrintingSpanProcessor<E> {
-    pub fn new(exporter: E) -> Self {
-        Self { exporter }
+    pub fn new(exporter: E, writer: SharedWriter) -> Self {
+        Self { exporter, writer }
+    }
+}
+
+impl<E: SpanExporter> std::fmt::Debug for PrintingSpanProcessor<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrintingSpanProcessor").finish()
     }
 }
 
@@ -26,7 +32,7 @@ impl<E: SpanExporter + 'static> SpanProcessor for PrintingSpanProcessor<E> {
     fn on_start(&self, _span: &mut opentelemetry_sdk::trace::Span, _cx: &opentelemetry::Context) {}
 
     fn on_end(&self, span: SpanData) {
-        print_span(&span);
+        print_span(&self.writer, &span);
         let _ = futures::executor::block_on(self.exporter.export(vec![span]));
     }
 

@@ -139,7 +139,7 @@ mod macros;
 mod providers;
 mod ser;
 
-pub use context::TelemetryContext;
+pub use context::{OutputBuffer, TelemetryContext};
 
 /// Re-export insta for use in snapshot macros.
 pub use insta;

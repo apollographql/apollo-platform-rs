@@ -15,6 +15,7 @@ mod tracer;
 
 pub(crate) use logger::TestScopedLoggerProvider;
 pub(crate) use meter::TestScopedMeterProvider;
+pub(crate) use print::SharedWriter;
 pub(crate) use tracer::TestScopedTracerProvider;
 
 use std::cell::{Cell, RefCell};
@@ -34,8 +35,8 @@ use tracer::PrintingSpanProcessor;
 /// Options for creating test providers.
 #[derive(Default)]
 pub(crate) struct TestProviderOptions {
-    /// Whether to print telemetry to stdout as it's captured.
-    pub stdout: bool,
+    /// Output writer for telemetry. If None, telemetry is not printed.
+    pub output: Option<SharedWriter>,
 }
 
 /// Providers and telemetry collection for a single test.
@@ -55,14 +56,13 @@ impl TestProviders {
     fn new(runtime_id: Option<tokio::runtime::Id>, options: TestProviderOptions) -> Self {
         // Create tracer provider with in-memory span exporter
         let span_exporter = InMemorySpanExporter::default();
-        let tracer_provider = if options.stdout {
-            SdkTracerProvider::builder()
-                .with_span_processor(PrintingSpanProcessor::new(span_exporter.clone()))
-                .build()
-        } else {
-            SdkTracerProvider::builder()
+        let tracer_provider = match options.output.clone() {
+            Some(writer) => SdkTracerProvider::builder()
+                .with_span_processor(PrintingSpanProcessor::new(span_exporter.clone(), writer))
+                .build(),
+            None => SdkTracerProvider::builder()
                 .with_simple_exporter(span_exporter.clone())
-                .build()
+                .build(),
         };
 
         // Create meter provider with in-memory metric exporter
@@ -74,14 +74,13 @@ impl TestProviders {
 
         // Create logger provider with in-memory log exporter and optional printing
         let log_exporter = InMemoryLogExporter::default();
-        let logger_provider = if options.stdout {
-            SdkLoggerProvider::builder()
-                .with_log_processor(PrintingLogProcessor::new(log_exporter.clone()))
-                .build()
-        } else {
-            SdkLoggerProvider::builder()
+        let logger_provider = match options.output {
+            Some(writer) => SdkLoggerProvider::builder()
+                .with_log_processor(PrintingLogProcessor::new(log_exporter.clone(), writer))
+                .build(),
+            None => SdkLoggerProvider::builder()
                 .with_simple_exporter(log_exporter.clone())
-                .build()
+                .build(),
         };
 
         Self {
