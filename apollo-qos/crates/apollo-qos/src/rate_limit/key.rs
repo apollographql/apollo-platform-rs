@@ -164,6 +164,7 @@ impl RateLimitKey {
 
 /// Layer that computes and stores a rate limit key before calling the inner service. See
 /// [`RateLimitKey::provide`].
+#[derive(Clone)]
 pub struct ProvideRateLimitKeyLayer<K> {
     extractor: K,
 }
