@@ -1,0 +1,70 @@
+//! Span sampling configuration.
+
+use apollo_configuration::ErrorCollector;
+use apollo_configuration::Validate;
+use apollo_configuration::configuration;
+
+/// Sampler configuration for controlling which spans are recorded.
+#[configuration]
+pub(crate) enum Sampler {
+    /// Always sample all spans.
+    AlwaysOn,
+    /// Never sample any spans.
+    AlwaysOff,
+    /// Sample a fixed ratio of traces.
+    TraceIdRatioBased(TraceIdRatioBasedSamplerConfig),
+    /// Make sampling decisions based on parent span.
+    ParentBased(ParentBasedSamplerConfig),
+}
+
+/// Configuration for trace ID ratio-based sampling.
+#[configuration]
+pub(crate) struct TraceIdRatioBasedSamplerConfig {
+    /// Sampling ratio between 0.0 and 1.0.
+    #[config(required)]
+    pub(crate) ratio: SamplingRatio,
+}
+
+/// A sampling ratio value between 0.0 and 1.0.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub(crate) struct SamplingRatio(f64);
+
+impl Validate for SamplingRatio {
+    fn validate(&self, mut errors: ErrorCollector<'_>) {
+        if !(0.0..=1.0).contains(&self.0) {
+            errors.report_simple("sampling ratio must be between 0.0 and 1.0");
+        }
+    }
+}
+
+/// Configuration for parent-based sampling.
+#[configuration]
+pub(crate) struct ParentBasedSamplerConfig {
+    /// Sampler for root spans (no parent).
+    pub(crate) root: Option<Box<RootSampler>>,
+
+    /// Sampler when parent is remote and sampled.
+    pub(crate) remote_parent_sampled: Option<Box<RootSampler>>,
+
+    /// Sampler when parent is remote and not sampled.
+    pub(crate) remote_parent_not_sampled: Option<Box<RootSampler>>,
+
+    /// Sampler when parent is local and sampled.
+    pub(crate) local_parent_sampled: Option<Box<RootSampler>>,
+
+    /// Sampler when parent is local and not sampled.
+    pub(crate) local_parent_not_sampled: Option<Box<RootSampler>>,
+}
+
+/// Non-recursive sampler for use in parent-based configuration.
+#[configuration]
+pub(crate) enum RootSampler {
+    /// Always sample.
+    AlwaysOn,
+    /// Never sample.
+    AlwaysOff,
+    /// Sample a fixed ratio.
+    TraceIdRatioBased(TraceIdRatioBasedSamplerConfig),
+}

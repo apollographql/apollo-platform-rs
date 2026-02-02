@@ -19,11 +19,16 @@ use super::print::{SharedWriter, print_log_record};
 pub(crate) struct PrintingLogProcessor<E: LogExporter> {
     exporter: E,
     writer: SharedWriter,
+    use_color: bool,
 }
 
 impl<E: LogExporter> PrintingLogProcessor<E> {
-    pub fn new(exporter: E, writer: SharedWriter) -> Self {
-        Self { exporter, writer }
+    pub fn new(exporter: E, writer: SharedWriter, use_color: bool) -> Self {
+        Self {
+            exporter,
+            writer,
+            use_color,
+        }
     }
 }
 
@@ -35,7 +40,7 @@ impl<E: LogExporter> std::fmt::Debug for PrintingLogProcessor<E> {
 
 impl<E: LogExporter + 'static> LogProcessor for PrintingLogProcessor<E> {
     fn emit(&self, record: &mut SdkLogRecord, scope: &InstrumentationScope) {
-        print_log_record(&self.writer, record, scope);
+        print_log_record(&self.writer, record, scope, self.use_color);
 
         let log_tuple: (&SdkLogRecord, &InstrumentationScope) = (record, scope);
         let log_tuples = [log_tuple];
