@@ -68,3 +68,42 @@ pub(crate) enum RootSampler {
     /// Sample a fixed ratio.
     TraceIdRatioBased(TraceIdRatioBasedSamplerConfig),
 }
+
+// --- SDK Conversions ---
+
+use opentelemetry_sdk::trace::Sampler as SdkSampler;
+
+impl From<&Sampler> for SdkSampler {
+    fn from(config: &Sampler) -> Self {
+        match config {
+            Sampler::AlwaysOn => SdkSampler::AlwaysOn,
+            Sampler::AlwaysOff => SdkSampler::AlwaysOff,
+            Sampler::TraceIdRatioBased(ratio_config) => {
+                SdkSampler::TraceIdRatioBased(ratio_config.ratio.0)
+            }
+            Sampler::ParentBased(parent_config) => {
+                // The SDK's ParentBased sampler uses the delegate for root spans.
+                // Additional parent-based config options are not exposed in this SDK version.
+                let root = parent_config
+                    .root
+                    .as_ref()
+                    .map(|s| SdkSampler::from(s.as_ref()))
+                    .unwrap_or(SdkSampler::AlwaysOn);
+
+                SdkSampler::ParentBased(Box::new(root))
+            }
+        }
+    }
+}
+
+impl From<&RootSampler> for SdkSampler {
+    fn from(config: &RootSampler) -> Self {
+        match config {
+            RootSampler::AlwaysOn => SdkSampler::AlwaysOn,
+            RootSampler::AlwaysOff => SdkSampler::AlwaysOff,
+            RootSampler::TraceIdRatioBased(ratio_config) => {
+                SdkSampler::TraceIdRatioBased(ratio_config.ratio.0)
+            }
+        }
+    }
+}
