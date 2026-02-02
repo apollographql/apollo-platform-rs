@@ -26,7 +26,6 @@ pub(crate) struct DatadogOtlpExporterConfig {
     pub(crate) api_key: Redacted<String>,
 
     /// Datadog site region.
-    #[config(default)]
     pub(crate) site: DatadogSite,
 
     /// Custom endpoint URL override (e.g., for proxies).
@@ -36,7 +35,6 @@ pub(crate) struct DatadogOtlpExporterConfig {
     pub(crate) endpoint: Option<String>,
 
     /// Compression algorithm.
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.

@@ -32,7 +32,6 @@ pub(crate) struct GrafanaCloudExporterConfig {
     pub(crate) endpoint: Option<String>,
 
     /// Compression algorithm.
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.

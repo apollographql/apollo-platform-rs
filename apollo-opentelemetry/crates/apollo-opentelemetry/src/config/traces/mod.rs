@@ -22,6 +22,5 @@ pub(crate) struct TracerProviderConfig {
     pub(crate) sampler: Option<Sampler>,
 
     /// Span limits.
-    #[config(default)]
     pub(crate) limits: SpanLimitsConfig,
 }

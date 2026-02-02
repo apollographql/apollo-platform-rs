@@ -20,7 +20,6 @@ pub(crate) struct HoneycombHttpExporterConfig {
     pub(crate) api_key: Redacted<String>,
 
     /// Honeycomb region.
-    #[config(default)]
     pub(crate) region: HoneycombRegion,
 
     /// Dataset name (required for Honeycomb Classic).
@@ -32,7 +31,6 @@ pub(crate) struct HoneycombHttpExporterConfig {
     pub(crate) endpoint: Option<String>,
 
     /// Compression algorithm.
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.
@@ -55,7 +53,6 @@ pub(crate) struct HoneycombGrpcExporterConfig {
     pub(crate) api_key: Redacted<String>,
 
     /// Honeycomb region.
-    #[config(default)]
     pub(crate) region: HoneycombRegion,
 
     /// Dataset name (required for Honeycomb Classic).
@@ -67,7 +64,6 @@ pub(crate) struct HoneycombGrpcExporterConfig {
     pub(crate) endpoint: Option<String>,
 
     /// Compression algorithm.
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.

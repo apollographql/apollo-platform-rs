@@ -18,7 +18,6 @@ pub(crate) struct ResourceConfig {
     pub(crate) attributes: Vec<ResourceAttribute>,
 
     /// Resource detectors to use.
-    #[config(default)]
     pub(crate) detectors: ResourceDetectors,
 
     /// Schema URL for the resource.
@@ -61,7 +60,6 @@ impl Validate for AttributeValue {}
 #[configuration]
 pub(crate) struct ResourceDetectors {
     /// Resource attributes provided by the environment.
-    #[config(default)]
     pub(crate) attributes: EnvironmentResourceDetector,
 }
 

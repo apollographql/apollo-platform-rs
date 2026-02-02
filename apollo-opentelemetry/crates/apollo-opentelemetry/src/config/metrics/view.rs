@@ -12,11 +12,9 @@ use apollo_configuration::configuration;
 #[configuration]
 pub(crate) struct ViewConfig {
     /// Selector to match instruments.
-    #[config(default)]
     pub(crate) selector: ViewSelectorConfig,
 
     /// Stream configuration to apply to matched instruments.
-    #[config(default)]
     pub(crate) stream: ViewStreamConfig,
 }
 
@@ -65,7 +63,6 @@ pub(crate) struct ViewStreamConfig {
     pub(crate) description: Option<String>,
 
     /// Aggregation configuration.
-    #[config(default)]
     pub(crate) aggregation: AggregationConfig,
 
     /// Attribute keys to include (drop all others). Empty means include all.

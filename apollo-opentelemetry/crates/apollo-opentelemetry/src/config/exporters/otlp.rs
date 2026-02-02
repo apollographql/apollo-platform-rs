@@ -25,13 +25,11 @@ pub(crate) struct OtlpHttpExporterConfig {
     /// Message encoding format.
     ///
     /// Default: `protobuf` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
-    #[config(default)]
     pub(crate) encoding: OtlpEncoding,
 
     /// Compression algorithm.
     ///
     /// Default: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.
@@ -63,7 +61,6 @@ pub(crate) struct OtlpGrpcExporterConfig {
     /// Compression algorithm.
     ///
     /// Default: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.

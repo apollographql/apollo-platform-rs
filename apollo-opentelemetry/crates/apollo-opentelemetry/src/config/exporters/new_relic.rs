@@ -21,7 +21,6 @@ pub(crate) struct NewRelicHttpExporterConfig {
     pub(crate) license_key: Redacted<String>,
 
     /// New Relic region.
-    #[config(default)]
     pub(crate) region: NewRelicRegion,
 
     /// Custom endpoint URL override (e.g., for proxies).
@@ -30,7 +29,6 @@ pub(crate) struct NewRelicHttpExporterConfig {
     pub(crate) endpoint: Option<String>,
 
     /// Compression algorithm.
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.
@@ -54,7 +52,6 @@ pub(crate) struct NewRelicGrpcExporterConfig {
     pub(crate) license_key: Redacted<String>,
 
     /// New Relic region.
-    #[config(default)]
     pub(crate) region: NewRelicRegion,
 
     /// Custom endpoint URL override (e.g., for proxies).
@@ -63,7 +60,6 @@ pub(crate) struct NewRelicGrpcExporterConfig {
     pub(crate) endpoint: Option<String>,
 
     /// Compression algorithm.
-    #[config(default)]
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.

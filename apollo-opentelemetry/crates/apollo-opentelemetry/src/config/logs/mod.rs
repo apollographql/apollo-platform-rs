@@ -17,6 +17,5 @@ pub(crate) struct LoggerProviderConfig {
     pub(crate) processors: Vec<LogRecordProcessor>,
 
     /// Log record limits.
-    #[config(default)]
     pub(crate) limits: LogRecordLimitsConfig,
 }

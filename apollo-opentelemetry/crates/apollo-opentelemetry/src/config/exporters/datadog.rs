@@ -11,7 +11,6 @@ pub(crate) struct DatadogExporterConfig {
     pub(crate) api_key: Redacted<String>,
 
     /// Datadog site.
-    #[config(default)]
     pub(crate) site: DatadogSite,
 
     /// Service name override.
