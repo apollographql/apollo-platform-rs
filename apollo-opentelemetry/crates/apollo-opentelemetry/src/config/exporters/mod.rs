@@ -17,7 +17,9 @@ pub(crate) use datadog_otlp::DatadogOtlpExporterConfig;
 pub(crate) use grafana_cloud::GrafanaCloudExporterConfig;
 pub(crate) use honeycomb::{HoneycombGrpcExporterConfig, HoneycombHttpExporterConfig};
 pub(crate) use new_relic::{NewRelicGrpcExporterConfig, NewRelicHttpExporterConfig};
-pub(crate) use otlp::{Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
+#[cfg(feature = "otlp")]
+pub(crate) use otlp::Header;
+pub(crate) use otlp::{OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
 
 use apollo_configuration::configuration;
 
