@@ -17,14 +17,14 @@ pub(crate) use exporters::MetricExporter;
 pub(crate) use exporters::SpanExporter;
 #[cfg(feature = "otlp")]
 pub(crate) use logs::LogRecordProcessor;
-#[cfg(feature = "otlp")]
-pub(crate) use metrics::MetricReader;
-#[cfg(feature = "otlp")]
-pub(crate) use traces::SpanProcessor;
 use logs::LoggerProviderConfig;
 use metrics::MeterProviderConfig;
+#[cfg(feature = "otlp")]
+pub(crate) use metrics::MetricReader;
 use propagator::PropagatorConfig;
 use resource::ResourceConfig;
+#[cfg(feature = "otlp")]
+pub(crate) use traces::SpanProcessor;
 use traces::TracerProviderConfig;
 
 use apollo_configuration::configuration;

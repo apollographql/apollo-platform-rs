@@ -70,7 +70,10 @@ impl DatadogSite {
     ///
     /// See [Datadog OTLP Intake](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
     pub(crate) fn otlp_traces_endpoint(&self) -> String {
-        format!("https://trace-otlp.intake.{}/api/v0.2/traces", self.domain())
+        format!(
+            "https://trace-otlp.intake.{}/api/v0.2/traces",
+            self.domain()
+        )
     }
 
     /// Returns the OTLP metrics intake endpoint.

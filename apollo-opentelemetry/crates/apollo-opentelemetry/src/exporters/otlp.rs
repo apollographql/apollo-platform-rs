@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use crate::config::exporters::{Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
 use crate::InitError;
+use crate::config::exporters::{Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
 
 /// Default OTLP HTTP endpoint for traces.
 const DEFAULT_OTLP_HTTP_TRACES_ENDPOINT: &str = "http://localhost:4318/v1/traces";
