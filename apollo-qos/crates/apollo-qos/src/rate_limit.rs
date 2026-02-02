@@ -104,7 +104,7 @@ impl<C, K> RateLimitLayer<C, K>
 where
     C: governor::clock::Clock,
 {
-    /// Create a rate limiting layer with a custom clock, for tests.
+    /// Create a rate limiting layer with a custom clock, pub(crate) for tests.
     pub(crate) fn with_clock(config: RateLimitConfig, clock: C, extractor: K) -> Self {
         let quota = Quota::with_period(*config.period)
             .expect("period guaranteed non-zero by config validation")
