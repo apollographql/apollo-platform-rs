@@ -1,6 +1,6 @@
 //! Unified telemetry printing for spans and logs.
 
-use std::io::{IsTerminal, Write};
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -228,8 +228,7 @@ fn format_system_time(time: SystemTime) -> String {
 }
 
 /// Convenience function to print a span to the given writer.
-pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData) {
-    let use_color = std::io::stdout().is_terminal();
+pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData, use_color: bool) {
     let duration = span
         .end_time
         .duration_since(span.start_time)
@@ -256,8 +255,8 @@ pub(crate) fn print_log_record(
     writer: &SharedWriter,
     record: &SdkLogRecord,
     scope: &InstrumentationScope,
+    use_color: bool,
 ) {
-    let use_color = std::io::stdout().is_terminal();
     let message = record.body().map(format_any_value).unwrap_or_default();
     let scope_name = scope.name();
     let target = record.target().map(|t| t.to_string()).unwrap_or_default();

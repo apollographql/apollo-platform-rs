@@ -37,6 +37,8 @@ use tracer::PrintingSpanProcessor;
 pub(crate) struct TestProviderOptions {
     /// Output writer for telemetry. If None, telemetry is not printed.
     pub output: Option<SharedWriter>,
+    /// Whether to use ANSI color codes in output.
+    pub use_color: bool,
 }
 
 /// Providers and telemetry collection for a single test.
@@ -58,7 +60,11 @@ impl TestProviders {
         let span_exporter = InMemorySpanExporter::default();
         let tracer_provider = match options.output.clone() {
             Some(writer) => SdkTracerProvider::builder()
-                .with_span_processor(PrintingSpanProcessor::new(span_exporter.clone(), writer))
+                .with_span_processor(PrintingSpanProcessor::new(
+                    span_exporter.clone(),
+                    writer,
+                    options.use_color,
+                ))
                 .build(),
             None => SdkTracerProvider::builder()
                 .with_simple_exporter(span_exporter.clone())
@@ -76,7 +82,11 @@ impl TestProviders {
         let log_exporter = InMemoryLogExporter::default();
         let logger_provider = match options.output {
             Some(writer) => SdkLoggerProvider::builder()
-                .with_log_processor(PrintingLogProcessor::new(log_exporter.clone(), writer))
+                .with_log_processor(PrintingLogProcessor::new(
+                    log_exporter.clone(),
+                    writer,
+                    options.use_color,
+                ))
                 .build(),
             None => SdkLoggerProvider::builder()
                 .with_simple_exporter(log_exporter.clone())

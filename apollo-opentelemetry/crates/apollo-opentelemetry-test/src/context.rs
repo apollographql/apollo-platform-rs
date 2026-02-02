@@ -1,6 +1,6 @@
 //! Test context for isolated telemetry capture.
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::sync::{Arc, Mutex};
 
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
@@ -134,6 +134,7 @@ impl TelemetryContext {
         let shared_writer: SharedWriter = Arc::new(Mutex::new(writer));
         let providers = create_test_providers(TestProviderOptions {
             output: Some(shared_writer),
+            use_color: false,
         });
         Self { providers }
     }
@@ -144,14 +145,17 @@ impl TelemetryContext {
     /// Output includes ANSI colors when stdout is a terminal.
     /// Useful for debugging tests. Run with `cargo test -- --nocapture` to see output.
     ///
-    /// This is equivalent to `TelemetryContext::with_out(std::io::stdout())`.
-    ///
     /// # Panics
     ///
     /// Panics if a `TelemetryContext` is already active on this thread.
     #[must_use]
     pub fn with_stdout() -> Self {
-        Self::with_out(io::stdout())
+        let shared_writer: SharedWriter = Arc::new(Mutex::new(io::stdout()));
+        let providers = create_test_providers(TestProviderOptions {
+            output: Some(shared_writer),
+            use_color: io::stdout().is_terminal(),
+        });
+        Self { providers }
     }
 
     // ---- Span methods ----
