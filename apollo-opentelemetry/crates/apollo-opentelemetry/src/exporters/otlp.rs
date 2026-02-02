@@ -1,0 +1,191 @@
+//! OTLP exporter builders.
+//!
+//! Converts OTLP configuration into OpenTelemetry exporters.
+
+use std::collections::HashMap;
+
+use crate::config::exporters::{Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
+use crate::InitError;
+
+/// Default OTLP HTTP endpoint for traces.
+const DEFAULT_OTLP_HTTP_TRACES_ENDPOINT: &str = "http://localhost:4318/v1/traces";
+
+/// Default OTLP HTTP endpoint for logs.
+const DEFAULT_OTLP_HTTP_LOGS_ENDPOINT: &str = "http://localhost:4318/v1/logs";
+
+/// Default OTLP HTTP endpoint for metrics.
+const DEFAULT_OTLP_HTTP_METRICS_ENDPOINT: &str = "http://localhost:4318/v1/metrics";
+
+/// Build HTTP headers from config as HashMap.
+fn build_http_headers(headers: &[Header]) -> HashMap<String, String> {
+    headers
+        .iter()
+        .filter_map(|h| {
+            h.value
+                .unredact()
+                .to_str()
+                .ok()
+                .map(|v| (h.name.to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+/// Build gRPC metadata from config headers.
+fn build_grpc_metadata(headers: &[Header]) -> tonic::metadata::MetadataMap {
+    let mut metadata = tonic::metadata::MetadataMap::new();
+    for header in headers {
+        let Ok(value_str) = header.value.unredact().to_str() else {
+            continue;
+        };
+        if let (Ok(name), Ok(val)) = (
+            header
+                .name
+                .to_string()
+                .parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
+            value_str.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
+        ) {
+            metadata.insert(name, val);
+        }
+    }
+    metadata
+}
+
+/// Configure common HTTP exporter settings.
+fn configure_http_exporter<T>(
+    mut builder: T,
+    config: &OtlpHttpExporterConfig,
+    default_endpoint: &str,
+) -> T
+where
+    T: opentelemetry_otlp::WithHttpConfig + opentelemetry_otlp::WithExportConfig,
+{
+    // Set endpoint - use the base endpoint from config, the signal path is added by the builder
+    let endpoint = if config.endpoint.ends_with("/v1/traces")
+        || config.endpoint.ends_with("/v1/logs")
+        || config.endpoint.ends_with("/v1/metrics")
+    {
+        config.endpoint.clone()
+    } else {
+        // Append the signal-specific path from the default endpoint
+        let path = default_endpoint
+            .strip_prefix("http://localhost:4318")
+            .unwrap_or("");
+        format!("{}{}", config.endpoint, path)
+    };
+    builder = builder.with_endpoint(endpoint);
+
+    // Set headers
+    let headers = build_http_headers(&config.headers);
+    if !headers.is_empty() {
+        builder = builder.with_headers(headers);
+    }
+
+    builder
+}
+
+/// Configure common gRPC exporter settings.
+fn configure_grpc_exporter<T>(mut builder: T, config: &OtlpGrpcExporterConfig) -> T
+where
+    T: opentelemetry_otlp::WithTonicConfig + opentelemetry_otlp::WithExportConfig,
+{
+    // Set endpoint
+    builder = builder.with_endpoint(&config.endpoint);
+
+    // Set metadata
+    let metadata = build_grpc_metadata(&config.headers);
+    if !metadata.is_empty() {
+        builder = builder.with_metadata(metadata);
+    }
+
+    builder
+}
+
+/// Build an OTLP HTTP span exporter from configuration.
+pub(crate) fn build_otlp_span_exporter(
+    config: &OtlpHttpExporterConfig,
+) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
+    use opentelemetry_otlp::SpanExporter;
+
+    let builder = SpanExporter::builder().with_http();
+    let builder = configure_http_exporter(builder, config, DEFAULT_OTLP_HTTP_TRACES_ENDPOINT);
+
+    builder.build().map_err(|e| InitError::Exporter {
+        exporter: "otlp_http".to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// Build an OTLP HTTP log exporter from configuration.
+pub(crate) fn build_otlp_log_exporter(
+    config: &OtlpHttpExporterConfig,
+) -> Result<opentelemetry_otlp::LogExporter, InitError> {
+    use opentelemetry_otlp::LogExporter;
+
+    let builder = LogExporter::builder().with_http();
+    let builder = configure_http_exporter(builder, config, DEFAULT_OTLP_HTTP_LOGS_ENDPOINT);
+
+    builder.build().map_err(|e| InitError::Exporter {
+        exporter: "otlp_http".to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// Build an OTLP HTTP metric exporter from configuration.
+pub(crate) fn build_otlp_metric_exporter(
+    config: &OtlpHttpExporterConfig,
+) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
+    use opentelemetry_otlp::MetricExporter;
+
+    let builder = MetricExporter::builder().with_http();
+    let builder = configure_http_exporter(builder, config, DEFAULT_OTLP_HTTP_METRICS_ENDPOINT);
+
+    builder.build().map_err(|e| InitError::Exporter {
+        exporter: "otlp_http".to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// Build an OTLP gRPC span exporter from configuration.
+pub(crate) fn build_otlp_grpc_span_exporter(
+    config: &OtlpGrpcExporterConfig,
+) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
+    use opentelemetry_otlp::SpanExporter;
+
+    let builder = SpanExporter::builder().with_tonic();
+    let builder = configure_grpc_exporter(builder, config);
+
+    builder.build().map_err(|e| InitError::Exporter {
+        exporter: "otlp_grpc".to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// Build an OTLP gRPC log exporter from configuration.
+pub(crate) fn build_otlp_grpc_log_exporter(
+    config: &OtlpGrpcExporterConfig,
+) -> Result<opentelemetry_otlp::LogExporter, InitError> {
+    use opentelemetry_otlp::LogExporter;
+
+    let builder = LogExporter::builder().with_tonic();
+    let builder = configure_grpc_exporter(builder, config);
+
+    builder.build().map_err(|e| InitError::Exporter {
+        exporter: "otlp_grpc".to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// Build an OTLP gRPC metric exporter from configuration.
+pub(crate) fn build_otlp_grpc_metric_exporter(
+    config: &OtlpGrpcExporterConfig,
+) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
+    use opentelemetry_otlp::MetricExporter;
+
+    let builder = MetricExporter::builder().with_tonic();
+    let builder = configure_grpc_exporter(builder, config);
+
+    builder.build().map_err(|e| InitError::Exporter {
+        exporter: "otlp_grpc".to_string(),
+        reason: e.to_string(),
+    })
+}
