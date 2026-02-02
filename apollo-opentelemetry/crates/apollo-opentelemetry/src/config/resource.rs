@@ -72,3 +72,50 @@ pub(crate) struct EnvironmentResourceDetector {
     /// Excluded resource attribute keys.
     pub(crate) excluded: Vec<String>,
 }
+
+// --- SDK Conversions ---
+
+use opentelemetry::{Key, KeyValue, StringValue, Value};
+use opentelemetry_sdk::Resource;
+
+impl From<&ResourceConfig> for Resource {
+    fn from(config: &ResourceConfig) -> Self {
+        let attributes: Vec<KeyValue> = config
+            .attributes
+            .iter()
+            .map(|attr| KeyValue::new(attr.name.clone(), Value::from(&attr.value)))
+            .collect();
+
+        if let Some(ref schema_url) = config.schema_url {
+            Resource::builder()
+                .with_schema_url(attributes, schema_url.clone())
+                .build()
+        } else {
+            Resource::builder().with_attributes(attributes).build()
+        }
+    }
+}
+
+impl From<&AttributeValue> for Value {
+    fn from(value: &AttributeValue) -> Self {
+        match value {
+            AttributeValue::String(s) => Value::String(s.clone().into()),
+            AttributeValue::Int(i) => Value::I64(*i),
+            AttributeValue::Float(f) => Value::F64(*f),
+            AttributeValue::Bool(b) => Value::Bool(*b),
+            AttributeValue::StringArray(arr) => {
+                let strings: Vec<StringValue> = arr.iter().map(|s| s.clone().into()).collect();
+                Value::Array(strings.into())
+            }
+            AttributeValue::IntArray(arr) => Value::Array(arr.clone().into()),
+            AttributeValue::FloatArray(arr) => Value::Array(arr.clone().into()),
+            AttributeValue::BoolArray(arr) => Value::Array(arr.clone().into()),
+        }
+    }
+}
+
+impl From<&ResourceAttribute> for KeyValue {
+    fn from(attr: &ResourceAttribute) -> Self {
+        KeyValue::new(Key::new(attr.name.clone()), Value::from(&attr.value))
+    }
+}
