@@ -25,6 +25,30 @@ use crate::response::ResponseFuture;
 /// **after** the [CorsLayer]. `ConcurrencyLimitLayer` can short-circuit with a response, and browser
 /// clients would not be able to understand the response if [CorsLayer] is not applied in front.
 ///
+/// # Example
+/// ```rust
+/// use apollo_errors::tower_http::ErrorLayer;
+/// use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
+/// use http::Request;
+/// use http::Response;
+/// use tower::ServiceBuilder;
+/// use std::num::NonZeroUsize;
+///
+/// // Allow 50 in-flight requests at once
+/// let concurrency = NonZeroUsize::new(50).unwrap();
+/// let service = tower::service_fn(async |_req: &Request<()>| {
+///     // Simulate some work
+///     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+///     Ok::<_, tower::BoxError>(Response::new("success".to_string()))
+/// });
+///
+/// let service = ServiceBuilder::new()
+///     // Return errors as HTML, JSON, etc responses depending on `Accept` header
+///     .layer(ErrorLayer::new())
+///     .layer(ConcurrencyLimitLayer::new(concurrency))
+///     .service(service);
+/// ```
+///
 /// [HTTP 503]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503
 /// [CorsLayer]: apollo_cors::CorsLayer
 /// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer

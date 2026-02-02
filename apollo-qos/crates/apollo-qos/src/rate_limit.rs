@@ -88,6 +88,38 @@ pub use key::RateLimitKey;
 /// **after** the [CorsLayer]. `RateLimitLayer` can short-circuit with a response, and browser
 /// clients would not be able to understand the response if [CorsLayer] is not applied in front.
 ///
+/// # Example
+/// ```rust
+/// use apollo_errors::tower_http::ErrorLayer;
+/// use apollo_qos::rate_limit::RateLimitConfig;
+/// use apollo_qos::rate_limit::RateLimitLayer;
+/// use http::Request;
+/// use http::Response;
+/// use tower::ServiceBuilder;
+/// use std::num::NonZeroUsize;
+///
+/// // Allow 50 requests per second
+/// let config: RateLimitConfig = apollo_configuration::parse_yaml(r#"
+///     period: 1s
+///     limit: 50
+/// "#, &Default::default()).unwrap();
+/// let service = tower::service_fn(async |_req: &Request<()>| {
+///     // Simulate some work
+///     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+///     Ok::<_, tower::BoxError>(Response::new("success".to_string()))
+/// });
+///
+/// let service = ServiceBuilder::new()
+///     // Return errors as HTML, JSON, etc responses depending on `Accept` header
+///     .layer(ErrorLayer::new())
+///     .layer(RateLimitLayer::with_key(config, |req: &Request<()>| {
+///         // Key by client IP as specified in the X-Forwarded-For header
+///         client_ip::rightmost_x_forwarded_for(req.headers())
+///             .map(|ip| ip.to_string())
+///     }))
+///     .service(service);
+/// ```
+///
 /// [HTTP 429]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429
 /// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 /// [CorsLayer]: apollo_cors::CorsLayer

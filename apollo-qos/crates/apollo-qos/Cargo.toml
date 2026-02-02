@@ -8,7 +8,6 @@ description = "Quality of Service layers for Apollo platform - timeout, retry, r
 [dependencies]
 apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
-client-ip = "0.1.1"
 governor = "0.10.0"
 http = { workspace = true }
 pin-project-lite = "0.2"
@@ -17,9 +16,11 @@ tower-http = "0.6.8"
 
 # Just for references in docs
 apollo-cors = { workspace = true, optional = true }
+client-ip = { version = "0.1.1", optional = true }
 
 [dev-dependencies]
 apollo-errors = { workspace = true, features = ["tower"] }
+client-ip = "0.1.1"
 futures = { workspace = true }
 http-body-util = { workspace = true }
 serde = { workspace = true }
@@ -28,7 +29,7 @@ tokio = { workspace = true }
 tower-test = { workspace = true }
 
 [features]
-__docsrs = ["dep:apollo-cors", "apollo-errors/tower"]
+__docsrs = ["dep:apollo-cors", "dep:client-ip", "apollo-errors/tower"]
 
 [package.metadata.docs.rs]
 features = ["__docsrs"]
