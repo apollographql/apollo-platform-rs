@@ -14,11 +14,16 @@ use super::print::{SharedWriter, print_span};
 pub(crate) struct PrintingSpanProcessor<E: SpanExporter> {
     exporter: E,
     writer: SharedWriter,
+    use_color: bool,
 }
 
 impl<E: SpanExporter> PrintingSpanProcessor<E> {
-    pub fn new(exporter: E, writer: SharedWriter) -> Self {
-        Self { exporter, writer }
+    pub fn new(exporter: E, writer: SharedWriter, use_color: bool) -> Self {
+        Self {
+            exporter,
+            writer,
+            use_color,
+        }
     }
 }
 
@@ -32,7 +37,7 @@ impl<E: SpanExporter + 'static> SpanProcessor for PrintingSpanProcessor<E> {
     fn on_start(&self, _span: &mut opentelemetry_sdk::trace::Span, _cx: &opentelemetry::Context) {}
 
     fn on_end(&self, span: SpanData) {
-        print_span(&self.writer, &span);
+        print_span(&self.writer, &span, self.use_color);
         let _ = futures::executor::block_on(self.exporter.export(vec![span]));
     }
 
