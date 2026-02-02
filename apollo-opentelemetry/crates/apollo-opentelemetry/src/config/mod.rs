@@ -28,7 +28,7 @@ use apollo_configuration::configuration;
 /// This structure follows the OTel declarative configuration standard with
 /// first-class enum variants for exporters.
 #[configuration]
-pub(crate) struct OpenTelemetryConfig {
+pub struct OpenTelemetryConfig {
     /// Schema version (e.g., "1.0-rc.1").
     pub(crate) file_format: Option<String>,
 
