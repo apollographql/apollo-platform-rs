@@ -8,6 +8,8 @@ pub(crate) mod config;
 mod error;
 #[cfg(feature = "otlp")]
 pub(crate) mod exporters;
+#[cfg(feature = "otlp")]
+pub(crate) mod providers;
 
 pub use config::OpenTelemetryConfig;
 pub use error::InitError;
