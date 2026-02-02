@@ -52,3 +52,41 @@ pub(crate) enum DatadogSite {
     #[serde(rename = "ddog-gov.com")]
     Gov,
 }
+
+impl DatadogSite {
+    /// Returns the site domain.
+    fn domain(&self) -> &'static str {
+        match self {
+            Self::Us1 => "datadoghq.com",
+            Self::Us3 => "us3.datadoghq.com",
+            Self::Us5 => "us5.datadoghq.com",
+            Self::Eu1 => "datadoghq.eu",
+            Self::Ap1 => "ap1.datadoghq.com",
+            Self::Gov => "ddog-gov.com",
+        }
+    }
+
+    /// Returns the OTLP traces intake endpoint.
+    ///
+    /// See [Datadog OTLP Intake](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
+    pub(crate) fn otlp_traces_endpoint(&self) -> String {
+        format!("https://trace-otlp.intake.{}/api/v0.2/traces", self.domain())
+    }
+
+    /// Returns the OTLP metrics intake endpoint.
+    ///
+    /// See [Datadog OTLP Intake](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
+    pub(crate) fn otlp_metrics_endpoint(&self) -> String {
+        format!("https://api.{}/api/v2/otlp/v1/metrics", self.domain())
+    }
+
+    /// Returns the OTLP logs intake endpoint.
+    ///
+    /// See [Datadog OTLP Intake](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
+    pub(crate) fn otlp_logs_endpoint(&self) -> String {
+        format!(
+            "https://http-intake.logs.{}/api/v2/otlp/v1/logs",
+            self.domain()
+        )
+    }
+}

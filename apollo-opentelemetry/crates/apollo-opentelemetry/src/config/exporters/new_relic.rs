@@ -82,3 +82,27 @@ pub(crate) enum NewRelicRegion {
     /// US FedRAMP (gov-otlp.nr-data.net).
     Fedramp,
 }
+
+impl NewRelicRegion {
+    /// Returns the base HTTP endpoint (without signal path) for this region.
+    ///
+    /// See [New Relic OTLP endpoints](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/#endpoint-selection).
+    pub(crate) fn http_endpoint(&self) -> &'static str {
+        match self {
+            Self::Us => "https://otlp.nr-data.net:4318",
+            Self::Eu => "https://otlp.eu01.nr-data.net:4318",
+            Self::Fedramp => "https://gov-otlp.nr-data.net:4318",
+        }
+    }
+
+    /// Returns the gRPC endpoint for this region.
+    ///
+    /// See [New Relic OTLP endpoints](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/#endpoint-selection).
+    pub(crate) fn grpc_endpoint(&self) -> &'static str {
+        match self {
+            Self::Us => "https://otlp.nr-data.net:4317",
+            Self::Eu => "https://otlp.eu01.nr-data.net:4317",
+            Self::Fedramp => "https://gov-otlp.nr-data.net:4317",
+        }
+    }
+}

@@ -84,3 +84,38 @@ pub(crate) enum HoneycombRegion {
     /// EU instance (api.eu1.honeycomb.io).
     Eu,
 }
+
+impl HoneycombRegion {
+    /// Returns the base HTTP endpoint for this region.
+    ///
+    /// See [Honeycomb endpoints](https://docs.honeycomb.io/get-started/configure/environments/send-data/#endpoints).
+    fn base_endpoint(&self) -> &'static str {
+        match self {
+            Self::Us => "https://api.honeycomb.io",
+            Self::Eu => "https://api.eu1.honeycomb.io",
+        }
+    }
+
+    /// Returns the traces endpoint for this region.
+    pub(crate) fn traces_endpoint(&self) -> String {
+        format!("{}/v1/traces", self.base_endpoint())
+    }
+
+    /// Returns the logs endpoint for this region.
+    pub(crate) fn logs_endpoint(&self) -> String {
+        format!("{}/v1/logs", self.base_endpoint())
+    }
+
+    /// Returns the metrics endpoint for this region.
+    pub(crate) fn metrics_endpoint(&self) -> String {
+        format!("{}/v1/metrics", self.base_endpoint())
+    }
+
+    /// Returns the gRPC endpoint for this region.
+    pub(crate) fn grpc_endpoint(&self) -> &'static str {
+        match self {
+            Self::Us => "https://api.honeycomb.io:443",
+            Self::Eu => "https://api.eu1.honeycomb.io:443",
+        }
+    }
+}
