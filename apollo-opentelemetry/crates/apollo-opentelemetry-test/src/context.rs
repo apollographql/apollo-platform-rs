@@ -11,7 +11,7 @@ use crate::providers::{SharedWriter, TestProviderOptions, TestProviders, create_
 
 /// A buffer for capturing telemetry output.
 ///
-/// Create with [`OutputBuffer::default()`] and pass to [`TelemetryContext::with_out`].
+/// Create with [`OutputBuffer::default()`] and pass to [`TelemetryContext::with_buffer`].
 /// After emitting telemetry, call [`to_string()`](ToString::to_string) to retrieve the output.
 #[derive(Clone, Default)]
 pub struct OutputBuffer(Arc<Mutex<Vec<u8>>>);
@@ -120,7 +120,7 @@ impl TelemetryContext {
     ///
     /// // Capture to a buffer for verification
     /// let buffer = OutputBuffer::default();
-    /// let ctx = TelemetryContext::with_out(buffer.clone());
+    /// let ctx = TelemetryContext::with_buffer(buffer.clone());
     /// info!("test message");
     ///
     /// assert!(buffer.to_string().contains("test message"));
@@ -130,7 +130,7 @@ impl TelemetryContext {
     ///
     /// Panics if a `TelemetryContext` is already active on this thread.
     #[must_use]
-    pub fn with_out<W: Write + Send + 'static>(writer: W) -> Self {
+    pub fn with_buffer<W: Write + Send + 'static>(writer: W) -> Self {
         let shared_writer: SharedWriter = Arc::new(Mutex::new(writer));
         let providers = create_test_providers(TestProviderOptions {
             output: Some(shared_writer),
