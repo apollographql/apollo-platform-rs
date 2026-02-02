@@ -8,15 +8,15 @@ A practical example demonstrating how to use the Apollo platform libraries to bu
 
 Type-safe YAML configuration with JSON Schema generation and environment variable expansion.
 
-- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L29-L50) - Derives parsing, validation, and schema generation
-- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L107) - Type-safe parsing with detailed error messages
+- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L30-L52) - Derives parsing, validation, and schema generation
+- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L109) - Type-safe parsing with detailed error messages
 - [Export JSON Schema for IDE autocompletion](<!---@readme:export-schema-->src/cli/init.rs#L78) - Generate schema with `export_json_schema::<T>()`
 
 ### apollo-cors
 
 Configurable CORS middleware for Tower/Axum applications.
 
-- [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L36) - Embeddable CORS configuration type
+- [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L37) - Embeddable CORS configuration type
 - [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L163) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
@@ -33,7 +33,7 @@ Structured error handling with HTTP status codes, error catalogs, and Tower midd
 
 Protect sensitive values from accidental logging exposure.
 
-- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L48) - Type-safe secret protection
+- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L50) - Type-safe secret protection
 - [Access value with `.unredact()`](<!---@readme:unredact-->src/cli/config.rs#L224) - Explicit unwrapping prevents accidental exposure
 
 ## Architecture
