@@ -1,0 +1,717 @@
+//! Provides a rate limiting tower layer using a token bucket strategy.
+//!
+//! Token buckets allow short bursts of traffic. Users are less likely to hit limits than with
+//! other limiting strategies, though it's not trivial to understand exactly when you'll be
+//! limited. This blog post has some helpful visualizations:
+//! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
+
+use crate::error::QosError;
+use crate::rate_limit::key::ExtractKey;
+use crate::rate_limit::key::KeyFromExtension;
+use crate::rate_limit::key::KeyFromFn;
+use crate::response::ResponseFuture;
+use apollo_configuration::ErrorCollector;
+use apollo_configuration::configuration;
+use governor::Quota;
+use governor::RateLimiter;
+use governor::clock::DefaultClock;
+use governor::clock::Reference;
+use governor::middleware::StateInformationMiddleware;
+use std::num::NonZeroU32;
+use std::sync::Arc;
+use std::time::Duration;
+use tower::BoxError;
+use tower::Service;
+
+pub mod key;
+
+/// Configuration for rate limiting requests.
+///
+/// Rate limiting uses a token buckets strategy. Users have a quota of requests indicated by the
+/// `limit` option. Each `period`, the quota is refilled by one request. For example, given a
+/// period of 1s and a limit of 60, users are effectively allowed 60 requests per minute.
+#[configuration]
+pub struct RateLimitConfig {
+    /// Bucket refill period. A request will be added to the quota at this interval, until the
+    /// bucket is full.
+    #[config(required, validate = duration_non_zero)]
+    pub period: apollo_configuration::types::Duration,
+
+    /// Requests allowed per bucket.
+    #[config(required)]
+    pub limit: NonZeroU32,
+}
+
+fn duration_non_zero(duration: &apollo_configuration::types::Duration, mut errors: ErrorCollector) {
+    if duration.is_zero() {
+        errors.report_simple("Rate limit period must be non-zero");
+    }
+}
+
+type Governor<K, C> = Arc<
+    RateLimiter<
+        K,
+        governor::state::keyed::DefaultKeyedStateStore<K>,
+        C,
+        StateInformationMiddleware,
+    >,
+>;
+
+pub use key::RateLimitKey;
+
+/// A layer that temporarily blocks requests with [HTTP 429] once a quota is exceeded.
+///
+/// # Purpose
+/// Rate limit quota applies per "key", which can be anything derived from the request--client IPs,
+/// API keys, etc. A large volume of requests under key A does not limit requests under key B. The
+/// rate limiting layer rejects abusive request volumes from individual clients, but does not
+/// necessarily protect the stability of your application as a whole.
+/// For that, use the [ConcurrencyLimitLayer].
+///
+/// # Keying
+/// Keys can be provided in two ways:
+/// - By storing a [RateLimitKey] in request extensions. This is recommended if you want key
+///   computation to be user-extensible, for example using WebAssembly plugins. In this case, use
+///   [`RateLimitLayer::new`].
+/// - By hardcoding a key function. This is recommended if you do not require user extensibility.
+///   In this case, use [`RateLimitLayer::with_key`].
+///
+/// You can add a key to extensions in a custom layer, or using [`RateLimitKey::provide`].
+///
+/// # Layer placement
+/// Rate limiting is security-critical and should be placed towards the front of your layer stack.
+///
+/// The `RateLimitLayer` returns an error when the rate limit is reached. It must be placed
+/// **after** the apollo-errors [ErrorLayer].
+///
+/// If you have web browser clients, the rate limiting layer and the [ErrorLayer] should be placed
+/// **after** the [CorsLayer]. `RateLimitLayer` can short-circuit with a response, and browser
+/// clients would not be able to understand the response if [CorsLayer] is not applied in front.
+///
+/// # Example
+/// ```rust
+/// use apollo_errors::tower_http::ErrorLayer;
+/// use apollo_qos::rate_limit::RateLimitConfig;
+/// use apollo_qos::rate_limit::RateLimitLayer;
+/// use http::Request;
+/// use http::Response;
+/// use tower::ServiceBuilder;
+/// use std::num::NonZeroUsize;
+///
+/// // Allow 50 requests per second
+/// let config: RateLimitConfig = apollo_configuration::parse_yaml(r#"
+///     period: 1s
+///     limit: 50
+/// "#, &Default::default()).unwrap();
+/// let service = tower::service_fn(async |_req: &Request<()>| {
+///     // Simulate some work
+///     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+///     Ok::<_, tower::BoxError>(Response::new("success".to_string()))
+/// });
+///
+/// let service = ServiceBuilder::new()
+///     // Return errors as HTML, JSON, etc responses depending on `Accept` header
+///     .layer(ErrorLayer::new())
+///     .layer(RateLimitLayer::with_key(config, |req: &Request<()>| {
+///         // Key by client IP as specified in the X-Forwarded-For header
+///         client_ip::rightmost_x_forwarded_for(req.headers())
+///             .map(|ip| ip.to_string())
+///     }))
+///     .service(service);
+/// ```
+///
+/// [HTTP 429]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429
+/// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
+/// [CorsLayer]: apollo_cors::CorsLayer
+/// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
+pub struct RateLimitLayer<C, K>
+where
+    C: governor::clock::Clock,
+{
+    governor: Governor<RateLimitKey, C>,
+    extractor: K,
+}
+
+impl<C, K> RateLimitLayer<C, K>
+where
+    C: governor::clock::Clock,
+{
+    /// Create a rate limiting layer with a custom clock, pub(crate) for tests.
+    pub(crate) fn with_clock(config: RateLimitConfig, clock: C, extractor: K) -> Self {
+        let quota = Quota::with_period(*config.period)
+            .expect("period guaranteed non-zero by config validation")
+            .allow_burst(config.limit);
+        let state = Default::default();
+        let governor = Arc::new(RateLimiter::new(quota, state, clock));
+
+        Self {
+            governor,
+            extractor,
+        }
+    }
+}
+
+impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
+    /// Create a rate limiting layer with a custom key function.
+    ///
+    /// **Important**: The recommended way to provide a rate limiting key is through request
+    /// extensions, which is the *default key function* used by [`RateLimitLayer::new`]. You should
+    /// only use `with_key` if you do _not_ want this.
+    ///
+    /// # Errors
+    /// When the key function returns an error, it's returned as an error from the tower service,
+    /// not as an error _response_. Such errors can be turned into a response with
+    /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
+    /// for any errors you return.
+    pub fn with_key(config: RateLimitConfig, key_fn: F) -> Self {
+        Self::with_clock(config, DefaultClock::default(), KeyFromFn(key_fn))
+    }
+}
+
+impl RateLimitLayer<DefaultClock, KeyFromExtension> {
+    /// Create a rate limiting layer. Rate limiting operates on a key, which is taken from the
+    /// request extensions, and which you must populate separately. See the [RateLimitLayer]
+    /// documentation.
+    ///
+    /// If the request does not have a [`RateLimitKey`] in extensions, an internal server error is
+    /// returned.
+    pub fn new(config: RateLimitConfig) -> Self {
+        Self::with_clock(config, DefaultClock::default(), KeyFromExtension)
+    }
+}
+
+impl<C, K, S> tower::Layer<S> for RateLimitLayer<C, K>
+where
+    C: governor::clock::Clock,
+    K: Clone,
+{
+    type Service = RateLimitService<C, K, S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        RateLimitService {
+            governor: self.governor.clone(),
+            extractor: self.extractor.clone(),
+            inner,
+        }
+    }
+}
+
+/// Service that calls the inner service only if allowed by the rate limiter.
+///
+/// The readiness of the `RateLimitService` is not affected by the state of the rate limit. The
+/// service will be considered ready but return an error when called.
+#[derive(Clone)]
+pub struct RateLimitService<C, K, S>
+where
+    C: governor::clock::Clock,
+{
+    governor: Governor<RateLimitKey, C>,
+    extractor: K,
+    inner: S,
+}
+
+impl<C, K, S, Req> Service<Req> for RateLimitService<C, K, S>
+where
+    C: governor::clock::Clock,
+    K: ExtractKey<Req>,
+    S: Service<Req>,
+    S::Error: Into<BoxError>,
+{
+    type Response = S::Response;
+    type Error = BoxError;
+    type Future = ResponseFuture<S::Future>;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        // For per-user rate limits, we can't check the limit here, we need to know about the
+        // request (eg. to extract client IP). So, we only check that the inner service is ready.
+        self.inner.poll_ready(cx).map_err(Into::into)
+    }
+
+    fn call(&mut self, req: Req) -> Self::Future {
+        let key = match self.extractor.extract(&req) {
+            Ok(key) => key,
+            Err(err) => return ResponseFuture::error(err),
+        };
+
+        match self.governor.check_key(&key) {
+            Ok(_) => ResponseFuture::inner(self.inner.call(req)),
+            Err(not_until) => {
+                // With the default governor RateLimitingMiddleware, we only get a timestamp for
+                // when we can receive a request again. This is the most important for clients, but
+                // we could consider writing our own middleware in future to eg. send in a header
+                // how many requests are still left in your bucket.
+                let now = self.governor.clock().now();
+                let instant = not_until.earliest_possible();
+                let retry_after = Duration::from(instant.duration_since(now));
+
+                let error = QosError::RateLimited {
+                    retry_after: retry_after.as_secs(),
+                };
+
+                ResponseFuture::error(error.into())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::QosError;
+    use crate::rate_limit::RateLimitKey;
+    use crate::rate_limit::key::KeyFromExtension;
+
+    use super::RateLimitLayer;
+    use apollo_configuration::ParseYamlOptions;
+    use apollo_errors::Error;
+    use apollo_errors::tower_http::ErrorLayer;
+    use governor::clock::FakeRelativeClock;
+    use http::HeaderName;
+    use http::Request;
+    use http::Response;
+    use http::StatusCode;
+    use http::header;
+    use http_body_util::BodyExt as _;
+    use std::time::Duration;
+    use tower::BoxError;
+    use tower::ServiceBuilder;
+    use tower::ServiceExt as _;
+    use tower_test::mock;
+
+    fn ok_response() -> Response<String> {
+        Response::builder()
+            .status(StatusCode::OK)
+            // Owned `String` implements Body
+            .body("ok".to_string())
+            .unwrap()
+    }
+
+    /// Asserts a response from a service call is a rate-limited `QosError`.
+    fn expect_rate_limit_err<B>(result: Result<Response<B>, BoxError>) {
+        let Err(err) = result else {
+            panic!("should return an error when rate limited");
+        };
+        let Ok(err) = err.downcast::<QosError>() else {
+            panic!("should return a rate limit error");
+        };
+        assert_eq!(
+            err.http_status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "should have 429 status code"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_missing_key() {
+        let (mock_service, mut handle) = mock::pair::<_, Response<()>>();
+
+        let handle_task = tokio::spawn(async move {
+            // We need to await the request, so that the mock service can be readied,
+            // but we do not expect to actually receive one
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 10
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitLayer::new(config))
+            .service(mock_service);
+
+        let req = Request::get("/").body(()).unwrap();
+        let result = service.oneshot(req).await;
+        let Err(err) = result else {
+            panic!("should return an error when key is missing");
+        };
+        let Ok(err) = err.downcast::<QosError>() else {
+            panic!("should return a key error");
+        };
+        assert_eq!(
+            err.http_status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "should have 500 status code"
+        );
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_burst_rate_limited() {
+        let (mock_service, mut handle) = mock::pair();
+
+        // 10 requests should reach the inner service,
+        // the 11th request should be rejected.
+        let expected_calls = 10;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 10
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
+            .layer(RateLimitLayer::new(config))
+            .service(mock_service);
+
+        for _ in 0..10 {
+            let req = Request::get("/").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        let req = Request::get("/").body(()).unwrap();
+        expect_rate_limit_err(service.clone().oneshot(req).await);
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_burst_by_independent_keys() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, _>();
+
+        // 5 requests from each of our two clients should reach the inner service,
+        // any additional requests should be rejected
+        let expected_calls = 10;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 5
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|req| {
+                client_ip::rightmost_x_forwarded_for(req.headers()).map(|ip| ip.to_string())
+            }))
+            .layer(RateLimitLayer::new(config))
+            .service(mock_service);
+
+        const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
+
+        let req_a = Request::get("/")
+            .header(X_FORWARDED_FOR, "1.0.0.1")
+            .body(())
+            .unwrap();
+        let req_b = Request::get("/")
+            .header(X_FORWARDED_FOR, "1.0.0.2")
+            .body(())
+            .unwrap();
+
+        let requests: Vec<_> = [vec![req_a; 5], vec![req_b; 5]].concat();
+
+        // Maxing out the rate limit for both clients independently should not return an error yet
+        for req in &requests {
+            let res = service
+                .clone()
+                .oneshot(req.clone())
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        for req in requests {
+            expect_rate_limit_err(service.clone().oneshot(req).await);
+        }
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_custom_key_function() {
+        let (mock_service, mut handle) = mock::pair();
+
+        // 3 requests to /a should reach the inner service,
+        // the 4th request to /a should be rejected,
+        // plus 1 request to /b makes 4
+        let expected_calls = 4;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 3
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitLayer::with_key(config, |req: &Request<()>| {
+                Ok::<_, BoxError>(req.uri().to_string())
+            }))
+            .service(mock_service);
+
+        for _ in 0..3 {
+            let req = Request::get("/a").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        // Different key should not be affected
+        let req = Request::get("/b").body(()).unwrap();
+        let res = service
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("should return a response");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        let req = Request::get("/a").body(()).unwrap();
+        expect_rate_limit_err(service.clone().oneshot(req).await);
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_rate_limit_bucket_refills() {
+        let (mock_service, mut handle) = mock::pair();
+
+        // 5 requests should reach the inner service,
+        // then one request is denied,
+        // then 2 requests should reach the inner service
+        let expected_calls = 7;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1s
+            limit: 5
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let clock = FakeRelativeClock::default();
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
+            .layer(RateLimitLayer::with_clock(
+                config,
+                clock.clone(),
+                KeyFromExtension,
+            ))
+            .service(mock_service);
+
+        let req = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
+        for _ in 0..5 {
+            let res = service
+                .clone()
+                .oneshot(req.clone())
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        expect_rate_limit_err(service.clone().oneshot(req.clone()).await);
+
+        // Waiting 2 seconds should refill by 2 tokens
+        clock.advance(Duration::from_secs(2));
+
+        for _ in 0..2 {
+            let res = service
+                .clone()
+                .oneshot(req.clone())
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        // ...And then we should run out again
+        expect_rate_limit_err(service.clone().oneshot(req.clone()).await);
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_rate_limit_response_shape() {
+        let (mock_service, mut handle) = mock::pair();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 24 hours
+            limit: 1
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let clock = FakeRelativeClock::default();
+        let service = ServiceBuilder::new()
+            .layer(ErrorLayer::new())
+            .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
+            .layer(RateLimitLayer::with_clock(
+                config,
+                clock.clone(),
+                KeyFromExtension,
+            ))
+            .service(mock_service);
+
+        let json_request = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
+        let text_request = Request::get("/")
+            .header(http::header::ACCEPT, "text/plain")
+            .body(())
+            .unwrap();
+
+        // Consume our entire limit.
+        let res = service
+            .clone()
+            .oneshot(json_request.clone())
+            .await
+            .expect("should return a response");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        // With ErrorLayer, we should get a formatted response
+        let res = service
+            .clone()
+            .oneshot(json_request.clone())
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "should be rate limited"
+        );
+        assert!(
+            res.headers().contains_key(header::RETRY_AFTER),
+            "must have Retry-After header"
+        );
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .expect("should receive full body")
+            .to_bytes();
+
+        let json: serde_json::Value = serde_json::from_slice(&bytes).expect("body should be json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+              "error": "qos::rate_limited",
+              "message": "Your request was rate limited"
+            })
+        );
+
+        // ...in any format
+        let res = service
+            .clone()
+            .oneshot(text_request.clone())
+            .await
+            .expect("should return a response");
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "should be rate limited"
+        );
+        assert!(
+            res.headers().contains_key(header::RETRY_AFTER),
+            "must have Retry-After header"
+        );
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .expect("should receive full body")
+            .to_bytes();
+
+        let text = std::str::from_utf8(&bytes).expect("body should be utf-8");
+        assert_eq!(text, "[qos::rate_limited] Your request was rate limited");
+
+        drop(service);
+
+        handle_task.await.unwrap();
+    }
+}

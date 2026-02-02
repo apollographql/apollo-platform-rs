@@ -7,8 +7,8 @@ license.workspace = true
 
 [dependencies]
 apollo-configuration-macros = { path = "../apollo-configuration-macros", version = "0.0.1", registry = "apollographql-apollo-platform" }
-apollo-errors = { workspace = true, version = "0.2.2", registry = "apollographql-apollo-platform" }
-apollo-redaction = {workspace = true, features = ["schemars"] }
+apollo-errors = { workspace = true }
+apollo-redaction = { workspace = true, features = ["schemars"] }
 jsonschema = { version = "0.37", default-features = false }
 miette.workspace = true
 saphyr = { version = "=0.0.7-apollo.001b7092", registry = "apollographql-apollo-platform" }
