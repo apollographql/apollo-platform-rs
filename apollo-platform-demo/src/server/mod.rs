@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use axum::{Router, routing::get};
+use axum::{Router, extract::ConnectInfo, routing::get};
 use miette::{Context, IntoDiagnostic, Result};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
@@ -162,6 +162,31 @@ fn build_app(config: &Config) -> Result<Router> {
         )
         .layer(apollo_cors::CorsLayer::new(config.cors.clone())) // @readme:cors-layer
         .layer(apollo_errors::tower_http::ErrorLayer::new()) // @readme:error-layer
+        .option_layer(
+            config
+                .qos
+                .timeout
+                .map(|duration| apollo_qos::timeout::TimeoutLayer::new(*duration)),
+        )
+        .option_layer(
+            config
+                .qos
+                .concurrency
+                .map(apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new),
+        )
+        .option_layer(config.qos.rate_limit.map(|rate_limit_config| {
+            apollo_qos::rate_limit::RateLimitLayer::with_key(
+                rate_limit_config,
+                |req: &http::Request<axum::body::Body>| {
+                    Ok(req
+                        .extensions()
+                        .get::<ConnectInfo<SocketAddr>>()
+                        .expect("guaranteed to exist by into_make_service_with_connect_info")
+                        .0
+                        .to_string())
+                },
+            )
+        }))
         .propagate_x_request_id();
 
     Ok(Router::new()
