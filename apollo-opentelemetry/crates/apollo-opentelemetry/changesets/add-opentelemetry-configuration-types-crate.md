@@ -3,7 +3,7 @@ type: feat
 description: add OpenTelemetry configuration types crate
 ---
 
-Adds the `apollo-opentelemetry` crate providing typed configuration for
+Adds the `apollo-opentelemetry` crate, initially providing typed configuration for
 OpenTelemetry, following the OTel declarative configuration standard.
 
 Includes configuration types for:

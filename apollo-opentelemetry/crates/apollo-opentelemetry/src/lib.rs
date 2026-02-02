@@ -1,9 +1,7 @@
 #![allow(dead_code)]
 
-//! OpenTelemetry configuration types for Apollo platform.
+//! OpenTelemetry crate for Apollo platform.
 //!
-//! This crate provides typed configuration for OpenTelemetry, following the
-//! [OTel declarative configuration](https://opentelemetry.io/docs/languages/sdk-configuration/declarative-configuration/)
-//! standard with first-class enum variants for exporters.
+//! This crate provides a standard way to configure and use OpenTelemetry.
 
 mod config;
