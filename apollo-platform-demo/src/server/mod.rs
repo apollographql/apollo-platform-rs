@@ -191,7 +191,7 @@ fn build_app(config: &Config) -> Result<Router> {
         .propagate_x_request_id()
         // The axum `Route` has an Infallible error type; the layers above can all produce
         // `tower::BoxError`s so we have to cast the error type of the inner service to match up.
-        .map_err(|err: std::convert::Infallible| -> tower::BoxError { match err {} });
+        .map_err(Into::into);
 
     Ok(Router::new()
         .route(&config.health.path, get(health::health))
