@@ -15,17 +15,11 @@ pub(crate) fn build_logger_provider(
     mut builder: LoggerProviderBuilder,
 ) -> Result<SdkLoggerProvider, InitError> {
     // Set resource if configured
-    if let Some(resource_config) = &config.resource {
-        let resource: Resource = resource_config.into();
-        builder = builder.with_resource(resource);
-    }
+    let resource: Resource = (&config.resource).into();
+    builder = builder.with_resource(resource);
 
-    // Apply logger-specific config if present
-    if let Some(logger_config) = &config.logger_provider {
-        // Add processors from config
-        for processor in &logger_config.processors {
-            builder = add_log_processor(builder, processor)?;
-        }
+    for processor in &config.logger_provider.processors {
+        builder = add_log_processor(builder, processor)?;
     }
 
     Ok(builder.build())

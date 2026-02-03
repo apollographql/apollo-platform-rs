@@ -16,26 +16,19 @@ pub(crate) fn build_tracer_provider(
     mut builder: TracerProviderBuilder,
 ) -> Result<SdkTracerProvider, InitError> {
     // Set resource if configured
-    if let Some(resource_config) = &config.resource {
-        let resource: Resource = resource_config.into();
-        builder = builder.with_resource(resource);
-    }
+    let resource: Resource = (&config.resource).into();
+    builder = builder.with_resource(resource);
 
-    // Apply tracer-specific config if present
-    if let Some(tracer_config) = &config.tracer_provider {
-        // Set sampler if configured
-        if let Some(sampler_config) = &tracer_config.sampler {
-            let sampler = opentelemetry_sdk::trace::Sampler::from(sampler_config);
-            builder = builder.with_sampler(sampler);
-        }
+    // Set sampler if configured
+    let sampler = opentelemetry_sdk::trace::Sampler::from(&config.tracer_provider.sampler);
+    builder = builder.with_sampler(sampler);
 
-        // Set span limits
-        builder = builder.with_span_limits(SpanLimits::from(&tracer_config.limits));
+    // Set span limits
+    builder = builder.with_span_limits(SpanLimits::from(&config.tracer_provider.limits));
 
-        // Add processors from config
-        for processor in &tracer_config.processors {
-            builder = add_span_processor(builder, processor)?;
-        }
+    // Add processors from config
+    for processor in &config.tracer_provider.processors {
+        builder = add_span_processor(builder, processor)?;
     }
 
     Ok(builder.build())
@@ -207,7 +200,7 @@ mod tests {
         )
         .unwrap();
 
-        let limits_config = &config.tracer_provider.unwrap().limits;
+        let limits_config = &config.tracer_provider.limits;
         let limits: SpanLimits = limits_config.into();
 
         assert_eq!(limits.max_attributes_per_span, 64);
@@ -228,7 +221,7 @@ mod tests {
         )
         .unwrap();
 
-        let limits_config = &config.tracer_provider.unwrap().limits;
+        let limits_config = &config.tracer_provider.limits;
         let limits: SpanLimits = limits_config.into();
 
         assert_eq!(limits.max_attributes_per_span, 128);

@@ -186,8 +186,7 @@ mod tests {
     use crate::config::traces::SpanProcessor;
 
     fn get_new_relic_http_config(config: &OpenTelemetryConfig) -> &NewRelicHttpExporterConfig {
-        let provider = config.tracer_provider.as_ref().unwrap();
-        match &provider.processors[0] {
+        match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::NewRelicHttp(nr) => nr,
                 _ => panic!("Expected NewRelicHttp exporter"),
@@ -197,8 +196,7 @@ mod tests {
     }
 
     fn get_new_relic_grpc_config(config: &OpenTelemetryConfig) -> &NewRelicGrpcExporterConfig {
-        let provider = config.tracer_provider.as_ref().unwrap();
-        match &provider.processors[0] {
+        match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::NewRelicGrpc(nr) => nr,
                 _ => panic!("Expected NewRelicGrpc exporter"),

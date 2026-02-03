@@ -12,15 +12,12 @@ use attribute_limits::AttributeLimitsConfig;
 pub(crate) use exporters::LogExporter;
 pub(crate) use exporters::MetricExporter;
 pub(crate) use exporters::SpanExporter;
-#[cfg(feature = "otlp")]
 pub(crate) use logs::LogRecordProcessor;
 use logs::LoggerProviderConfig;
 use metrics::MeterProviderConfig;
-#[cfg(feature = "otlp")]
 pub(crate) use metrics::MetricReader;
 use propagator::PropagatorConfig;
 use resource::ResourceConfig;
-#[cfg(feature = "otlp")]
 pub(crate) use traces::SpanProcessor;
 use traces::TracerProviderConfig;
 
@@ -42,22 +39,22 @@ pub struct OpenTelemetryConfig {
     pub(crate) log_level: Option<LogLevel>,
 
     /// Global attribute constraints.
-    pub(crate) attribute_limits: Option<AttributeLimitsConfig>,
+    pub(crate) attribute_limits: AttributeLimitsConfig,
 
     /// Service identity attributes.
-    pub(crate) resource: Option<ResourceConfig>,
+    pub(crate) resource: ResourceConfig,
 
     /// Context propagation configuration.
-    pub(crate) propagator: Option<PropagatorConfig>,
+    pub(crate) propagator: PropagatorConfig,
 
     /// Span collection and export.
-    pub(crate) tracer_provider: Option<TracerProviderConfig>,
+    pub(crate) tracer_provider: TracerProviderConfig,
 
     /// Metric collection and export.
-    pub(crate) meter_provider: Option<MeterProviderConfig>,
+    pub(crate) meter_provider: MeterProviderConfig,
 
     /// Log collection and export.
-    pub(crate) logger_provider: Option<LoggerProviderConfig>,
+    pub(crate) logger_provider: LoggerProviderConfig,
 }
 
 /// Log level for SDK internal logging.
@@ -81,7 +78,6 @@ mod tests {
     fn parse_minimal_config() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
         assert!(config.disabled.is_none());
-        assert!(config.tracer_provider.is_none());
     }
 
     #[test]
@@ -149,12 +145,6 @@ mod tests {
         assert_eq!(config.file_format, Some("1.0-rc.1".to_string()));
         assert_eq!(config.disabled, Some(false));
         assert!(config.log_level.is_some());
-        assert!(config.attribute_limits.is_some());
-        assert!(config.resource.is_some());
-        assert!(config.propagator.is_some());
-        assert!(config.tracer_provider.is_some());
-        assert!(config.meter_provider.is_some());
-        assert!(config.logger_provider.is_some());
     }
 
     #[test]

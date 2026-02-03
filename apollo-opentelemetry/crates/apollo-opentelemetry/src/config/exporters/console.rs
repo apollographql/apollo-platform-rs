@@ -43,7 +43,6 @@ mod tests {
         )
         .unwrap();
 
-        let provider = config.tracer_provider.unwrap();
-        assert!(!provider.processors.is_empty());
+        assert!(!config.tracer_provider.processors.is_empty());
     }
 }

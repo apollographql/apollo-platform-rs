@@ -33,8 +33,8 @@ use opentelemetry_sdk::trace::{
     SdkTracerProvider, SpanExporter, SpanProcessor, TracerProviderBuilder,
 };
 
-use crate::InitError;
 use crate::config::OpenTelemetryConfig;
+use crate::{InitError, providers};
 
 /// Builder for configuring and creating a [`Telemetry`] instance.
 ///
@@ -295,10 +295,7 @@ impl TelemetryBuilder {
     ///
     /// Returns an error if exporter initialization fails (e.g., invalid
     /// endpoint, missing credentials, or required feature not enabled).
-    #[cfg(feature = "otlp")]
     pub fn build(self) -> Result<Telemetry, InitError> {
-        use crate::providers;
-
         // If disabled, return empty telemetry
         if self.config.disabled == Some(true) {
             return Ok(Telemetry {
@@ -309,106 +306,34 @@ impl TelemetryBuilder {
         }
 
         // Build tracer provider
-        let tracer_provider =
-            if self.config.tracer_provider.is_some() || self.tracer_builder.is_some() {
-                let builder = self
-                    .tracer_builder
-                    .unwrap_or_else(SdkTracerProvider::builder);
-                Some(providers::traces::build_tracer_provider(
-                    &self.config,
-                    builder,
-                )?)
-            } else {
-                None
-            };
+        let builder = self
+            .tracer_builder
+            .unwrap_or_else(SdkTracerProvider::builder);
+        let tracer_provider = providers::traces::build_tracer_provider(&self.config, builder)?;
 
         // Build meter provider
-        let meter_provider = if self.config.meter_provider.is_some() || self.meter_builder.is_some()
-        {
-            let builder = self.meter_builder.unwrap_or_else(SdkMeterProvider::builder);
-            Some(providers::metrics::build_meter_provider(
-                &self.config,
-                builder,
-            )?)
-        } else {
-            None
-        };
+        let builder = self.meter_builder.unwrap_or_else(SdkMeterProvider::builder);
+        let meter_provider = providers::metrics::build_meter_provider(&self.config, builder)?;
 
         // Build logger provider
-        let logger_provider =
-            if self.config.logger_provider.is_some() || self.logger_builder.is_some() {
-                let builder = self
-                    .logger_builder
-                    .unwrap_or_else(SdkLoggerProvider::builder);
-                Some(providers::logs::build_logger_provider(
-                    &self.config,
-                    builder,
-                )?)
-            } else {
-                None
-            };
+        let builder = self
+            .logger_builder
+            .unwrap_or_else(SdkLoggerProvider::builder);
+        let logger_provider = providers::logs::build_logger_provider(&self.config, builder)?;
 
-        // Set global providers if requested
-        if self.set_global_tracer
-            && let Some(ref provider) = tracer_provider
-        {
-            global::set_tracer_provider(provider.clone());
+        // Set global providers if requested and track ownership
+        if self.set_global_tracer {
+            global::set_tracer_provider(tracer_provider.clone());
         }
 
-        if self.set_global_meter
-            && let Some(ref provider) = meter_provider
-        {
-            global::set_meter_provider(provider.clone());
+        if self.set_global_meter {
+            global::set_meter_provider(meter_provider.clone());
         }
 
         Ok(Telemetry {
-            tracer_provider,
-            meter_provider,
-            logger_provider,
-        })
-    }
-
-    /// Build the [`Telemetry`] instance (without OTLP feature).
-    ///
-    /// Without the `otlp` feature, only programmatic exporters can be used.
-    /// Configuration-based exporters require the `otlp` feature.
-    #[cfg(not(feature = "otlp"))]
-    pub fn build(self) -> Result<Telemetry, InitError> {
-        // If disabled, return empty telemetry
-        if self.config.disabled == Some(true) {
-            return Ok(Telemetry {
-                tracer_provider: None,
-                meter_provider: None,
-                logger_provider: None,
-            });
-        }
-
-        // Build tracer provider (only from programmatic builders)
-        let tracer_provider = self.tracer_builder.map(|builder| builder.build());
-
-        // Build meter provider (only from programmatic builders)
-        let meter_provider = self.meter_builder.map(|builder| builder.build());
-
-        // Build logger provider (only from programmatic builders)
-        let logger_provider = self.logger_builder.map(|builder| builder.build());
-
-        // Set global providers if requested
-        if self.set_global_tracer
-            && let Some(ref provider) = tracer_provider
-        {
-            global::set_tracer_provider(provider.clone());
-        }
-
-        if self.set_global_meter
-            && let Some(ref provider) = meter_provider
-        {
-            global::set_meter_provider(provider.clone());
-        }
-
-        Ok(Telemetry {
-            tracer_provider,
-            meter_provider,
-            logger_provider,
+            tracer_provider: Some(tracer_provider),
+            meter_provider: Some(meter_provider),
+            logger_provider: Some(logger_provider),
         })
     }
 }
@@ -592,16 +517,14 @@ mod tests {
     fn builder_with_global_tracer_flag() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
         let builder = Telemetry::builder(config).with_global_tracer_provider();
-        let telemetry = builder.build().unwrap();
-        assert!(telemetry.tracer_provider().is_none());
+        let _telemetry = builder.build().unwrap();
     }
 
     #[test]
     fn builder_with_global_meter_flag() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
         let builder = Telemetry::builder(config).with_global_meter_provider();
-        let telemetry = builder.build().unwrap();
-        assert!(telemetry.meter_provider().is_none());
+        let _telemetry = builder.build().unwrap();
     }
 
     #[test]

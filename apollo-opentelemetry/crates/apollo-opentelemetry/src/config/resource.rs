@@ -144,8 +144,7 @@ mod tests {
         )
         .unwrap();
 
-        let resource_config = config.resource.as_ref().unwrap();
-        let resource: Resource = resource_config.into();
+        let resource: Resource = (&config.resource).into();
 
         assert!(!resource.is_empty());
     }
@@ -164,8 +163,7 @@ mod tests {
         )
         .unwrap();
 
-        let resource_config = config.resource.as_ref().unwrap();
-        let resource: Resource = resource_config.into();
+        let resource: Resource = (&config.resource).into();
         assert!(!resource.is_empty());
     }
 
@@ -188,8 +186,7 @@ mod tests {
         )
         .unwrap();
 
-        let resource_config = config.resource.as_ref().unwrap();
-        let resource: Resource = resource_config.into();
+        let resource: Resource = (&config.resource).into();
         assert!(resource.len() >= 4);
     }
 
@@ -208,7 +205,6 @@ mod tests {
         )
         .unwrap();
 
-        let resource = config.resource.unwrap();
-        assert_eq!(resource.attributes.len(), 2);
+        assert_eq!(config.resource.attributes.len(), 2);
     }
 }

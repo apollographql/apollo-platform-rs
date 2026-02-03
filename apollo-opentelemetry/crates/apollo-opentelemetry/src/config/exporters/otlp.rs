@@ -160,8 +160,7 @@ mod tests {
         )
         .unwrap();
 
-        let provider = config.tracer_provider.unwrap();
-        assert_eq!(provider.processors.len(), 1);
+        assert_eq!(config.tracer_provider.processors.len(), 1);
     }
 
     #[test]
@@ -179,7 +178,6 @@ mod tests {
         )
         .unwrap();
 
-        let provider = config.tracer_provider.unwrap();
-        assert!(!provider.processors.is_empty());
+        assert!(!config.tracer_provider.processors.is_empty());
     }
 }

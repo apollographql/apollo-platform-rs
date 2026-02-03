@@ -212,8 +212,8 @@ mod tests {
         )
         .unwrap();
 
-        let tracer_config = config.tracer_provider.unwrap();
-        let crate::config::traces::SpanProcessor::Batch(batch) = &tracer_config.processors[0]
+        let crate::config::traces::SpanProcessor::Batch(batch) =
+            &config.tracer_provider.processors[0]
         else {
             panic!("Expected Batch processor");
         };
@@ -238,8 +238,8 @@ mod tests {
         )
         .unwrap();
 
-        let logger_config = config.logger_provider.unwrap();
-        let crate::config::logs::LogRecordProcessor::Batch(batch) = &logger_config.processors[0]
+        let crate::config::logs::LogRecordProcessor::Batch(batch) =
+            &config.logger_provider.processors[0]
         else {
             panic!("Expected Batch processor");
         };
@@ -264,8 +264,8 @@ mod tests {
         )
         .unwrap();
 
-        let meter_config = config.meter_provider.unwrap();
-        let crate::config::metrics::MetricReader::Periodic(periodic) = &meter_config.readers[0]
+        let crate::config::metrics::MetricReader::Periodic(periodic) =
+            &config.meter_provider.readers[0]
         else {
             panic!("Expected Periodic reader");
         };

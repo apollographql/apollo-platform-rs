@@ -219,8 +219,7 @@ mod tests {
     use crate::config::traces::SpanProcessor;
 
     fn get_honeycomb_http_config(config: &OpenTelemetryConfig) -> &HoneycombHttpExporterConfig {
-        let provider = config.tracer_provider.as_ref().unwrap();
-        match &provider.processors[0] {
+        match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::HoneycombHttp(hc) => hc,
                 _ => panic!("Expected HoneycombHttp exporter"),
@@ -230,8 +229,7 @@ mod tests {
     }
 
     fn get_honeycomb_grpc_config(config: &OpenTelemetryConfig) -> &HoneycombGrpcExporterConfig {
-        let provider = config.tracer_provider.as_ref().unwrap();
-        match &provider.processors[0] {
+        match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::HoneycombGrpc(hc) => hc,
                 _ => panic!("Expected HoneycombGrpc exporter"),

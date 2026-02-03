@@ -100,8 +100,7 @@ mod tests {
     use crate::config::traces::SpanProcessor;
 
     fn get_datadog_otlp_config(config: &OpenTelemetryConfig) -> &DatadogOtlpExporterConfig {
-        let provider = config.tracer_provider.as_ref().unwrap();
-        match &provider.processors[0] {
+        match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::DatadogOtlp(dd) => dd,
                 _ => panic!("Expected DatadogOtlp exporter"),

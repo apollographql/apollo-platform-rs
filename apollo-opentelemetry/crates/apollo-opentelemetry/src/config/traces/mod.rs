@@ -19,7 +19,7 @@ pub(crate) struct TracerProviderConfig {
     pub(crate) processors: Vec<SpanProcessor>,
 
     /// Sampling configuration.
-    pub(crate) sampler: Option<Sampler>,
+    pub(crate) sampler: Sampler,
 
     /// Span limits.
     pub(crate) limits: SpanLimitsConfig,

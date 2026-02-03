@@ -75,8 +75,7 @@ mod tests {
     use crate::config::traces::SpanProcessor;
 
     fn get_grafana_config(config: &OpenTelemetryConfig) -> &GrafanaCloudExporterConfig {
-        let provider = config.tracer_provider.as_ref().unwrap();
-        match &provider.processors[0] {
+        match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::GrafanaCloud(gc) => gc,
                 _ => panic!("Expected GrafanaCloud exporter"),

@@ -56,7 +56,6 @@ mod tests {
         )
         .unwrap();
 
-        let propagator = config.propagator.unwrap();
-        assert_eq!(propagator.composite.len(), 2);
+        assert_eq!(config.propagator.composite.len(), 2);
     }
 }

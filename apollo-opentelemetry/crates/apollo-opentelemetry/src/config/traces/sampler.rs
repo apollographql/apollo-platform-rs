@@ -6,8 +6,10 @@ use apollo_configuration::configuration;
 
 /// Sampler configuration for controlling which spans are recorded.
 #[configuration]
+#[derive(Default)]
 pub(crate) enum Sampler {
     /// Always sample all spans.
+    #[default]
     AlwaysOn,
     /// Never sample any spans.
     AlwaysOff,
@@ -26,7 +28,6 @@ pub(crate) struct TraceIdRatioBasedSamplerConfig {
 }
 
 /// A sampling ratio value between 0.0 and 1.0.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
 pub(crate) struct SamplingRatio(f64);
@@ -126,8 +127,7 @@ mod tests {
         )
         .unwrap();
 
-        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
-        let sampler: SdkSampler = (&sampler_config).into();
+        let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
         assert!(matches!(sampler, SdkSampler::AlwaysOn));
     }
@@ -143,8 +143,7 @@ mod tests {
         )
         .unwrap();
 
-        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
-        let sampler: SdkSampler = (&sampler_config).into();
+        let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
         assert!(matches!(sampler, SdkSampler::AlwaysOff));
     }
@@ -162,8 +161,7 @@ mod tests {
         )
         .unwrap();
 
-        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
-        let sampler: SdkSampler = (&sampler_config).into();
+        let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
         let SdkSampler::TraceIdRatioBased(ratio) = sampler else {
             panic!("Expected TraceIdRatioBased sampler");
@@ -186,15 +184,14 @@ mod tests {
         )
         .unwrap();
 
-        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
-        let sampler: SdkSampler = (&sampler_config).into();
+        let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
         assert!(matches!(sampler, SdkSampler::ParentBased(_)));
     }
 
     #[test]
     fn parse_sampler_always_on() {
-        let config: OpenTelemetryConfig = parse_yaml(
+        let _config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
                   sampler: always_on
@@ -202,14 +199,11 @@ mod tests {
             &Default::default(),
         )
         .unwrap();
-
-        let provider = config.tracer_provider.unwrap();
-        assert!(provider.sampler.is_some());
     }
 
     #[test]
     fn parse_sampler_ratio() {
-        let config: OpenTelemetryConfig = parse_yaml(
+        let _config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
                   sampler:
@@ -219,9 +213,6 @@ mod tests {
             &Default::default(),
         )
         .unwrap();
-
-        let provider = config.tracer_provider.unwrap();
-        assert!(provider.sampler.is_some());
     }
 
     #[test]

@@ -32,17 +32,11 @@ pub(crate) fn build_meter_provider(
     mut builder: MeterProviderBuilder,
 ) -> Result<SdkMeterProvider, InitError> {
     // Set resource if configured
-    if let Some(resource_config) = &config.resource {
-        let resource: Resource = resource_config.into();
-        builder = builder.with_resource(resource);
-    }
+    let resource: Resource = (&config.resource).into();
+    builder = builder.with_resource(resource);
 
-    // Apply meter-specific config if present
-    if let Some(meter_config) = &config.meter_provider {
-        // Add readers from config
-        for reader_config in &meter_config.readers {
-            builder = add_metric_reader(builder, reader_config)?;
-        }
+    for reader_config in &config.meter_provider.readers {
+        builder = add_metric_reader(builder, reader_config)?;
     }
 
     Ok(builder.build())

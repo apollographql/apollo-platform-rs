@@ -43,7 +43,6 @@ mod tests {
         )
         .unwrap();
 
-        let provider = config.meter_provider.unwrap();
-        assert_eq!(provider.readers.len(), 1);
+        assert_eq!(config.meter_provider.readers.len(), 1);
     }
 }

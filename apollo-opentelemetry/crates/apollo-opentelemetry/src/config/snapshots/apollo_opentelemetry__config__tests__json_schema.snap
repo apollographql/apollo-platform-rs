@@ -1,5 +1,5 @@
 ---
-source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/tests.rs
+source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/mod.rs
 expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >()"
 ---
 {
@@ -1887,14 +1887,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "type": "array"
         },
         "sampler": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Sampler"
-            },
-            {
-              "type": "null"
-            }
-          ],
+          "$ref": "#/$defs/Sampler",
           "description": "Sampling configuration."
         }
       },
@@ -2014,14 +2007,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
   "description": "Top-level OpenTelemetry configuration.\n\nThis structure follows the OTel declarative configuration standard with\nfirst-class enum variants for exporters.",
   "properties": {
     "attribute_limits": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/AttributeLimitsConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/AttributeLimitsConfig",
       "description": "Global attribute constraints."
     },
     "disabled": {
@@ -2052,58 +2038,23 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Internal SDK logger severity threshold."
     },
     "logger_provider": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/LoggerProviderConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/LoggerProviderConfig",
       "description": "Log collection and export."
     },
     "meter_provider": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/MeterProviderConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/MeterProviderConfig",
       "description": "Metric collection and export."
     },
     "propagator": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/PropagatorConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/PropagatorConfig",
       "description": "Context propagation configuration."
     },
     "resource": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ResourceConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/ResourceConfig",
       "description": "Service identity attributes."
     },
     "tracer_provider": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/TracerProviderConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/TracerProviderConfig",
       "description": "Span collection and export."
     }
   },

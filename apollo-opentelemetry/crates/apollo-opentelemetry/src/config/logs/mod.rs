@@ -41,7 +41,6 @@ mod tests {
         )
         .unwrap();
 
-        let provider = config.logger_provider.unwrap();
-        assert!(!provider.processors.is_empty());
+        assert!(!config.logger_provider.processors.is_empty());
     }
 }
