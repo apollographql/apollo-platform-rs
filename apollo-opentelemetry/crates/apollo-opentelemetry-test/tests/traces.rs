@@ -121,8 +121,7 @@ fn test_span_events_snapshot() {
       events:
         - name: exception
           attributes:
-            - - exception.type
-              - RuntimeError
+            exception.type: RuntimeError
     "#);
 }
 
