@@ -424,11 +424,14 @@ version = "0.1.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
+ "apollo-opentelemetry-test",
  "apollo-redaction",
  "indoc",
  "insta",
+ "opentelemetry",
  "schemars",
  "serde",
+ "tokio",
 ]
 
 [[package]]
