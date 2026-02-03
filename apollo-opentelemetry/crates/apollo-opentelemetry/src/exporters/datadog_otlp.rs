@@ -89,3 +89,108 @@ pub(crate) fn build_metric_exporter(
             reason: e.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
+
+    fn get_datadog_otlp_config(config: &OpenTelemetryConfig) -> &DatadogOtlpExporterConfig {
+        let provider = config.tracer_provider.as_ref().unwrap();
+        match &provider.processors[0] {
+            SpanProcessor::Batch(batch) => match &batch.exporter {
+                SpanExporter::DatadogOtlp(dd) => dd,
+                _ => panic!("Expected DatadogOtlp exporter"),
+            },
+            _ => panic!("Expected Batch processor"),
+        }
+    }
+
+    #[test]
+    fn build_span_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog_otlp:
+                            api_key: test-api-key
+                            site: datadoghq.com
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let dd = get_datadog_otlp_config(&config);
+        let result = build_span_exporter(dd);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_span_exporter_eu_site() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog_otlp:
+                            api_key: test-api-key
+                            site: datadoghq.eu
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let dd = get_datadog_otlp_config(&config);
+        let result = build_span_exporter(dd);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_log_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog_otlp:
+                            api_key: test-api-key
+                            site: datadoghq.com
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let dd = get_datadog_otlp_config(&config);
+        let result = build_log_exporter(dd);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_metric_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog_otlp:
+                            api_key: test-api-key
+                            site: datadoghq.com
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let dd = get_datadog_otlp_config(&config);
+        let result = build_metric_exporter(dd);
+        assert!(result.is_ok());
+    }
+}

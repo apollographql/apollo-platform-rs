@@ -183,3 +183,125 @@ fn exporter_not_enabled(exporter: &SpanExporter) -> InitError {
         reason: format!("Enable the '{feature}' feature to use this exporter"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+    use opentelemetry_sdk::trace::SdkTracerProvider;
+
+    use super::*;
+
+    #[test]
+    fn span_limits_conversion() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  limits:
+                    attribute_count_limit: 64
+                    event_count_limit: 256
+                    link_count_limit: 32
+                    event_attribute_count_limit: 16
+                    link_attribute_count_limit: 8
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let limits_config = &config.tracer_provider.unwrap().limits;
+        let limits: SpanLimits = limits_config.into();
+
+        assert_eq!(limits.max_attributes_per_span, 64);
+        assert_eq!(limits.max_events_per_span, 256);
+        assert_eq!(limits.max_links_per_span, 32);
+        assert_eq!(limits.max_attributes_per_event, 16);
+        assert_eq!(limits.max_attributes_per_link, 8);
+    }
+
+    #[test]
+    fn span_limits_default_values() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors: []
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let limits_config = &config.tracer_provider.unwrap().limits;
+        let limits: SpanLimits = limits_config.into();
+
+        assert_eq!(limits.max_attributes_per_span, 128);
+        assert_eq!(limits.max_events_per_span, 128);
+        assert_eq!(limits.max_links_per_span, 128);
+        assert_eq!(limits.max_attributes_per_event, 128);
+        assert_eq!(limits.max_attributes_per_link, 128);
+    }
+
+    #[test]
+    fn build_tracer_provider_with_otlp_http() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_tracer_provider_with_resource() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                resource:
+                  attributes:
+                    - name: service.name
+                      value: test-service
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_tracer_provider_with_sampler() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler:
+                    trace_id_ratio_based:
+                      ratio: 0.5
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+}

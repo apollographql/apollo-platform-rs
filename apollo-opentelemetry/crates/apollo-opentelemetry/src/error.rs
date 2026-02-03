@@ -45,3 +45,51 @@ impl fmt::Display for InitError {
 }
 
 impl std::error::Error for InitError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exporter_error_display() {
+        let err = InitError::Exporter {
+            exporter: "otlp_http".to_string(),
+            reason: "connection failed".to_string(),
+        };
+        let display = format!("{}", err);
+        assert!(display.contains("otlp_http"));
+        assert!(display.contains("connection failed"));
+    }
+
+    #[test]
+    fn processor_error_display() {
+        let err = InitError::Processor {
+            processor: "batch".to_string(),
+            reason: "invalid config".to_string(),
+        };
+        let display = format!("{}", err);
+        assert!(display.contains("batch"));
+        assert!(display.contains("invalid config"));
+    }
+
+    #[test]
+    fn bridge_error_display() {
+        let err = InitError::Bridge {
+            bridge: "tracing".to_string(),
+            reason: "already initialized".to_string(),
+        };
+        let display = format!("{}", err);
+        assert!(display.contains("tracing"));
+        assert!(display.contains("already initialized"));
+    }
+
+    #[test]
+    fn error_is_debug() {
+        let err = InitError::Exporter {
+            exporter: "test".to_string(),
+            reason: "test reason".to_string(),
+        };
+        let debug = format!("{:?}", err);
+        assert!(debug.contains("Exporter"));
+    }
+}

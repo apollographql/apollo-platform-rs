@@ -189,3 +189,129 @@ pub(crate) fn build_otlp_grpc_metric_exporter(
         reason: e.to_string(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn build_http_span_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let tracer_config = config.tracer_provider.unwrap();
+        let crate::config::traces::SpanProcessor::Batch(batch) = &tracer_config.processors[0]
+        else {
+            panic!("Expected Batch processor");
+        };
+        let crate::config::SpanExporter::OtlpHttp(otlp_config) = &batch.exporter else {
+            panic!("Expected OtlpHttp exporter");
+        };
+        assert!(build_otlp_span_exporter(otlp_config).is_ok());
+    }
+
+    #[test]
+    fn build_http_log_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let logger_config = config.logger_provider.unwrap();
+        let crate::config::logs::LogRecordProcessor::Batch(batch) = &logger_config.processors[0]
+        else {
+            panic!("Expected Batch processor");
+        };
+        let crate::config::LogExporter::OtlpHttp(otlp_config) = &batch.exporter else {
+            panic!("Expected OtlpHttp exporter");
+        };
+        assert!(build_otlp_log_exporter(otlp_config).is_ok());
+    }
+
+    #[test]
+    fn build_http_metric_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let meter_config = config.meter_provider.unwrap();
+        let crate::config::metrics::MetricReader::Periodic(periodic) = &meter_config.readers[0]
+        else {
+            panic!("Expected Periodic reader");
+        };
+        let crate::config::MetricExporter::OtlpHttp(otlp_config) = &periodic.exporter else {
+            panic!("Expected OtlpHttp exporter");
+        };
+        assert!(build_otlp_metric_exporter(otlp_config).is_ok());
+    }
+
+    #[test]
+    fn test_build_http_headers() {
+        use apollo_configuration::types::{HeaderName, HeaderValue};
+
+        let headers = vec![
+            crate::config::exporters::Header {
+                name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
+                value: apollo_redaction::Redacted::new(HeaderValue::from(
+                    http::HeaderValue::from_static("secret"),
+                )),
+            },
+            crate::config::exporters::Header {
+                name: HeaderName::from("x-tenant".parse::<http::HeaderName>().unwrap()),
+                value: apollo_redaction::Redacted::new(HeaderValue::from(
+                    http::HeaderValue::from_static("tenant-1"),
+                )),
+            },
+        ];
+
+        let result = build_http_headers(&headers);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result.get("x-api-key"), Some(&"secret".to_string()));
+        assert_eq!(result.get("x-tenant"), Some(&"tenant-1".to_string()));
+    }
+
+    #[test]
+    fn test_build_grpc_metadata() {
+        use apollo_configuration::types::{HeaderName, HeaderValue};
+
+        let headers = vec![crate::config::exporters::Header {
+            name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
+            value: apollo_redaction::Redacted::new(HeaderValue::from(
+                http::HeaderValue::from_static("secret"),
+            )),
+        }];
+
+        let result = build_grpc_metadata(&headers);
+        assert!(!result.is_empty());
+    }
+}

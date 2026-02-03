@@ -44,3 +44,30 @@ pub(crate) struct DatadogOtlpExporterConfig {
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_datadog_otlp_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog_otlp:
+                            api_key: test-api-key
+                            site: datadoghq.eu
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let provider = config.tracer_provider.unwrap();
+        assert!(!provider.processors.is_empty());
+    }
+}

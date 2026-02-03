@@ -107,3 +107,140 @@ impl From<&RootSampler> for SdkSampler {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn always_on_conversion() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler: always_on
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
+        let sampler: SdkSampler = (&sampler_config).into();
+
+        assert!(matches!(sampler, SdkSampler::AlwaysOn));
+    }
+
+    #[test]
+    fn always_off_conversion() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler: always_off
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
+        let sampler: SdkSampler = (&sampler_config).into();
+
+        assert!(matches!(sampler, SdkSampler::AlwaysOff));
+    }
+
+    #[test]
+    fn trace_id_ratio_conversion() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler:
+                    trace_id_ratio_based:
+                      ratio: 0.5
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
+        let sampler: SdkSampler = (&sampler_config).into();
+
+        let SdkSampler::TraceIdRatioBased(ratio) = sampler else {
+            panic!("Expected TraceIdRatioBased sampler");
+        };
+        assert!((ratio - 0.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn parent_based_conversion() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler:
+                    parent_based:
+                      root:
+                        trace_id_ratio_based:
+                          ratio: 0.1
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let sampler_config = config.tracer_provider.unwrap().sampler.unwrap();
+        let sampler: SdkSampler = (&sampler_config).into();
+
+        assert!(matches!(sampler, SdkSampler::ParentBased(_)));
+    }
+
+    #[test]
+    fn parse_sampler_always_on() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler: always_on
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let provider = config.tracer_provider.unwrap();
+        assert!(provider.sampler.is_some());
+    }
+
+    #[test]
+    fn parse_sampler_ratio() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler:
+                    trace_id_ratio_based:
+                      ratio: 0.5
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let provider = config.tracer_provider.unwrap();
+        assert!(provider.sampler.is_some());
+    }
+
+    #[test]
+    fn parse_sampler_ratio_invalid() {
+        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  sampler:
+                    trace_id_ratio_based:
+                      ratio: 1.5
+            "},
+            &Default::default(),
+        );
+
+        assert!(result.is_err());
+        let err = format!("{:?}", result.unwrap_err());
+        assert!(
+            err.contains("sampling ratio must be between 0.0 and 1.0"),
+            "unexpected error: {err}"
+        );
+    }
+}

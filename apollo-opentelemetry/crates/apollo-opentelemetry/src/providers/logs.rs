@@ -157,3 +157,75 @@ fn exporter_not_enabled(exporter: &LogExporter) -> InitError {
         reason: format!("Enable the '{feature}' feature to use this exporter"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+    use opentelemetry_sdk::logs::SdkLoggerProvider;
+
+    use super::*;
+
+    #[test]
+    fn build_logger_provider_with_otlp_http() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkLoggerProvider::builder();
+        let result = build_logger_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_logger_provider_with_resource() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                resource:
+                  attributes:
+                    - name: service.name
+                      value: test-service
+                logger_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkLoggerProvider::builder();
+        let result = build_logger_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_logger_provider_with_simple_processor() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkLoggerProvider::builder();
+        let result = build_logger_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+}

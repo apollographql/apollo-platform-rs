@@ -106,3 +106,30 @@ impl NewRelicRegion {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_new_relic_http_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_http:
+                            license_key: test-license-key
+                            region: eu
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let provider = config.tracer_provider.unwrap();
+        assert!(!provider.processors.is_empty());
+    }
+}

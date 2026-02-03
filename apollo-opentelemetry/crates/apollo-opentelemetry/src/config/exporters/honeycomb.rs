@@ -119,3 +119,53 @@ impl HoneycombRegion {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn endpoint_generation() {
+        // These endpoints are dynamically generated from base_endpoint()
+        assert_eq!(
+            HoneycombRegion::Us.traces_endpoint(),
+            "https://api.honeycomb.io/v1/traces"
+        );
+        assert_eq!(
+            HoneycombRegion::Eu.traces_endpoint(),
+            "https://api.eu1.honeycomb.io/v1/traces"
+        );
+        assert_eq!(
+            HoneycombRegion::Us.logs_endpoint(),
+            "https://api.honeycomb.io/v1/logs"
+        );
+        assert_eq!(
+            HoneycombRegion::Us.metrics_endpoint(),
+            "https://api.honeycomb.io/v1/metrics"
+        );
+    }
+
+    #[test]
+    fn parse_honeycomb_http_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_http:
+                            api_key: test-api-key
+                            region: eu
+                            dataset: my-dataset
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let provider = config.tracer_provider.unwrap();
+        assert!(!provider.processors.is_empty());
+    }
+}

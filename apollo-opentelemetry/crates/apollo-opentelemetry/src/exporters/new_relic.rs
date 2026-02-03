@@ -175,3 +175,203 @@ pub(crate) fn build_grpc_metric_exporter(
             reason: e.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
+
+    fn get_new_relic_http_config(config: &OpenTelemetryConfig) -> &NewRelicHttpExporterConfig {
+        let provider = config.tracer_provider.as_ref().unwrap();
+        match &provider.processors[0] {
+            SpanProcessor::Batch(batch) => match &batch.exporter {
+                SpanExporter::NewRelicHttp(nr) => nr,
+                _ => panic!("Expected NewRelicHttp exporter"),
+            },
+            _ => panic!("Expected Batch processor"),
+        }
+    }
+
+    fn get_new_relic_grpc_config(config: &OpenTelemetryConfig) -> &NewRelicGrpcExporterConfig {
+        let provider = config.tracer_provider.as_ref().unwrap();
+        match &provider.processors[0] {
+            SpanProcessor::Batch(batch) => match &batch.exporter {
+                SpanExporter::NewRelicGrpc(nr) => nr,
+                _ => panic!("Expected NewRelicGrpc exporter"),
+            },
+            _ => panic!("Expected Batch processor"),
+        }
+    }
+
+    #[test]
+    fn build_http_span_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_http:
+                            license_key: test-license-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_http_config(&config);
+        let result = build_http_span_exporter(nr);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_http_span_exporter_eu_region() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_http:
+                            license_key: test-license-key
+                            region: eu
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_http_config(&config);
+        let result = build_http_span_exporter(nr);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_http_log_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_http:
+                            license_key: test-license-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_http_config(&config);
+        let result = build_http_log_exporter(nr);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_http_metric_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_http:
+                            license_key: test-license-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_http_config(&config);
+        let result = build_http_metric_exporter(nr);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_span_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_grpc:
+                            license_key: test-license-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_grpc_config(&config);
+        let result = build_grpc_span_exporter(nr);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_span_exporter_eu_region() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_grpc:
+                            license_key: test-license-key
+                            region: eu
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_grpc_config(&config);
+        let result = build_grpc_span_exporter(nr);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_log_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_grpc:
+                            license_key: test-license-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_grpc_config(&config);
+        let result = build_grpc_log_exporter(nr);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_metric_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          new_relic_grpc:
+                            license_key: test-license-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let nr = get_new_relic_grpc_config(&config);
+        let result = build_grpc_metric_exporter(nr);
+        assert!(result.is_ok());
+    }
+}

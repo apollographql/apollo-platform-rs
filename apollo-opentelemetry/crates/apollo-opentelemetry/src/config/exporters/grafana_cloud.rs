@@ -64,3 +64,101 @@ impl GrafanaCloudExporterConfig {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
+
+    fn get_grafana_config(config: &OpenTelemetryConfig) -> &GrafanaCloudExporterConfig {
+        let provider = config.tracer_provider.as_ref().unwrap();
+        match &provider.processors[0] {
+            SpanProcessor::Batch(batch) => match &batch.exporter {
+                SpanExporter::GrafanaCloud(gc) => gc,
+                _ => panic!("Expected GrafanaCloud exporter"),
+            },
+            _ => panic!("Expected Batch processor"),
+        }
+    }
+
+    #[test]
+    fn otlp_endpoint_from_zone() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          grafana_cloud:
+                            instance_id: '123456'
+                            api_key: glc_test_key
+                            zone: prod-us-central-0
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let gc = get_grafana_config(&config);
+        assert_eq!(
+            gc.otlp_endpoint(),
+            "https://otlp-gateway-prod-us-central-0.grafana.net/otlp"
+        );
+    }
+
+    #[test]
+    fn otlp_endpoint_custom_override() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          grafana_cloud:
+                            instance_id: '123456'
+                            api_key: glc_test_key
+                            zone: prod-us-central-0
+                            endpoint: https://custom-proxy.example.com/otlp
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let gc = get_grafana_config(&config);
+        assert_eq!(gc.otlp_endpoint(), "https://custom-proxy.example.com/otlp");
+    }
+
+    #[test]
+    fn auth_header_basic_encoding() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          grafana_cloud:
+                            instance_id: '123456'
+                            api_key: glc_test_key
+                            zone: prod-us-central-0
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let gc = get_grafana_config(&config);
+        let auth = gc.auth_header();
+
+        assert!(auth.starts_with("Basic "));
+        // Decode and verify: "123456:glc_test_key" -> base64
+        use base64::Engine;
+        let encoded = auth.strip_prefix("Basic ").unwrap();
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let credentials = String::from_utf8(decoded).unwrap();
+        assert_eq!(credentials, "123456:glc_test_key");
+    }
+}

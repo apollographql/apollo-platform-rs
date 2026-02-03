@@ -119,3 +119,96 @@ impl From<&ResourceAttribute> for KeyValue {
         KeyValue::new(Key::new(attr.name.clone()), Value::from(&attr.value))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                resource:
+                  attributes:
+                    - name: service.name
+                      value: test-service
+                    - name: service.version
+                      value: 1.0.0
+                    - name: deployment.environment
+                      value: production
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let resource_config = config.resource.as_ref().unwrap();
+        let resource: Resource = resource_config.into();
+
+        assert!(!resource.is_empty());
+    }
+
+    #[test]
+    fn with_schema_url() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                resource:
+                  schema_url: https://opentelemetry.io/schemas/1.21.0
+                  attributes:
+                    - name: service.name
+                      value: test-service
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let resource_config = config.resource.as_ref().unwrap();
+        let resource: Resource = resource_config.into();
+        assert!(!resource.is_empty());
+    }
+
+    #[test]
+    fn with_various_attribute_types() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                resource:
+                  attributes:
+                    - name: string_attr
+                      value: hello
+                    - name: int_attr
+                      value: 42
+                    - name: float_attr
+                      value: 3.14
+                    - name: bool_attr
+                      value: true
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let resource_config = config.resource.as_ref().unwrap();
+        let resource: Resource = resource_config.into();
+        assert!(resource.len() >= 4);
+    }
+
+    #[test]
+    fn parse_resource() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                resource:
+                  attributes:
+                    - name: service.name
+                      value: my-service
+                    - name: service.version
+                      value: 1.0.0
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let resource = config.resource.unwrap();
+        assert_eq!(resource.attributes.len(), 2);
+    }
+}

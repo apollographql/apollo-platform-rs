@@ -208,3 +208,205 @@ pub(crate) fn build_grpc_metric_exporter(
             reason: e.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
+
+    fn get_honeycomb_http_config(config: &OpenTelemetryConfig) -> &HoneycombHttpExporterConfig {
+        let provider = config.tracer_provider.as_ref().unwrap();
+        match &provider.processors[0] {
+            SpanProcessor::Batch(batch) => match &batch.exporter {
+                SpanExporter::HoneycombHttp(hc) => hc,
+                _ => panic!("Expected HoneycombHttp exporter"),
+            },
+            _ => panic!("Expected Batch processor"),
+        }
+    }
+
+    fn get_honeycomb_grpc_config(config: &OpenTelemetryConfig) -> &HoneycombGrpcExporterConfig {
+        let provider = config.tracer_provider.as_ref().unwrap();
+        match &provider.processors[0] {
+            SpanProcessor::Batch(batch) => match &batch.exporter {
+                SpanExporter::HoneycombGrpc(hc) => hc,
+                _ => panic!("Expected HoneycombGrpc exporter"),
+            },
+            _ => panic!("Expected Batch processor"),
+        }
+    }
+
+    #[test]
+    fn build_http_span_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_http:
+                            api_key: test-api-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_http_config(&config);
+        let result = build_http_span_exporter(hc);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_http_span_exporter_with_dataset() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_http:
+                            api_key: test-api-key
+                            region: eu
+                            dataset: my-dataset
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_http_config(&config);
+        let result = build_http_span_exporter(hc);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_http_log_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_http:
+                            api_key: test-api-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_http_config(&config);
+        let result = build_http_log_exporter(hc);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_http_metric_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_http:
+                            api_key: test-api-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_http_config(&config);
+        let result = build_http_metric_exporter(hc);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_span_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_grpc:
+                            api_key: test-api-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_grpc_config(&config);
+        let result = build_grpc_span_exporter(hc);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_span_exporter_with_dataset() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_grpc:
+                            api_key: test-api-key
+                            region: eu
+                            dataset: my-dataset
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_grpc_config(&config);
+        let result = build_grpc_span_exporter(hc);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_log_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_grpc:
+                            api_key: test-api-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_grpc_config(&config);
+        let result = build_grpc_log_exporter(hc);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_grpc_metric_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          honeycomb_grpc:
+                            api_key: test-api-key
+                            region: us
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let hc = get_honeycomb_grpc_config(&config);
+        let result = build_grpc_metric_exporter(hc);
+        assert!(result.is_ok());
+    }
+}

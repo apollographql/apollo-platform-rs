@@ -547,3 +547,83 @@ impl Drop for Telemetry {
         self.shutdown();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+
+    #[test]
+    fn build_empty_config() {
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::new(config).unwrap();
+
+        assert!(telemetry.tracer_provider().is_none());
+        assert!(telemetry.meter_provider().is_none());
+        assert!(telemetry.logger_provider().is_none());
+    }
+
+    #[test]
+    fn build_disabled_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                disabled: true
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let telemetry = Telemetry::new(config).unwrap();
+
+        // Disabled config should have no providers
+        assert!(telemetry.tracer_provider().is_none());
+        assert!(telemetry.meter_provider().is_none());
+        assert!(telemetry.logger_provider().is_none());
+    }
+
+    #[test]
+    fn builder_with_global_tracer_flag() {
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let builder = Telemetry::builder(config).with_global_tracer_provider();
+        let telemetry = builder.build().unwrap();
+        assert!(telemetry.tracer_provider().is_none());
+    }
+
+    #[test]
+    fn builder_with_global_meter_flag() {
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let builder = Telemetry::builder(config).with_global_meter_provider();
+        let telemetry = builder.build().unwrap();
+        assert!(telemetry.meter_provider().is_none());
+    }
+
+    #[test]
+    fn shutdown_clears_providers() {
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let mut telemetry = Telemetry::new(config).unwrap();
+
+        telemetry.shutdown();
+
+        assert!(telemetry.tracer_provider().is_none());
+        assert!(telemetry.meter_provider().is_none());
+        assert!(telemetry.logger_provider().is_none());
+    }
+
+    #[test]
+    fn shutdown_is_idempotent() {
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let mut telemetry = Telemetry::new(config).unwrap();
+
+        telemetry.shutdown();
+        telemetry.shutdown(); // Should not panic
+
+        assert!(telemetry.tracer_provider().is_none());
+    }
+}

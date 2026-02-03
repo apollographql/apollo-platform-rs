@@ -93,3 +93,52 @@ impl DatadogSite {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn endpoint_generation() {
+        // These endpoints are dynamically generated from domain()
+        assert_eq!(
+            DatadogSite::Us1.otlp_traces_endpoint(),
+            "https://trace-otlp.intake.datadoghq.com/api/v0.2/traces"
+        );
+        assert_eq!(
+            DatadogSite::Eu1.otlp_traces_endpoint(),
+            "https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces"
+        );
+        assert_eq!(
+            DatadogSite::Us1.otlp_metrics_endpoint(),
+            "https://api.datadoghq.com/api/v2/otlp/v1/metrics"
+        );
+        assert_eq!(
+            DatadogSite::Us1.otlp_logs_endpoint(),
+            "https://http-intake.logs.datadoghq.com/api/v2/otlp/v1/logs"
+        );
+    }
+
+    #[test]
+    fn parse_datadog_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog:
+                            api_key: test-api-key
+                            site: datadoghq.eu
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let provider = config.tracer_provider.unwrap();
+        assert!(!provider.processors.is_empty());
+    }
+}

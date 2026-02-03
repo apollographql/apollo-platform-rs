@@ -28,5 +28,7 @@ tonic = { workspace = true, optional = true }
 
 [dev-dependencies]
 apollo-errors = { workspace = true }
+http = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
+tokio = { workspace = true }

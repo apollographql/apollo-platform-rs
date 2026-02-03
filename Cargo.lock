@@ -426,6 +426,7 @@ dependencies = [
  "apollo-errors",
  "apollo-redaction",
  "base64",
+ "http",
  "indoc",
  "insta",
  "opentelemetry",
@@ -433,6 +434,7 @@ dependencies = [
  "opentelemetry_sdk",
  "schemars",
  "serde",
+ "tokio",
  "tonic",
 ]
 

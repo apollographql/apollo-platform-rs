@@ -79,3 +79,90 @@ pub(crate) fn build_metric_exporter(
             reason: e.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use super::*;
+    use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
+
+    fn get_grafana_cloud_config(config: &OpenTelemetryConfig) -> &GrafanaCloudExporterConfig {
+        let provider = config.tracer_provider.as_ref().unwrap();
+        match &provider.processors[0] {
+            SpanProcessor::Batch(batch) => match &batch.exporter {
+                SpanExporter::GrafanaCloud(gc) => gc,
+                _ => panic!("Expected GrafanaCloud exporter"),
+            },
+            _ => panic!("Expected Batch processor"),
+        }
+    }
+
+    #[test]
+    fn build_span_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          grafana_cloud:
+                            instance_id: '123456'
+                            api_key: glc_test_key
+                            zone: prod-us-central-0
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let gc = get_grafana_cloud_config(&config);
+        let result = build_span_exporter(gc);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_log_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          grafana_cloud:
+                            instance_id: '123456'
+                            api_key: glc_test_key
+                            zone: prod-us-central-0
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let gc = get_grafana_cloud_config(&config);
+        let result = build_log_exporter(gc);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_metric_exporter_from_config() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          grafana_cloud:
+                            instance_id: '123456'
+                            api_key: glc_test_key
+                            zone: prod-us-central-0
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let gc = get_grafana_cloud_config(&config);
+        let result = build_metric_exporter(gc);
+        assert!(result.is_ok());
+    }
+}
