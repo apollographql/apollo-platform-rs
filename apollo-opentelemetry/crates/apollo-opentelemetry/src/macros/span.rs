@@ -263,8 +263,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_span_context_propagation() {
-        use opentelemetry::trace::{FutureExt as _, TraceContextExt};
         use opentelemetry::Context;
+        use opentelemetry::trace::{FutureExt as _, TraceContextExt};
 
         let ctx = TelemetryContext::new();
 
