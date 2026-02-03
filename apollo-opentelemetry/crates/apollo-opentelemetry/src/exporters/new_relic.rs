@@ -16,17 +16,12 @@ pub(crate) fn build_http_span_exporter(
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| format!("{}/v1/traces", config.region.http_endpoint()));
-
     let mut headers = std::collections::HashMap::new();
     headers.insert("Api-Key".to_string(), config.license_key.unredact().clone());
 
     SpanExporter::builder()
         .with_http()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -43,11 +38,6 @@ pub(crate) fn build_grpc_span_exporter(
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithTonicConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.grpc_endpoint().to_string());
-
     let mut metadata = tonic::metadata::MetadataMap::new();
     if let Ok(key) = config.license_key.unredact().parse() {
         metadata.insert("api-key", key);
@@ -55,7 +45,7 @@ pub(crate) fn build_grpc_span_exporter(
 
     SpanExporter::builder()
         .with_tonic()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -72,17 +62,12 @@ pub(crate) fn build_http_log_exporter(
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| format!("{}/v1/logs", config.region.http_endpoint()));
-
     let mut headers = std::collections::HashMap::new();
     headers.insert("Api-Key".to_string(), config.license_key.unredact().clone());
 
     LogExporter::builder()
         .with_http()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -99,11 +84,6 @@ pub(crate) fn build_grpc_log_exporter(
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithTonicConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.grpc_endpoint().to_string());
-
     let mut metadata = tonic::metadata::MetadataMap::new();
     if let Ok(key) = config.license_key.unredact().parse() {
         metadata.insert("api-key", key);
@@ -111,7 +91,7 @@ pub(crate) fn build_grpc_log_exporter(
 
     LogExporter::builder()
         .with_tonic()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -128,17 +108,12 @@ pub(crate) fn build_http_metric_exporter(
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| format!("{}/v1/metrics", config.region.http_endpoint()));
-
     let mut headers = std::collections::HashMap::new();
     headers.insert("Api-Key".to_string(), config.license_key.unredact().clone());
 
     MetricExporter::builder()
         .with_http()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -155,11 +130,6 @@ pub(crate) fn build_grpc_metric_exporter(
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithTonicConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.grpc_endpoint().to_string());
-
     let mut metadata = tonic::metadata::MetadataMap::new();
     if let Ok(key) = config.license_key.unredact().parse() {
         metadata.insert("api-key", key);
@@ -167,7 +137,7 @@ pub(crate) fn build_grpc_metric_exporter(
 
     MetricExporter::builder()
         .with_tonic()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -215,7 +185,7 @@ mod tests {
                         exporter:
                           new_relic_http:
                             license_key: test-license-key
-                            region: us
+                            endpoint: https://otlp.nr-data.net:4318
             "},
             &Default::default(),
         )
@@ -227,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn build_http_span_exporter_eu_region() {
+    fn build_http_span_exporter_eu_endpoint() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
@@ -236,7 +206,7 @@ mod tests {
                         exporter:
                           new_relic_http:
                             license_key: test-license-key
-                            region: eu
+                            endpoint: https://otlp.eu01.nr-data.net:4318
             "},
             &Default::default(),
         )
@@ -257,7 +227,7 @@ mod tests {
                         exporter:
                           new_relic_http:
                             license_key: test-license-key
-                            region: us
+                            endpoint: https://otlp.nr-data.net:4318
             "},
             &Default::default(),
         )
@@ -278,7 +248,7 @@ mod tests {
                         exporter:
                           new_relic_http:
                             license_key: test-license-key
-                            region: us
+                            endpoint: https://otlp.nr-data.net:4318
             "},
             &Default::default(),
         )
@@ -299,7 +269,7 @@ mod tests {
                         exporter:
                           new_relic_grpc:
                             license_key: test-license-key
-                            region: us
+                            endpoint: https://otlp.nr-data.net:4317
             "},
             &Default::default(),
         )
@@ -311,7 +281,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn build_grpc_span_exporter_eu_region() {
+    async fn build_grpc_span_exporter_eu_endpoint() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
@@ -320,7 +290,7 @@ mod tests {
                         exporter:
                           new_relic_grpc:
                             license_key: test-license-key
-                            region: eu
+                            endpoint: https://otlp.eu01.nr-data.net:4317
             "},
             &Default::default(),
         )
@@ -341,7 +311,7 @@ mod tests {
                         exporter:
                           new_relic_grpc:
                             license_key: test-license-key
-                            region: us
+                            endpoint: https://otlp.nr-data.net:4317
             "},
             &Default::default(),
         )
@@ -362,7 +332,7 @@ mod tests {
                         exporter:
                           new_relic_grpc:
                             license_key: test-license-key
-                            region: us
+                            endpoint: https://otlp.nr-data.net:4317
             "},
             &Default::default(),
         )

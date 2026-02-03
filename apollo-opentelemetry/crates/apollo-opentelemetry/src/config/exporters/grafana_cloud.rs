@@ -11,7 +11,6 @@ use super::otlp::{Compression, TlsConfig};
 /// Grafana Cloud OTLP exporter configuration.
 ///
 /// Uses Basic authentication with instance ID and API key.
-/// Endpoint pattern: `https://otlp-gateway-{zone}.grafana.net/otlp`
 #[configuration]
 pub(crate) struct GrafanaCloudExporterConfig {
     /// Grafana Cloud instance ID.
@@ -22,14 +21,14 @@ pub(crate) struct GrafanaCloudExporterConfig {
     #[config(required)]
     pub(crate) api_key: Redacted<String>,
 
-    /// Grafana Cloud zone (e.g., `prod-us-central-0`).
-    #[config(required)]
-    pub(crate) zone: String,
-
-    /// Custom endpoint URL override (e.g., for proxies).
+    /// Grafana Cloud OTLP endpoint URL.
     ///
-    /// When set, overrides the zone-based endpoint.
-    pub(crate) endpoint: Option<String>,
+    /// See [Grafana Cloud OTLP endpoint](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#before-you-begin)
+    /// for endpoint URL format: `https://otlp-gateway-{zone}.grafana.net/otlp`
+    ///
+    /// Common zones: `prod-us-central-0`, `prod-eu-west-0`, `prod-ap-southeast-0`
+    #[config(required)]
+    pub(crate) endpoint: String,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,
@@ -43,15 +42,6 @@ pub(crate) struct GrafanaCloudExporterConfig {
 }
 
 impl GrafanaCloudExporterConfig {
-    /// Returns the OTLP endpoint URL for this configuration.
-    ///
-    /// See [Grafana Cloud OTLP endpoint](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#before-you-begin).
-    pub(crate) fn otlp_endpoint(&self) -> String {
-        self.endpoint
-            .clone()
-            .unwrap_or_else(|| format!("https://otlp-gateway-{}.grafana.net/otlp", self.zone))
-    }
-
     /// Returns the Basic auth header value.
     ///
     /// See [Grafana Cloud authentication](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#push-directly-from-applications-using-the-grafana-cloud-otlp-endpoint).
@@ -85,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn otlp_endpoint_from_zone() {
+    fn parse_grafana_cloud_exporter() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
@@ -95,7 +85,7 @@ mod tests {
                           grafana_cloud:
                             instance_id: '123456'
                             api_key: glc_test_key
-                            zone: prod-us-central-0
+                            endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
             "},
             &Default::default(),
         )
@@ -103,31 +93,9 @@ mod tests {
 
         let gc = get_grafana_config(&config);
         assert_eq!(
-            gc.otlp_endpoint(),
+            gc.endpoint,
             "https://otlp-gateway-prod-us-central-0.grafana.net/otlp"
         );
-    }
-
-    #[test]
-    fn otlp_endpoint_custom_override() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          grafana_cloud:
-                            instance_id: '123456'
-                            api_key: glc_test_key
-                            zone: prod-us-central-0
-                            endpoint: https://custom-proxy.example.com/otlp
-            "},
-            &Default::default(),
-        )
-        .unwrap();
-
-        let gc = get_grafana_config(&config);
-        assert_eq!(gc.otlp_endpoint(), "https://custom-proxy.example.com/otlp");
     }
 
     #[test]
@@ -141,7 +109,7 @@ mod tests {
                           grafana_cloud:
                             instance_id: '123456'
                             api_key: glc_test_key
-                            zone: prod-us-central-0
+                            endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
             "},
             &Default::default(),
         )

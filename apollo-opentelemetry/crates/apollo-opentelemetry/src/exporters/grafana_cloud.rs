@@ -16,14 +16,12 @@ pub(crate) fn build_span_exporter(
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = format!("{}/v1/traces", config.otlp_endpoint());
-
     let mut headers = std::collections::HashMap::new();
     headers.insert("Authorization".to_string(), config.auth_header());
 
     SpanExporter::builder()
         .with_http()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -40,7 +38,7 @@ pub(crate) fn build_log_exporter(
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = format!("{}/v1/logs", config.otlp_endpoint());
+    let endpoint = format!("{}/v1/logs", config.endpoint);
 
     let mut headers = std::collections::HashMap::new();
     headers.insert("Authorization".to_string(), config.auth_header());
@@ -64,7 +62,7 @@ pub(crate) fn build_metric_exporter(
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = format!("{}/v1/metrics", config.otlp_endpoint());
+    let endpoint = format!("{}/v1/metrics", config.endpoint);
 
     let mut headers = std::collections::HashMap::new();
     headers.insert("Authorization".to_string(), config.auth_header());
@@ -110,7 +108,7 @@ mod tests {
                           grafana_cloud:
                             instance_id: '123456'
                             api_key: glc_test_key
-                            zone: prod-us-central-0
+                            endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
             "},
             &Default::default(),
         )
@@ -132,7 +130,7 @@ mod tests {
                           grafana_cloud:
                             instance_id: '123456'
                             api_key: glc_test_key
-                            zone: prod-us-central-0
+                            endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
             "},
             &Default::default(),
         )
@@ -154,7 +152,7 @@ mod tests {
                           grafana_cloud:
                             instance_id: '123456'
                             api_key: glc_test_key
-                            zone: prod-us-central-0
+                            endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
             "},
             &Default::default(),
         )

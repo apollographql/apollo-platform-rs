@@ -16,11 +16,6 @@ pub(crate) fn build_http_span_exporter(
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.traces_endpoint());
-
     let mut headers = std::collections::HashMap::new();
     headers.insert(
         "x-honeycomb-team".to_string(),
@@ -32,7 +27,7 @@ pub(crate) fn build_http_span_exporter(
 
     SpanExporter::builder()
         .with_http()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -49,11 +44,6 @@ pub(crate) fn build_grpc_span_exporter(
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithTonicConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.grpc_endpoint().to_string());
-
     let mut metadata = tonic::metadata::MetadataMap::new();
     if let Ok(key) = config.api_key.unredact().parse() {
         metadata.insert("x-honeycomb-team", key);
@@ -66,7 +56,7 @@ pub(crate) fn build_grpc_span_exporter(
 
     SpanExporter::builder()
         .with_tonic()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -83,11 +73,6 @@ pub(crate) fn build_http_log_exporter(
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.logs_endpoint());
-
     let mut headers = std::collections::HashMap::new();
     headers.insert(
         "x-honeycomb-team".to_string(),
@@ -99,7 +84,7 @@ pub(crate) fn build_http_log_exporter(
 
     LogExporter::builder()
         .with_http()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -116,11 +101,6 @@ pub(crate) fn build_grpc_log_exporter(
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithTonicConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.grpc_endpoint().to_string());
-
     let mut metadata = tonic::metadata::MetadataMap::new();
     if let Ok(key) = config.api_key.unredact().parse() {
         metadata.insert("x-honeycomb-team", key);
@@ -133,7 +113,7 @@ pub(crate) fn build_grpc_log_exporter(
 
     LogExporter::builder()
         .with_tonic()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -150,11 +130,6 @@ pub(crate) fn build_http_metric_exporter(
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.metrics_endpoint());
-
     let mut headers = std::collections::HashMap::new();
     headers.insert(
         "x-honeycomb-team".to_string(),
@@ -166,7 +141,7 @@ pub(crate) fn build_http_metric_exporter(
 
     MetricExporter::builder()
         .with_http()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -183,11 +158,6 @@ pub(crate) fn build_grpc_metric_exporter(
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithTonicConfig};
 
-    let endpoint = config
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| config.region.grpc_endpoint().to_string());
-
     let mut metadata = tonic::metadata::MetadataMap::new();
     if let Ok(key) = config.api_key.unredact().parse() {
         metadata.insert("x-honeycomb-team", key);
@@ -200,7 +170,7 @@ pub(crate) fn build_grpc_metric_exporter(
 
     MetricExporter::builder()
         .with_tonic()
-        .with_endpoint(endpoint)
+        .with_endpoint(&config.endpoint)
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -248,7 +218,7 @@ mod tests {
                         exporter:
                           honeycomb_http:
                             api_key: test-api-key
-                            region: us
+                            endpoint: https://api.honeycomb.io
             "},
             &Default::default(),
         )
@@ -269,7 +239,7 @@ mod tests {
                         exporter:
                           honeycomb_http:
                             api_key: test-api-key
-                            region: eu
+                            endpoint: https://api.eu1.honeycomb.io
                             dataset: my-dataset
             "},
             &Default::default(),
@@ -291,7 +261,7 @@ mod tests {
                         exporter:
                           honeycomb_http:
                             api_key: test-api-key
-                            region: us
+                            endpoint: https://api.honeycomb.io
             "},
             &Default::default(),
         )
@@ -312,7 +282,7 @@ mod tests {
                         exporter:
                           honeycomb_http:
                             api_key: test-api-key
-                            region: us
+                            endpoint: https://api.honeycomb.io
             "},
             &Default::default(),
         )
@@ -333,7 +303,7 @@ mod tests {
                         exporter:
                           honeycomb_grpc:
                             api_key: test-api-key
-                            region: us
+                            endpoint: https://api.honeycomb.io:443
             "},
             &Default::default(),
         )
@@ -354,7 +324,7 @@ mod tests {
                         exporter:
                           honeycomb_grpc:
                             api_key: test-api-key
-                            region: eu
+                            endpoint: https://api.eu1.honeycomb.io:443
                             dataset: my-dataset
             "},
             &Default::default(),
@@ -376,7 +346,7 @@ mod tests {
                         exporter:
                           honeycomb_grpc:
                             api_key: test-api-key
-                            region: us
+                            endpoint: https://api.honeycomb.io:443
             "},
             &Default::default(),
         )
@@ -397,7 +367,7 @@ mod tests {
                         exporter:
                           honeycomb_grpc:
                             api_key: test-api-key
-                            region: us
+                            endpoint: https://api.honeycomb.io:443
             "},
             &Default::default(),
         )
