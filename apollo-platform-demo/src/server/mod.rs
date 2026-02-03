@@ -174,20 +174,24 @@ fn build_app(config: &Config) -> Result<Router> {
                 .concurrency
                 .map(apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new),
         )
-        .option_layer(config.qos.rate_limit.map(|rate_limit_config| {
+        .option_layer(config.qos.rate_limit.as_ref().map(|rate_limit_config| {
             apollo_qos::rate_limit::RateLimitLayer::with_key(
-                rate_limit_config,
+                rate_limit_config.clone(),
                 |req: &http::Request<axum::body::Body>| {
-                    Ok(req
-                        .extensions()
-                        .get::<ConnectInfo<SocketAddr>>()
-                        .expect("guaranteed to exist by into_make_service_with_connect_info")
-                        .0
-                        .to_string())
+                    Ok::<_, std::convert::Infallible>(
+                        req.extensions()
+                            .get::<ConnectInfo<SocketAddr>>()
+                            .expect("guaranteed to exist by into_make_service_with_connect_info")
+                            .0
+                            .to_string(),
+                    )
                 },
             )
         }))
-        .propagate_x_request_id();
+        .propagate_x_request_id()
+        // The axum `Route` has an Infallible error type; the layers above can all produce
+        // `tower::BoxError`s so we have to cast the error type of the inner service to match up.
+        .map_err(|err: std::convert::Infallible| -> tower::BoxError { match err {} });
 
     Ok(Router::new()
         .route(&config.health.path, get(health::health))
