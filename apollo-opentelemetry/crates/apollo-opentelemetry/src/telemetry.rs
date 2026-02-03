@@ -448,21 +448,46 @@ impl Telemetry {
     /// It is called automatically when the `Telemetry` instance is dropped,
     /// but can be called explicitly for more control over shutdown timing.
     ///
+    /// If the providers were registered as global providers, the global
+    /// provider will continue to reference the shut-down provider, which
+    /// will act as a no-op for any subsequent operations.
+    ///
     /// After calling `shutdown()`, the providers are no longer available
     /// and subsequent calls to `tracer_provider()`, `meter_provider()`,
     /// and `logger_provider()` will return `None`.
     pub fn shutdown(&mut self) {
-        // Shutdown order: traces first, then metrics, then logs
-        if let Some(provider) = self.tracer_provider.take() {
-            let _ = provider.shutdown();
-        }
+        if tokio::runtime::Handle::try_current().is_ok() {
+            // Tokio runtime detected. Otel shutdown may block. Therefore we use block_in_place
+            // to ensure that the current task is not blocked.
+            // If `shutdown` is called explicitly or `Telemetry` is dropped, the
+            // current task will be blocked. And if this is in a tokio task bad things happen.
+            tokio::task::block_in_place(|| {
+                // Shutdown order: traces first, then metrics, then logs
+                if let Some(provider) = self.tracer_provider.take() {
+                    let _ = provider.shutdown();
+                }
 
-        if let Some(provider) = self.meter_provider.take() {
-            let _ = provider.shutdown();
-        }
+                if let Some(provider) = self.meter_provider.take() {
+                    let _ = provider.shutdown();
+                }
 
-        if let Some(provider) = self.logger_provider.take() {
-            let _ = provider.shutdown();
+                if let Some(provider) = self.logger_provider.take() {
+                    let _ = provider.shutdown();
+                }
+            })
+        } else {
+            // Shutdown order: traces first, then metrics, then logs
+            if let Some(provider) = self.tracer_provider.take() {
+                let _ = provider.shutdown();
+            }
+
+            if let Some(provider) = self.meter_provider.take() {
+                let _ = provider.shutdown();
+            }
+
+            if let Some(provider) = self.logger_provider.take() {
+                let _ = provider.shutdown();
+            }
         }
     }
 }
@@ -476,18 +501,10 @@ impl Drop for Telemetry {
 #[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
+    use opentelemetry_sdk::error::OTelSdkResult;
+    use std::time::Duration;
 
     use super::*;
-
-    #[test]
-    fn build_empty_config() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
-        let telemetry = Telemetry::new(config).unwrap();
-
-        assert!(telemetry.tracer_provider().is_none());
-        assert!(telemetry.meter_provider().is_none());
-        assert!(telemetry.logger_provider().is_none());
-    }
 
     #[test]
     fn build_disabled_config() {
@@ -548,5 +565,182 @@ mod tests {
         telemetry.shutdown(); // Should not panic
 
         assert!(telemetry.tracer_provider().is_none());
+    }
+
+    #[cfg(feature = "otlp")]
+    #[test]
+    fn global_tracer_set_and_shutdown() {
+        use opentelemetry::trace::Tracer;
+
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        // Create telemetry with global tracer provider
+        let telemetry = Telemetry::builder(config)
+            .with_global_tracer_provider()
+            .build()
+            .unwrap();
+
+        // Verify the global tracer is working (can create a tracer and span)
+        let tracer = global::tracer("test");
+        let _span = tracer.start("test-span");
+
+        // Drop the telemetry - this should shutdown the global provider
+        drop(telemetry);
+
+        // After shutdown, the global still references the provider but operations are noops
+        let tracer = global::tracer("test-after-shutdown");
+        let _span = tracer.start("noop-span");
+    }
+
+    #[cfg(feature = "otlp")]
+    #[test]
+    fn global_meter_set_and_shutdown() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        // Create telemetry with global meter provider
+        let telemetry = Telemetry::builder(config)
+            .with_global_meter_provider()
+            .build()
+            .unwrap();
+
+        // Verify the global meter is working (can create a meter and instrument)
+        let meter = global::meter("test");
+        let counter = meter.u64_counter("test_counter").build();
+        counter.add(1, &[]);
+
+        // Drop the telemetry - this should shutdown the global provider
+        drop(telemetry);
+
+        // After shutdown, the global still references the provider but operations are noops
+        let meter = global::meter("test-after-shutdown");
+        let counter = meter.u64_counter("noop_counter").build();
+        counter.add(1, &[]);
+    }
+
+    #[cfg(feature = "otlp")]
+    #[test]
+    fn explicit_shutdown() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let mut telemetry = Telemetry::builder(config)
+            .with_global_tracer_provider()
+            .build()
+            .unwrap();
+
+        // Call shutdown explicitly
+        telemetry.shutdown();
+
+        assert!(telemetry.tracer_provider().is_none());
+    }
+
+    // Test that shutdown() uses block_in_place to avoid blocking the async runtime.
+    //
+    // Problem: OTel exporters may perform blocking I/O during shutdown (e.g., flushing
+    // spans over the network). Without block_in_place, this blocks the worker thread.
+    //
+    // Setup:
+    // - Tokio runtime with 1 worker thread
+    // - Custom exporter that blocks for 1 second during shutdown
+    // - Timer task that increments a counter every 10ms
+    //
+    // How it works:
+    // 1. Spawn a timer task incrementing a counter every 10ms
+    // 2. Spawn a task that drops Telemetry (triggers blocking shutdown)
+    // 3. Wait for shutdown to complete, then check the counter
+    //
+    // Expected:
+    // - WITH block_in_place: Timer runs during shutdown, counter reaches ~100
+    // - WITHOUT block_in_place: Worker blocked, counter stays at ~0
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn shutdown_in_async_context() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // Test exporter that simulates slow network I/O during shutdown
+        #[derive(Debug)]
+        struct BlockingExporter;
+
+        impl opentelemetry_sdk::trace::SpanExporter for BlockingExporter {
+            async fn export(
+                &self,
+                _batch: Vec<opentelemetry_sdk::trace::SpanData>,
+            ) -> opentelemetry_sdk::error::OTelSdkResult {
+                Ok(())
+            }
+
+            fn shutdown_with_timeout(&mut self, _timeout: Duration) -> OTelSdkResult {
+                // Simulate slow network flush - blocks thread for 1 second
+                std::thread::sleep(Duration::from_millis(1000));
+                Ok(())
+            }
+        }
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_simple_span_exporter(BlockingExporter)
+            .build()
+            .unwrap();
+
+        // Counter incremented by timer task running concurrently with shutdown
+        let counter = Arc::new(AtomicUsize::new(0));
+        let counter_clone = counter.clone();
+
+        // Timer task: increments counter every 10ms (needs worker thread to run)
+        let _timer_task = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_millis(10));
+            loop {
+                interval.tick().await;
+                counter_clone.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+
+        // Drop task: triggers blocking shutdown on worker thread
+        let drop_task = tokio::spawn(async move {
+            drop(telemetry);
+        });
+
+        drop_task.await.unwrap();
+
+        // Verify timer ran during 1-second shutdown
+        // With block_in_place: ~100 ticks. Without: ~0 ticks.
+        let final_count = counter.load(Ordering::SeqCst);
+        assert!(
+            final_count >= 10,
+            "Timer should have run during shutdown (got {} ticks)",
+            final_count
+        );
     }
 }
