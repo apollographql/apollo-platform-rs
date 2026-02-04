@@ -1,13 +1,13 @@
 ---
 type: feat
-description: add span! and span_event! macros for telemetry instrumentation
+description: add telemetry instrumentation macros and IntoValue trait
 ---
 
-Provides concise syntax for creating OpenTelemetry spans and adding events
-to the current span. 
+Adds macros for OpenTelemetry instrumentation:
 
-The `span!` macro supports optional span kind and
-attributes, with the tracer name defaulting to the crate name. 
+- `span!` - creates spans with optional kind and attributes
+- `span_event!` - adds events to the current span
+- `#[traced]` - attribute macro for automatic function instrumentation
 
-The `span_event!` macro adds timestamped events with optional attributes to
-the currently active span.
+The `IntoValue` trait enables custom types to be used as span attributes.
+Use `impl_into_value!` to implement it for your types.

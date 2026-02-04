@@ -7,9 +7,9 @@ use opentelemetry::Value;
 
 /// Converts a value into an OpenTelemetry [`Value`] for use as an attribute.
 ///
-/// This trait is used by the `#[traced]` macro to convert attribute values.
-/// Implement this trait for `&YourType` and `&&YourType` to enable your type
-/// as an attribute (the macro always takes references).
+/// This trait is used by the `span!`, `span_event!`, and `#[traced]` macros
+/// to convert attribute values. Implement this trait for `&YourType` and
+/// `&&YourType` to enable your type as an attribute.
 ///
 /// # Example
 ///
@@ -50,16 +50,7 @@ macro_rules! impl_into_value {
 
         impl $crate::IntoValue for &&$ty {
             fn into_value(self) -> $crate::__private::opentelemetry::Value {
-                // Dereference once to get &T, then use the same expression
-                let self_ = *self;
-                let self_ref: &$ty = self_;
-                // Rebind self for the expression
-                {
-                    #[allow(unused_variables)]
-                    let self_val = self_ref;
-                    // Can't easily rebind self, so we'll just call the &T impl
-                    <&$ty as $crate::IntoValue>::into_value(self_ref)
-                }
+                <&$ty as $crate::IntoValue>::into_value(*self)
             }
         }
     };
@@ -113,13 +104,8 @@ macro_rules! impl_into_value_string {
     };
 }
 
-// ============ Primitive implementations ============
-
-// Strings
 impl_into_value_string!(str);
 impl_into_value_string!(String);
-
-// Integers
 impl_into_value_copy!(i64 => I64);
 impl_into_value_copy!(i32 => I64 as i64);
 impl_into_value_copy!(i16 => I64 as i64);
@@ -130,15 +116,9 @@ impl_into_value_copy!(u16 => I64 as i64);
 impl_into_value_copy!(u8 => I64 as i64);
 impl_into_value_copy!(usize => I64 as i64);
 impl_into_value_copy!(isize => I64 as i64);
-
-// Floats
 impl_into_value_copy!(f64 => F64);
 impl_into_value_copy!(f32 => F64 as f64);
-
-// Bool
 impl_into_value_copy!(bool => Bool);
-
-// ============ Pass-through for Value ============
 
 impl IntoValue for &Value {
     fn into_value(self) -> Value {
@@ -151,8 +131,6 @@ impl IntoValue for &&Value {
         (*self).clone()
     }
 }
-
-// ============ HTTP types (behind feature flag) ============
 
 #[cfg(feature = "http")]
 mod http_impl {
