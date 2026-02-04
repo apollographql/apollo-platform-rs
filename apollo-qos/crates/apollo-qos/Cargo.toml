@@ -6,8 +6,30 @@ license.workspace = true
 description = "Quality of Service layers for Apollo platform - timeout, retry, rate limiting"
 
 [dependencies]
-tower = { workspace = true }
-serde = { workspace = true }
+apollo-configuration = { workspace = true }
+apollo-errors = { workspace = true }
+governor = "0.10.0"
+http = { workspace = true }
+pin-project-lite = "0.2"
+tower = { workspace = true, features = ["filter", "limit", "timeout"] }
+tower-http = "0.6.8"
+
+# Just for references in docs
+apollo-cors = { workspace = true, optional = true }
+client-ip = { version = "0.1.1", optional = true }
 
 [dev-dependencies]
+apollo-errors = { workspace = true, features = ["tower"] }
+client-ip = "0.1.1"
+futures = { workspace = true }
+http-body-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true }
+tower-test = { workspace = true }
+
+[features]
+__docsrs = ["dep:apollo-cors", "dep:client-ip", "apollo-errors/tower"]
+
+[package.metadata.docs.rs]
+features = ["__docsrs"]
