@@ -77,12 +77,17 @@ fn add_simple_log_processor(
         }
         #[cfg(feature = "grafana-cloud")]
         LogExporter::GrafanaCloud(config) => {
-            let exporter = crate::exporters::grafana_cloud::build_log_exporter(config)?;
+            let exporter = crate::exporters::grafana_cloud::build_http_log_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
-        LogExporter::DatadogOtlp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_log_exporter(config)?;
+        LogExporter::DatadogOtlpHttp(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_http_log_exporter(config)?;
+            Ok(builder.with_simple_exporter(exporter))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        LogExporter::DatadogOtlpGrpc(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(not(feature = "otlp"))]
@@ -121,8 +126,13 @@ fn add_simple_log_processor(
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
-        LogExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+        LogExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogOtlpHttp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        LogExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         LogExporter::Console(_) => Err(InitError::Exporter {
@@ -169,12 +179,17 @@ fn add_batch_log_processor(
         }
         #[cfg(feature = "grafana-cloud")]
         LogExporter::GrafanaCloud(config) => {
-            let exporter = crate::exporters::grafana_cloud::build_log_exporter(config)?;
+            let exporter = crate::exporters::grafana_cloud::build_http_log_exporter(config)?;
             Ok(builder.with_batch_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
-        LogExporter::DatadogOtlp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_log_exporter(config)?;
+        LogExporter::DatadogOtlpHttp(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_http_log_exporter(config)?;
+            Ok(builder.with_batch_exporter(exporter))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        LogExporter::DatadogOtlpGrpc(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
             Ok(builder.with_batch_exporter(exporter))
         }
         #[cfg(not(feature = "otlp"))]
@@ -213,8 +228,13 @@ fn add_batch_log_processor(
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
-        LogExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+        LogExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogOtlpHttp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        LogExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         LogExporter::Console(_) => Err(InitError::Exporter {

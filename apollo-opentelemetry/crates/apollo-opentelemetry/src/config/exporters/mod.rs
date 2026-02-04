@@ -13,7 +13,7 @@ mod otlp;
 
 pub(crate) use console::ConsoleExporterConfig;
 pub(crate) use datadog::DatadogExporterConfig;
-pub(crate) use datadog_otlp::DatadogOtlpExporterConfig;
+pub(crate) use datadog_otlp::{DatadogOtlpGrpcExporterConfig, DatadogOtlpHttpExporterConfig};
 pub(crate) use grafana_cloud::GrafanaCloudExporterConfig;
 pub(crate) use honeycomb::{HoneycombGrpcExporterConfig, HoneycombHttpExporterConfig};
 pub(crate) use new_relic::{NewRelicGrpcExporterConfig, NewRelicHttpExporterConfig};
@@ -32,8 +32,10 @@ pub(crate) enum SpanExporter {
     OtlpGrpc(OtlpGrpcExporterConfig),
     /// Datadog exporter.
     Datadog(DatadogExporterConfig),
-    /// Datadog OTLP direct intake (agentless).
-    DatadogOtlp(DatadogOtlpExporterConfig),
+    /// Datadog OTLP direct intake over HTTP (agentless).
+    DatadogOtlpHttp(DatadogOtlpHttpExporterConfig),
+    /// Datadog OTLP direct intake over gRPC (agentless).
+    DatadogOtlpGrpc(DatadogOtlpGrpcExporterConfig),
     /// New Relic over HTTP.
     NewRelicHttp(NewRelicHttpExporterConfig),
     /// New Relic over gRPC.
@@ -55,8 +57,10 @@ pub(crate) enum MetricExporter {
     OtlpHttp(OtlpHttpExporterConfig),
     /// OTLP over gRPC (default port 4317).
     OtlpGrpc(OtlpGrpcExporterConfig),
-    /// Datadog OTLP direct intake (agentless).
-    DatadogOtlp(DatadogOtlpExporterConfig),
+    /// Datadog OTLP direct intake over HTTP (agentless).
+    DatadogOtlpHttp(DatadogOtlpHttpExporterConfig),
+    /// Datadog OTLP direct intake over gRPC (agentless).
+    DatadogOtlpGrpc(DatadogOtlpGrpcExporterConfig),
     /// New Relic over HTTP.
     NewRelicHttp(NewRelicHttpExporterConfig),
     /// New Relic over gRPC.
@@ -78,8 +82,10 @@ pub(crate) enum LogExporter {
     OtlpHttp(OtlpHttpExporterConfig),
     /// OTLP over gRPC (default port 4317).
     OtlpGrpc(OtlpGrpcExporterConfig),
-    /// Datadog OTLP direct intake (agentless).
-    DatadogOtlp(DatadogOtlpExporterConfig),
+    /// Datadog OTLP direct intake over HTTP (agentless).
+    DatadogOtlpHttp(DatadogOtlpHttpExporterConfig),
+    /// Datadog OTLP direct intake over gRPC (agentless).
+    DatadogOtlpGrpc(DatadogOtlpGrpcExporterConfig),
     /// New Relic over HTTP.
     NewRelicHttp(NewRelicHttpExporterConfig),
     /// New Relic over gRPC.

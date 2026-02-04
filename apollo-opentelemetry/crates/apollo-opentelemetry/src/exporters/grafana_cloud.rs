@@ -12,7 +12,7 @@ use crate::error::ExporterKind;
 /// Build an HTTP span exporter for Grafana Cloud.
 ///
 /// See [Grafana Cloud OTLP endpoint](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#before-you-begin).
-pub(crate) fn build_span_exporter(
+pub(crate) fn build_http_span_exporter(
     config: &GrafanaCloudExporterConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
@@ -34,7 +34,7 @@ pub(crate) fn build_span_exporter(
 /// Build an HTTP log exporter for Grafana Cloud.
 ///
 /// See [Grafana Cloud OTLP endpoint](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#before-you-begin).
-pub(crate) fn build_log_exporter(
+pub(crate) fn build_http_log_exporter(
     config: &GrafanaCloudExporterConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
@@ -58,7 +58,7 @@ pub(crate) fn build_log_exporter(
 /// Build an HTTP metric exporter for Grafana Cloud.
 ///
 /// See [Grafana Cloud OTLP endpoint](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#before-you-begin).
-pub(crate) fn build_metric_exporter(
+pub(crate) fn build_http_metric_exporter(
     config: &GrafanaCloudExporterConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
@@ -99,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn build_span_exporter_from_config() {
+    fn build_http_span_exporter_from_config() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
@@ -116,12 +116,12 @@ mod tests {
         .unwrap();
 
         let gc = get_grafana_cloud_config(&config);
-        let result = build_span_exporter(gc);
+        let result = build_http_span_exporter(gc);
         assert!(result.is_ok());
     }
 
     #[test]
-    fn build_log_exporter_from_config() {
+    fn build_http_log_exporter_from_config() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
@@ -138,12 +138,12 @@ mod tests {
         .unwrap();
 
         let gc = get_grafana_cloud_config(&config);
-        let result = build_log_exporter(gc);
+        let result = build_http_log_exporter(gc);
         assert!(result.is_ok());
     }
 
     #[test]
-    fn build_metric_exporter_from_config() {
+    fn build_http_metric_exporter_from_config() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
@@ -160,7 +160,7 @@ mod tests {
         .unwrap();
 
         let gc = get_grafana_cloud_config(&config);
-        let result = build_metric_exporter(gc);
+        let result = build_http_metric_exporter(gc);
         assert!(result.is_ok());
     }
 }

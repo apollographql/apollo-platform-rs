@@ -12,11 +12,11 @@ use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
 
-/// Datadog OTLP direct intake exporter configuration.
+/// Datadog OTLP HTTP exporter configuration.
 ///
-/// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless).
+/// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.
 #[configuration]
-pub(crate) struct DatadogOtlpExporterConfig {
+pub(crate) struct DatadogOtlpHttpExporterConfig {
     /// Datadog API key.
     #[config(required)]
     pub(crate) api_key: Redacted<HeaderValue>,
@@ -45,6 +45,39 @@ pub(crate) struct DatadogOtlpExporterConfig {
     pub(crate) tls: Option<TlsConfig>,
 }
 
+/// Datadog OTLP gRPC exporter configuration.
+///
+/// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.
+#[configuration]
+pub(crate) struct DatadogOtlpGrpcExporterConfig {
+    /// Datadog API key.
+    #[config(required)]
+    pub(crate) api_key: Redacted<HeaderValue>,
+
+    /// Datadog OTLP intake endpoint URL.
+    ///
+    /// See [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc)
+    /// for endpoint URLs by region:
+    /// - US1: `https://trace-otlp.intake.datadoghq.com:4317`
+    /// - EU1: `https://trace-otlp.intake.datadoghq.eu:4317`
+    /// - US3: `https://trace-otlp.intake.us3.datadoghq.com:4317`
+    /// - US5: `https://trace-otlp.intake.us5.datadoghq.com:4317`
+    /// - AP1: `https://trace-otlp.intake.ap1.datadoghq.com:4317`
+    /// - GOV: `https://trace-otlp.intake.ddog-gov.com:4317`
+    #[config(required)]
+    pub(crate) endpoint: String,
+
+    /// Compression algorithm.
+    pub(crate) compression: Compression,
+
+    /// Export timeout in milliseconds.
+    #[config(default = 10000)]
+    pub(crate) timeout: u64,
+
+    /// TLS configuration.
+    pub(crate) tls: Option<TlsConfig>,
+}
+
 #[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
@@ -52,16 +85,35 @@ mod tests {
     use crate::config::OpenTelemetryConfig;
 
     #[test]
-    fn parse_datadog_otlp_exporter() {
+    fn parse_datadog_otlp_http_exporter() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp:
+                          datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert!(!config.tracer_provider.processors.is_empty());
+    }
+
+    #[test]
+    fn parse_datadog_otlp_grpc_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog_otlp_grpc:
+                            api_key: test-api-key
+                            endpoint: https://trace-otlp.intake.datadoghq.eu:4317
             "},
             &Default::default(),
         )

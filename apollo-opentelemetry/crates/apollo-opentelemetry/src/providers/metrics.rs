@@ -123,15 +123,23 @@ fn add_periodic_reader(
         }
         #[cfg(feature = "grafana-cloud")]
         MetricExporter::GrafanaCloud(config) => {
-            let exporter = crate::exporters::grafana_cloud::build_metric_exporter(config)?;
+            let exporter = crate::exporters::grafana_cloud::build_http_metric_exporter(config)?;
             let reader = PeriodicReader::builder(exporter)
                 .with_interval(interval)
                 .build();
             Ok(builder.with_reader(reader))
         }
         #[cfg(feature = "datadog-otlp")]
-        MetricExporter::DatadogOtlp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_metric_exporter(config)?;
+        MetricExporter::DatadogOtlpHttp(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_http_metric_exporter(config)?;
+            let reader = PeriodicReader::builder(exporter)
+                .with_interval(interval)
+                .build();
+            Ok(builder.with_reader(reader))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        MetricExporter::DatadogOtlpGrpc(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_grpc_metric_exporter(config)?;
             let reader = PeriodicReader::builder(exporter)
                 .with_interval(interval)
                 .build();
@@ -173,8 +181,13 @@ fn add_periodic_reader(
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
-        MetricExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+        MetricExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogOtlpHttp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        MetricExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         MetricExporter::Console(_) => Err(InitError::Exporter {

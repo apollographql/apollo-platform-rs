@@ -99,12 +99,17 @@ fn add_simple_span_processor(
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(config) => {
-            let exporter = crate::exporters::grafana_cloud::build_span_exporter(config)?;
+            let exporter = crate::exporters::grafana_cloud::build_http_span_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_span_exporter(config)?;
+        SpanExporter::DatadogOtlpHttp(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
+            Ok(builder.with_simple_exporter(exporter))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        SpanExporter::DatadogOtlpGrpc(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(not(feature = "otlp"))]
@@ -143,8 +148,13 @@ fn add_simple_span_processor(
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
-        SpanExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogOtlpHttp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        SpanExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         SpanExporter::Datadog(_) => Err(InitError::Exporter {
@@ -195,12 +205,17 @@ fn add_batch_span_processor(
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(config) => {
-            let exporter = crate::exporters::grafana_cloud::build_span_exporter(config)?;
+            let exporter = crate::exporters::grafana_cloud::build_http_span_exporter(config)?;
             Ok(builder.with_batch_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_span_exporter(config)?;
+        SpanExporter::DatadogOtlpHttp(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
+            Ok(builder.with_batch_exporter(exporter))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        SpanExporter::DatadogOtlpGrpc(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
             Ok(builder.with_batch_exporter(exporter))
         }
         #[cfg(not(feature = "otlp"))]
@@ -239,8 +254,13 @@ fn add_batch_span_processor(
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
-        SpanExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogOtlpHttp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        SpanExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         SpanExporter::Datadog(_) => Err(InitError::Exporter {
