@@ -26,7 +26,7 @@ pub(crate) fn build_span_exporter(
             .unredact()
             .to_str()
             .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogOtlp,
+                exporter: ExporterKind::DatadogOtlpHttp,
                 reason: e.to_string(),
             })?
             .to_string(),
@@ -38,7 +38,7 @@ pub(crate) fn build_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -59,7 +59,7 @@ pub(crate) fn build_log_exporter(
             .unredact()
             .to_str()
             .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogOtlp,
+                exporter: ExporterKind::DatadogOtlpHttp,
                 reason: e.to_string(),
             })?
             .to_string(),
@@ -71,7 +71,7 @@ pub(crate) fn build_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -92,7 +92,7 @@ pub(crate) fn build_metric_exporter(
             .unredact()
             .to_str()
             .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogOtlp,
+                exporter: ExporterKind::DatadogOtlpHttp,
                 reason: e.to_string(),
             })?
             .to_string(),
@@ -104,7 +104,7 @@ pub(crate) fn build_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }

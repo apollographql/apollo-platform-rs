@@ -144,7 +144,7 @@ fn add_simple_span_processor(
         }),
         #[cfg(not(feature = "datadog-otlp"))]
         SpanExporter::DatadogOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         SpanExporter::Datadog(_) => Err(InitError::Exporter {
@@ -240,7 +240,7 @@ fn add_batch_span_processor(
         }),
         #[cfg(not(feature = "datadog-otlp"))]
         SpanExporter::DatadogOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         SpanExporter::Datadog(_) => Err(InitError::Exporter {

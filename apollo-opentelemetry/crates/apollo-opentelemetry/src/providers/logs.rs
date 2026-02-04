@@ -122,7 +122,7 @@ fn add_simple_log_processor(
         }),
         #[cfg(not(feature = "datadog-otlp"))]
         LogExporter::DatadogOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         LogExporter::Console(_) => Err(InitError::Exporter {
@@ -214,7 +214,7 @@ fn add_batch_log_processor(
         }),
         #[cfg(not(feature = "datadog-otlp"))]
         LogExporter::DatadogOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         LogExporter::Console(_) => Err(InitError::Exporter {

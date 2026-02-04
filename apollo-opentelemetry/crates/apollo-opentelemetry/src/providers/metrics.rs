@@ -174,7 +174,7 @@ fn add_periodic_reader(
         }),
         #[cfg(not(feature = "datadog-otlp"))]
         MetricExporter::DatadogOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
         }),
         MetricExporter::Console(_) => Err(InitError::Exporter {
