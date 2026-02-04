@@ -424,14 +424,25 @@ version = "0.1.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
+ "apollo-opentelemetry-macros",
  "apollo-opentelemetry-test",
  "apollo-redaction",
+ "http",
  "indoc",
  "insta",
  "opentelemetry",
  "schemars",
  "serde",
  "tokio",
+]
+
+[[package]]
+name = "apollo-opentelemetry-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

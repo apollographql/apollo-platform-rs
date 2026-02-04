@@ -7,6 +7,9 @@
 mod config;
 mod macros;
 
+/// Re-export the `#[traced]` attribute macro.
+pub use apollo_opentelemetry_macros::traced;
+
 /// Private module for macro implementation details.
 /// Not part of the public API - may change without notice.
 #[doc(hidden)]
