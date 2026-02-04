@@ -41,6 +41,7 @@ serde_yml = "0.0.12"
 apollo-cors = { workspace = true }
 apollo-configuration = { workspace = true, features = ["url"] }
 apollo-errors = { workspace = true, features = ["tower"] }
+apollo-qos = { workspace = true }
 apollo-redaction = { workspace = true }
 
 # CLI
@@ -53,7 +54,6 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 # Error handling
 miette = { workspace = true }
 thiserror = { workspace = true }
-apollo-qos.workspace = true
 
 [dev-dependencies]
 tempfile = "3.24"

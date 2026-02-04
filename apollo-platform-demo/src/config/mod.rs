@@ -147,6 +147,12 @@ mcp:
   path: "/api/mcp"
 auth:
   jwt_secret: "my-secret-key"
+qos:
+  timeout: 2s
+  concurrency: 100
+  rate_limit:
+    period: 2s
+    limit: 50
 mcp_servers:
   calculator:
     url: "http://localhost:8080/calc"

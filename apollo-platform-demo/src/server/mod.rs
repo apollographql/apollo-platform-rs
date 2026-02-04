@@ -339,4 +339,39 @@ auth:
             "response should include x-request-id header"
         );
     }
+
+    #[tokio::test]
+    async fn rate_limited() {
+        let config = apollo_configuration::parse_yaml::<Config>(
+            r#"
+auth:
+  jwt_secret: "test-secret"
+qos:
+  concurrency: 1
+  timeout: 10s
+  rate_limit: { period: 1min, limit: 1 }
+mcp_servers:
+  calculator:
+    url: "http://localhost:9999/mock/calculator"
+        "#,
+            &Default::default(),
+        )
+        .unwrap();
+        let app = build_app(&config).expect("build_app should succeed");
+
+        let fake_connect_info: ConnectInfo<SocketAddr> =
+            ConnectInfo("1.2.3.4:5678".parse().unwrap());
+
+        let mut request = Request::get("/health").body(Body::empty()).unwrap();
+        request.extensions_mut().insert(fake_connect_info);
+
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let mut request = Request::get("/health").body(Body::empty()).unwrap();
+        request.extensions_mut().insert(fake_connect_info);
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
 }
