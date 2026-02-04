@@ -8,6 +8,7 @@
 
 use crate::InitError;
 use crate::config::exporters::DatadogOtlpExporterConfig;
+use crate::error::ExporterKind;
 
 /// Build an HTTP span exporter for Datadog OTLP intake.
 ///
@@ -18,7 +19,18 @@ pub(crate) fn build_span_exporter(
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert("DD-API-KEY".to_string(), config.api_key.unredact().clone());
+    headers.insert(
+        "DD-API-KEY".to_string(),
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::DatadogOtlp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
+    );
 
     SpanExporter::builder()
         .with_http()
@@ -26,7 +38,7 @@ pub(crate) fn build_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "datadog_otlp".to_string(),
+            exporter: ExporterKind::DatadogOtlp,
             reason: e.to_string(),
         })
 }
@@ -40,7 +52,18 @@ pub(crate) fn build_log_exporter(
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert("DD-API-KEY".to_string(), config.api_key.unredact().clone());
+    headers.insert(
+        "DD-API-KEY".to_string(),
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::DatadogOtlp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
+    );
 
     LogExporter::builder()
         .with_http()
@@ -48,7 +71,7 @@ pub(crate) fn build_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "datadog_otlp".to_string(),
+            exporter: ExporterKind::DatadogOtlp,
             reason: e.to_string(),
         })
 }
@@ -62,7 +85,18 @@ pub(crate) fn build_metric_exporter(
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert("DD-API-KEY".to_string(), config.api_key.unredact().clone());
+    headers.insert(
+        "DD-API-KEY".to_string(),
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::DatadogOtlp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
+    );
 
     MetricExporter::builder()
         .with_http()
@@ -70,7 +104,7 @@ pub(crate) fn build_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "datadog_otlp".to_string(),
+            exporter: ExporterKind::DatadogOtlp,
             reason: e.to_string(),
         })
 }

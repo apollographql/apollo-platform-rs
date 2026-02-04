@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use crate::InitError;
 use crate::config::exporters::{Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
+use crate::error::ExporterKind;
 
 /// Default OTLP HTTP endpoint for traces.
 const DEFAULT_OTLP_HTTP_TRACES_ENDPOINT: &str = "http://localhost:4318/v1/traces";
@@ -110,7 +111,7 @@ pub(crate) fn build_otlp_span_exporter(
     let builder = configure_http_exporter(builder, config, DEFAULT_OTLP_HTTP_TRACES_ENDPOINT);
 
     builder.build().map_err(|e| InitError::Exporter {
-        exporter: "otlp_http".to_string(),
+        exporter: ExporterKind::OtlpHttp,
         reason: e.to_string(),
     })
 }
@@ -125,7 +126,7 @@ pub(crate) fn build_otlp_log_exporter(
     let builder = configure_http_exporter(builder, config, DEFAULT_OTLP_HTTP_LOGS_ENDPOINT);
 
     builder.build().map_err(|e| InitError::Exporter {
-        exporter: "otlp_http".to_string(),
+        exporter: ExporterKind::OtlpHttp,
         reason: e.to_string(),
     })
 }
@@ -140,7 +141,7 @@ pub(crate) fn build_otlp_metric_exporter(
     let builder = configure_http_exporter(builder, config, DEFAULT_OTLP_HTTP_METRICS_ENDPOINT);
 
     builder.build().map_err(|e| InitError::Exporter {
-        exporter: "otlp_http".to_string(),
+        exporter: ExporterKind::OtlpHttp,
         reason: e.to_string(),
     })
 }
@@ -155,7 +156,7 @@ pub(crate) fn build_otlp_grpc_span_exporter(
     let builder = configure_grpc_exporter(builder, config);
 
     builder.build().map_err(|e| InitError::Exporter {
-        exporter: "otlp_grpc".to_string(),
+        exporter: ExporterKind::OtlpGrpc,
         reason: e.to_string(),
     })
 }
@@ -170,7 +171,7 @@ pub(crate) fn build_otlp_grpc_log_exporter(
     let builder = configure_grpc_exporter(builder, config);
 
     builder.build().map_err(|e| InitError::Exporter {
-        exporter: "otlp_grpc".to_string(),
+        exporter: ExporterKind::OtlpGrpc,
         reason: e.to_string(),
     })
 }
@@ -185,7 +186,7 @@ pub(crate) fn build_otlp_grpc_metric_exporter(
     let builder = configure_grpc_exporter(builder, config);
 
     builder.build().map_err(|e| InitError::Exporter {
-        exporter: "otlp_grpc".to_string(),
+        exporter: ExporterKind::OtlpGrpc,
         reason: e.to_string(),
     })
 }

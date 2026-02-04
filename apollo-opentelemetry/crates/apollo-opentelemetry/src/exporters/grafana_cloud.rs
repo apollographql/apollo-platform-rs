@@ -7,6 +7,7 @@
 
 use crate::InitError;
 use crate::config::exporters::GrafanaCloudExporterConfig;
+use crate::error::ExporterKind;
 
 /// Build an HTTP span exporter for Grafana Cloud.
 ///
@@ -25,7 +26,7 @@ pub(crate) fn build_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "grafana_cloud".to_string(),
+            exporter: ExporterKind::GrafanaCloud,
             reason: e.to_string(),
         })
 }
@@ -49,7 +50,7 @@ pub(crate) fn build_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "grafana_cloud".to_string(),
+            exporter: ExporterKind::GrafanaCloud,
             reason: e.to_string(),
         })
 }
@@ -73,7 +74,7 @@ pub(crate) fn build_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "grafana_cloud".to_string(),
+            exporter: ExporterKind::GrafanaCloud,
             reason: e.to_string(),
         })
 }

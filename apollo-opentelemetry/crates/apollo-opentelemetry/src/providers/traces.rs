@@ -9,6 +9,7 @@ use opentelemetry_sdk::trace::{SdkTracerProvider, SpanLimits, TracerProviderBuil
 use crate::InitError;
 use crate::config::traces::SpanLimitsConfig;
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
+use crate::error::ExporterKind;
 
 /// Build a TracerProvider from configuration.
 pub(crate) fn build_tracer_provider(
@@ -106,7 +107,54 @@ fn add_simple_span_processor(
             let exporter = crate::exporters::datadog_otlp::build_span_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
-        _ => Err(exporter_not_enabled(exporter_config)),
+        #[cfg(not(feature = "otlp"))]
+        SpanExporter::OtlpHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpHttp,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "otlp"))]
+        SpanExporter::OtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpGrpc,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        SpanExporter::HoneycombHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombHttp,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        SpanExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombGrpc,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        SpanExporter::NewRelicHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicHttp,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        SpanExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicGrpc,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "grafana-cloud"))]
+        SpanExporter::GrafanaCloud(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::GrafanaCloud,
+            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        SpanExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Datadog,
+            reason: "Datadog native exporter is not yet implemented".to_string(),
+        }),
+        SpanExporter::Console(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Console,
+            reason: "Console exporter is not supported for traces".to_string(),
+        }),
     }
 }
 
@@ -155,25 +203,54 @@ fn add_batch_span_processor(
             let exporter = crate::exporters::datadog_otlp::build_span_exporter(config)?;
             Ok(builder.with_batch_exporter(exporter))
         }
-        _ => Err(exporter_not_enabled(exporter_config)),
-    }
-}
-
-fn exporter_not_enabled(exporter: &SpanExporter) -> InitError {
-    let (name, feature) = match exporter {
-        SpanExporter::OtlpHttp(_) | SpanExporter::OtlpGrpc(_) => ("OTLP", "otlp"),
-        SpanExporter::Datadog(_) => ("Datadog (native)", "datadog"),
-        SpanExporter::DatadogOtlp(_) => ("Datadog OTLP", "datadog-otlp"),
-        SpanExporter::NewRelicHttp(_) | SpanExporter::NewRelicGrpc(_) => ("New Relic", "new-relic"),
-        SpanExporter::HoneycombHttp(_) | SpanExporter::HoneycombGrpc(_) => {
-            ("Honeycomb", "honeycomb")
-        }
-        SpanExporter::GrafanaCloud(_) => ("Grafana Cloud", "grafana-cloud"),
-        SpanExporter::Console(_) => ("Console", "console"),
-    };
-    InitError::Exporter {
-        exporter: name.to_string(),
-        reason: format!("Enable the '{feature}' feature to use this exporter"),
+        #[cfg(not(feature = "otlp"))]
+        SpanExporter::OtlpHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpHttp,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "otlp"))]
+        SpanExporter::OtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpGrpc,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        SpanExporter::HoneycombHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombHttp,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        SpanExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombGrpc,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        SpanExporter::NewRelicHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicHttp,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        SpanExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicGrpc,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "grafana-cloud"))]
+        SpanExporter::GrafanaCloud(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::GrafanaCloud,
+            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        SpanExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Datadog,
+            reason: "Datadog native exporter is not yet implemented".to_string(),
+        }),
+        SpanExporter::Console(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Console,
+            reason: "Console exporter is not supported for traces".to_string(),
+        }),
     }
 }
 

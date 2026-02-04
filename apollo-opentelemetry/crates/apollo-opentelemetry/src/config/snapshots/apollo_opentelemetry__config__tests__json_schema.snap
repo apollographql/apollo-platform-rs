@@ -345,8 +345,8 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Datadog OTLP direct intake exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless).",
       "properties": {
         "api_key": {
-          "description": "Datadog API key.",
-          "type": "string"
+          "$ref": "#/$defs/HeaderValue",
+          "description": "Datadog API key."
         },
         "compression": {
           "$ref": "#/$defs/Compression",
@@ -501,20 +501,24 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Honeycomb gRPC exporter configuration.",
       "properties": {
         "api_key": {
-          "description": "Honeycomb API key.",
-          "type": "string"
+          "$ref": "#/$defs/HeaderValue",
+          "description": "Honeycomb API key."
         },
         "compression": {
           "$ref": "#/$defs/Compression",
           "description": "Compression algorithm."
         },
         "dataset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeaderValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": null,
-          "description": "Dataset name (required for Honeycomb Classic).",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Dataset name (required for Honeycomb Classic)."
         },
         "endpoint": {
           "description": "Honeycomb OTLP endpoint URL.\n\nSee [Honeycomb endpoints](https://docs.honeycomb.io/send-data/opentelemetry/)\nfor endpoint URLs by region:\n- US: `https://api.honeycomb.io:443`\n- EU: `https://api.eu1.honeycomb.io:443`",
@@ -550,20 +554,24 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Honeycomb HTTP exporter configuration.",
       "properties": {
         "api_key": {
-          "description": "Honeycomb API key.",
-          "type": "string"
+          "$ref": "#/$defs/HeaderValue",
+          "description": "Honeycomb API key."
         },
         "compression": {
           "$ref": "#/$defs/Compression",
           "description": "Compression algorithm."
         },
         "dataset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeaderValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": null,
-          "description": "Dataset name (required for Honeycomb Classic).",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Dataset name (required for Honeycomb Classic)."
         },
         "endpoint": {
           "description": "Honeycomb OTLP endpoint URL.\n\nSee [Honeycomb endpoints](https://docs.honeycomb.io/send-data/opentelemetry/#using-the-honeycomb-opentelemetry-endpoint)\nfor endpoint URLs by region:\n- US: `https://api.honeycomb.io`\n- EU: `https://api.eu1.honeycomb.io`",
@@ -1000,8 +1008,8 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "type": "string"
         },
         "license_key": {
-          "description": "New Relic license key (Ingest type).",
-          "type": "string"
+          "$ref": "#/$defs/HeaderValue",
+          "description": "New Relic license key (Ingest type)."
         },
         "timeout": {
           "default": 10000,
@@ -1041,8 +1049,8 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "type": "string"
         },
         "license_key": {
-          "description": "New Relic license key (Ingest type).",
-          "type": "string"
+          "$ref": "#/$defs/HeaderValue",
+          "description": "New Relic license key (Ingest type)."
         },
         "timeout": {
           "default": 10000,

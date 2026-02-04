@@ -8,6 +8,7 @@ use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
 
 use crate::InitError;
 use crate::config::{LogExporter, LogRecordProcessor, OpenTelemetryConfig};
+use crate::error::ExporterKind;
 
 /// Build a LoggerProvider from configuration.
 pub(crate) fn build_logger_provider(
@@ -84,7 +85,50 @@ fn add_simple_log_processor(
             let exporter = crate::exporters::datadog_otlp::build_log_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
-        _ => Err(exporter_not_enabled(exporter_config)),
+        #[cfg(not(feature = "otlp"))]
+        LogExporter::OtlpHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpHttp,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "otlp"))]
+        LogExporter::OtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpGrpc,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        LogExporter::HoneycombHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombHttp,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        LogExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombGrpc,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        LogExporter::NewRelicHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicHttp,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        LogExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicGrpc,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "grafana-cloud"))]
+        LogExporter::GrafanaCloud(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::GrafanaCloud,
+            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        LogExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        LogExporter::Console(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Console,
+            reason: "Console exporter is not supported for logs".to_string(),
+        }),
     }
 }
 
@@ -133,22 +177,50 @@ fn add_batch_log_processor(
             let exporter = crate::exporters::datadog_otlp::build_log_exporter(config)?;
             Ok(builder.with_batch_exporter(exporter))
         }
-        _ => Err(exporter_not_enabled(exporter_config)),
-    }
-}
-
-fn exporter_not_enabled(exporter: &LogExporter) -> InitError {
-    let (name, feature) = match exporter {
-        LogExporter::OtlpHttp(_) | LogExporter::OtlpGrpc(_) => ("OTLP", "otlp"),
-        LogExporter::DatadogOtlp(_) => ("Datadog OTLP", "datadog-otlp"),
-        LogExporter::NewRelicHttp(_) | LogExporter::NewRelicGrpc(_) => ("New Relic", "new-relic"),
-        LogExporter::HoneycombHttp(_) | LogExporter::HoneycombGrpc(_) => ("Honeycomb", "honeycomb"),
-        LogExporter::GrafanaCloud(_) => ("Grafana Cloud", "grafana-cloud"),
-        LogExporter::Console(_) => ("Console", "console"),
-    };
-    InitError::Exporter {
-        exporter: name.to_string(),
-        reason: format!("Enable the '{feature}' feature to use this exporter"),
+        #[cfg(not(feature = "otlp"))]
+        LogExporter::OtlpHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpHttp,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "otlp"))]
+        LogExporter::OtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpGrpc,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        LogExporter::HoneycombHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombHttp,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        LogExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombGrpc,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        LogExporter::NewRelicHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicHttp,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        LogExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicGrpc,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "grafana-cloud"))]
+        LogExporter::GrafanaCloud(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::GrafanaCloud,
+            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        LogExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        LogExporter::Console(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Console,
+            reason: "Console exporter is not supported for logs".to_string(),
+        }),
     }
 }
 

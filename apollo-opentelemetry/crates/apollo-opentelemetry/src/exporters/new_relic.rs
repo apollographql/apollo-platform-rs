@@ -7,6 +7,7 @@
 
 use crate::InitError;
 use crate::config::exporters::{NewRelicGrpcExporterConfig, NewRelicHttpExporterConfig};
+use crate::error::ExporterKind;
 
 /// Build an HTTP span exporter for New Relic.
 ///
@@ -17,7 +18,18 @@ pub(crate) fn build_http_span_exporter(
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert("Api-Key".to_string(), config.license_key.unredact().clone());
+    headers.insert(
+        "Api-Key".to_string(),
+        config
+            .license_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::NewRelicHttp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
+    );
 
     SpanExporter::builder()
         .with_http()
@@ -25,7 +37,7 @@ pub(crate) fn build_http_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "new_relic_http".to_string(),
+            exporter: ExporterKind::NewRelicHttp,
             reason: e.to_string(),
         })
 }
@@ -39,9 +51,24 @@ pub(crate) fn build_grpc_span_exporter(
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    if let Ok(key) = config.license_key.unredact().parse() {
-        metadata.insert("api-key", key);
-    }
+    metadata.insert(
+        "api-key",
+        config
+            .license_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::NewRelicGrpc,
+                reason: e.to_string(),
+            })?
+            .parse()
+            .map_err(
+                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
+                    exporter: ExporterKind::NewRelicGrpc,
+                    reason: e.to_string(),
+                },
+            )?,
+    );
 
     SpanExporter::builder()
         .with_tonic()
@@ -49,7 +76,7 @@ pub(crate) fn build_grpc_span_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "new_relic_grpc".to_string(),
+            exporter: ExporterKind::NewRelicGrpc,
             reason: e.to_string(),
         })
 }
@@ -63,7 +90,18 @@ pub(crate) fn build_http_log_exporter(
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert("Api-Key".to_string(), config.license_key.unredact().clone());
+    headers.insert(
+        "Api-Key".to_string(),
+        config
+            .license_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::NewRelicHttp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
+    );
 
     LogExporter::builder()
         .with_http()
@@ -71,7 +109,7 @@ pub(crate) fn build_http_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "new_relic_http".to_string(),
+            exporter: ExporterKind::NewRelicHttp,
             reason: e.to_string(),
         })
 }
@@ -85,9 +123,24 @@ pub(crate) fn build_grpc_log_exporter(
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    if let Ok(key) = config.license_key.unredact().parse() {
-        metadata.insert("api-key", key);
-    }
+    metadata.insert(
+        "api-key",
+        config
+            .license_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::NewRelicGrpc,
+                reason: e.to_string(),
+            })?
+            .parse()
+            .map_err(
+                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
+                    exporter: ExporterKind::NewRelicGrpc,
+                    reason: e.to_string(),
+                },
+            )?,
+    );
 
     LogExporter::builder()
         .with_tonic()
@@ -95,7 +148,7 @@ pub(crate) fn build_grpc_log_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "new_relic_grpc".to_string(),
+            exporter: ExporterKind::NewRelicGrpc,
             reason: e.to_string(),
         })
 }
@@ -109,7 +162,18 @@ pub(crate) fn build_http_metric_exporter(
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert("Api-Key".to_string(), config.license_key.unredact().clone());
+    headers.insert(
+        "Api-Key".to_string(),
+        config
+            .license_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::NewRelicHttp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
+    );
 
     MetricExporter::builder()
         .with_http()
@@ -117,7 +181,7 @@ pub(crate) fn build_http_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "new_relic_http".to_string(),
+            exporter: ExporterKind::NewRelicHttp,
             reason: e.to_string(),
         })
 }
@@ -131,9 +195,24 @@ pub(crate) fn build_grpc_metric_exporter(
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    if let Ok(key) = config.license_key.unredact().parse() {
-        metadata.insert("api-key", key);
-    }
+    metadata.insert(
+        "api-key",
+        config
+            .license_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::NewRelicGrpc,
+                reason: e.to_string(),
+            })?
+            .parse()
+            .map_err(
+                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
+                    exporter: ExporterKind::NewRelicGrpc,
+                    reason: e.to_string(),
+                },
+            )?,
+    );
 
     MetricExporter::builder()
         .with_tonic()
@@ -141,7 +220,7 @@ pub(crate) fn build_grpc_metric_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "new_relic_grpc".to_string(),
+            exporter: ExporterKind::NewRelicGrpc,
             reason: e.to_string(),
         })
 }

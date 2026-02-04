@@ -7,6 +7,7 @@
 //! for details.
 
 use apollo_configuration::configuration;
+use apollo_configuration::types::HeaderValue;
 use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
@@ -18,7 +19,7 @@ use super::otlp::{Compression, TlsConfig};
 pub(crate) struct DatadogOtlpExporterConfig {
     /// Datadog API key.
     #[config(required)]
-    pub(crate) api_key: Redacted<String>,
+    pub(crate) api_key: Redacted<HeaderValue>,
 
     /// Datadog OTLP intake endpoint URL.
     ///

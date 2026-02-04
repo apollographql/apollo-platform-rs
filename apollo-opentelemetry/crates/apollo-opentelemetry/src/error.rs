@@ -1,7 +1,41 @@
 //! Error types for telemetry initialization.
 
+use std::fmt;
+
 use apollo_errors::Error;
 use miette::Diagnostic;
+
+/// Exporter type for consistent error reporting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum ExporterKind {
+    OtlpHttp,
+    OtlpGrpc,
+    Datadog,
+    DatadogOtlp,
+    NewRelicHttp,
+    NewRelicGrpc,
+    HoneycombHttp,
+    HoneycombGrpc,
+    GrafanaCloud,
+    Console,
+}
+
+impl fmt::Display for ExporterKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ExporterKind::OtlpHttp => write!(f, "otlp_http"),
+            ExporterKind::OtlpGrpc => write!(f, "otlp_grpc"),
+            ExporterKind::Datadog => write!(f, "datadog"),
+            ExporterKind::DatadogOtlp => write!(f, "datadog_otlp"),
+            ExporterKind::NewRelicHttp => write!(f, "new_relic_http"),
+            ExporterKind::NewRelicGrpc => write!(f, "new_relic_grpc"),
+            ExporterKind::HoneycombHttp => write!(f, "honeycomb_http"),
+            ExporterKind::HoneycombGrpc => write!(f, "honeycomb_grpc"),
+            ExporterKind::GrafanaCloud => write!(f, "grafana_cloud"),
+            ExporterKind::Console => write!(f, "console"),
+        }
+    }
+}
 
 /// Errors that can occur during telemetry initialization.
 #[derive(Debug, Error, Diagnostic)]
@@ -11,7 +45,7 @@ pub enum InitError {
     #[diagnostic(code(telemetry::exporter))]
     Exporter {
         #[extension]
-        exporter: String,
+        exporter: ExporterKind,
         #[extension]
         reason: String,
     },
@@ -44,7 +78,7 @@ mod tests {
     #[test]
     fn exporter_error_display() {
         let err = InitError::Exporter {
-            exporter: "otlp_http".to_string(),
+            exporter: ExporterKind::OtlpHttp,
             reason: "connection failed".to_string(),
         };
         let display = format!("{}", err);
@@ -77,7 +111,7 @@ mod tests {
     #[test]
     fn error_is_debug() {
         let err = InitError::Exporter {
-            exporter: "test".to_string(),
+            exporter: ExporterKind::OtlpHttp,
             reason: "test reason".to_string(),
         };
         let debug = format!("{:?}", err);

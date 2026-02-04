@@ -4,6 +4,7 @@
 //! for details.
 
 use apollo_configuration::configuration;
+use apollo_configuration::types::HeaderValue;
 use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
@@ -13,7 +14,7 @@ use super::otlp::{Compression, TlsConfig};
 pub(crate) struct HoneycombHttpExporterConfig {
     /// Honeycomb API key.
     #[config(required)]
-    pub(crate) api_key: Redacted<String>,
+    pub(crate) api_key: Redacted<HeaderValue>,
 
     /// Honeycomb OTLP endpoint URL.
     ///
@@ -25,7 +26,7 @@ pub(crate) struct HoneycombHttpExporterConfig {
     pub(crate) endpoint: String,
 
     /// Dataset name (required for Honeycomb Classic).
-    pub(crate) dataset: Option<String>,
+    pub(crate) dataset: Option<HeaderValue>,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,
@@ -43,7 +44,7 @@ pub(crate) struct HoneycombHttpExporterConfig {
 pub(crate) struct HoneycombGrpcExporterConfig {
     /// Honeycomb API key.
     #[config(required)]
-    pub(crate) api_key: Redacted<String>,
+    pub(crate) api_key: Redacted<HeaderValue>,
 
     /// Honeycomb OTLP endpoint URL.
     ///
@@ -55,7 +56,7 @@ pub(crate) struct HoneycombGrpcExporterConfig {
     pub(crate) endpoint: String,
 
     /// Dataset name (required for Honeycomb Classic).
-    pub(crate) dataset: Option<String>,
+    pub(crate) dataset: Option<HeaderValue>,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,

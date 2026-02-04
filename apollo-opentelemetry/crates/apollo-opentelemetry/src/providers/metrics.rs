@@ -25,6 +25,7 @@ use opentelemetry_sdk::metrics::{MeterProviderBuilder, SdkMeterProvider};
 
 use crate::InitError;
 use crate::config::{MetricExporter, MetricReader, OpenTelemetryConfig};
+use crate::error::ExporterKind;
 
 /// Build a MeterProvider from configuration.
 pub(crate) fn build_meter_provider(
@@ -136,26 +137,50 @@ fn add_periodic_reader(
                 .build();
             Ok(builder.with_reader(reader))
         }
-        _ => Err(exporter_not_enabled(exporter_config)),
-    }
-}
-
-fn exporter_not_enabled(exporter: &MetricExporter) -> InitError {
-    let (name, feature) = match exporter {
-        MetricExporter::OtlpHttp(_) | MetricExporter::OtlpGrpc(_) => ("OTLP", "otlp"),
-        MetricExporter::DatadogOtlp(_) => ("Datadog OTLP", "datadog-otlp"),
-        MetricExporter::NewRelicHttp(_) | MetricExporter::NewRelicGrpc(_) => {
-            ("New Relic", "new-relic")
-        }
-        MetricExporter::HoneycombHttp(_) | MetricExporter::HoneycombGrpc(_) => {
-            ("Honeycomb", "honeycomb")
-        }
-        MetricExporter::GrafanaCloud(_) => ("Grafana Cloud", "grafana-cloud"),
-        MetricExporter::Console(_) => ("Console", "console"),
-    };
-    InitError::Exporter {
-        exporter: name.to_string(),
-        reason: format!("Enable the '{feature}' feature to use this exporter"),
+        #[cfg(not(feature = "otlp"))]
+        MetricExporter::OtlpHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpHttp,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "otlp"))]
+        MetricExporter::OtlpGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::OtlpGrpc,
+            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        MetricExporter::HoneycombHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombHttp,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "honeycomb"))]
+        MetricExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::HoneycombGrpc,
+            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        MetricExporter::NewRelicHttp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicHttp,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "new-relic"))]
+        MetricExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::NewRelicGrpc,
+            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "grafana-cloud"))]
+        MetricExporter::GrafanaCloud(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::GrafanaCloud,
+            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
+        }),
+        #[cfg(not(feature = "datadog-otlp"))]
+        MetricExporter::DatadogOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogOtlp,
+            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
+        }),
+        MetricExporter::Console(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Console,
+            reason: "Console exporter is not supported for metrics".to_string(),
+        }),
     }
 }
 

@@ -7,6 +7,7 @@
 
 use crate::InitError;
 use crate::config::exporters::{HoneycombGrpcExporterConfig, HoneycombHttpExporterConfig};
+use crate::error::ExporterKind;
 
 /// Build an HTTP span exporter for Honeycomb.
 ///
@@ -19,10 +20,27 @@ pub(crate) fn build_http_span_exporter(
     let mut headers = std::collections::HashMap::new();
     headers.insert(
         "x-honeycomb-team".to_string(),
-        config.api_key.unredact().clone(),
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::HoneycombHttp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
     );
     if let Some(dataset) = &config.dataset {
-        headers.insert("x-honeycomb-dataset".to_string(), dataset.clone());
+        headers.insert(
+            "x-honeycomb-dataset".to_string(),
+            dataset
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombHttp,
+                    reason: e.to_string(),
+                })?
+                .to_string(),
+        );
     }
 
     SpanExporter::builder()
@@ -31,7 +49,7 @@ pub(crate) fn build_http_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "honeycomb_http".to_string(),
+            exporter: ExporterKind::HoneycombHttp,
             reason: e.to_string(),
         })
 }
@@ -45,13 +63,41 @@ pub(crate) fn build_grpc_span_exporter(
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    if let Ok(key) = config.api_key.unredact().parse() {
-        metadata.insert("x-honeycomb-team", key);
-    }
-    if let Some(dataset) = &config.dataset
-        && let Ok(val) = dataset.parse()
-    {
-        metadata.insert("x-honeycomb-dataset", val);
+    metadata.insert(
+        "x-honeycomb-team",
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::HoneycombGrpc,
+                reason: e.to_string(),
+            })?
+            .parse()
+            .map_err(
+                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombGrpc,
+                    reason: e.to_string(),
+                },
+            )?,
+    );
+    if let Some(dataset) = &config.dataset {
+        metadata.insert(
+            "x-honeycomb-dataset",
+            dataset
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombGrpc,
+                    reason: e.to_string(),
+                })?
+                .parse()
+                .map_err(|e: tonic::metadata::errors::InvalidMetadataValue| {
+                    InitError::Exporter {
+                        exporter: ExporterKind::HoneycombGrpc,
+                        reason: e.to_string(),
+                    }
+                })?,
+        );
     }
 
     SpanExporter::builder()
@@ -60,7 +106,7 @@ pub(crate) fn build_grpc_span_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "honeycomb_grpc".to_string(),
+            exporter: ExporterKind::HoneycombGrpc,
             reason: e.to_string(),
         })
 }
@@ -76,10 +122,27 @@ pub(crate) fn build_http_log_exporter(
     let mut headers = std::collections::HashMap::new();
     headers.insert(
         "x-honeycomb-team".to_string(),
-        config.api_key.unredact().clone(),
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::HoneycombHttp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
     );
     if let Some(dataset) = &config.dataset {
-        headers.insert("x-honeycomb-dataset".to_string(), dataset.clone());
+        headers.insert(
+            "x-honeycomb-dataset".to_string(),
+            dataset
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombHttp,
+                    reason: e.to_string(),
+                })?
+                .to_string(),
+        );
     }
 
     LogExporter::builder()
@@ -88,7 +151,7 @@ pub(crate) fn build_http_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "honeycomb_http".to_string(),
+            exporter: ExporterKind::HoneycombHttp,
             reason: e.to_string(),
         })
 }
@@ -102,13 +165,41 @@ pub(crate) fn build_grpc_log_exporter(
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    if let Ok(key) = config.api_key.unredact().parse() {
-        metadata.insert("x-honeycomb-team", key);
-    }
-    if let Some(dataset) = &config.dataset
-        && let Ok(val) = dataset.parse()
-    {
-        metadata.insert("x-honeycomb-dataset", val);
+    metadata.insert(
+        "x-honeycomb-team",
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::HoneycombGrpc,
+                reason: e.to_string(),
+            })?
+            .parse()
+            .map_err(
+                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombGrpc,
+                    reason: e.to_string(),
+                },
+            )?,
+    );
+    if let Some(dataset) = &config.dataset {
+        metadata.insert(
+            "x-honeycomb-dataset",
+            dataset
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombGrpc,
+                    reason: e.to_string(),
+                })?
+                .parse()
+                .map_err(|e: tonic::metadata::errors::InvalidMetadataValue| {
+                    InitError::Exporter {
+                        exporter: ExporterKind::HoneycombGrpc,
+                        reason: e.to_string(),
+                    }
+                })?,
+        );
     }
 
     LogExporter::builder()
@@ -117,7 +208,7 @@ pub(crate) fn build_grpc_log_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "honeycomb_grpc".to_string(),
+            exporter: ExporterKind::HoneycombGrpc,
             reason: e.to_string(),
         })
 }
@@ -133,10 +224,27 @@ pub(crate) fn build_http_metric_exporter(
     let mut headers = std::collections::HashMap::new();
     headers.insert(
         "x-honeycomb-team".to_string(),
-        config.api_key.unredact().clone(),
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::HoneycombHttp,
+                reason: e.to_string(),
+            })?
+            .to_string(),
     );
     if let Some(dataset) = &config.dataset {
-        headers.insert("x-honeycomb-dataset".to_string(), dataset.clone());
+        headers.insert(
+            "x-honeycomb-dataset".to_string(),
+            dataset
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombHttp,
+                    reason: e.to_string(),
+                })?
+                .to_string(),
+        );
     }
 
     MetricExporter::builder()
@@ -145,7 +253,7 @@ pub(crate) fn build_http_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "honeycomb_http".to_string(),
+            exporter: ExporterKind::HoneycombHttp,
             reason: e.to_string(),
         })
 }
@@ -159,13 +267,41 @@ pub(crate) fn build_grpc_metric_exporter(
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    if let Ok(key) = config.api_key.unredact().parse() {
-        metadata.insert("x-honeycomb-team", key);
-    }
-    if let Some(dataset) = &config.dataset
-        && let Ok(val) = dataset.parse()
-    {
-        metadata.insert("x-honeycomb-dataset", val);
+    metadata.insert(
+        "x-honeycomb-team",
+        config
+            .api_key
+            .unredact()
+            .to_str()
+            .map_err(|e| InitError::Exporter {
+                exporter: ExporterKind::HoneycombGrpc,
+                reason: e.to_string(),
+            })?
+            .parse()
+            .map_err(
+                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombGrpc,
+                    reason: e.to_string(),
+                },
+            )?,
+    );
+    if let Some(dataset) = &config.dataset {
+        metadata.insert(
+            "x-honeycomb-dataset",
+            dataset
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::HoneycombGrpc,
+                    reason: e.to_string(),
+                })?
+                .parse()
+                .map_err(|e: tonic::metadata::errors::InvalidMetadataValue| {
+                    InitError::Exporter {
+                        exporter: ExporterKind::HoneycombGrpc,
+                        reason: e.to_string(),
+                    }
+                })?,
+        );
     }
 
     MetricExporter::builder()
@@ -174,7 +310,7 @@ pub(crate) fn build_grpc_metric_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: "honeycomb_grpc".to_string(),
+            exporter: ExporterKind::HoneycombGrpc,
             reason: e.to_string(),
         })
 }

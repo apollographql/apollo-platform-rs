@@ -4,6 +4,7 @@
 //! for details.
 
 use apollo_configuration::configuration;
+use apollo_configuration::types::HeaderValue;
 use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
@@ -13,7 +14,7 @@ use super::otlp::{Compression, TlsConfig};
 pub(crate) struct NewRelicHttpExporterConfig {
     /// New Relic license key (Ingest type).
     #[config(required)]
-    pub(crate) license_key: Redacted<String>,
+    pub(crate) license_key: Redacted<HeaderValue>,
 
     /// New Relic OTLP endpoint URL.
     ///
@@ -41,7 +42,7 @@ pub(crate) struct NewRelicHttpExporterConfig {
 pub(crate) struct NewRelicGrpcExporterConfig {
     /// New Relic license key (Ingest type).
     #[config(required)]
-    pub(crate) license_key: Redacted<String>,
+    pub(crate) license_key: Redacted<HeaderValue>,
 
     /// New Relic OTLP endpoint URL.
     ///
