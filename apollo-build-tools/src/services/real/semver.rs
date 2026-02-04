@@ -22,11 +22,11 @@ impl RealSemverOps {
 }
 
 impl SemverOps for RealSemverOps {
-    fn check_crate(&self, crate_name: &str) -> Result<SemverCheckResult> {
-        // Get latest tag
+    fn check_crate(&self, crate_name: &str, base_ref: &str) -> Result<SemverCheckResult> {
+        // Get latest tag to determine if crate has been released
         let latest_tag = git::get_latest_tag(&*self.git, crate_name)?;
 
-        let Some(tag) = latest_tag else {
+        if latest_tag.is_none() {
             println!(
                 "No release tags found for {} - skipping semver check",
                 crate_name
@@ -37,9 +37,9 @@ impl SemverOps for RealSemverOps {
                 has_breaking_changes: false,
                 output: None,
             });
-        };
+        }
 
-        println!("Running cargo-semver-checks against {}...", tag);
+        println!("Running cargo-semver-checks against {}...", base_ref);
 
         let output = Command::new("cargo")
             .args([
@@ -47,7 +47,7 @@ impl SemverOps for RealSemverOps {
                 "--package",
                 crate_name,
                 "--baseline-rev",
-                &tag,
+                base_ref,
             ])
             .current_dir(&self.workspace_root)
             .output()
@@ -69,7 +69,7 @@ impl SemverOps for RealSemverOps {
 
         Ok(SemverCheckResult {
             is_released: true,
-            latest_tag: Some(tag),
+            latest_tag,
             has_breaking_changes: has_breaking,
             output: Some(semver_output),
         })

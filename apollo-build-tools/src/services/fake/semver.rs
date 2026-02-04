@@ -74,7 +74,7 @@ impl FakeSemverOps {
 }
 
 impl SemverOps for FakeSemverOps {
-    fn check_crate(&self, crate_name: &str) -> Result<SemverCheckResult> {
+    fn check_crate(&self, crate_name: &str, _base_ref: &str) -> Result<SemverCheckResult> {
         let results = self.results.borrow();
         Ok(results
             .get(crate_name)

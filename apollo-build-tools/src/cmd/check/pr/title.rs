@@ -129,7 +129,7 @@ fn validate_breaking(
 
     let crate_name = crate_to_check.expect("Checked above");
 
-    let semver_result = semver::check_crate(ctx, &crate_name)?;
+    let semver_result = semver::check_crate(ctx, &crate_name, &base_ref)?;
 
     if !semver_result.is_released {
         println!("  Crate not yet released, breaking flag not applicable");

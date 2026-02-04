@@ -36,7 +36,7 @@ impl CreateCmd {
         let workspace_root = ctx.workspace_root();
         // Check if there's already a PR for this branch
         if let Some(existing_pr) = get_existing_pr(ctx)? {
-            return validate_and_fix_pr(ctx, &existing_pr, self.crate_path.as_deref());
+            return validate_and_fix_pr(ctx, &existing_pr, self.crate_path.as_deref(), &self.base);
         }
 
         // Check for uncommitted changes
@@ -86,7 +86,12 @@ fn get_existing_pr(ctx: &Context) -> Result<Option<PrInfo>> {
     }
 }
 
-fn validate_and_fix_pr(ctx: &Context, pr: &PrInfo, crate_path: Option<&str>) -> Result<()> {
+fn validate_and_fix_pr(
+    ctx: &Context,
+    pr: &PrInfo,
+    crate_path: Option<&str>,
+    base: &str,
+) -> Result<()> {
     println!("Found existing PR #{}: {}", pr.number, pr.title);
 
     // Parse the title
@@ -118,7 +123,7 @@ fn validate_and_fix_pr(ctx: &Context, pr: &PrInfo, crate_path: Option<&str>) -> 
         .or_else(|| parsed.scope.clone());
 
     let semver_result = if let Some(ref crate_name) = crate_to_check {
-        semver::check_crate(ctx, crate_name)?
+        semver::check_crate(ctx, crate_name, base)?
     } else {
         semver::SemverResult {
             is_released: false,
@@ -167,14 +172,14 @@ fn get_semver_context(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let result = semver::check_crate(ctx, &crate_name)?;
+        let result = semver::check_crate(ctx, &crate_name, base)?;
         Ok((Some(crate_name), result))
     } else {
         // Try to detect from changed files
         let changed_crates = semver::detect_changed_crates(ctx, base)?;
         if changed_crates.len() == 1 {
             let crate_name = changed_crates.into_iter().next().unwrap();
-            let result = semver::check_crate(ctx, &crate_name)?;
+            let result = semver::check_crate(ctx, &crate_name, base)?;
             Ok((Some(crate_name), result))
         } else {
             Ok((
