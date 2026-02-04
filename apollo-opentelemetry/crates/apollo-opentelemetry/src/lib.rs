@@ -9,10 +9,19 @@
 //! Create telemetry from configuration:
 //!
 //! ```no_run
+//! use apollo_configuration::parse_yaml;
 //! use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let config = OpenTelemetryConfig::default();
+//! let yaml = r#"
+//!   tracer_provider:
+//!     processors:
+//!       - batch:
+//!           exporter:
+//!             otlp_http:
+//!               endpoint: http://localhost:4318
+//! "#;
+//! let config: OpenTelemetryConfig = parse_yaml(yaml, &Default::default())?;
 //! let telemetry = Telemetry::new(config)?;
 //! # Ok(())
 //! # }
@@ -21,10 +30,20 @@
 //! Or use the builder for more control:
 //!
 //! ```no_run
+//! use apollo_configuration::parse_yaml;
 //! use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
+//! let yaml = r#"
+//!   tracer_provider:
+//!     processors:
+//!       - batch:
+//!           exporter:
+//!             otlp_http:
+//!               endpoint: http://localhost:4318
+//! "#;
+//! let config: OpenTelemetryConfig = parse_yaml(yaml, &Default::default())?;
+//! let telemetry = Telemetry::builder(config)
 //!     .with_global_tracer_provider()
 //!     .with_global_meter_provider()
 //!     .build()?;
