@@ -145,51 +145,6 @@ fn add_periodic_reader(
                 .build();
             Ok(builder.with_reader(reader))
         }
-        #[cfg(not(feature = "otlp"))]
-        MetricExporter::OtlpHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::OtlpHttp,
-            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "otlp"))]
-        MetricExporter::OtlpGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::OtlpGrpc,
-            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "honeycomb"))]
-        MetricExporter::HoneycombHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::HoneycombHttp,
-            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "honeycomb"))]
-        MetricExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::HoneycombGrpc,
-            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "new-relic"))]
-        MetricExporter::NewRelicHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::NewRelicHttp,
-            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "new-relic"))]
-        MetricExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::NewRelicGrpc,
-            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "grafana-cloud"))]
-        MetricExporter::GrafanaCloud(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloudHttp,
-            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "datadog-otlp"))]
-        MetricExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlpHttp,
-            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "datadog-otlp"))]
-        MetricExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlpGrpc,
-            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
-        }),
         MetricExporter::Console(_) => Err(InitError::Exporter {
             exporter: ExporterKind::Console,
             reason: "Console exporter is not supported for metrics".to_string(),

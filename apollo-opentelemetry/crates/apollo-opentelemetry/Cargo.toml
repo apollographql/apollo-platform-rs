@@ -15,6 +15,9 @@ new-relic = ["otlp"]
 grafana-cloud = ["otlp"]
 datadog-otlp = ["otlp"]
 
+# Datadog agent exporter (uses native Datadog protocol)
+datadog = []
+
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
 apollo-errors = { workspace = true }

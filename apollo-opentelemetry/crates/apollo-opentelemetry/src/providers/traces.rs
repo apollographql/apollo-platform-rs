@@ -112,51 +112,7 @@ fn add_simple_span_processor(
             let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
-        #[cfg(not(feature = "otlp"))]
-        SpanExporter::OtlpHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::OtlpHttp,
-            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "otlp"))]
-        SpanExporter::OtlpGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::OtlpGrpc,
-            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "honeycomb"))]
-        SpanExporter::HoneycombHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::HoneycombHttp,
-            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "honeycomb"))]
-        SpanExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::HoneycombGrpc,
-            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "new-relic"))]
-        SpanExporter::NewRelicHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::NewRelicHttp,
-            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "new-relic"))]
-        SpanExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::NewRelicGrpc,
-            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "grafana-cloud"))]
-        SpanExporter::GrafanaCloud(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloudHttp,
-            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "datadog-otlp"))]
-        SpanExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlpHttp,
-            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "datadog-otlp"))]
-        SpanExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlpGrpc,
-            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
-        }),
+        #[cfg(feature = "datadog")]
         SpanExporter::Datadog(_) => Err(InitError::Exporter {
             exporter: ExporterKind::Datadog,
             reason: "Datadog native exporter is not yet implemented".to_string(),
@@ -218,51 +174,7 @@ fn add_batch_span_processor(
             let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
             Ok(builder.with_batch_exporter(exporter))
         }
-        #[cfg(not(feature = "otlp"))]
-        SpanExporter::OtlpHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::OtlpHttp,
-            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "otlp"))]
-        SpanExporter::OtlpGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::OtlpGrpc,
-            reason: "Enable the 'otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "honeycomb"))]
-        SpanExporter::HoneycombHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::HoneycombHttp,
-            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "honeycomb"))]
-        SpanExporter::HoneycombGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::HoneycombGrpc,
-            reason: "Enable the 'honeycomb' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "new-relic"))]
-        SpanExporter::NewRelicHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::NewRelicHttp,
-            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "new-relic"))]
-        SpanExporter::NewRelicGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::NewRelicGrpc,
-            reason: "Enable the 'new-relic' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "grafana-cloud"))]
-        SpanExporter::GrafanaCloud(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloudHttp,
-            reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "datadog-otlp"))]
-        SpanExporter::DatadogOtlpHttp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlpHttp,
-            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
-        }),
-        #[cfg(not(feature = "datadog-otlp"))]
-        SpanExporter::DatadogOtlpGrpc(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogOtlpGrpc,
-            reason: "Enable the 'datadog-otlp' feature to use this exporter".to_string(),
-        }),
+        #[cfg(feature = "datadog")]
         SpanExporter::Datadog(_) => Err(InitError::Exporter {
             exporter: ExporterKind::Datadog,
             reason: "Datadog native exporter is not yet implemented".to_string(),
