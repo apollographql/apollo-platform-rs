@@ -44,7 +44,7 @@ pub(crate) struct GrafanaCloudExporterConfig {
 impl GrafanaCloudExporterConfig {
     /// Returns the Basic auth header value.
     ///
-    /// See [Grafana Cloud authentication](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#push-directly-from-applications-using-the-grafana-cloud-otlp-endpoint).
+    /// See [Grafana Cloud authentication](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#manual-opentelemetry-setup-for-advanced-users).
     pub(crate) fn auth_header(&self) -> String {
         use base64::Engine;
         let credentials = format!("{}:{}", self.instance_id, self.api_key.unredact());
