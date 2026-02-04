@@ -5,7 +5,10 @@
 //! This crate provides a standard way to configure and use OpenTelemetry.
 
 mod config;
+mod into_value;
 mod macros;
+
+pub use into_value::IntoValue;
 
 /// Re-export the `#[traced]` attribute macro.
 pub use apollo_opentelemetry_macros::traced;
@@ -15,4 +18,5 @@ pub use apollo_opentelemetry_macros::traced;
 #[doc(hidden)]
 pub mod __private {
     pub use opentelemetry;
+    pub use crate::IntoValue;
 }

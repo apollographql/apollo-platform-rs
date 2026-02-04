@@ -424,6 +424,7 @@ version = "0.1.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
+ "apollo-opentelemetry",
  "apollo-opentelemetry-macros",
  "apollo-opentelemetry-test",
  "apollo-redaction",

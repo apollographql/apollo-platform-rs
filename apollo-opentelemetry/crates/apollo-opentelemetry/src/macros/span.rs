@@ -264,6 +264,8 @@ macro_rules! __span_impl {
         use $crate::__private::opentelemetry::Context;
         #[allow(unused_imports)]
         use $crate::__private::opentelemetry::KeyValue;
+        #[allow(unused_imports)]
+        use $crate::__private::IntoValue;
     };
 
     // Get tracer - default uses crate name
@@ -284,14 +286,14 @@ macro_rules! __span_impl {
     (@build $tracer:expr, $name:literal, attrs: $($key:literal = $value:expr),+) => {
         $tracer.build(
             SpanBuilder::from_name($name)
-                .with_attributes([$(KeyValue::new($key, $value)),+])
+                .with_attributes([$(KeyValue::new($key, IntoValue::into_value(&$value))),+])
         )
     };
     (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:expr),+) => {
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_kind($kind)
-                .with_attributes([$(KeyValue::new($key, $value)),+])
+                .with_attributes([$(KeyValue::new($key, IntoValue::into_value(&$value))),+])
         )
     };
 

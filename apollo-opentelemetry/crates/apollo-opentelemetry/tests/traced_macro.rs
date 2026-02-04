@@ -96,8 +96,9 @@ fn request_with_param_in_attr(method: &'static str) -> &'static str {
     method
 }
 
-// Using http::Method - need to convert to owned String
-#[traced("http.request", "http.method" = method.to_string())]
+// Using http::Method directly - IntoValue handles the conversion
+// The macro automatically takes a reference to avoid moving the value
+#[traced("http.request", "http.method" = method)]
 fn request_with_http_method(method: http::Method) -> http::Method {
     method
 }

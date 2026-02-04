@@ -5,10 +5,15 @@ edition.workspace = true
 license.workspace = true
 description = "OpenTelemetry configuration types for Apollo platform"
 
+[features]
+default = []
+http = ["dep:http"]
+
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
 apollo-opentelemetry-macros = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
+http = { workspace = true, optional = true }
 serde = { workspace = true }
 schemars = { workspace = true }
 opentelemetry = "0.31.0"
@@ -16,7 +21,11 @@ opentelemetry = "0.31.0"
 [dev-dependencies]
 apollo-errors = { workspace = true }
 apollo-opentelemetry-test = { workspace = true }
-http = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
 tokio = { workspace = true }
+
+# Enable http feature for tests
+[dev-dependencies.apollo-opentelemetry]
+path = "."
+features = ["http"]

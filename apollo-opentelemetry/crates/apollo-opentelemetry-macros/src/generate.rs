@@ -178,6 +178,11 @@ fn build_span_call(ir: &TracedFn, is_async: bool) -> TokenStream {
 }
 
 /// Builds attribute key-value pairs from both parameter and manual attributes.
+///
+/// The span! macro calls `IntoValue::into_value(&$value)`, so:
+/// - Manual attributes: pass the expression as-is (span! adds the reference)
+/// - Parameter attributes: pass as `&#ident` because the span! reference applies
+///   to the whole expression, and we need to reference the parameter to avoid moving
 fn build_attr_pairs(
     param_attrs: &[ParamAttribute],
     manual_attrs: &[ManualAttribute],
@@ -185,14 +190,15 @@ fn build_attr_pairs(
     let param_pairs = param_attrs.iter().map(|a| {
         let key = &a.key;
         let ident = &a.param_ident;
-        // Clone the value to avoid moving the parameter, allowing it to be
-        // used in the function body. Copy types will just copy.
-        quote! { #key = #ident.clone() }
+        // Take a reference to avoid moving the parameter
+        // span! will add another & but we implement &&T for all T
+        quote! { #key = &#ident }
     });
 
     let manual_pairs = manual_attrs.iter().map(|a| {
         let key = &a.key;
         let value = &a.value;
+        // Pass the expression as-is; span! adds the reference
         quote! { #key = #value }
     });
 
