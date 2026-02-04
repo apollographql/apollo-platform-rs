@@ -17,7 +17,7 @@ pub(crate) struct HoneycombHttpExporterConfig {
 
     /// Honeycomb OTLP endpoint URL.
     ///
-    /// See [Honeycomb endpoints](https://docs.honeycomb.io/get-started/configure/environments/send-data/#endpoints)
+    /// See [Honeycomb endpoints](https://docs.honeycomb.io/send-data/opentelemetry/#using-the-honeycomb-opentelemetry-endpoint)
     /// for endpoint URLs by region:
     /// - US: `https://api.honeycomb.io`
     /// - EU: `https://api.eu1.honeycomb.io`
