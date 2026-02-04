@@ -345,7 +345,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Datadog OTLP gRPC exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.",
       "properties": {
         "api_key": {
-          "$ref": "#/$defs/HeaderValue",
+          "$ref": "#/$defs/MetadataValue",
           "description": "Datadog API key."
         },
         "compression": {
@@ -874,6 +874,9 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         }
       },
       "type": "object"
+    },
+    "MetadataValue": {
+      "type": "string"
     },
     "MeterProviderConfig": {
       "additionalProperties": false,

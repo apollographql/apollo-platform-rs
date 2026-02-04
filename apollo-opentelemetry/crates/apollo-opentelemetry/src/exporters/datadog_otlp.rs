@@ -52,24 +52,7 @@ pub(crate) fn build_grpc_span_exporter(
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    metadata.insert(
-        "dd-api-key",
-        config
-            .api_key
-            .unredact()
-            .to_str()
-            .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogOtlpGrpc,
-                reason: e.to_string(),
-            })?
-            .parse()
-            .map_err(
-                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
-                    exporter: ExporterKind::DatadogOtlpGrpc,
-                    reason: e.to_string(),
-                },
-            )?,
-    );
+    metadata.insert("dd-api-key", (**config.api_key.unredact()).clone());
 
     SpanExporter::builder()
         .with_tonic()
@@ -124,24 +107,7 @@ pub(crate) fn build_grpc_log_exporter(
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    metadata.insert(
-        "dd-api-key",
-        config
-            .api_key
-            .unredact()
-            .to_str()
-            .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogOtlpGrpc,
-                reason: e.to_string(),
-            })?
-            .parse()
-            .map_err(
-                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
-                    exporter: ExporterKind::DatadogOtlpGrpc,
-                    reason: e.to_string(),
-                },
-            )?,
-    );
+    metadata.insert("dd-api-key", (**config.api_key.unredact()).clone());
 
     LogExporter::builder()
         .with_tonic()
@@ -196,24 +162,7 @@ pub(crate) fn build_grpc_metric_exporter(
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    metadata.insert(
-        "dd-api-key",
-        config
-            .api_key
-            .unredact()
-            .to_str()
-            .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogOtlpGrpc,
-                reason: e.to_string(),
-            })?
-            .parse()
-            .map_err(
-                |e: tonic::metadata::errors::InvalidMetadataValue| InitError::Exporter {
-                    exporter: ExporterKind::DatadogOtlpGrpc,
-                    reason: e.to_string(),
-                },
-            )?,
-    );
+    metadata.insert("dd-api-key", (**config.api_key.unredact()).clone());
 
     MetricExporter::builder()
         .with_tonic()
