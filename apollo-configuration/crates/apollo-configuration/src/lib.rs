@@ -173,10 +173,11 @@
 //! - [`types::SocketAddr`], [`types::SocketAddrV4`], [`types::SocketAddrV6`]
 //! - [`types::Url`]
 //! - [`types::Method`], [`types::Uri`], [`types::HeaderName`], [`types::HeaderValue`]
+//! - [`types::MetadataKey`], [`types::MetadataValue`] - gRPC metadata types
 //! - [`types::Regex`]
 //!
 //! To enable these types add the appropriate feature to the apollo-configuration dependency:
-//! `duration`, `http`, `regex`, `url`
+//! `duration`, `grpc`, `http`, `regex`, `url`
 //!
 //! All newtypes support wrapping with [`apollo_redaction::Redacted`] for sensitive values
 //! like API keys or passwords:
