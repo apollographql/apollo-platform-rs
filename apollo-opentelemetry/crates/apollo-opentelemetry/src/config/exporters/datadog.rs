@@ -10,10 +10,12 @@ pub(crate) struct DatadogExporterConfig {
     #[config(required)]
     pub(crate) api_key: Redacted<String>,
 
-    /// Datadog OTLP intake endpoint URL.
+    /// Datadog OTLP endpoint URL.
     ///
-    /// See [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp)
-    /// for endpoint URLs by region.
+    /// See relevant Datadog documentation
+    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/metrics
+    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/logs
+    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent
     #[config(required)]
     pub(crate) endpoint: String,
 
