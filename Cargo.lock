@@ -334,6 +334,7 @@ dependencies = [
  "shellexpand",
  "thiserror 2.0.17",
  "tinystr",
+ "tonic",
  "url",
 ]
 
