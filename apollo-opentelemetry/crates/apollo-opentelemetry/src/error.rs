@@ -1,50 +1,41 @@
 //! Error types for telemetry initialization.
 
-use std::fmt;
+use apollo_errors::Error;
+use miette::Diagnostic;
 
 /// Errors that can occur during telemetry initialization.
-#[derive(Debug)]
+#[derive(Debug, Error, Diagnostic)]
 pub enum InitError {
     /// Failed to create an exporter.
+    #[error("failed to create {exporter} exporter: {reason}")]
+    #[diagnostic(code(telemetry::exporter))]
     Exporter {
-        /// The name of the exporter that failed.
+        #[extension]
         exporter: String,
-        /// The reason for the failure.
+        #[extension]
         reason: String,
     },
+
     /// Failed to create a processor.
+    #[error("failed to create {processor} processor: {reason}")]
+    #[diagnostic(code(telemetry::processor))]
     Processor {
-        /// The name of the processor that failed.
+        #[extension]
         processor: String,
-        /// The reason for the failure.
+        #[extension]
         reason: String,
     },
+
     /// Failed to set up a bridge (e.g., log or tracing bridge).
+    #[error("failed to set up {bridge} bridge: {reason}")]
+    #[diagnostic(code(telemetry::bridge))]
     Bridge {
-        /// The name of the bridge that failed.
+        #[extension]
         bridge: String,
-        /// The reason for the failure.
+        #[extension]
         reason: String,
     },
 }
-
-impl fmt::Display for InitError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            InitError::Exporter { exporter, reason } => {
-                write!(f, "failed to create {exporter} exporter: {reason}")
-            }
-            InitError::Processor { processor, reason } => {
-                write!(f, "failed to create {processor} processor: {reason}")
-            }
-            InitError::Bridge { bridge, reason } => {
-                write!(f, "failed to set up {bridge} bridge: {reason}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for InitError {}
 
 #[cfg(test)]
 mod tests {

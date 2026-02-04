@@ -429,6 +429,7 @@ dependencies = [
  "http",
  "indoc",
  "insta",
+ "miette",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",

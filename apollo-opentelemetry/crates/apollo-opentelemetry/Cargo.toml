@@ -17,8 +17,10 @@ datadog-otlp = ["otlp"]
 
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
+apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 base64 = { workspace = true }
+miette = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true, optional = true }
@@ -28,7 +30,6 @@ tokio = { workspace = true }
 tonic = { workspace = true, optional = true }
 
 [dev-dependencies]
-apollo-errors = { workspace = true }
 http = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
