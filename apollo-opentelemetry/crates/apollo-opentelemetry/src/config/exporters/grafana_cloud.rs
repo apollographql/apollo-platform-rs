@@ -23,7 +23,7 @@ pub(crate) struct GrafanaCloudExporterConfig {
 
     /// Grafana Cloud OTLP endpoint URL.
     ///
-    /// See [Grafana Cloud OTLP endpoint](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#before-you-begin)
+    /// See [Grafana Cloud OTLP endpoint](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#manual-opentelemetry-setup-for-advanced-users)
     /// for endpoint URL format: `https://otlp-gateway-{zone}.grafana.net/otlp`
     ///
     /// Common zones: `prod-us-central-0`, `prod-eu-west-0`, `prod-ap-southeast-0`
