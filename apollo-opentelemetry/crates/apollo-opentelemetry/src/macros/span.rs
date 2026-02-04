@@ -9,17 +9,21 @@
 /// # Syntax
 ///
 /// ```text
-/// // Using default tracer (crate name)
+/// // Returns the span (caller manages lifetime)
 /// span!("span-name")
 /// span!("span-name", kind: SpanKind::Server)
 /// span!("span-name", "key" = "value")
 /// span!("span-name", kind: SpanKind::Client, "key" = value)
 ///
+/// // Block form - span is active for the block (sync code only)
+/// span!("span-name", { /* code */ })
+/// span!("span-name", kind: SpanKind::Server, { /* code */ })
+/// span!("span-name", "key" = "value", { /* code */ })
+/// span!("span-name", kind: SpanKind::Client, "key" = value, { /* code */ })
+///
 /// // Using explicit tracer name
 /// span!("tracer-name", "span-name")
-/// span!("tracer-name", "span-name", kind: SpanKind::Server)
-/// span!("tracer-name", "span-name", "key" = "value")
-/// span!("tracer-name", "span-name", kind: SpanKind::Client, "key" = value)
+/// span!("tracer-name", "span-name", { /* code */ })
 /// ```
 ///
 /// # Examples
@@ -30,16 +34,22 @@
 /// use opentelemetry::trace::SpanKind;
 /// use apollo_opentelemetry::span;
 ///
+/// // Block form - span is automatically active for the block
+/// span!("process-request", {
+///     do_work();
+///     do_more_work();
+/// });
+///
+/// // Or manage the span lifetime manually
 /// fn process_request() {
 ///     let _span = span!("process-request");
 ///     // Span is active until dropped at end of scope
 /// }
 ///
 /// // With kind and attributes
-/// let _span = span!("db-query",
-///     kind: SpanKind::Client,
-///     "db.system" = "postgresql"
-/// );
+/// span!("db-query", kind: SpanKind::Client, "db.system" = "postgresql", {
+///     execute_query();
+/// });
 /// ```
 ///
 /// ## Async code
@@ -177,6 +187,122 @@ macro_rules! span {
             .with_attributes([$(KeyValue::new($key, $value)),+]);
         tracer.build(builder)
     }};
+
+    // ============ Block form (sync only) - default tracer ============
+
+    // Simple span with block
+    ($name:literal, { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::Context;
+        let span = global::tracer(env!("CARGO_PKG_NAME")).start($name);
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
+
+    // Span with kind and block
+    ($name:literal, kind: $kind:expr, { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{SpanBuilder, Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::Context;
+        let tracer = global::tracer(env!("CARGO_PKG_NAME"));
+        let span = tracer.build(SpanBuilder::from_name($name).with_kind($kind));
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
+
+    // Span with attributes and block
+    ($name:literal, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{SpanBuilder, Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::KeyValue;
+        use $crate::__private::opentelemetry::Context;
+        let tracer = global::tracer(env!("CARGO_PKG_NAME"));
+        let span = tracer.build(
+            SpanBuilder::from_name($name)
+                .with_attributes([$(KeyValue::new($key, $value)),+])
+        );
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
+
+    // Span with kind, attributes, and block
+    ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{SpanBuilder, Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::KeyValue;
+        use $crate::__private::opentelemetry::Context;
+        let tracer = global::tracer(env!("CARGO_PKG_NAME"));
+        let span = tracer.build(
+            SpanBuilder::from_name($name)
+                .with_kind($kind)
+                .with_attributes([$(KeyValue::new($key, $value)),+])
+        );
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
+
+    // ============ Block form (sync only) - explicit tracer ============
+
+    // Span with tracer, name, and block
+    ($tracer_name:literal, $name:literal, { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::Context;
+        let span = global::tracer($tracer_name).start($name);
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
+
+    // Span with tracer, name, kind, and block
+    ($tracer_name:literal, $name:literal, kind: $kind:expr, { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{SpanBuilder, Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::Context;
+        let tracer = global::tracer($tracer_name);
+        let span = tracer.build(SpanBuilder::from_name($name).with_kind($kind));
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
+
+    // Span with tracer, name, attributes, and block
+    ($tracer_name:literal, $name:literal, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{SpanBuilder, Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::KeyValue;
+        use $crate::__private::opentelemetry::Context;
+        let tracer = global::tracer($tracer_name);
+        let span = tracer.build(
+            SpanBuilder::from_name($name)
+                .with_attributes([$(KeyValue::new($key, $value)),+])
+        );
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
+
+    // Span with tracer, name, kind, attributes, and block
+    ($tracer_name:literal, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+        use $crate::__private::opentelemetry::global;
+        use $crate::__private::opentelemetry::trace::{SpanBuilder, Tracer, TraceContextExt};
+        use $crate::__private::opentelemetry::KeyValue;
+        use $crate::__private::opentelemetry::Context;
+        let tracer = global::tracer($tracer_name);
+        let span = tracer.build(
+            SpanBuilder::from_name($name)
+                .with_kind($kind)
+                .with_attributes([$(KeyValue::new($key, $value)),+])
+        );
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+        $($body)*
+    }};
 }
 
 #[cfg(test)]
@@ -292,6 +418,114 @@ mod tests {
         - name: parent
           span_kind: Internal
           is_sampled: true
+        "#);
+    }
+
+    // ============ Block form tests ============
+
+    #[test]
+    fn test_span_block_simple() {
+        let ctx = TelemetryContext::new();
+        span!("block-simple", {
+            // work happens here
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: block-simple
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_with_kind() {
+        let ctx = TelemetryContext::new();
+        span!("block-kind", kind: SpanKind::Server, {
+            // work happens here
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: block-kind
+          span_kind: Server
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_with_attributes() {
+        let ctx = TelemetryContext::new();
+        span!("block-attrs", "key" = "value", {
+            // work happens here
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: block-attrs
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            key: value
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_with_kind_and_attributes() {
+        let ctx = TelemetryContext::new();
+        span!("block-full", kind: SpanKind::Client, "method" = "GET", {
+            // work happens here
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: block-full
+          span_kind: Client
+          is_sampled: true
+          attributes:
+            method: GET
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_returns_value() {
+        let ctx = TelemetryContext::new();
+        let result = span!("block-return", {
+            42
+        });
+        assert_eq!(result, 42);
+        assert_spans_snapshot!(ctx, @r#"
+        - name: block-return
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_nested() {
+        let ctx = TelemetryContext::new();
+        span!("outer", {
+            span!("inner", {
+                // nested work
+            });
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: inner
+          span_kind: Internal
+          has_parent: true
+          is_sampled: true
+        - name: outer
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_with_span_event() {
+        use crate::span_event;
+
+        let ctx = TelemetryContext::new();
+        span!("with-event", {
+            span_event!("something-happened");
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-event
+          span_kind: Internal
+          is_sampled: true
+          events:
+            - name: something-happened
         "#);
     }
 }
