@@ -139,7 +139,7 @@ fn add_simple_span_processor(
         }),
         #[cfg(not(feature = "grafana-cloud"))]
         SpanExporter::GrafanaCloud(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloud,
+            exporter: ExporterKind::GrafanaCloudHttp,
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
@@ -235,7 +235,7 @@ fn add_batch_span_processor(
         }),
         #[cfg(not(feature = "grafana-cloud"))]
         SpanExporter::GrafanaCloud(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloud,
+            exporter: ExporterKind::GrafanaCloudHttp,
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]

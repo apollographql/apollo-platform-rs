@@ -16,7 +16,7 @@ pub enum ExporterKind {
     NewRelicGrpc,
     HoneycombHttp,
     HoneycombGrpc,
-    GrafanaCloud,
+    GrafanaCloudHttp,
     Console,
 }
 
@@ -31,7 +31,7 @@ impl fmt::Display for ExporterKind {
             ExporterKind::NewRelicGrpc => write!(f, "new_relic_grpc"),
             ExporterKind::HoneycombHttp => write!(f, "honeycomb_http"),
             ExporterKind::HoneycombGrpc => write!(f, "honeycomb_grpc"),
-            ExporterKind::GrafanaCloud => write!(f, "grafana_cloud"),
+            ExporterKind::GrafanaCloudHttp => write!(f, "grafana_cloud_http"),
             ExporterKind::Console => write!(f, "console"),
         }
     }

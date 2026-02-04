@@ -26,7 +26,7 @@ pub(crate) fn build_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloud,
+            exporter: ExporterKind::GrafanaCloudHttp,
             reason: e.to_string(),
         })
 }
@@ -50,7 +50,7 @@ pub(crate) fn build_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloud,
+            exporter: ExporterKind::GrafanaCloudHttp,
             reason: e.to_string(),
         })
 }
@@ -74,7 +74,7 @@ pub(crate) fn build_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloud,
+            exporter: ExporterKind::GrafanaCloudHttp,
             reason: e.to_string(),
         })
 }

@@ -117,7 +117,7 @@ fn add_simple_log_processor(
         }),
         #[cfg(not(feature = "grafana-cloud"))]
         LogExporter::GrafanaCloud(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloud,
+            exporter: ExporterKind::GrafanaCloudHttp,
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
@@ -209,7 +209,7 @@ fn add_batch_log_processor(
         }),
         #[cfg(not(feature = "grafana-cloud"))]
         LogExporter::GrafanaCloud(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::GrafanaCloud,
+            exporter: ExporterKind::GrafanaCloudHttp,
             reason: "Enable the 'grafana-cloud' feature to use this exporter".to_string(),
         }),
         #[cfg(not(feature = "datadog-otlp"))]
