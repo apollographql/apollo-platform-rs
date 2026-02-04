@@ -17,7 +17,7 @@ pub(crate) struct NewRelicHttpExporterConfig {
 
     /// New Relic OTLP endpoint URL.
     ///
-    /// See [New Relic OTLP endpoints](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/#endpoint-selection)
+    /// See [New Relic OTLP endpoints](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/#configure-endpoint-port-protocol)
     /// for endpoint URLs by region:
     /// - US: `https://otlp.nr-data.net:4318`
     /// - EU: `https://otlp.eu01.nr-data.net:4318`
