@@ -486,9 +486,7 @@ mod tests {
     #[test]
     fn test_span_block_returns_value() {
         let ctx = TelemetryContext::new();
-        let result = span!("block-return", {
-            42
-        });
+        let result = span!("block-return", { 42 });
         assert_eq!(result, 42);
         assert_spans_snapshot!(ctx, @r#"
         - name: block-return
