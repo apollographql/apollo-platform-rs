@@ -17,6 +17,6 @@ pub use apollo_opentelemetry_macros::traced;
 /// Not part of the public API - may change without notice.
 #[doc(hidden)]
 pub mod __private {
-    pub use opentelemetry;
     pub use crate::IntoValue;
+    pub use opentelemetry;
 }

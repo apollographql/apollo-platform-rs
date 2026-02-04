@@ -273,10 +273,7 @@ fn test_traced_with_custom_attr_key() {
 }
 
 #[traced("with_multiple_attrs", kind: SpanKind::Client)]
-fn with_multiple_attrs(
-    #[attr("http.status")] status: i64,
-    #[attr] timeout: i64,
-) {
+fn with_multiple_attrs(#[attr("http.status")] status: i64, #[attr] timeout: i64) {
     let _ = (status, timeout);
 }
 
