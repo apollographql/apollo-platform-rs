@@ -457,6 +457,7 @@ dependencies = [
  "apollo-configuration",
  "apollo-cors",
  "apollo-errors",
+ "apollo-qos",
  "apollo-redaction",
  "axum",
  "clap",

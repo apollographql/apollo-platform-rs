@@ -52,6 +52,7 @@ use crate::response::ResponseFuture;
 /// [HTTP 503]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503
 /// [CorsLayer]: apollo_cors::CorsLayer
 /// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
+#[derive(Clone)]
 pub struct ConcurrencyLimitLayer {
     limit: NonZeroUsize,
 }

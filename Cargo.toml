@@ -141,8 +141,9 @@ apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" }
 # Internal crates - apollo-configuration
 apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" }
 
-# Internal crates - apollo-cors
+# Internal crates - layers
 apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
+apollo-qos = { path = "apollo-qos/crates/apollo-qos" }
 
 # Internal crates - apollo-redaction
 apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }

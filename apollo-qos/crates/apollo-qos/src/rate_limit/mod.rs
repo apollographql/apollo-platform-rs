@@ -124,6 +124,7 @@ pub use key::RateLimitKey;
 /// [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 /// [CorsLayer]: apollo_cors::CorsLayer
 /// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
+#[derive(Clone)]
 pub struct RateLimitLayer<C, K>
 where
     C: governor::clock::Clock,

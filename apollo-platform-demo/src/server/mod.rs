@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use axum::{Router, routing::get};
+use axum::{Router, extract::ConnectInfo, routing::get};
 use miette::{Context, IntoDiagnostic, Result};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
@@ -162,7 +162,36 @@ fn build_app(config: &Config) -> Result<Router> {
         )
         .layer(apollo_cors::CorsLayer::new(config.cors.clone())) // @readme:cors-layer
         .layer(apollo_errors::tower_http::ErrorLayer::new()) // @readme:error-layer
-        .propagate_x_request_id();
+        .option_layer(
+            config
+                .qos
+                .timeout
+                .map(|duration| apollo_qos::timeout::TimeoutLayer::new(*duration)),
+        )
+        .option_layer(
+            config
+                .qos
+                .concurrency
+                .map(apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new),
+        )
+        .option_layer(config.qos.rate_limit.as_ref().map(|rate_limit_config| {
+            apollo_qos::rate_limit::RateLimitLayer::with_key(
+                rate_limit_config.clone(),
+                |req: &http::Request<axum::body::Body>| {
+                    Ok::<_, std::convert::Infallible>(
+                        req.extensions()
+                            .get::<ConnectInfo<SocketAddr>>()
+                            .expect("guaranteed to exist by into_make_service_with_connect_info")
+                            .0
+                            .to_string(),
+                    )
+                },
+            )
+        }))
+        .propagate_x_request_id()
+        // The axum `Route` has an Infallible error type; the layers above can all produce
+        // `tower::BoxError`s so we have to cast the error type of the inner service to match up.
+        .map_err(Into::into);
 
     Ok(Router::new()
         .route(&config.health.path, get(health::health))
@@ -309,5 +338,40 @@ auth:
             response.headers().contains_key("x-request-id"),
             "response should include x-request-id header"
         );
+    }
+
+    #[tokio::test]
+    async fn rate_limited() {
+        let config = apollo_configuration::parse_yaml::<Config>(
+            r#"
+auth:
+  jwt_secret: "test-secret"
+qos:
+  concurrency: 1
+  timeout: 10s
+  rate_limit: { period: 1min, limit: 1 }
+mcp_servers:
+  calculator:
+    url: "http://localhost:9999/mock/calculator"
+        "#,
+            &Default::default(),
+        )
+        .unwrap();
+        let app = build_app(&config).expect("build_app should succeed");
+
+        let fake_connect_info: ConnectInfo<SocketAddr> =
+            ConnectInfo("1.2.3.4:5678".parse().unwrap());
+
+        let mut request = Request::get("/health").body(Body::empty()).unwrap();
+        request.extensions_mut().insert(fake_connect_info);
+
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let mut request = Request::get("/health").body(Body::empty()).unwrap();
+        request.extensions_mut().insert(fake_connect_info);
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 }
