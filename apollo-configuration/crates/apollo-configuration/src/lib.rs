@@ -581,17 +581,35 @@ pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
+    let schema = export_json_schema::<T>();
+
     let location_data = YamlLocationData::parse(text)?;
 
     let instance = serde_yaml::from_str(text)?;
     let mut instance: serde_json::Value =
         yaml_to_json(&location_data, LazyLocation::new(), instance)?;
 
+    // XXX(@goto-bus-stop): env_override expansion is actually pretty tricky.
+    // - the only easy way we have to propagate an env var name from the macro to the parser is
+    // using json schema. otherwise, we would have to introduce a new trait that must be
+    // implemented by all config values (same reasoning as the `Validate` trait, the macro does not
+    // have type information).
+    // - filling in the override based on the schema is actually hard, because the schema can do
+    // many interesting things: allOf, anyOf, if/else
+    // - the override must be filled in before schema validation, *or* validation must be
+    // override-aware to work
+    // - the override must be filled in after env var expansion to prevent duplicate expansion
+    // - filling in the override before serde parsing means we don't actually know which enum
+    // branch is active in a given object, so we may not actually know which env vars to fill in
+    // - ^this is a circular dependency!
+    // - one possibility MAY BE to have schema validation consider the "env" property on the schema
+    // (maybe we can do this with a custom keyword?). and output a serde attribute that will use
+    // the env var instead of the deserializing.
+
     if let Some(variables) = options.variables.as_deref() {
         expansion::expand(&mut instance, variables, Some(&location_data))?;
     }
 
-    let schema = export_json_schema::<T>();
     let errors = jsonschema::validator_for(&schema)
         .expect("schema is known to be valid")
         .iter_errors(&instance)
