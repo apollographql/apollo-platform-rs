@@ -6,9 +6,9 @@ use miette::Result;
 // Re-export the result type from services
 pub(crate) use crate::services::SemverCheckResult as SemverResult;
 
-/// Check a crate for semver violations
-pub(crate) fn check_crate(ctx: &Context, crate_name: &str) -> Result<SemverResult> {
-    ctx.semver.check_crate(crate_name)
+/// Check a crate for semver violations against a baseline ref
+pub(crate) fn check_crate(ctx: &Context, crate_name: &str, base_ref: &str) -> Result<SemverResult> {
+    ctx.semver.check_crate(crate_name, base_ref)
 }
 
 /// Detect changed crates from diff using metadata
@@ -49,7 +49,7 @@ mod tests {
             semver,
         );
 
-        let result = check_crate(&ctx, "my-crate").unwrap();
+        let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
         assert!(!result.is_released);
         assert!(!result.has_breaking_changes);
     }
@@ -66,7 +66,7 @@ mod tests {
             semver,
         );
 
-        let result = check_crate(&ctx, "my-crate").unwrap();
+        let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
         assert!(result.is_released);
         assert!(!result.has_breaking_changes);
         assert_eq!(result.latest_tag, Some("my-crate@1.0.0".to_string()));
@@ -84,7 +84,7 @@ mod tests {
             semver,
         );
 
-        let result = check_crate(&ctx, "my-crate").unwrap();
+        let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
         assert!(result.is_released);
         assert!(result.has_breaking_changes);
     }

@@ -137,7 +137,7 @@ impl NewCmd {
             Ok(_) => {
                 // AI is available, try to generate
                 let commits = ctx.git.log(&self.base, Some(full_crate_path))?;
-                let semver_result = semver::check_crate(ctx, crate_name)?;
+                let semver_result = semver::check_crate(ctx, crate_name, &self.base)?;
                 let prompt = build_prompt(&diff, &commits, &semver_result);
 
                 match ai::run_prompt(workspace_root, &prompt) {

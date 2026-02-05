@@ -129,7 +129,7 @@ fn validate_breaking(
 
     let crate_name = crate_to_check.expect("Checked above");
 
-    let semver_result = semver::check_crate(ctx, &crate_name)?;
+    let semver_result = semver::check_crate(ctx, &crate_name, &base_ref)?;
 
     if !semver_result.is_released {
         println!("  Crate not yet released, breaking flag not applicable");
@@ -199,7 +199,7 @@ mod tests {
     use super::*;
     use crate::services::{
         Context, CrateMeta, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
-        FakeSemverOps,
+        FakeSemverOps, SemverCall,
     };
 
     fn make_pr_info(title: &str) -> PrInfo {
@@ -437,5 +437,35 @@ mod tests {
         // No breaking flag, no breaking changes - should pass
         let result = validate(&None, &ctx, &pr_info);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_semver_check_uses_pr_base_ref() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let recorder = semver.recorder();
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = PrInfo {
+            number: 123,
+            title: "feat: add feature".to_string(),
+            base_ref_name: "develop".to_string(), // Non-default base branch
+            body: String::new(),
+        };
+
+        let _ = validate(&None, &ctx, &pr_info);
+
+        // Verify semver check was called with the correct base_ref
+        let calls = recorder.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(
+            calls[0],
+            SemverCall {
+                crate_name: "my-crate".to_string(),
+                base_ref: "origin/develop".to_string(), // Should use PR's base branch
+            }
+        );
     }
 }

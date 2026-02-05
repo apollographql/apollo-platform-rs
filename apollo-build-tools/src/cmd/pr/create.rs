@@ -88,6 +88,7 @@ fn get_existing_pr(ctx: &Context) -> Result<Option<PrInfo>> {
 
 fn validate_and_fix_pr(ctx: &Context, pr: &PrInfo, crate_path: Option<&str>) -> Result<()> {
     println!("Found existing PR #{}: {}", pr.number, pr.title);
+    let base_ref = pr.base_ref();
 
     // Parse the title
     let parsed = match conventional::ConventionalCommit::parse(&pr.title) {
@@ -118,7 +119,7 @@ fn validate_and_fix_pr(ctx: &Context, pr: &PrInfo, crate_path: Option<&str>) -> 
         .or_else(|| parsed.scope.clone());
 
     let semver_result = if let Some(ref crate_name) = crate_to_check {
-        semver::check_crate(ctx, crate_name)?
+        semver::check_crate(ctx, crate_name, &base_ref)?
     } else {
         semver::SemverResult {
             is_released: false,
@@ -167,14 +168,14 @@ fn get_semver_context(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let result = semver::check_crate(ctx, &crate_name)?;
+        let result = semver::check_crate(ctx, &crate_name, base)?;
         Ok((Some(crate_name), result))
     } else {
         // Try to detect from changed files
         let changed_crates = semver::detect_changed_crates(ctx, base)?;
         if changed_crates.len() == 1 {
             let crate_name = changed_crates.into_iter().next().unwrap();
-            let result = semver::check_crate(ctx, &crate_name)?;
+            let result = semver::check_crate(ctx, &crate_name, base)?;
             Ok((Some(crate_name), result))
         } else {
             Ok((
@@ -464,8 +465,10 @@ fn create_github_pr(ctx: &Context, title: &str, body: &str, base: &str, draft: b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+        SemverCall,
     };
 
     fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
@@ -476,6 +479,22 @@ mod tests {
             FakeFileOps::new(),
             FakeMetadataOps::new(),
             FakeSemverOps::new(),
+        )
+    }
+
+    fn test_context_with_semver(
+        git: FakeGitOps,
+        github: FakeGithubOps,
+        metadata: FakeMetadataOps,
+        semver: FakeSemverOps,
+    ) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            FakeFileOps::new(),
+            metadata,
+            semver,
         )
     }
 
@@ -649,5 +668,66 @@ mod tests {
             no_ai: false,
         };
         assert!(cmd.draft);
+    }
+
+    #[test]
+    fn test_get_semver_context_with_crate_path_uses_base() {
+        let git = FakeGitOps::new();
+        let github = FakeGithubOps::new();
+        let metadata = FakeMetadataOps::new();
+        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let recorder = semver.recorder();
+        let ctx = test_context_with_semver(git, github, metadata, semver);
+
+        let _ = get_semver_context(&ctx, Some("path/to/my-crate"), "origin/develop");
+
+        let calls = recorder.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(
+            calls[0],
+            SemverCall {
+                crate_name: "my-crate".to_string(),
+                base_ref: "origin/develop".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn test_get_semver_context_auto_detect_uses_base() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let github = FakeGithubOps::new();
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let recorder = semver.recorder();
+        let ctx = test_context_with_semver(git, github, metadata, semver);
+
+        let _ = get_semver_context(&ctx, None, "origin/feature-branch");
+
+        let calls = recorder.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(
+            calls[0],
+            SemverCall {
+                crate_name: "my-crate".to_string(),
+                base_ref: "origin/feature-branch".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn test_get_semver_context_no_crate_no_calls() {
+        let git = FakeGitOps::new().with_changed_files(["README.md"]);
+        let github = FakeGithubOps::new();
+        let metadata = FakeMetadataOps::new();
+        let semver = FakeSemverOps::new();
+        let recorder = semver.recorder();
+        let ctx = test_context_with_semver(git, github, metadata, semver);
+
+        let (crate_name, result) = get_semver_context(&ctx, None, "origin/main").unwrap();
+
+        assert!(crate_name.is_none());
+        assert!(!result.is_released);
+        assert!(recorder.calls().is_empty());
     }
 }
