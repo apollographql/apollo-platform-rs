@@ -31,5 +31,5 @@ pub(crate) use fake::FakeFileOps;
 
 #[cfg(test)]
 pub use fake::{
-    FakeCargoOps, FakeCommit, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    FakeCargoOps, FakeCommit, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps, SemverCall,
 };

@@ -19,4 +19,4 @@ pub use file::FakeFileOps;
 pub use git::{FakeCommit, FakeGitOps};
 pub use github::FakeGithubOps;
 pub use metadata::FakeMetadataOps;
-pub use semver::FakeSemverOps;
+pub use semver::{FakeSemverOps, SemverCall, SemverCallRecorder};
