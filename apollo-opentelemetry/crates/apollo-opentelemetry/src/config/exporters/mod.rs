@@ -19,11 +19,11 @@ mod otlp;
 
 pub(crate) use console::ConsoleExporterConfig;
 #[cfg(feature = "datadog")]
-pub(crate) use datadog::DatadogExporterConfig;
+pub(crate) use datadog::DatadogNativeExporterConfig;
 #[cfg(feature = "datadog-otlp")]
-pub(crate) use datadog_otlp::{DatadogOtlpGrpcExporterConfig, DatadogOtlpHttpExporterConfig};
+pub(crate) use datadog_otlp::{DatadogGrpcExporterConfig, DatadogHttpExporterConfig};
 #[cfg(feature = "grafana-cloud")]
-pub(crate) use grafana_cloud::GrafanaCloudExporterConfig;
+pub(crate) use grafana_cloud::GrafanaCloudHttpExporterConfig;
 #[cfg(feature = "honeycomb")]
 pub(crate) use honeycomb::{HoneycombGrpcExporterConfig, HoneycombHttpExporterConfig};
 #[cfg(feature = "new-relic")]
@@ -46,13 +46,13 @@ pub(crate) enum SpanExporter {
     OtlpGrpc(OtlpGrpcExporterConfig),
     /// Datadog exporter.
     #[cfg(feature = "datadog")]
-    Datadog(DatadogExporterConfig),
+    Datadog(DatadogNativeExporterConfig),
     /// Datadog OTLP direct intake over HTTP (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogOtlpHttpExporterConfig),
+    DatadogOtlpHttp(DatadogHttpExporterConfig),
     /// Datadog OTLP direct intake over gRPC (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpGrpc(DatadogOtlpGrpcExporterConfig),
+    DatadogOtlpGrpc(DatadogGrpcExporterConfig),
     /// New Relic over HTTP.
     #[cfg(feature = "new-relic")]
     NewRelicHttp(NewRelicHttpExporterConfig),
@@ -67,7 +67,7 @@ pub(crate) enum SpanExporter {
     HoneycombGrpc(HoneycombGrpcExporterConfig),
     /// Grafana Cloud OTLP exporter.
     #[cfg(feature = "grafana-cloud")]
-    GrafanaCloud(GrafanaCloudExporterConfig),
+    GrafanaCloud(GrafanaCloudHttpExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -83,10 +83,10 @@ pub(crate) enum MetricExporter {
     OtlpGrpc(OtlpGrpcExporterConfig),
     /// Datadog OTLP direct intake over HTTP (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogOtlpHttpExporterConfig),
+    DatadogOtlpHttp(DatadogHttpExporterConfig),
     /// Datadog OTLP direct intake over gRPC (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpGrpc(DatadogOtlpGrpcExporterConfig),
+    DatadogOtlpGrpc(DatadogGrpcExporterConfig),
     /// New Relic over HTTP.
     #[cfg(feature = "new-relic")]
     NewRelicHttp(NewRelicHttpExporterConfig),
@@ -101,7 +101,7 @@ pub(crate) enum MetricExporter {
     HoneycombGrpc(HoneycombGrpcExporterConfig),
     /// Grafana Cloud OTLP exporter.
     #[cfg(feature = "grafana-cloud")]
-    GrafanaCloud(GrafanaCloudExporterConfig),
+    GrafanaCloud(GrafanaCloudHttpExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }
@@ -117,10 +117,10 @@ pub(crate) enum LogExporter {
     OtlpGrpc(OtlpGrpcExporterConfig),
     /// Datadog OTLP direct intake over HTTP (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogOtlpHttpExporterConfig),
+    DatadogOtlpHttp(DatadogHttpExporterConfig),
     /// Datadog OTLP direct intake over gRPC (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpGrpc(DatadogOtlpGrpcExporterConfig),
+    DatadogOtlpGrpc(DatadogGrpcExporterConfig),
     /// New Relic over HTTP.
     #[cfg(feature = "new-relic")]
     NewRelicHttp(NewRelicHttpExporterConfig),
@@ -135,7 +135,7 @@ pub(crate) enum LogExporter {
     HoneycombGrpc(HoneycombGrpcExporterConfig),
     /// Grafana Cloud OTLP exporter.
     #[cfg(feature = "grafana-cloud")]
-    GrafanaCloud(GrafanaCloudExporterConfig),
+    GrafanaCloud(GrafanaCloudHttpExporterConfig),
     /// Console exporter for debugging.
     Console(ConsoleExporterConfig),
 }

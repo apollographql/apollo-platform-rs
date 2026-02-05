@@ -12,7 +12,7 @@ use super::otlp::{Compression, TlsConfig};
 ///
 /// Uses Basic authentication with instance ID and API key.
 #[configuration]
-pub(crate) struct GrafanaCloudExporterConfig {
+pub(crate) struct GrafanaCloudHttpExporterConfig {
     /// Grafana Cloud instance ID.
     #[config(required)]
     pub(crate) instance_id: String,
@@ -41,7 +41,7 @@ pub(crate) struct GrafanaCloudExporterConfig {
     pub(crate) tls: Option<TlsConfig>,
 }
 
-impl GrafanaCloudExporterConfig {
+impl GrafanaCloudHttpExporterConfig {
     /// Returns the Basic auth header value.
     ///
     /// See [Grafana Cloud authentication](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/#manual-opentelemetry-setup-for-advanced-users).
@@ -64,7 +64,7 @@ mod tests {
     use crate::config::SpanExporter;
     use crate::config::traces::SpanProcessor;
 
-    fn get_grafana_config(config: &OpenTelemetryConfig) -> &GrafanaCloudExporterConfig {
+    fn get_grafana_config(config: &OpenTelemetryConfig) -> &GrafanaCloudHttpExporterConfig {
         match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::GrafanaCloud(gc) => gc,

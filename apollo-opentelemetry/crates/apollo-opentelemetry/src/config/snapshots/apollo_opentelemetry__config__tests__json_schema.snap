@@ -289,7 +289,89 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         }
       ]
     },
-    "DatadogExporterConfig": {
+    "DatadogGrpcExporterConfig": {
+      "additionalProperties": false,
+      "description": "Datadog OTLP gRPC exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.",
+      "properties": {
+        "api_key": {
+          "$ref": "#/$defs/MetadataValue",
+          "description": "Datadog API key."
+        },
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "endpoint": {
+          "description": "Datadog OTLP intake endpoint URL.\n\nSee [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc)\nfor endpoint URLs by region:\n- US1: `https://trace-otlp.intake.datadoghq.com:4317`\n- EU1: `https://trace-otlp.intake.datadoghq.eu:4317`\n- US3: `https://trace-otlp.intake.us3.datadoghq.com:4317`\n- US5: `https://trace-otlp.intake.us5.datadoghq.com:4317`\n- AP1: `https://trace-otlp.intake.ap1.datadoghq.com:4317`\n- GOV: `https://trace-otlp.intake.ddog-gov.com:4317`",
+          "type": "string"
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        }
+      },
+      "required": [
+        "api_key",
+        "endpoint"
+      ],
+      "type": "object"
+    },
+    "DatadogHttpExporterConfig": {
+      "additionalProperties": false,
+      "description": "Datadog OTLP HTTP exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.",
+      "properties": {
+        "api_key": {
+          "$ref": "#/$defs/HeaderValue",
+          "description": "Datadog API key."
+        },
+        "compression": {
+          "$ref": "#/$defs/Compression",
+          "description": "Compression algorithm."
+        },
+        "endpoint": {
+          "description": "Datadog OTLP intake endpoint URL.\n\nSee [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp)\nfor endpoint URLs by region:\n- US1: `https://trace-otlp.intake.datadoghq.com/api/v0.2/traces`\n- EU1: `https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces`\n- US3: `https://trace-otlp.intake.us3.datadoghq.com/api/v0.2/traces`\n- US5: `https://trace-otlp.intake.us5.datadoghq.com/api/v0.2/traces`\n- AP1: `https://trace-otlp.intake.ap1.datadoghq.com/api/v0.2/traces`\n- GOV: `https://trace-otlp.intake.ddog-gov.com/api/v0.2/traces`",
+          "type": "string"
+        },
+        "timeout": {
+          "default": 10000,
+          "description": "Export timeout in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "TLS configuration."
+        }
+      },
+      "required": [
+        "api_key",
+        "endpoint"
+      ],
+      "type": "object"
+    },
+    "DatadogNativeExporterConfig": {
       "additionalProperties": false,
       "description": "Datadog exporter configuration.",
       "properties": {
@@ -332,88 +414,6 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "string",
             "null"
           ]
-        }
-      },
-      "required": [
-        "api_key",
-        "endpoint"
-      ],
-      "type": "object"
-    },
-    "DatadogOtlpGrpcExporterConfig": {
-      "additionalProperties": false,
-      "description": "Datadog OTLP gRPC exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.",
-      "properties": {
-        "api_key": {
-          "$ref": "#/$defs/MetadataValue",
-          "description": "Datadog API key."
-        },
-        "compression": {
-          "$ref": "#/$defs/Compression",
-          "description": "Compression algorithm."
-        },
-        "endpoint": {
-          "description": "Datadog OTLP intake endpoint URL.\n\nSee [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc)\nfor endpoint URLs by region:\n- US1: `https://trace-otlp.intake.datadoghq.com:4317`\n- EU1: `https://trace-otlp.intake.datadoghq.eu:4317`\n- US3: `https://trace-otlp.intake.us3.datadoghq.com:4317`\n- US5: `https://trace-otlp.intake.us5.datadoghq.com:4317`\n- AP1: `https://trace-otlp.intake.ap1.datadoghq.com:4317`\n- GOV: `https://trace-otlp.intake.ddog-gov.com:4317`",
-          "type": "string"
-        },
-        "timeout": {
-          "default": 10000,
-          "description": "Export timeout in milliseconds.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "tls": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TlsConfig"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "TLS configuration."
-        }
-      },
-      "required": [
-        "api_key",
-        "endpoint"
-      ],
-      "type": "object"
-    },
-    "DatadogOtlpHttpExporterConfig": {
-      "additionalProperties": false,
-      "description": "Datadog OTLP HTTP exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.",
-      "properties": {
-        "api_key": {
-          "$ref": "#/$defs/HeaderValue",
-          "description": "Datadog API key."
-        },
-        "compression": {
-          "$ref": "#/$defs/Compression",
-          "description": "Compression algorithm."
-        },
-        "endpoint": {
-          "description": "Datadog OTLP intake endpoint URL.\n\nSee [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp)\nfor endpoint URLs by region:\n- US1: `https://trace-otlp.intake.datadoghq.com/api/v0.2/traces`\n- EU1: `https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces`\n- US3: `https://trace-otlp.intake.us3.datadoghq.com/api/v0.2/traces`\n- US5: `https://trace-otlp.intake.us5.datadoghq.com/api/v0.2/traces`\n- AP1: `https://trace-otlp.intake.ap1.datadoghq.com/api/v0.2/traces`\n- GOV: `https://trace-otlp.intake.ddog-gov.com/api/v0.2/traces`",
-          "type": "string"
-        },
-        "timeout": {
-          "default": 10000,
-          "description": "Export timeout in milliseconds.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "tls": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TlsConfig"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "TLS configuration."
         }
       },
       "required": [
@@ -466,7 +466,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       },
       "type": "object"
     },
-    "GrafanaCloudExporterConfig": {
+    "GrafanaCloudHttpExporterConfig": {
       "additionalProperties": false,
       "description": "Grafana Cloud OTLP exporter configuration.\n\nUses Basic authentication with instance ID and API key.",
       "properties": {
@@ -690,7 +690,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Datadog OTLP direct intake over HTTP (agentless).",
           "properties": {
             "datadog_otlp_http": {
-              "$ref": "#/$defs/DatadogOtlpHttpExporterConfig"
+              "$ref": "#/$defs/DatadogHttpExporterConfig"
             }
           },
           "required": [
@@ -703,7 +703,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Datadog OTLP direct intake over gRPC (agentless).",
           "properties": {
             "datadog_otlp_grpc": {
-              "$ref": "#/$defs/DatadogOtlpGrpcExporterConfig"
+              "$ref": "#/$defs/DatadogGrpcExporterConfig"
             }
           },
           "required": [
@@ -768,7 +768,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Grafana Cloud OTLP exporter.",
           "properties": {
             "grafana_cloud": {
-              "$ref": "#/$defs/GrafanaCloudExporterConfig"
+              "$ref": "#/$defs/GrafanaCloudHttpExporterConfig"
             }
           },
           "required": [
@@ -933,7 +933,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Datadog OTLP direct intake over HTTP (agentless).",
           "properties": {
             "datadog_otlp_http": {
-              "$ref": "#/$defs/DatadogOtlpHttpExporterConfig"
+              "$ref": "#/$defs/DatadogHttpExporterConfig"
             }
           },
           "required": [
@@ -946,7 +946,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Datadog OTLP direct intake over gRPC (agentless).",
           "properties": {
             "datadog_otlp_grpc": {
-              "$ref": "#/$defs/DatadogOtlpGrpcExporterConfig"
+              "$ref": "#/$defs/DatadogGrpcExporterConfig"
             }
           },
           "required": [
@@ -1011,7 +1011,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Grafana Cloud OTLP exporter.",
           "properties": {
             "grafana_cloud": {
-              "$ref": "#/$defs/GrafanaCloudExporterConfig"
+              "$ref": "#/$defs/GrafanaCloudHttpExporterConfig"
             }
           },
           "required": [
@@ -1598,7 +1598,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Datadog exporter.",
           "properties": {
             "datadog": {
-              "$ref": "#/$defs/DatadogExporterConfig"
+              "$ref": "#/$defs/DatadogNativeExporterConfig"
             }
           },
           "required": [
@@ -1611,7 +1611,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Datadog OTLP direct intake over HTTP (agentless).",
           "properties": {
             "datadog_otlp_http": {
-              "$ref": "#/$defs/DatadogOtlpHttpExporterConfig"
+              "$ref": "#/$defs/DatadogHttpExporterConfig"
             }
           },
           "required": [
@@ -1624,7 +1624,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Datadog OTLP direct intake over gRPC (agentless).",
           "properties": {
             "datadog_otlp_grpc": {
-              "$ref": "#/$defs/DatadogOtlpGrpcExporterConfig"
+              "$ref": "#/$defs/DatadogGrpcExporterConfig"
             }
           },
           "required": [
@@ -1689,7 +1689,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Grafana Cloud OTLP exporter.",
           "properties": {
             "grafana_cloud": {
-              "$ref": "#/$defs/GrafanaCloudExporterConfig"
+              "$ref": "#/$defs/GrafanaCloudHttpExporterConfig"
             }
           },
           "required": [

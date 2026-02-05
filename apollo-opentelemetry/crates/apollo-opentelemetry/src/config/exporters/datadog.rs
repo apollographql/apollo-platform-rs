@@ -5,7 +5,7 @@ use apollo_redaction::Redacted;
 
 /// Datadog exporter configuration.
 #[configuration]
-pub(crate) struct DatadogExporterConfig {
+pub(crate) struct DatadogNativeExporterConfig {
     /// Datadog API key.
     #[config(required)]
     pub(crate) api_key: Redacted<String>,

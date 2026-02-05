@@ -16,7 +16,7 @@ use super::otlp::{Compression, TlsConfig};
 ///
 /// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.
 #[configuration]
-pub(crate) struct DatadogOtlpHttpExporterConfig {
+pub(crate) struct DatadogHttpExporterConfig {
     /// Datadog API key.
     #[config(required)]
     pub(crate) api_key: Redacted<HeaderValue>,
@@ -49,7 +49,7 @@ pub(crate) struct DatadogOtlpHttpExporterConfig {
 ///
 /// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.
 #[configuration]
-pub(crate) struct DatadogOtlpGrpcExporterConfig {
+pub(crate) struct DatadogGrpcExporterConfig {
     /// Datadog API key.
     #[config(required)]
     pub(crate) api_key: Redacted<MetadataValue>,

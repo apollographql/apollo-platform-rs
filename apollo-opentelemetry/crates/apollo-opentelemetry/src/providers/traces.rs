@@ -114,7 +114,7 @@ fn add_simple_span_processor(
         }
         #[cfg(feature = "datadog")]
         SpanExporter::Datadog(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Datadog,
+            exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
         SpanExporter::Console(_) => Err(InitError::Exporter {
@@ -176,7 +176,7 @@ fn add_batch_span_processor(
         }
         #[cfg(feature = "datadog")]
         SpanExporter::Datadog(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Datadog,
+            exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
         SpanExporter::Console(_) => Err(InitError::Exporter {
