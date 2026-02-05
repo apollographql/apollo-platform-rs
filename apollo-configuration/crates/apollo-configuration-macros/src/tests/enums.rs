@@ -367,3 +367,25 @@ fn enum_with_cfg_gated_variants() {
 
     insta::assert_snapshot!(pretty_print(output));
 }
+
+#[test]
+fn enum_with_env_var() {
+    let output = derive_configuration_enum(
+        Default::default(),
+        syn::parse_quote! {
+            enum EnvConfig {
+                Api {
+                    #[config(required, env_override = "API_KEY")]
+                    api_key: String,
+                },
+                Other {
+                    #[config(env_override = "SOMETHING_ELSE")]
+                    something_else: Option<String>,
+                },
+            }
+        },
+    )
+    .unwrap();
+
+    insta::assert_snapshot!(pretty_print(output));
+}

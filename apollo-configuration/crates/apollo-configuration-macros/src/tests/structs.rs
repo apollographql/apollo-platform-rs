@@ -195,3 +195,21 @@ fn struct_with_cfg_attributes() {
 
     insta::assert_snapshot!(pretty_print(output));
 }
+
+#[test]
+fn struct_with_env_var() {
+    let output = derive_configuration_struct(
+        Default::default(),
+        syn::parse_quote! {
+            struct EnvConfig {
+                #[config(required, env_override = "API_KEY")]
+                api_key: String,
+                #[config(env_override = "SOMETHING_ELSE")]
+                something_else: Option<String>,
+            }
+        },
+    )
+    .unwrap();
+
+    insta::assert_snapshot!(pretty_print(output));
+}
