@@ -36,7 +36,7 @@ impl CreateCmd {
         let workspace_root = ctx.workspace_root();
         // Check if there's already a PR for this branch
         if let Some(existing_pr) = get_existing_pr(ctx)? {
-            return validate_and_fix_pr(ctx, &existing_pr, self.crate_path.as_deref(), &self.base);
+            return validate_and_fix_pr(ctx, &existing_pr, self.crate_path.as_deref());
         }
 
         // Check for uncommitted changes
@@ -86,13 +86,9 @@ fn get_existing_pr(ctx: &Context) -> Result<Option<PrInfo>> {
     }
 }
 
-fn validate_and_fix_pr(
-    ctx: &Context,
-    pr: &PrInfo,
-    crate_path: Option<&str>,
-    base: &str,
-) -> Result<()> {
+fn validate_and_fix_pr(ctx: &Context, pr: &PrInfo, crate_path: Option<&str>) -> Result<()> {
     println!("Found existing PR #{}: {}", pr.number, pr.title);
+    let base_ref = pr.base_ref();
 
     // Parse the title
     let parsed = match conventional::ConventionalCommit::parse(&pr.title) {
@@ -123,7 +119,7 @@ fn validate_and_fix_pr(
         .or_else(|| parsed.scope.clone());
 
     let semver_result = if let Some(ref crate_name) = crate_to_check {
-        semver::check_crate(ctx, crate_name, base)?
+        semver::check_crate(ctx, crate_name, &base_ref)?
     } else {
         semver::SemverResult {
             is_released: false,
