@@ -136,3 +136,48 @@ pub(crate) struct TlsConfig {
     #[config(default = false)]
     pub(crate) insecure_skip_verify: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_otlp_http_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318/v1/traces
+                            encoding: protobuf
+                            compression: gzip
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert_eq!(config.tracer_provider.processors.len(), 1);
+    }
+
+    #[test]
+    fn parse_otlp_grpc_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_grpc:
+                            endpoint: http://localhost:4317
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert!(!config.tracer_provider.processors.is_empty());
+    }
+}

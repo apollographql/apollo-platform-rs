@@ -20,3 +20,29 @@ pub(crate) struct MeterProviderConfig {
     /// Views for customizing metric aggregation.
     pub(crate) views: Vec<ViewConfig>,
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_meter_provider() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318/v1/metrics
+                        interval: 60000
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert_eq!(config.meter_provider.readers.len(), 1);
+    }
+}

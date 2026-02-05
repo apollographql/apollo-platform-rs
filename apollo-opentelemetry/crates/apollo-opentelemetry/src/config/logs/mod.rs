@@ -19,3 +19,28 @@ pub(crate) struct LoggerProviderConfig {
     /// Log record limits.
     pub(crate) limits: LogRecordLimitsConfig,
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_logger_provider() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318/v1/logs
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert!(!config.logger_provider.processors.is_empty());
+    }
+}

@@ -5,13 +5,35 @@ edition.workspace = true
 license.workspace = true
 description = "OpenTelemetry configuration types for Apollo platform"
 
+[features]
+default = []
+otlp = ["opentelemetry-otlp", "tonic"]
+
+# Vendor exporters (all use OTLP under the hood)
+honeycomb = ["otlp"]
+new-relic = ["otlp"]
+grafana-cloud = ["otlp"]
+datadog-otlp = ["otlp"]
+
+# Datadog agent exporter (uses native Datadog protocol)
+datadog = []
+
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
+apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
-serde = { workspace = true }
+base64 = { workspace = true }
+miette = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+opentelemetry-otlp = { workspace = true, optional = true }
 schemars = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true }
+tonic = { workspace = true, optional = true }
 
 [dev-dependencies]
-apollo-errors = { workspace = true }
+http = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
+tokio = { workspace = true }

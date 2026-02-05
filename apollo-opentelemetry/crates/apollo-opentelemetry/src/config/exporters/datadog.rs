@@ -5,13 +5,19 @@ use apollo_redaction::Redacted;
 
 /// Datadog exporter configuration.
 #[configuration]
-pub(crate) struct DatadogExporterConfig {
+pub(crate) struct DatadogNativeExporterConfig {
     /// Datadog API key.
     #[config(required)]
     pub(crate) api_key: Redacted<String>,
 
-    /// Datadog site.
-    pub(crate) site: DatadogSite,
+    /// Datadog OTLP endpoint URL.
+    ///
+    /// See relevant Datadog documentation
+    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/metrics
+    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/logs
+    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent
+    #[config(required)]
+    pub(crate) endpoint: String,
 
     /// Service name override.
     pub(crate) service: Option<String>,
@@ -26,29 +32,28 @@ pub(crate) struct DatadogExporterConfig {
     pub(crate) tags: Vec<String>,
 }
 
-/// Datadog site regions.
-///
-/// See [Datadog Sites](https://docs.datadoghq.com/getting_started/site/) for details.
-#[configuration]
-#[derive(Copy, PartialEq, Eq)]
-pub(crate) enum DatadogSite {
-    /// US1 (datadoghq.com) - default.
-    #[config(default)]
-    #[serde(rename = "datadoghq.com")]
-    Us1,
-    /// US3 (us3.datadoghq.com).
-    #[serde(rename = "us3.datadoghq.com")]
-    Us3,
-    /// US5 (us5.datadoghq.com).
-    #[serde(rename = "us5.datadoghq.com")]
-    Us5,
-    /// EU1 (datadoghq.eu).
-    #[serde(rename = "datadoghq.eu")]
-    Eu1,
-    /// AP1 (ap1.datadoghq.com).
-    #[serde(rename = "ap1.datadoghq.com")]
-    Ap1,
-    /// US Government (ddog-gov.com).
-    #[serde(rename = "ddog-gov.com")]
-    Gov,
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_datadog_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog:
+                            api_key: test-api-key
+                            endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert!(!config.tracer_provider.processors.is_empty());
+    }
 }
