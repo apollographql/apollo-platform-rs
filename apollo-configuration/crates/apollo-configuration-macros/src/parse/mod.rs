@@ -54,6 +54,8 @@ struct FieldArgs {
     /// `Some` if the field is marked as required.
     required: Option<syn::Ident>,
     default_value: Option<DefaultValue>,
+    /// Name of an environment variable that can override this field's value.
+    env_override: Option<syn::LitStr>,
     validator: Option<FieldValidator>,
     /// Raw attributes for schemars.
     schemars_attrs: Vec<proc_macro2::TokenStream>,
@@ -121,6 +123,10 @@ fn parse_config_attribute(attr: &Attribute) -> syn::Result<FieldArgs> {
                     Some(DefaultValue::Default)
                 };
             }
+            "env_override" => {
+                meta.input.parse::<Token![=]>()?;
+                args.env_override = Some(meta.input.parse()?);
+            }
             // validation attributes
             "validate" if args.validator.is_some() => {
                 return Err(meta.error("duplicate or conflicting #[config] attribute `validate`"));
@@ -182,7 +188,13 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
         other: attrs,
     } = partition_attrs(attrs);
 
-    let args = match config_attrs.as_slice() {
+    let FieldArgs {
+        required,
+        default_value,
+        env_override,
+        validator,
+        schemars_attrs,
+    } = match config_attrs.as_slice() {
         [] => Default::default(),
         [attr] => parse_config_attribute(attr)?,
         [_attr, extra, ..] => {
@@ -199,10 +211,11 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
         vis,
         attrs,
         cfg_attrs,
-        required: args.required,
-        default_value: args.default_value,
-        validator: args.validator,
-        schemars_attrs: args.schemars_attrs,
+        required,
+        default_value,
+        env_override,
+        validator,
+        schemars_attrs,
     })
 }
 

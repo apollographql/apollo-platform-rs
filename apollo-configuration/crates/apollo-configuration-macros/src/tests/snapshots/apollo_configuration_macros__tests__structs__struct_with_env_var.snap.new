@@ -1,0 +1,29 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/structs.rs
+assertion_line: 214
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct EnvConfig {
+    #[schemars(extend("env" = "API_KEY"))]
+    api_key: String,
+    #[serde(default)]
+    #[schemars(extend("env" = "SOMETHING_ELSE"))]
+    something_else: Option<String>,
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for EnvConfig {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        self.api_key.validate(errors.nest("api_key"));
+        self.something_else.validate(errors.nest("something_else"));
+    }
+}
+impl ::apollo_configuration::Configuration for EnvConfig {}

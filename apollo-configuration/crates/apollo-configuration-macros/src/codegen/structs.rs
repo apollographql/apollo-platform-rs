@@ -123,6 +123,13 @@ fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>
 
     field.attrs.extend(default_attribute);
 
+    // The `#[config(env_override)]` name is stored on the JSON schema
+    if let Some(env_override) = &parsed_field.env_override {
+        field.attrs.push(parse_quote! {
+            #[schemars(extend("env" = #env_override))]
+        });
+    }
+
     if !parsed_field.schemars_attrs.is_empty() {
         let schemars_attrs = &parsed_field.schemars_attrs;
         field.attrs.push(parse_quote! {

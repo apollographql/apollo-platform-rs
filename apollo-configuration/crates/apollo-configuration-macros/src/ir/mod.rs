@@ -56,6 +56,9 @@ pub(crate) struct FieldDefinition {
     /// Use the `default_value()` method to get the _actual_ default.
     pub(crate) default_value: Option<DefaultValue>,
 
+    /// Name of an environment variable that can override this field's value.
+    pub(crate) env_override: Option<syn::LitStr>,
+
     /// Field validation override; if `None`, the field should be
     /// validated using the `apollo_configuration::Validate` trait.
     pub(crate) validator: Option<FieldValidator>,
