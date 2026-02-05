@@ -20,6 +20,7 @@ use apollo_configuration::{
     ParseYamlOptions, configuration, expansion::EnvVariables, parse_yaml, types::Url,
 };
 use apollo_cors::CorsConfig;
+use apollo_qos::QosConfig;
 use apollo_redaction::Redacted;
 use apollo_redaction::strategy::First4Redactor;
 use miette::{Context, IntoDiagnostic, Result};
@@ -34,6 +35,7 @@ pub(crate) struct Config {
     pub health: HealthConfig,
     pub mcp: McpConfig,
     pub cors: CorsConfig, // @readme:cors-config
+    pub qos: QosConfig,
     #[config(required)]
     pub auth: AuthConfig,
     /// Downstream MCP servers to proxy
@@ -145,6 +147,12 @@ mcp:
   path: "/api/mcp"
 auth:
   jwt_secret: "my-secret-key"
+qos:
+  timeout: 2s
+  concurrency: 100
+  rate_limit:
+    period: 2s
+    limit: 50
 mcp_servers:
   calculator:
     url: "http://localhost:8080/calc"

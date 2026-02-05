@@ -21,3 +21,28 @@ pub(crate) enum ConsoleFormat {
     /// Human-readable text format.
     Text,
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_console_exporter() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          console:
+                            pretty_print: true
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert!(!config.tracer_provider.processors.is_empty());
+    }
+}

@@ -11,6 +11,8 @@ mod vec;
 
 #[cfg(feature = "duration")]
 mod duration;
+#[cfg(feature = "grpc")]
+mod grpc;
 #[cfg(feature = "http")]
 mod http;
 mod ip;
@@ -22,6 +24,8 @@ mod url;
 
 #[cfg(feature = "duration")]
 pub use duration::Duration;
+#[cfg(feature = "grpc")]
+pub use grpc::{MetadataKey, MetadataValue};
 #[cfg(feature = "http")]
 pub use http::{HeaderName, HeaderValue, Method, Uri};
 pub use ip::{IpAddr, Ipv4Addr, Ipv6Addr};

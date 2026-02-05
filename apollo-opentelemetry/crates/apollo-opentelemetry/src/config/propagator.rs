@@ -36,3 +36,26 @@ pub(crate) enum Propagator {
     /// OpenTracing propagator.
     Ottrace,
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+
+    use crate::config::OpenTelemetryConfig;
+
+    #[test]
+    fn parse_propagator() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                propagator:
+                  composite:
+                    - tracecontext
+                    - baggage
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert_eq!(config.propagator.composite.len(), 2);
+    }
+}

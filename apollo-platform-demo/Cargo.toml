@@ -41,6 +41,7 @@ serde_yml = "0.0.12"
 apollo-cors = { workspace = true }
 apollo-configuration = { workspace = true, features = ["url"] }
 apollo-errors = { workspace = true, features = ["tower"] }
+apollo-qos = { workspace = true }
 apollo-redaction = { workspace = true }
 
 # CLI
