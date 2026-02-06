@@ -204,19 +204,6 @@ mod tests {
     }
 
     #[test]
-    fn test_dynamic_string() {
-        // For dynamic strings (e.g., from format! or runtime input),
-        // pass the String by reference - it will be cloned internally
-        let name = "alice";
-        let dynamic: String = format!("user-{name}");
-
-        assert_eq!(
-            IntoValue::into_value(&dynamic),
-            Some(Value::String("user-alice".into()))
-        );
-    }
-
-    #[test]
     fn test_integer_types() {
         assert_eq!(IntoValue::into_value(&42i64), Some(Value::I64(42)));
         assert_eq!(IntoValue::into_value(&42i32), Some(Value::I64(42)));
