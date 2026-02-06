@@ -264,6 +264,8 @@ macro_rules! __span_impl {
         use $crate::__private::opentelemetry::Context;
         #[allow(unused_imports)]
         use $crate::__private::opentelemetry::KeyValue;
+        #[allow(unused_imports)]
+        use $crate::__private::IntoValue;
     };
 
     // Get tracer - default uses crate name
@@ -284,14 +286,22 @@ macro_rules! __span_impl {
     (@build $tracer:expr, $name:literal, attrs: $($key:literal = $value:expr),+) => {
         $tracer.build(
             SpanBuilder::from_name($name)
-                .with_attributes([$(KeyValue::new($key, $value)),+])
+                .with_attributes(
+                    [$(($key, IntoValue::into_value(&$value))),+]
+                        .into_iter()
+                        .filter_map(|(k, v)| v.map(|v| KeyValue::new(k, v)))
+                )
         )
     };
     (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:expr),+) => {
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_kind($kind)
-                .with_attributes([$(KeyValue::new($key, $value)),+])
+                .with_attributes(
+                    [$(($key, IntoValue::into_value(&$value))),+]
+                        .into_iter()
+                        .filter_map(|(k, v)| v.map(|v| KeyValue::new(k, v)))
+                )
         )
     };
 
@@ -669,6 +679,93 @@ mod tests {
           has_parent: true
           is_sampled: true
         - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    // ============ Optional attribute tests ============
+
+    #[test]
+    fn test_span_with_optional_attribute_some() {
+        let ctx = TelemetryContext::new();
+        let value: Option<i64> = Some(42);
+        drop(span!("opt-some", "count" = value));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: opt-some
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            count: "42"
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_optional_attribute_none() {
+        let ctx = TelemetryContext::new();
+        let value: Option<i64> = None;
+        drop(span!("opt-none", "count" = value));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: opt-none
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_mixed_optional_attributes() {
+        let ctx = TelemetryContext::new();
+        let present: Option<&str> = Some("hello");
+        let absent: Option<i64> = None;
+        drop(span!(
+            "mixed-opts",
+            "present" = present,
+            "absent" = absent,
+            "always" = "here"
+        ));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: mixed-opts
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            always: here
+            present: hello
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_closure_extraction() {
+        struct User {
+            name: Option<String>,
+        }
+        let user = User {
+            name: Some("Alice".to_string()),
+        };
+        let ctx = TelemetryContext::new();
+        // Simulate the pattern used for extraction with optional chaining
+        drop(span!("extraction", "user.name" = (|| user.name.as_ref())()));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: extraction
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            user.name: Alice
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_closure_extraction_none() {
+        struct User {
+            name: Option<String>,
+        }
+        let user = User { name: None };
+        let ctx = TelemetryContext::new();
+        drop(span!(
+            "extraction-none",
+            "user.name" = (|| user.name.as_ref())()
+        ));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: extraction-none
           span_kind: Internal
           is_sampled: true
         "#);
