@@ -185,7 +185,7 @@ macro_rules! assert_metric {
     ($ctx:expr, $name:expr) => {{
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, &[]);
     }};
-    ($ctx:expr, $name:expr, $($key:expr => $value:expr),+ $(,)?) => {{
+    ($ctx:expr, $name:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_metric_with_attrs(&$ctx.metrics(), $name, attrs);

@@ -152,12 +152,12 @@ macro_rules! assert_log {
         let severity = $crate::private::level_to_severity($level);
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, Some(severity), Some(&$level), &[]);
     }};
-    ($ctx:expr, $msg:expr, $($key:expr => $value:expr),+ $(,)?) => {{
+    ($ctx:expr, $msg:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, None, None, attrs);
     }};
-    ($ctx:expr, $msg:expr, level = $level:expr, $($key:expr => $value:expr),+ $(,)?) => {{
+    ($ctx:expr, $msg:expr, level = $level:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let severity = $crate::private::level_to_severity($level);
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];

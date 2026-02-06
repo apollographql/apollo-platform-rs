@@ -48,14 +48,19 @@ fn test_assert_log_by_level() {
 fn test_assert_log_by_attributes() {
     let ctx = TelemetryContext::new();
     info!(user_id = 123; "user action");
-    assert_log!(ctx, "user action", "user_id" => 123i64);
+    assert_log!(ctx, "user action", "user_id" = 123i64);
 }
 
 #[test]
 fn test_assert_log_by_level_and_attributes() {
     let ctx = TelemetryContext::new();
     info!(method = "GET", path = "/api"; "http request");
-    assert_log!(ctx, "http request", level = log::Level::Info, "method" => "GET");
+    assert_log!(
+        ctx,
+        "http request",
+        level = log::Level::Info,
+        "method" = "GET"
+    );
 }
 
 // --- Type mismatch error message tests ---
@@ -66,7 +71,7 @@ fn test_log_type_mismatch_string_vs_int() {
     let ctx = TelemetryContext::new();
     info!(count = 123; "event");
     // This should fail with a helpful error showing type mismatch
-    assert_log!(ctx, "event", "count" => "123");
+    assert_log!(ctx, "event", "count" = "123");
 }
 
 #[test]
@@ -75,7 +80,7 @@ fn test_log_type_mismatch_int_vs_string() {
     let ctx = TelemetryContext::new();
     info!(count = "123"; "event");
     // This should fail with a helpful error showing type mismatch
-    assert_log!(ctx, "event", "count" => 123i64);
+    assert_log!(ctx, "event", "count" = 123i64);
 }
 
 #[test]
@@ -83,7 +88,7 @@ fn test_log_type_mismatch_int_vs_string() {
 fn test_log_type_mismatch_bool_vs_string() {
     let ctx = TelemetryContext::new();
     info!(enabled = "true"; "event");
-    assert_log!(ctx, "event", "enabled" => true);
+    assert_log!(ctx, "event", "enabled" = true);
 }
 
 // --- Snapshot tests ---
