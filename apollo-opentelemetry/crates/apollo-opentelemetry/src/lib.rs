@@ -62,11 +62,13 @@
 mod config;
 mod error;
 mod exporters;
+mod into_value;
 mod providers;
 mod telemetry;
 
 pub use config::OpenTelemetryConfig;
 pub use error::InitError;
+pub use into_value::IntoValue;
 pub use telemetry::{Telemetry, TelemetryBuilder};
 mod macros;
 
@@ -74,5 +76,6 @@ mod macros;
 /// Not part of the public API - may change without notice.
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::IntoValue;
     pub use opentelemetry;
 }

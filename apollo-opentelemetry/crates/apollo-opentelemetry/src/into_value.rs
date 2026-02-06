@@ -1,0 +1,261 @@
+//! Trait for converting values into OpenTelemetry attribute values.
+//!
+//! This module provides the [`IntoValue`] trait which allows types to be converted
+//! into OpenTelemetry [`Value`]s for use as span or event attributes.
+//!
+//! The trait returns `Option<Value>` to support optional attributes - if `None` is
+//! returned, the attribute is skipped rather than set to a null value.
+
+use opentelemetry::Value;
+
+/// Converts a value into an OpenTelemetry [`Value`] for use as an attribute.
+///
+/// Returns `Option<Value>` to support optional attributes. When the result is
+/// `None`, the attribute should be skipped entirely.
+///
+/// This trait is implemented for references (`&T` and `&&T`) rather than owned
+/// values, allowing attribute values to be borrowed without moving.
+///
+/// # Implementing for Custom Types
+///
+/// Use the [`impl_into_value!`] macro to implement this trait for your types:
+///
+/// ```ignore
+/// use apollo_opentelemetry::impl_into_value;
+/// use opentelemetry::Value;
+///
+/// struct UserId(u64);
+///
+/// impl_into_value!(UserId => Value::I64(self.0 as i64));
+/// ```
+pub trait IntoValue {
+    /// Converts this value into an OpenTelemetry [`Value`].
+    ///
+    /// Returns `None` if the attribute should be skipped.
+    fn into_value(self) -> Option<Value>;
+}
+
+// ============ Option implementations ============
+
+impl<T: IntoValue> IntoValue for Option<T> {
+    fn into_value(self) -> Option<Value> {
+        self.and_then(|val| val.into_value())
+    }
+}
+
+impl<T> IntoValue for &Option<T>
+where
+    for<'a> &'a T: IntoValue,
+{
+    fn into_value(self) -> Option<Value> {
+        self.as_ref().and_then(|val| val.into_value())
+    }
+}
+
+impl<T> IntoValue for &&Option<T>
+where
+    for<'a> &'a T: IntoValue,
+{
+    fn into_value(self) -> Option<Value> {
+        self.as_ref().and_then(|val| val.into_value())
+    }
+}
+
+// ============ Public macro for custom types ============
+
+/// Implements [`IntoValue`] for `&T` and `&&T` with a custom expression.
+///
+/// The expression has access to `self` which is `&T`.
+///
+/// # Examples
+///
+/// ```ignore
+/// use apollo_opentelemetry::impl_into_value;
+/// use opentelemetry::Value;
+///
+/// struct UserId(u64);
+/// impl_into_value!(UserId => Value::I64(self.0 as i64));
+///
+/// struct RequestId(String);
+/// impl_into_value!(RequestId => Value::String(self.0.clone().into()));
+/// ```
+#[macro_export]
+macro_rules! impl_into_value {
+    ($ty:ty => $expr:expr) => {
+        impl $crate::IntoValue for &$ty {
+            fn into_value(self) -> Option<$crate::__private::opentelemetry::Value> {
+                Some($expr)
+            }
+        }
+
+        impl $crate::IntoValue for &&$ty {
+            fn into_value(self) -> Option<$crate::__private::opentelemetry::Value> {
+                <&$ty as $crate::IntoValue>::into_value(*self)
+            }
+        }
+    };
+}
+
+// ============ Internal macros for primitive implementations ============
+
+macro_rules! impl_into_value_copy {
+    ($ty:ty => $variant:ident) => {
+        impl IntoValue for &$ty {
+            fn into_value(self) -> Option<Value> {
+                Some(Value::$variant(*self))
+            }
+        }
+
+        impl IntoValue for &&$ty {
+            fn into_value(self) -> Option<Value> {
+                Some(Value::$variant(**self))
+            }
+        }
+    };
+    ($ty:ty => $variant:ident as $cast:ty) => {
+        impl IntoValue for &$ty {
+            fn into_value(self) -> Option<Value> {
+                Some(Value::$variant(*self as $cast))
+            }
+        }
+
+        impl IntoValue for &&$ty {
+            fn into_value(self) -> Option<Value> {
+                Some(Value::$variant(**self as $cast))
+            }
+        }
+    };
+}
+
+macro_rules! impl_into_value_string {
+    ($ty:ty) => {
+        impl IntoValue for &$ty {
+            fn into_value(self) -> Option<Value> {
+                Some(Value::String(self.to_string().into()))
+            }
+        }
+
+        impl IntoValue for &&$ty {
+            fn into_value(self) -> Option<Value> {
+                Some(Value::String((*self).to_string().into()))
+            }
+        }
+    };
+}
+
+// ============ Primitive implementations ============
+
+impl_into_value_string!(str);
+impl_into_value_string!(String);
+
+impl_into_value_copy!(i64 => I64);
+impl_into_value_copy!(i32 => I64 as i64);
+impl_into_value_copy!(i16 => I64 as i64);
+impl_into_value_copy!(i8 => I64 as i64);
+impl_into_value_copy!(u64 => I64 as i64);
+impl_into_value_copy!(u32 => I64 as i64);
+impl_into_value_copy!(u16 => I64 as i64);
+impl_into_value_copy!(u8 => I64 as i64);
+impl_into_value_copy!(usize => I64 as i64);
+impl_into_value_copy!(isize => I64 as i64);
+
+impl_into_value_copy!(f64 => F64);
+impl_into_value_copy!(f32 => F64 as f64);
+
+impl_into_value_copy!(bool => Bool);
+
+// ============ Value pass-through ============
+
+impl IntoValue for &Value {
+    fn into_value(self) -> Option<Value> {
+        Some(self.clone())
+    }
+}
+
+impl IntoValue for &&Value {
+    fn into_value(self) -> Option<Value> {
+        Some((*self).clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_string_types() {
+        assert_eq!(
+            IntoValue::into_value(&"hello"),
+            Some(Value::String("hello".into()))
+        );
+        assert_eq!(
+            IntoValue::into_value(&String::from("world")),
+            Some(Value::String("world".into()))
+        );
+    }
+
+    #[test]
+    fn test_integer_types() {
+        assert_eq!(IntoValue::into_value(&42i64), Some(Value::I64(42)));
+        assert_eq!(IntoValue::into_value(&42i32), Some(Value::I64(42)));
+        assert_eq!(IntoValue::into_value(&42i16), Some(Value::I64(42)));
+        assert_eq!(IntoValue::into_value(&42i8), Some(Value::I64(42)));
+        assert_eq!(IntoValue::into_value(&42u64), Some(Value::I64(42)));
+        assert_eq!(IntoValue::into_value(&42u32), Some(Value::I64(42)));
+        assert_eq!(IntoValue::into_value(&42u16), Some(Value::I64(42)));
+        assert_eq!(IntoValue::into_value(&42u8), Some(Value::I64(42)));
+    }
+
+    #[test]
+    fn test_float_types() {
+        assert_eq!(IntoValue::into_value(&3.14f64), Some(Value::F64(3.14)));
+        assert_eq!(
+            IntoValue::into_value(&3.14f32),
+            Some(Value::F64(3.14f32 as f64))
+        );
+    }
+
+    #[test]
+    fn test_bool() {
+        assert_eq!(IntoValue::into_value(&true), Some(Value::Bool(true)));
+        assert_eq!(IntoValue::into_value(&false), Some(Value::Bool(false)));
+    }
+
+    #[test]
+    fn test_option_some() {
+        let value: Option<i64> = Some(42);
+        assert_eq!(IntoValue::into_value(&value), Some(Value::I64(42)));
+    }
+
+    #[test]
+    fn test_option_none() {
+        let value: Option<i64> = None;
+        assert_eq!(IntoValue::into_value(&value), None);
+    }
+
+    #[test]
+    fn test_option_some_string() {
+        let value: Option<String> = Some("hello".to_string());
+        assert_eq!(
+            IntoValue::into_value(&value),
+            Some(Value::String("hello".into()))
+        );
+    }
+
+    #[test]
+    fn test_double_reference() {
+        let value = 42i64;
+        let ref1 = &value;
+        let ref2 = &ref1;
+        assert_eq!(IntoValue::into_value(ref2), Some(Value::I64(42)));
+    }
+
+    #[test]
+    fn test_value_passthrough() {
+        let value = Value::String("test".into());
+        assert_eq!(
+            IntoValue::into_value(&value),
+            Some(Value::String("test".into()))
+        );
+    }
+}
