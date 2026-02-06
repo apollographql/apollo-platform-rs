@@ -319,6 +319,36 @@ macro_rules! __span_impl {
     }};
 }
 
+/// Sets an attribute on the current span if the value is `Some`.
+///
+/// This is an internal macro used by `#[traced]` for return value attributes.
+/// The attribute is only set if `IntoValue::into_value()` returns `Some`.
+///
+/// # Usage
+///
+/// ```ignore
+/// // Within a span context:
+/// __set_current_span_attr!("http.status", some_option_value);
+/// __set_current_span_attr!("user.name", (|| obj.field()?.name())());
+/// ```
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __set_current_span_attr {
+    ($key:literal, $value:expr) => {{
+        #[allow(unused_imports)]
+        use $crate::__private::opentelemetry::trace::{Span as _, TraceContextExt as _};
+        #[allow(unused_imports)]
+        use $crate::__private::opentelemetry::Context;
+        #[allow(unused_imports)]
+        use $crate::__private::IntoValue;
+        if let Some(__attr_val) = IntoValue::into_value(&$value) {
+            Context::current().span().set_attribute(
+                $crate::__private::opentelemetry::KeyValue::new($key, __attr_val),
+            );
+        }
+    }};
+}
+
 #[cfg(test)]
 mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
@@ -768,6 +798,57 @@ mod tests {
         - name: extraction-none
           span_kind: Internal
           is_sampled: true
+        "#);
+    }
+
+    // ============ __set_current_span_attr! tests ============
+
+    #[test]
+    fn test_set_current_span_attr_some() {
+        use crate::__set_current_span_attr;
+
+        let ctx = TelemetryContext::new();
+        span!("with-post-attr", {
+            __set_current_span_attr!("post.attr", Some(123i64));
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-post-attr
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            post.attr: "123"
+        "#);
+    }
+
+    #[test]
+    fn test_set_current_span_attr_none() {
+        use crate::__set_current_span_attr;
+
+        let ctx = TelemetryContext::new();
+        span!("with-skipped-attr", {
+            __set_current_span_attr!("skipped", None::<i64>);
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-skipped-attr
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_set_current_span_attr_direct_value() {
+        use crate::__set_current_span_attr;
+
+        let ctx = TelemetryContext::new();
+        span!("with-direct-attr", {
+            __set_current_span_attr!("direct", "value");
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-direct-attr
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            direct: value
         "#);
     }
 }
