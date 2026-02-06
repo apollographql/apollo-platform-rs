@@ -358,11 +358,11 @@ macro_rules! __span_impl {
 macro_rules! __set_current_span_attr {
     ($key:literal, $value:expr) => {{
         #[allow(unused_imports)]
-        use $crate::IntoValue;
-        #[allow(unused_imports)]
         use $crate::__private::opentelemetry::Context;
         #[allow(unused_imports)]
         use $crate::__private::opentelemetry::trace::{Span as _, TraceContextExt as _};
+        #[allow(unused_imports)]
+        use $crate::IntoValue;
         if let Some(__attr_val) = IntoValue::into_value(&$value) {
             Context::current().span().set_attribute(
                 $crate::__private::opentelemetry::KeyValue::new($key, __attr_val),

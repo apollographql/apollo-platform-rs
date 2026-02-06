@@ -11,9 +11,9 @@ use opentelemetry::Value;
 /// Converts a value into an OpenTelemetry [`Value`] for use as an attribute.
 ///
 /// Returns `Option<Value>` to support optional attributes. When the result is
-/// `None`, the attribute should be skipped entirely.
+/// `None`, the OTel attribute will be skipped entirely.
 ///
-/// This trait is implemented for references (`&T` and `&&T`) rather than owned
+/// This trait should be implemented for references (`&T` and `&&T`) rather than owned
 /// values, allowing attribute values to be borrowed without moving.
 ///
 /// # Implementing for Custom Types
@@ -312,27 +312,8 @@ mod tonic_impl {
 
     impl IntoValue for &tonic::Code {
         fn into_value(self) -> Option<Value> {
-            // Use the canonical gRPC status code name
-            let name = match *self {
-                tonic::Code::Ok => "OK",
-                tonic::Code::Cancelled => "CANCELLED",
-                tonic::Code::Unknown => "UNKNOWN",
-                tonic::Code::InvalidArgument => "INVALID_ARGUMENT",
-                tonic::Code::DeadlineExceeded => "DEADLINE_EXCEEDED",
-                tonic::Code::NotFound => "NOT_FOUND",
-                tonic::Code::AlreadyExists => "ALREADY_EXISTS",
-                tonic::Code::PermissionDenied => "PERMISSION_DENIED",
-                tonic::Code::ResourceExhausted => "RESOURCE_EXHAUSTED",
-                tonic::Code::FailedPrecondition => "FAILED_PRECONDITION",
-                tonic::Code::Aborted => "ABORTED",
-                tonic::Code::OutOfRange => "OUT_OF_RANGE",
-                tonic::Code::Unimplemented => "UNIMPLEMENTED",
-                tonic::Code::Internal => "INTERNAL",
-                tonic::Code::Unavailable => "UNAVAILABLE",
-                tonic::Code::DataLoss => "DATA_LOSS",
-                tonic::Code::Unauthenticated => "UNAUTHENTICATED",
-            };
-            Some(Value::String(name.into()))
+            // OTel semantic convention: rpc.grpc.status_code is an integer
+            Some(Value::I64(i32::from(*self) as i64))
         }
     }
 
@@ -476,17 +457,18 @@ mod tonic_tests {
 
     #[test]
     fn test_tonic_code() {
+        // OTel semantic convention: rpc.grpc.status_code is an integer
         assert_eq!(
             IntoValue::into_value(&tonic::Code::Ok),
-            Some(Value::String("OK".into()))
+            Some(Value::I64(0))
         );
         assert_eq!(
             IntoValue::into_value(&tonic::Code::InvalidArgument),
-            Some(Value::String("INVALID_ARGUMENT".into()))
+            Some(Value::I64(3))
         );
         assert_eq!(
             IntoValue::into_value(&tonic::Code::NotFound),
-            Some(Value::String("NOT_FOUND".into()))
+            Some(Value::I64(5))
         );
     }
 
@@ -495,7 +477,7 @@ mod tonic_tests {
         let status = tonic::Status::not_found("resource missing");
         assert_eq!(
             IntoValue::into_value(&status),
-            Some(Value::String("NOT_FOUND".into()))
+            Some(Value::I64(5)) // NOT_FOUND = 5
         );
     }
 
@@ -522,10 +504,7 @@ mod tonic_tests {
     #[test]
     fn test_tonic_code_option() {
         let code: Option<tonic::Code> = Some(tonic::Code::Ok);
-        assert_eq!(
-            IntoValue::into_value(&code),
-            Some(Value::String("OK".into()))
-        );
+        assert_eq!(IntoValue::into_value(&code), Some(Value::I64(0)));
 
         let no_code: Option<tonic::Code> = None;
         assert_eq!(IntoValue::into_value(&no_code), None);
