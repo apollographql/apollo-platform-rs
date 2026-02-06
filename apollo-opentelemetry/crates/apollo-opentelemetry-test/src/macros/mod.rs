@@ -8,7 +8,7 @@ mod value_match;
 use std::fmt::Debug;
 
 // Re-export assertion functions
-pub use logs::{assert_log_with_attrs, level_to_severity};
+pub use logs::{MessageMatch, assert_log_with_attrs, level_to_severity};
 pub use metrics::assert_metric_with_attrs;
 pub use traces::assert_span_with_attrs;
 
