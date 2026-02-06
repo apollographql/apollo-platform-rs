@@ -18,15 +18,17 @@ use opentelemetry::Value;
 ///
 /// # Implementing for Custom Types
 ///
-/// Use the [`impl_into_value!`](crate::impl_into_value!) macro to implement this trait for your types:
-///
 /// ```ignore
-/// use apollo_opentelemetry::impl_into_value;
+/// use apollo_opentelemetry::IntoValue;
 /// use opentelemetry::Value;
 ///
 /// struct UserId(u64);
 ///
-/// impl_into_value!(UserId => Value::I64(self.0 as i64));
+/// impl IntoValue for &UserId {
+///     fn into_value(self) -> Option<Value> {
+///         Some(Value::I64(self.0 as i64))
+///     }
+/// }
 /// ```
 pub trait IntoValue {
     /// Converts this value into an OpenTelemetry [`Value`].
@@ -61,25 +63,8 @@ where
     }
 }
 
-// ============ Public macro for custom types ============
+// ============ Internal macro for implementations ============
 
-/// Implements [`IntoValue`] for `&T` and `&&T` with a custom expression.
-///
-/// The expression has access to `self` which is `&T`.
-///
-/// # Examples
-///
-/// ```ignore
-/// use apollo_opentelemetry::impl_into_value;
-/// use opentelemetry::Value;
-///
-/// struct UserId(u64);
-/// impl_into_value!(UserId => Value::I64(self.0 as i64));
-///
-/// struct RequestId(String);
-/// impl_into_value!(RequestId => Value::String(self.0.clone().into()));
-/// ```
-#[macro_export]
 macro_rules! impl_into_value {
     ($ty:ty => $expr:expr) => {
         impl $crate::IntoValue for &$ty {

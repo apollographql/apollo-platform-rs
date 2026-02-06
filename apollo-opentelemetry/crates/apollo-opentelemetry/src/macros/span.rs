@@ -94,18 +94,13 @@
 ///
 /// ## Optional attributes
 ///
-/// Attributes can be optional - if the value is `None` or if the `?` operator
-/// short-circuits, the attribute is skipped:
+/// Attributes can be optional - if the value is `None`, the attribute is skipped:
 ///
 /// ```ignore
 /// use apollo_opentelemetry::span;
 ///
-/// // Option values - attribute skipped if None
 /// let user_id: Option<i64> = Some(42);
 /// span!("request", "user.id" = user_id);
-///
-/// // Use ? operator for chained access - attribute skipped if any part is None
-/// span!("request", "user.name" = request.user?.profile?.name);
 /// ```
 ///
 /// [`SpanBuilder`]: opentelemetry::trace::SpanBuilder
@@ -301,8 +296,7 @@ macro_rules! __span_impl {
     };
     // Closure wrapping supports `?` operator in attribute expressions
     (@build $tracer:expr, $name:literal, attrs: $($key:literal = $value:expr),+) => {{
-        #[allow(clippy::redundant_closure_call)]
-        let __attrs = [$(($key, (|| Some($value))().and_then(|__v| IntoValue::into_value(&__v)))),+];
+        let __attrs = [$(($key, IntoValue::into_value(&$value))),+];
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_attributes(
@@ -314,8 +308,7 @@ macro_rules! __span_impl {
     }};
     // Closure wrapping supports `?` operator in attribute expressions
     (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:expr),+) => {{
-        #[allow(clippy::redundant_closure_call)]
-        let __attrs = [$(($key, (|| Some($value))().and_then(|__v| IntoValue::into_value(&__v)))),+];
+        let __attrs = [$(($key, IntoValue::into_value(&$value))),+];
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_kind($kind)
@@ -782,88 +775,6 @@ mod tests {
           attributes:
             always: here
             present: hello
-        "#);
-    }
-
-    #[test]
-    fn test_span_with_chained_optional_attributes() {
-        struct Inner {
-            value: Option<String>,
-        }
-        struct Outer {
-            inner: Option<Inner>,
-        }
-        let chained = Outer {
-            inner: Some(Inner {
-                value: Some("Alice".to_string()),
-            }),
-        };
-        let ctx = TelemetryContext::new();
-        // Simulate the pattern used for extraction with optional chaining
-        drop(span!("extraction", "user.name" = chained.inner?.value));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: extraction
-          span_kind: Internal
-          is_sampled: true
-          attributes:
-            user.name: Alice
-        "#);
-    }
-
-    #[test]
-    fn test_span_with_chained_optional_attributes_none() {
-        struct Inner {
-            value: Option<String>,
-        }
-        struct Outer {
-            inner: Option<Inner>,
-        }
-        // inner is None, so ? short-circuits and attribute is skipped
-        let chained = Outer { inner: None };
-        let ctx = TelemetryContext::new();
-        drop(span!("extraction-none", "user.name" = chained.inner?.value));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: extraction-none
-          span_kind: Internal
-          is_sampled: true
-        "#);
-    }
-
-    #[test]
-    fn test_span_with_closure_extraction() {
-        struct User {
-            name: Option<String>,
-        }
-        let user = User {
-            name: Some("Alice".to_string()),
-        };
-        let ctx = TelemetryContext::new();
-        // Simulate the pattern used for extraction with optional chaining
-        drop(span!("extraction", "user.name" = (|| user.name.as_ref())()));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: extraction
-          span_kind: Internal
-          is_sampled: true
-          attributes:
-            user.name: Alice
-        "#);
-    }
-
-    #[test]
-    fn test_span_with_closure_extraction_none() {
-        struct User {
-            name: Option<String>,
-        }
-        let user = User { name: None };
-        let ctx = TelemetryContext::new();
-        drop(span!(
-            "extraction-none",
-            "user.name" = (|| user.name.as_ref())()
-        ));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: extraction-none
-          span_kind: Internal
-          is_sampled: true
         "#);
     }
 
