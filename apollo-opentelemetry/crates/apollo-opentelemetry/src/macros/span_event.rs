@@ -34,6 +34,20 @@
 /// .with_context(cx)
 /// .await;
 /// ```
+///
+/// # Optional Attributes
+///
+/// Attributes can be optional - if the value is `None` or if the `?` operator
+/// short-circuits, the attribute is skipped:
+///
+/// ```ignore
+/// // Option values - attribute skipped if None
+/// let error_code: Option<i64> = None;
+/// span_event!("completed", "error.code" = error_code);
+///
+/// // Use ? operator for chained access
+/// span_event!("user-action", "user.name" = context.user?.name);
+/// ```
 #[macro_export]
 macro_rules! span_event {
     // Simple event with just a name
@@ -43,15 +57,17 @@ macro_rules! span_event {
         Context::current().span().add_event($name, vec![]);
     }};
 
-    // Event with attributes
+    // Event with attributes - closure wrapping supports `?` operator
     ($name:literal, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::__private::opentelemetry::trace::TraceContextExt;
         use $crate::__private::opentelemetry::KeyValue;
         use $crate::__private::opentelemetry::Context;
-        use $crate::__private::IntoValue;
+        use $crate::IntoValue;
+        #[allow(clippy::redundant_closure_call)]
+        let __attrs = [$(($key, (|| Some($value))().and_then(|__v| IntoValue::into_value(&__v)))),+];
         Context::current().span().add_event(
             $name,
-            [$(($key, IntoValue::into_value(&$value))),+]
+            __attrs
                 .into_iter()
                 .filter_map(|(k, v)| v.map(|v| KeyValue::new(k, v)))
                 .collect::<Vec<_>>()
@@ -132,6 +148,71 @@ mod tests {
             - name: async-event
               attributes:
                 stage: processing
+        "#);
+    }
+
+    #[test]
+    fn test_span_event_with_chained_optional_attributes() {
+        struct Inner {
+            value: Option<String>,
+        }
+        struct Outer {
+            inner: Option<Inner>,
+        }
+        let chained = Outer {
+            inner: Some(Inner {
+                value: Some("extracted".to_string()),
+            }),
+        };
+
+        let ctx = TelemetryContext::new();
+
+        let span = span!("parent");
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+
+        span_event!("my-event", "user.name" = chained.inner?.value);
+
+        drop(_guard);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+          events:
+            - name: my-event
+              attributes:
+                user.name: extracted
+        "#);
+    }
+
+    #[test]
+    fn test_span_event_with_chained_optional_attributes_none() {
+        struct Inner {
+            value: Option<String>,
+        }
+        struct Outer {
+            inner: Option<Inner>,
+        }
+        // inner is None, so ? short-circuits and attribute is skipped
+        let chained = Outer { inner: None };
+
+        let ctx = TelemetryContext::new();
+
+        let span = span!("parent");
+        let cx = Context::current_with_span(span);
+        let _guard = cx.attach();
+
+        span_event!("my-event", "user.name" = chained.inner?.value);
+
+        drop(_guard);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+          events:
+            - name: my-event
         "#);
     }
 }

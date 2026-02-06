@@ -76,6 +76,5 @@ mod macros;
 /// Not part of the public API - may change without notice.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::IntoValue;
     pub use opentelemetry;
 }

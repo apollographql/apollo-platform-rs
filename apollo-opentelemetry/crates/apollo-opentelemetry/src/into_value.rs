@@ -18,7 +18,7 @@ use opentelemetry::Value;
 ///
 /// # Implementing for Custom Types
 ///
-/// Use the [`impl_into_value!`] macro to implement this trait for your types:
+/// Use the [`impl_into_value!`](crate::impl_into_value!) macro to implement this trait for your types:
 ///
 /// ```ignore
 /// use apollo_opentelemetry::impl_into_value;
@@ -227,8 +227,9 @@ mod tests {
 
     #[test]
     fn test_string_types() {
+        let hello: &str = "hello";
         assert_eq!(
-            IntoValue::into_value(&"hello"),
+            IntoValue::into_value(hello),
             Some(Value::String("hello".into()))
         );
         assert_eq!(
@@ -251,10 +252,10 @@ mod tests {
 
     #[test]
     fn test_float_types() {
-        assert_eq!(IntoValue::into_value(&3.14f64), Some(Value::F64(3.14)));
+        assert_eq!(IntoValue::into_value(&2.5f64), Some(Value::F64(2.5)));
         assert_eq!(
-            IntoValue::into_value(&3.14f32),
-            Some(Value::F64(3.14f32 as f64))
+            IntoValue::into_value(&2.5f32),
+            Some(Value::F64(2.5f32 as f64))
         );
     }
 

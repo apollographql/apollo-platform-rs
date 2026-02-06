@@ -92,6 +92,22 @@
 /// }
 /// ```
 ///
+/// ## Optional attributes
+///
+/// Attributes can be optional - if the value is `None` or if the `?` operator
+/// short-circuits, the attribute is skipped:
+///
+/// ```ignore
+/// use apollo_opentelemetry::span;
+///
+/// // Option values - attribute skipped if None
+/// let user_id: Option<i64> = Some(42);
+/// span!("request", "user.id" = user_id);
+///
+/// // Use ? operator for chained access - attribute skipped if any part is None
+/// span!("request", "user.name" = request.user?.profile?.name);
+/// ```
+///
 /// [`SpanBuilder`]: opentelemetry::trace::SpanBuilder
 #[macro_export]
 macro_rules! span {
@@ -265,7 +281,7 @@ macro_rules! __span_impl {
         #[allow(unused_imports)]
         use $crate::__private::opentelemetry::KeyValue;
         #[allow(unused_imports)]
-        use $crate::__private::IntoValue;
+        use $crate::IntoValue;
     };
 
     // Get tracer - default uses crate name
@@ -283,27 +299,33 @@ macro_rules! __span_impl {
     (@build $tracer:expr, $name:literal, kind: $kind:expr) => {
         $tracer.build(SpanBuilder::from_name($name).with_kind($kind))
     };
-    (@build $tracer:expr, $name:literal, attrs: $($key:literal = $value:expr),+) => {
+    // Closure wrapping supports `?` operator in attribute expressions
+    (@build $tracer:expr, $name:literal, attrs: $($key:literal = $value:expr),+) => {{
+        #[allow(clippy::redundant_closure_call)]
+        let __attrs = [$(($key, (|| Some($value))().and_then(|__v| IntoValue::into_value(&__v)))),+];
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_attributes(
-                    [$(($key, IntoValue::into_value(&$value))),+]
+                    __attrs
                         .into_iter()
                         .filter_map(|(k, v)| v.map(|v| KeyValue::new(k, v)))
                 )
         )
-    };
-    (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:expr),+) => {
+    }};
+    // Closure wrapping supports `?` operator in attribute expressions
+    (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:expr),+) => {{
+        #[allow(clippy::redundant_closure_call)]
+        let __attrs = [$(($key, (|| Some($value))().and_then(|__v| IntoValue::into_value(&__v)))),+];
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_kind($kind)
                 .with_attributes(
-                    [$(($key, IntoValue::into_value(&$value))),+]
+                    __attrs
                         .into_iter()
                         .filter_map(|(k, v)| v.map(|v| KeyValue::new(k, v)))
                 )
         )
-    };
+    }};
 
     // Wrap span in sync block context
     (@sync $span:expr, $($body:tt)*) => {{
@@ -336,11 +358,11 @@ macro_rules! __span_impl {
 macro_rules! __set_current_span_attr {
     ($key:literal, $value:expr) => {{
         #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::trace::{Span as _, TraceContextExt as _};
+        use $crate::IntoValue;
         #[allow(unused_imports)]
         use $crate::__private::opentelemetry::Context;
         #[allow(unused_imports)]
-        use $crate::__private::IntoValue;
+        use $crate::__private::opentelemetry::trace::{Span as _, TraceContextExt as _};
         if let Some(__attr_val) = IntoValue::into_value(&$value) {
             Context::current().span().set_attribute(
                 $crate::__private::opentelemetry::KeyValue::new($key, __attr_val),
@@ -760,6 +782,50 @@ mod tests {
           attributes:
             always: here
             present: hello
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_chained_optional_attributes() {
+        struct Inner {
+            value: Option<String>,
+        }
+        struct Outer {
+            inner: Option<Inner>,
+        }
+        let chained = Outer {
+            inner: Some(Inner {
+                value: Some("Alice".to_string()),
+            }),
+        };
+        let ctx = TelemetryContext::new();
+        // Simulate the pattern used for extraction with optional chaining
+        drop(span!("extraction", "user.name" = chained.inner?.value));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: extraction
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            user.name: Alice
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_chained_optional_attributes_none() {
+        struct Inner {
+            value: Option<String>,
+        }
+        struct Outer {
+            inner: Option<Inner>,
+        }
+        // inner is None, so ? short-circuits and attribute is skipped
+        let chained = Outer { inner: None };
+        let ctx = TelemetryContext::new();
+        drop(span!("extraction-none", "user.name" = chained.inner?.value));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: extraction-none
+          span_kind: Internal
+          is_sampled: true
         "#);
     }
 
