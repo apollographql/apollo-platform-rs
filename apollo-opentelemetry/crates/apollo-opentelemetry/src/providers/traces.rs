@@ -4,12 +4,29 @@
 //! for details.
 
 use opentelemetry_sdk::Resource;
+#[cfg(any(
+    feature = "otlp",
+    feature = "honeycomb",
+    feature = "new-relic",
+    feature = "grafana-cloud",
+    feature = "datadog-otlp"
+))]
+use opentelemetry_sdk::trace::BatchSpanProcessor;
 use opentelemetry_sdk::trace::{SdkTracerProvider, SpanLimits, TracerProviderBuilder};
 
 use crate::InitError;
-use crate::config::traces::SpanLimitsConfig;
+use crate::config::traces::{RateLimitedSpanProcessorConfig, SpanLimitsConfig};
+use crate::config::{BatchProcessorConfig, RateLimitedProcessorConfig};
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
+#[cfg(any(
+    feature = "otlp",
+    feature = "honeycomb",
+    feature = "new-relic",
+    feature = "grafana-cloud",
+    feature = "datadog-otlp"
+))]
+use crate::processors::trace::RateLimitedSpanProcessor;
 
 /// Build a TracerProvider from configuration.
 pub(crate) fn build_tracer_provider(
@@ -59,6 +76,7 @@ fn add_span_processor(
         SpanProcessor::Simple(simple_config) => {
             add_simple_span_processor(builder, &simple_config.exporter)
         }
+        SpanProcessor::RateLimited(config) => add_rate_limited_span_processor(builder, config),
     }
 }
 
@@ -186,6 +204,131 @@ fn add_batch_span_processor(
     }
 }
 
+#[allow(unused_variables)]
+fn add_rate_limited_span_processor(
+    builder: TracerProviderBuilder,
+    config: &RateLimitedSpanProcessorConfig,
+) -> Result<TracerProviderBuilder, InitError> {
+    let batch_config = config.to_trace_batch_config();
+    let max_rate = config.max_rate();
+    match &config.exporter {
+        #[cfg(feature = "otlp")]
+        SpanExporter::OtlpHttp(config) => {
+            let exporter = crate::exporters::otlp::build_otlp_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited =
+                RateLimitedSpanProcessor::new(batch_processor, max_rate, ExporterKind::OtlpHttp);
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "otlp")]
+        SpanExporter::OtlpGrpc(config) => {
+            let exporter = crate::exporters::otlp::build_otlp_grpc_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited =
+                RateLimitedSpanProcessor::new(batch_processor, max_rate, ExporterKind::OtlpGrpc);
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "honeycomb")]
+        SpanExporter::HoneycombHttp(config) => {
+            let exporter = crate::exporters::honeycomb::build_http_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::HoneycombHttp,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "honeycomb")]
+        SpanExporter::HoneycombGrpc(config) => {
+            let exporter = crate::exporters::honeycomb::build_grpc_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::HoneycombGrpc,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "new-relic")]
+        SpanExporter::NewRelicHttp(config) => {
+            let exporter = crate::exporters::new_relic::build_http_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::NewRelicHttp,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "new-relic")]
+        SpanExporter::NewRelicGrpc(config) => {
+            let exporter = crate::exporters::new_relic::build_grpc_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::NewRelicGrpc,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "grafana-cloud")]
+        SpanExporter::GrafanaCloud(config) => {
+            let exporter = crate::exporters::grafana_cloud::build_http_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::GrafanaCloudHttp,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        SpanExporter::DatadogOtlpHttp(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited =
+                RateLimitedSpanProcessor::new(batch_processor, max_rate, ExporterKind::DatadogHttp);
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        SpanExporter::DatadogOtlpGrpc(config) => {
+            let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited =
+                RateLimitedSpanProcessor::new(batch_processor, max_rate, ExporterKind::DatadogGrpc);
+            Ok(builder.with_span_processor(rate_limited))
+        }
+        #[cfg(feature = "datadog")]
+        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogNative,
+            reason: "Datadog native exporter is not yet implemented".to_string(),
+        }),
+        SpanExporter::Console(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::Console,
+            reason: "Console exporter is not supported for traces".to_string(),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
@@ -297,6 +440,142 @@ mod tests {
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_tracer_provider_with_rate_limited_processor() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - rate_limited:
+                        max_rate: 100
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_tracer_provider_with_rate_limited_processor_custom_batch_settings() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - rate_limited:
+                        max_rate: 500
+                        schedule_delay: 1000
+                        max_export_batch_size: 256
+                        max_queue_size: 1024
+                        max_concurrent_exports: 2
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn build_tracer_provider_with_rate_limited_otlp_grpc() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - rate_limited:
+                        max_rate: 100
+                        exporter:
+                          otlp_grpc:
+                            endpoint: http://localhost:4317
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[cfg(feature = "honeycomb")]
+    #[tokio::test]
+    async fn build_tracer_provider_with_rate_limited_honeycomb() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - rate_limited:
+                        max_rate: 100
+                        exporter:
+                          honeycomb_http:
+                            api_key: test-key
+                            endpoint: https://api.honeycomb.io
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[cfg(feature = "new-relic")]
+    #[tokio::test]
+    async fn build_tracer_provider_with_rate_limited_new_relic() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - rate_limited:
+                        max_rate: 100
+                        exporter:
+                          new_relic_http:
+                            license_key: test-key
+                            endpoint: https://otlp.nr-data.net:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[cfg(feature = "datadog-otlp")]
+    #[tokio::test]
+    async fn build_tracer_provider_with_rate_limited_datadog() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - rate_limited:
+                        max_rate: 100
+                        exporter:
+                          datadog_otlp_http:
+                            api_key: test-key
+                            endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces
             "},
             &Default::default(),
         )

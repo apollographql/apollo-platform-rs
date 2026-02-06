@@ -62,6 +62,7 @@
 mod config;
 mod error;
 mod exporters;
+mod processors;
 mod providers;
 mod telemetry;
 

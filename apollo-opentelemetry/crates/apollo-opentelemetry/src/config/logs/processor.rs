@@ -5,7 +5,8 @@
 
 use apollo_configuration::configuration;
 
-use crate::config::LogExporter;
+use crate::config::processor::validate_rate_limited_processor;
+use crate::config::{BatchProcessorConfig, LogExporter, RateLimitedProcessorConfig};
 
 /// Log record processor configuration.
 #[configuration]
@@ -14,6 +15,8 @@ pub(crate) enum LogRecordProcessor {
     Batch(BatchLogRecordProcessorConfig),
     /// Simple processor that exports each log record immediately.
     Simple(SimpleLogRecordProcessorConfig),
+    /// Rate-limited processor that applies rate limiting before batch processing.
+    RateLimited(RateLimitedLogRecordProcessorConfig),
 }
 
 /// Batch log record processor configuration.
@@ -23,7 +26,6 @@ pub(crate) enum LogRecordProcessor {
 /// for details (logs follow the same model as traces).
 #[configuration]
 pub(crate) struct BatchLogRecordProcessorConfig {
-    /// Exporter configuration.
     #[config(required)]
     pub(crate) exporter: LogExporter,
 
@@ -50,6 +52,12 @@ pub(crate) struct BatchLogRecordProcessorConfig {
     /// Default: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
     #[config(default = 2048)]
     pub(crate) max_queue_size: u32,
+
+    /// Maximum number of concurrent export operations.
+    ///
+    /// Default: 1 (no concurrency).
+    #[config(default = 1)]
+    pub(crate) max_concurrent_exports: u32,
 }
 
 /// Simple log record processor configuration.
@@ -57,9 +65,106 @@ pub(crate) struct BatchLogRecordProcessorConfig {
 /// Exports each log record immediately as it is emitted.
 #[configuration]
 pub(crate) struct SimpleLogRecordProcessorConfig {
-    /// Exporter configuration.
     #[config(required)]
     pub(crate) exporter: LogExporter,
+}
+
+/// Rate-limited log record processor configuration.
+///
+/// Protects against unexpected telemetry costs by enforcing a maximum logs-per-second
+/// limit. Logs exceeding the limit are dropped before entering the batch queue,
+/// preventing runaway telemetry from infinite loops, retry storms, or load spikes.
+///
+/// # Observability
+///
+/// The processor emits metrics to track rate limiting behavior:
+///
+/// **Metric:** `apollo.otel.rate_limiter_processor.log.processed`
+///
+/// | Attribute  | Description                                        |
+/// |------------|----------------------------------------------------|
+/// | `exporter` | Exporter name (e.g., `otlp_http`, `honeycomb_grpc`)|
+/// | `status`   | `accepted` or `dropped`                            |
+///
+/// Use these metrics to:
+/// - Alert when drops exceed a threshold (indicating the rate limit is too low)
+/// - Calculate drop rates: `dropped / (accepted + dropped)`
+/// - Monitor per-exporter behavior when using multiple exporters
+///
+/// # Defaults
+///
+/// Most users only need to set `max_rate`. Batch parameters are auto-tuned:
+/// - `max_concurrent_exports` is computed to achieve `max_rate` with default batch sizes
+/// - Default batch size (512) is kept small for APM compatibility
+#[configuration(validate = validate_rate_limited_processor)]
+pub(crate) struct RateLimitedLogRecordProcessorConfig {
+    #[config(required)]
+    pub(crate) exporter: LogExporter,
+
+    /// Maximum log records per second.
+    ///
+    /// Default: 100 per second.
+    #[config(default = 100)]
+    pub(crate) max_rate: u32,
+
+    /// Maximum time to wait before exporting a batch (in milliseconds).
+    ///
+    /// If not specified, defaults to 5000ms per
+    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    pub(crate) schedule_delay: Option<u64>,
+
+    /// Maximum time to wait for export to complete (in milliseconds).
+    ///
+    /// If not specified, defaults to 30000ms per
+    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    pub(crate) export_timeout: Option<u64>,
+
+    /// Maximum number of log records per batch.
+    ///
+    /// If not specified, defaults to 512 per
+    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    pub(crate) max_export_batch_size: Option<u32>,
+
+    /// Maximum queue size for pending log records.
+    ///
+    /// If not specified, defaults to 2048 per
+    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    pub(crate) max_queue_size: Option<u32>,
+
+    /// Maximum number of concurrent export operations.
+    ///
+    /// If not specified, computed to achieve `max_rate` given the batch settings.
+    /// This is the preferred lever for achieving higher throughput since APMs
+    /// work better with smaller, more frequent batches rather than larger ones.
+    pub(crate) max_concurrent_exports: Option<u32>,
+}
+
+impl BatchProcessorConfig for RateLimitedLogRecordProcessorConfig {
+    fn schedule_delay(&self) -> Option<u64> {
+        self.schedule_delay
+    }
+
+    fn export_timeout(&self) -> Option<u64> {
+        self.export_timeout
+    }
+
+    fn max_export_batch_size(&self) -> Option<u32> {
+        self.max_export_batch_size
+    }
+
+    fn max_queue_size(&self) -> Option<u32> {
+        self.max_queue_size
+    }
+
+    fn max_concurrent_exports(&self) -> Option<u32> {
+        self.max_concurrent_exports
+    }
+}
+
+impl RateLimitedProcessorConfig for RateLimitedLogRecordProcessorConfig {
+    fn max_rate(&self) -> u32 {
+        self.max_rate
+    }
 }
 
 /// Log record limits configuration.

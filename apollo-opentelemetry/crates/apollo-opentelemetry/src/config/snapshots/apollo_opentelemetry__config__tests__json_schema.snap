@@ -161,8 +161,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "type": "integer"
         },
         "exporter": {
-          "$ref": "#/$defs/LogExporter",
-          "description": "Exporter configuration."
+          "$ref": "#/$defs/LogExporter"
+        },
+        "max_concurrent_exports": {
+          "default": 1,
+          "description": "Maximum number of concurrent export operations.\n\nDefault: 1 (no concurrency).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "max_export_batch_size": {
           "default": 512,
@@ -203,8 +209,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "type": "integer"
         },
         "exporter": {
-          "$ref": "#/$defs/SpanExporter",
-          "description": "Exporter configuration."
+          "$ref": "#/$defs/SpanExporter"
+        },
+        "max_concurrent_exports": {
+          "default": 1,
+          "description": "Maximum number of concurrent export operations.\n\nDefault: 1 (no concurrency).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "max_export_batch_size": {
           "default": 512,
@@ -854,6 +866,19 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "simple"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rate-limited processor that applies rate limiting before batch processing.",
+          "properties": {
+            "rate_limited": {
+              "$ref": "#/$defs/RateLimitedLogRecordProcessorConfig"
+            }
+          },
+          "required": [
+            "rate_limited"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1406,6 +1431,146 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       ],
       "type": "object"
     },
+    "RateLimitedLogRecordProcessorConfig": {
+      "additionalProperties": false,
+      "description": "Rate-limited log record processor configuration.\n\nProtects against unexpected telemetry costs by enforcing a maximum logs-per-second\nlimit. Logs exceeding the limit are dropped before entering the batch queue,\npreventing runaway telemetry from infinite loops, retry storms, or load spikes.\n\n# Observability\n\nThe processor emits metrics to track rate limiting behavior:\n\n**Metric:** `apollo.otel.rate_limiter_processor.log.processed`\n\n| Attribute  | Description                                        |\n|------------|----------------------------------------------------|\n| `exporter` | Exporter name (e.g., `otlp_http`, `honeycomb_grpc`)|\n| `status`   | `accepted` or `dropped`                            |\n\nUse these metrics to:\n- Alert when drops exceed a threshold (indicating the rate limit is too low)\n- Calculate drop rates: `dropped / (accepted + dropped)`\n- Monitor per-exporter behavior when using multiple exporters\n\n# Defaults\n\nMost users only need to set `max_rate`. Batch parameters are auto-tuned:\n- `max_concurrent_exports` is computed to achieve `max_rate` with default batch sizes\n- Default batch size (512) is kept small for APM compatibility",
+      "properties": {
+        "export_timeout": {
+          "default": null,
+          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nIf not specified, defaults to 30000ms per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "exporter": {
+          "$ref": "#/$defs/LogExporter"
+        },
+        "max_concurrent_exports": {
+          "default": null,
+          "description": "Maximum number of concurrent export operations.\n\nIf not specified, computed to achieve `max_rate` given the batch settings.\nThis is the preferred lever for achieving higher throughput since APMs\nwork better with smaller, more frequent batches rather than larger ones.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_export_batch_size": {
+          "default": null,
+          "description": "Maximum number of log records per batch.\n\nIf not specified, defaults to 512 per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_queue_size": {
+          "default": null,
+          "description": "Maximum queue size for pending log records.\n\nIf not specified, defaults to 2048 per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_rate": {
+          "default": 100,
+          "description": "Maximum log records per second.\n\nDefault: 100 per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schedule_delay": {
+          "default": null,
+          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nIf not specified, defaults to 5000ms per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exporter"
+      ],
+      "type": "object"
+    },
+    "RateLimitedSpanProcessorConfig": {
+      "additionalProperties": false,
+      "description": "Rate-limited span processor configuration.\n\nProtects against unexpected telemetry costs by enforcing a maximum spans-per-second\nlimit. Spans exceeding the limit are dropped before entering the batch queue,\npreventing runaway telemetry from infinite loops, retry storms, or load spikes.\n\n# Observability\n\nThe processor emits metrics to track rate limiting behavior:\n\n**Metric:** `apollo.otel.rate_limiter_processor.span.processed`\n\n| Attribute  | Description                                        |\n|------------|----------------------------------------------------|\n| `exporter` | Exporter name (e.g., `otlp_http`, `honeycomb_grpc`)|\n| `status`   | `accepted` or `dropped`                            |\n\nUse these metrics to:\n- Alert when drops exceed a threshold (indicating the rate limit is too low)\n- Calculate drop rates: `dropped / (accepted + dropped)`\n- Monitor per-exporter behavior when using multiple exporters\n\n# Defaults\n\nMost users only need to set `max_rate`. Batch parameters are auto-tuned:\n- `max_concurrent_exports` is computed to achieve `max_rate` with default batch sizes\n- Default batch size (512) is kept small for APM compatibility",
+      "properties": {
+        "export_timeout": {
+          "default": null,
+          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nIf not specified, defaults to 30000ms per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "exporter": {
+          "$ref": "#/$defs/SpanExporter"
+        },
+        "max_concurrent_exports": {
+          "default": null,
+          "description": "Maximum number of concurrent export operations.\n\nIf not specified, computed to achieve `max_rate` given the batch settings.\nThis is the preferred lever for achieving higher throughput since APMs\nwork better with smaller, more frequent batches rather than larger ones.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_export_batch_size": {
+          "default": null,
+          "description": "Maximum number of spans per batch.\n\nIf not specified, defaults to 512 per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_queue_size": {
+          "default": null,
+          "description": "Maximum queue size for pending spans.\n\nIf not specified, defaults to 2048 per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_rate": {
+          "default": 100,
+          "description": "Maximum spans per second.\n\nDefault: 100 per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schedule_delay": {
+          "default": null,
+          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nIf not specified, defaults to 5000ms per\n[SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exporter"
+      ],
+      "type": "object"
+    },
     "ResourceAttribute": {
       "additionalProperties": false,
       "description": "A resource attribute key-value pair.",
@@ -1541,8 +1706,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Simple log record processor configuration.\n\nExports each log record immediately as it is emitted.",
       "properties": {
         "exporter": {
-          "$ref": "#/$defs/LogExporter",
-          "description": "Exporter configuration."
+          "$ref": "#/$defs/LogExporter"
         }
       },
       "required": [
@@ -1555,8 +1719,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Simple span processor configuration.\n\nExports each span immediately as it ends.",
       "properties": {
         "exporter": {
-          "$ref": "#/$defs/SpanExporter",
-          "description": "Exporter configuration."
+          "$ref": "#/$defs/SpanExporter"
         }
       },
       "required": [
@@ -1790,6 +1953,19 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           },
           "required": [
             "simple"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rate-limited processor that applies rate limiting before batch processing.",
+          "properties": {
+            "rate_limited": {
+              "$ref": "#/$defs/RateLimitedSpanProcessorConfig"
+            }
+          },
+          "required": [
+            "rate_limited"
           ],
           "type": "object"
         }

@@ -23,6 +23,8 @@ apollo-configuration = { workspace = true, features = ["http"] }
 apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 base64 = { workspace = true }
+governor = {workspace = true}
+log = { workspace = true }
 miette = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
@@ -34,8 +36,8 @@ tonic = { workspace = true, optional = true }
 
 [dev-dependencies]
 http = { workspace = true }
-apollo-errors = { workspace = true }
 apollo-opentelemetry-test = { workspace = true }
+apollo-errors = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
 tokio = { workspace = true }
