@@ -48,9 +48,13 @@ macro_rules! span_event {
         use $crate::__private::opentelemetry::trace::TraceContextExt;
         use $crate::__private::opentelemetry::KeyValue;
         use $crate::__private::opentelemetry::Context;
+        use $crate::__private::IntoValue;
         Context::current().span().add_event(
             $name,
-            vec![$(KeyValue::new($key, $value)),+]
+            [$(($key, IntoValue::into_value(&$value))),+]
+                .into_iter()
+                .filter_map(|(k, v)| v.map(|v| KeyValue::new(k, v)))
+                .collect::<Vec<_>>()
         );
     }};
 }
