@@ -7,8 +7,9 @@ description = "OpenTelemetry configuration types for Apollo platform"
 
 [features]
 default = []
-otlp = ["opentelemetry-otlp", "tonic"]
+otlp = ["opentelemetry-otlp", "dep:tonic"]
 http = ["dep:http"]
+grpc = ["dep:tonic"]
 
 # Vendor exporters (all use OTLP under the hood)
 honeycomb = ["otlp"]

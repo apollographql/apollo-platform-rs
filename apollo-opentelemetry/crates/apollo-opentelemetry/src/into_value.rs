@@ -303,6 +303,119 @@ mod tests {
     }
 }
 
+// ============ Tonic/gRPC type implementations ============
+
+#[cfg(feature = "grpc")]
+mod tonic_impl {
+    use super::{IntoValue, Value};
+
+    impl IntoValue for &tonic::Code {
+        fn into_value(self) -> Option<Value> {
+            // Use the canonical gRPC status code name
+            let name = match *self {
+                tonic::Code::Ok => "OK",
+                tonic::Code::Cancelled => "CANCELLED",
+                tonic::Code::Unknown => "UNKNOWN",
+                tonic::Code::InvalidArgument => "INVALID_ARGUMENT",
+                tonic::Code::DeadlineExceeded => "DEADLINE_EXCEEDED",
+                tonic::Code::NotFound => "NOT_FOUND",
+                tonic::Code::AlreadyExists => "ALREADY_EXISTS",
+                tonic::Code::PermissionDenied => "PERMISSION_DENIED",
+                tonic::Code::ResourceExhausted => "RESOURCE_EXHAUSTED",
+                tonic::Code::FailedPrecondition => "FAILED_PRECONDITION",
+                tonic::Code::Aborted => "ABORTED",
+                tonic::Code::OutOfRange => "OUT_OF_RANGE",
+                tonic::Code::Unimplemented => "UNIMPLEMENTED",
+                tonic::Code::Internal => "INTERNAL",
+                tonic::Code::Unavailable => "UNAVAILABLE",
+                tonic::Code::DataLoss => "DATA_LOSS",
+                tonic::Code::Unauthenticated => "UNAUTHENTICATED",
+            };
+            Some(Value::String(name.into()))
+        }
+    }
+
+    impl IntoValue for &&tonic::Code {
+        fn into_value(self) -> Option<Value> {
+            <&tonic::Code as IntoValue>::into_value(*self)
+        }
+    }
+
+    impl IntoValue for &tonic::Status {
+        fn into_value(self) -> Option<Value> {
+            // Convert status to its code name
+            IntoValue::into_value(&self.code())
+        }
+    }
+
+    impl IntoValue for &&tonic::Status {
+        fn into_value(self) -> Option<Value> {
+            <&tonic::Status as IntoValue>::into_value(*self)
+        }
+    }
+
+    // MetadataKey for ASCII metadata
+    impl IntoValue for &tonic::metadata::MetadataKey<tonic::metadata::Ascii> {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::String(self.as_str().to_string().into()))
+        }
+    }
+
+    impl IntoValue for &&tonic::metadata::MetadataKey<tonic::metadata::Ascii> {
+        fn into_value(self) -> Option<Value> {
+            <&tonic::metadata::MetadataKey<tonic::metadata::Ascii> as IntoValue>::into_value(*self)
+        }
+    }
+
+    // MetadataKey for binary metadata
+    impl IntoValue for &tonic::metadata::MetadataKey<tonic::metadata::Binary> {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::String(self.as_str().to_string().into()))
+        }
+    }
+
+    impl IntoValue for &&tonic::metadata::MetadataKey<tonic::metadata::Binary> {
+        fn into_value(self) -> Option<Value> {
+            <&tonic::metadata::MetadataKey<tonic::metadata::Binary> as IntoValue>::into_value(*self)
+        }
+    }
+
+    // MetadataValue for ASCII - convert to owned string
+    impl IntoValue for &tonic::metadata::MetadataValue<tonic::metadata::Ascii> {
+        fn into_value(self) -> Option<Value> {
+            self.to_str()
+                .ok()
+                .map(|s| Value::String(s.to_string().into()))
+        }
+    }
+
+    impl IntoValue for &&tonic::metadata::MetadataValue<tonic::metadata::Ascii> {
+        fn into_value(self) -> Option<Value> {
+            <&tonic::metadata::MetadataValue<tonic::metadata::Ascii> as IntoValue>::into_value(
+                *self,
+            )
+        }
+    }
+
+    // Binary metadata values are converted to base64
+    impl IntoValue for &tonic::metadata::MetadataValue<tonic::metadata::Binary> {
+        fn into_value(self) -> Option<Value> {
+            use base64::Engine;
+            let bytes = self.as_encoded_bytes();
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            Some(Value::String(encoded.into()))
+        }
+    }
+
+    impl IntoValue for &&tonic::metadata::MetadataValue<tonic::metadata::Binary> {
+        fn into_value(self) -> Option<Value> {
+            <&tonic::metadata::MetadataValue<tonic::metadata::Binary> as IntoValue>::into_value(
+                *self,
+            )
+        }
+    }
+}
+
 #[cfg(all(test, feature = "http"))]
 mod http_tests {
     use super::*;
@@ -353,5 +466,67 @@ mod http_tests {
 
         let no_method: Option<http::Method> = None;
         assert_eq!(IntoValue::into_value(&no_method), None);
+    }
+}
+
+#[cfg(all(test, feature = "grpc"))]
+mod tonic_tests {
+    use super::*;
+
+    #[test]
+    fn test_tonic_code() {
+        assert_eq!(
+            IntoValue::into_value(&tonic::Code::Ok),
+            Some(Value::String("OK".into()))
+        );
+        assert_eq!(
+            IntoValue::into_value(&tonic::Code::InvalidArgument),
+            Some(Value::String("INVALID_ARGUMENT".into()))
+        );
+        assert_eq!(
+            IntoValue::into_value(&tonic::Code::NotFound),
+            Some(Value::String("NOT_FOUND".into()))
+        );
+    }
+
+    #[test]
+    fn test_tonic_status() {
+        let status = tonic::Status::not_found("resource missing");
+        assert_eq!(
+            IntoValue::into_value(&status),
+            Some(Value::String("NOT_FOUND".into()))
+        );
+    }
+
+    #[test]
+    fn test_tonic_metadata_key() {
+        let key: tonic::metadata::MetadataKey<tonic::metadata::Ascii> =
+            "x-request-id".parse().unwrap();
+        assert_eq!(
+            IntoValue::into_value(&key),
+            Some(Value::String("x-request-id".into()))
+        );
+    }
+
+    #[test]
+    fn test_tonic_metadata_value_ascii() {
+        let value: tonic::metadata::MetadataValue<tonic::metadata::Ascii> =
+            "test-value".parse().unwrap();
+        assert_eq!(
+            IntoValue::into_value(&value),
+            Some(Value::String("test-value".into()))
+        );
+    }
+
+    #[test]
+    fn test_tonic_code_option() {
+        let code: Option<tonic::Code> = Some(tonic::Code::Ok);
+        assert_eq!(
+            IntoValue::into_value(&code),
+            Some(Value::String("OK".into()))
+        );
+
+        let no_code: Option<tonic::Code> = None;
+        assert_eq!(IntoValue::into_value(&no_code), None);
     }
 }
