@@ -276,7 +276,7 @@ macro_rules! __span_impl {
         #[allow(unused_imports)]
         use $crate::__private::opentelemetry::KeyValue;
         #[allow(unused_imports)]
-        use $crate::IntoValue;
+        use $crate::ToValue;
     };
 
     // Get tracer - default uses crate name
@@ -341,7 +341,7 @@ macro_rules! __span_impl {
 /// Converts an attribute value to `Option<Value>`.
 ///
 /// - Literals are converted directly using `Value::from` (zero-alloc for string literals)
-/// - Expressions go through `IntoValue` (supports `Option<T>`, allocates for strings)
+/// - Expressions go through `ToValue` (supports `Option<T>`, allocates for strings)
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __attr_to_option {
@@ -349,16 +349,16 @@ macro_rules! __attr_to_option {
     ($value:literal) => {
         Some($crate::__private::opentelemetry::Value::from($value))
     };
-    // Expression - go through IntoValue (supports Option<T>)
+    // Expression - go through ToValue (supports Option<T>)
     ($value:expr) => {
-        $crate::IntoValue::into_value(&$value)
+        $crate::ToValue::to_value(&$value)
     };
 }
 
 /// Sets an attribute on the current span if the value is `Some`.
 ///
 /// This is an internal macro used by `#[traced]` for return value attributes.
-/// The attribute is only set if `IntoValue::into_value()` returns `Some`.
+/// The attribute is only set if `ToValue::to_value()` returns `Some`.
 ///
 /// # Usage
 ///
@@ -376,8 +376,8 @@ macro_rules! __set_current_span_attr {
         #[allow(unused_imports)]
         use $crate::__private::opentelemetry::trace::{Span as _, TraceContextExt as _};
         #[allow(unused_imports)]
-        use $crate::IntoValue;
-        if let Some(__attr_val) = IntoValue::into_value(&$value) {
+        use $crate::ToValue;
+        if let Some(__attr_val) = ToValue::to_value(&$value) {
             Context::current().span().set_attribute(
                 $crate::__private::opentelemetry::KeyValue::new($key, __attr_val),
             );

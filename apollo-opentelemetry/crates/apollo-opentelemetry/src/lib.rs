@@ -62,14 +62,14 @@
 mod config;
 mod error;
 mod exporters;
-mod into_value;
 mod providers;
 mod telemetry;
+mod to_value;
 
 pub use config::OpenTelemetryConfig;
 pub use error::InitError;
-pub use into_value::IntoValue;
 pub use telemetry::{Telemetry, TelemetryBuilder};
+pub use to_value::ToValue;
 mod macros;
 
 /// Private module for macro implementation details.
