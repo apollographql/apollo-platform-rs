@@ -128,12 +128,12 @@ macro_rules! assert_span {
     ($ctx:expr, $name:expr, kind = $kind:expr) => {{
         $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), &[]);
     }};
-    ($ctx:expr, $name:expr, $($key:expr => $value:expr),+ $(,)?) => {{
+    ($ctx:expr, $name:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, None, attrs);
     }};
-    ($ctx:expr, $name:expr, kind = $kind:expr, $($key:expr => $value:expr),+ $(,)?) => {{
+    ($ctx:expr, $name:expr, kind = $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), attrs);

@@ -77,7 +77,8 @@ pub struct Event {
     /// The event name.
     pub name: String,
     /// Event attributes.
-    pub attributes: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: BTreeMap<String, String>,
 }
 
 impl From<&OtelEvent> for Event {
@@ -101,7 +102,8 @@ pub struct Link {
     /// The linked span ID (placeholder for deterministic snapshots).
     pub span_id: String,
     /// Link attributes.
-    pub attributes: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: BTreeMap<String, String>,
 }
 
 impl From<&opentelemetry::trace::Link> for Link {
@@ -155,6 +157,9 @@ mod tests {
         let mut attributes = BTreeMap::new();
         attributes.insert("http.method".to_string(), "GET".to_string());
 
+        let mut event_attributes = BTreeMap::new();
+        event_attributes.insert("message".to_string(), "timeout".to_string());
+
         let span = Span {
             name: "http-request".to_string(),
             span_kind: "Client".to_string(),
@@ -164,12 +169,12 @@ mod tests {
             attributes,
             events: vec![Event {
                 name: "exception".to_string(),
-                attributes: vec![("message".to_string(), "timeout".to_string())],
+                attributes: event_attributes,
             }],
             links: vec![Link {
                 trace_id: "[trace_id]".to_string(),
                 span_id: "[span_id]".to_string(),
-                attributes: vec![],
+                attributes: BTreeMap::new(),
             }],
             status: "Error".to_string(),
         };
@@ -183,12 +188,10 @@ mod tests {
         events:
           - name: exception
             attributes:
-              - - message
-                - timeout
+              message: timeout
         links:
           - trace_id: "[trace_id]"
             span_id: "[span_id]"
-            attributes: []
         status: Error
         "#);
     }

@@ -68,7 +68,7 @@ fn test_assert_span_by_attributes() {
         SpanKind::Client,
         &[KeyValue::new("http.method", "GET")],
     );
-    assert_span!(ctx, "http-span", "http.method" => "GET");
+    assert_span!(ctx, "http-span", "http.method" = "GET");
 }
 
 #[test]
@@ -79,7 +79,12 @@ fn test_assert_span_by_kind_and_attributes() {
         SpanKind::Client,
         &[KeyValue::new("http.method", "POST")],
     );
-    assert_span!(ctx, "http-span", kind = SpanKind::Client, "http.method" => "POST");
+    assert_span!(
+        ctx,
+        "http-span",
+        kind = SpanKind::Client,
+        "http.method" = "POST"
+    );
 }
 
 // --- Span event tests ---
@@ -121,8 +126,7 @@ fn test_span_events_snapshot() {
       events:
         - name: exception
           attributes:
-            - - exception.type
-              - RuntimeError
+            exception.type: RuntimeError
     "#);
 }
 
@@ -158,7 +162,7 @@ fn test_span_type_mismatch_string_vs_int() {
         &[KeyValue::new("count", 42i64)],
     );
     // This should fail with a helpful error showing type mismatch
-    assert_span!(ctx, "typed-span", "count" => "42");
+    assert_span!(ctx, "typed-span", "count" = "42");
 }
 
 #[test]
@@ -171,7 +175,7 @@ fn test_span_type_mismatch_int_vs_string() {
         &[KeyValue::new("count", "42")],
     );
     // This should fail with a helpful error showing type mismatch
-    assert_span!(ctx, "typed-span", "count" => 42i64);
+    assert_span!(ctx, "typed-span", "count" = 42i64);
 }
 
 #[test]
@@ -183,7 +187,7 @@ fn test_span_type_mismatch_bool_vs_string() {
         SpanKind::Internal,
         &[KeyValue::new("enabled", "true")],
     );
-    assert_span!(ctx, "typed-span", "enabled" => true);
+    assert_span!(ctx, "typed-span", "enabled" = true);
 }
 
 // --- Isolation tests ---

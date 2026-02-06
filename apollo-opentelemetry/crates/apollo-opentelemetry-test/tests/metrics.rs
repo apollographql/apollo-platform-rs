@@ -39,7 +39,7 @@ fn test_assert_metric_by_name() {
 fn test_assert_metric_by_attributes() {
     let ctx = TelemetryContext::new();
     record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
-    assert_metric!(ctx, "http-requests", "method" => "GET");
+    assert_metric!(ctx, "http-requests", "method" = "GET");
 }
 
 #[test]
@@ -47,8 +47,8 @@ fn test_assert_metric_multiple_attribute_values() {
     let ctx = TelemetryContext::new();
     record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
     record_counter("http-requests", 2, &[KeyValue::new("method", "POST")]);
-    assert_metric!(ctx, "http-requests", "method" => "GET");
-    assert_metric!(ctx, "http-requests", "method" => "POST");
+    assert_metric!(ctx, "http-requests", "method" = "GET");
+    assert_metric!(ctx, "http-requests", "method" = "POST");
 }
 
 // --- Type mismatch error message tests ---
@@ -59,7 +59,7 @@ fn test_metric_type_mismatch_string_vs_int() {
     let ctx = TelemetryContext::new();
     record_counter("typed-metric", 1, &[KeyValue::new("count", 42i64)]);
     // This should fail - string "42" doesn't match integer 42
-    assert_metric!(ctx, "typed-metric", "count" => "42");
+    assert_metric!(ctx, "typed-metric", "count" = "42");
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn test_metric_type_mismatch_int_vs_string() {
     let ctx = TelemetryContext::new();
     record_counter("typed-metric", 1, &[KeyValue::new("count", "42")]);
     // This should fail - integer 42 doesn't match string "42"
-    assert_metric!(ctx, "typed-metric", "count" => 42i64);
+    assert_metric!(ctx, "typed-metric", "count" = 42i64);
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn test_metric_type_safe_int_match() {
     let ctx = TelemetryContext::new();
     record_counter("typed-metric", 1, &[KeyValue::new("count", 42i64)]);
     // This should pass - integer matches integer
-    assert_metric!(ctx, "typed-metric", "count" => 42i64);
+    assert_metric!(ctx, "typed-metric", "count" = 42i64);
 }
 
 // --- Snapshot tests ---

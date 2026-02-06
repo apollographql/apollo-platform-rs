@@ -59,12 +59,20 @@
 //! - `grafana-cloud` - Enable [Grafana Cloud](https://grafana.com/products/cloud/) exporter
 //! - `datadog-otlp` - Enable [Datadog OTLP intake](https://docs.datadoghq.com/opentelemetry/) exporter
 
-pub(crate) mod config;
+mod config;
 mod error;
-pub(crate) mod exporters;
-pub(crate) mod providers;
+mod exporters;
+mod providers;
 mod telemetry;
 
 pub use config::OpenTelemetryConfig;
 pub use error::InitError;
 pub use telemetry::{Telemetry, TelemetryBuilder};
+mod macros;
+
+/// Private module for macro implementation details.
+/// Not part of the public API - may change without notice.
+#[doc(hidden)]
+pub mod __private {
+    pub use opentelemetry;
+}
