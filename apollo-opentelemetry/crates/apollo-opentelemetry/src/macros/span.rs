@@ -294,9 +294,11 @@ macro_rules! __span_impl {
     (@build $tracer:expr, $name:literal, kind: $kind:expr) => {
         $tracer.build(SpanBuilder::from_name($name).with_kind($kind))
     };
-    // Closure wrapping supports `?` operator in attribute expressions
-    (@build $tracer:expr, $name:literal, attrs: $($key:literal = $value:expr),+) => {{
-        let __attrs = [$(($key, IntoValue::into_value(&$value))),+];
+    (@build $tracer:expr, $name:literal, attrs: $($key:literal = $value:tt),+) => {{
+        let __attrs = [$((
+            $key,
+            $crate::__attr_to_option!($value)
+        )),+];
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_attributes(
@@ -306,9 +308,11 @@ macro_rules! __span_impl {
                 )
         )
     }};
-    // Closure wrapping supports `?` operator in attribute expressions
-    (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:expr),+) => {{
-        let __attrs = [$(($key, IntoValue::into_value(&$value))),+];
+    (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:tt),+) => {{
+        let __attrs = [$((
+            $key,
+            $crate::__attr_to_option!($value)
+        )),+];
         $tracer.build(
             SpanBuilder::from_name($name)
                 .with_kind($kind)
@@ -332,6 +336,23 @@ macro_rules! __span_impl {
         let cx = Context::current_with_span($span);
         async { $($body)* }.with_context(cx)
     }};
+}
+
+/// Converts an attribute value to `Option<Value>`.
+///
+/// - Literals are converted directly using `Value::from` (zero-alloc for string literals)
+/// - Expressions go through `IntoValue` (supports `Option<T>`, allocates for strings)
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __attr_to_option {
+    // Literal - convert directly, no allocation for &'static str
+    ($value:literal) => {
+        Some($crate::__private::opentelemetry::Value::from($value))
+    };
+    // Expression - go through IntoValue (supports Option<T>)
+    ($value:expr) => {
+        $crate::IntoValue::into_value(&$value)
+    };
 }
 
 /// Sets an attribute on the current span if the value is `Some`.

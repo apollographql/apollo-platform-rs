@@ -63,26 +63,6 @@ where
     }
 }
 
-// ============ Internal macro for implementations ============
-
-macro_rules! impl_into_value {
-    ($ty:ty => $expr:expr) => {
-        impl $crate::IntoValue for &$ty {
-            fn into_value(self) -> Option<$crate::__private::opentelemetry::Value> {
-                Some($expr)
-            }
-        }
-
-        impl $crate::IntoValue for &&$ty {
-            fn into_value(self) -> Option<$crate::__private::opentelemetry::Value> {
-                <&$ty as $crate::IntoValue>::into_value(*self)
-            }
-        }
-    };
-}
-
-// ============ Internal macros for primitive implementations ============
-
 macro_rules! impl_into_value_copy {
     ($ty:ty => $variant:ident) => {
         impl IntoValue for &$ty {
@@ -220,6 +200,19 @@ mod tests {
         assert_eq!(
             IntoValue::into_value(&String::from("world")),
             Some(Value::String("world".into()))
+        );
+    }
+
+    #[test]
+    fn test_dynamic_string() {
+        // For dynamic strings (e.g., from format! or runtime input),
+        // pass the String by reference - it will be cloned internally
+        let name = "alice";
+        let dynamic: String = format!("user-{name}");
+
+        assert_eq!(
+            IntoValue::into_value(&dynamic),
+            Some(Value::String("user-alice".into()))
         );
     }
 

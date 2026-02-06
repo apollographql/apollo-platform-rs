@@ -52,13 +52,15 @@ macro_rules! span_event {
         Context::current().span().add_event($name, vec![]);
     }};
 
-    // Event with attributes - closure wrapping supports `?` operator
-    ($name:literal, $($key:literal = $value:expr),+ $(,)?) => {{
+    // Event with attributes
+    ($name:literal, $($key:literal = $value:tt),+ $(,)?) => {{
         use $crate::__private::opentelemetry::trace::TraceContextExt;
         use $crate::__private::opentelemetry::KeyValue;
         use $crate::__private::opentelemetry::Context;
-        use $crate::IntoValue;
-        let __attrs = [$(($key, IntoValue::into_value(&$value))),+];
+        let __attrs = [$((
+            $key,
+            $crate::__attr_to_option!($value)
+        )),+];
         Context::current().span().add_event(
             $name,
             __attrs
