@@ -178,6 +178,49 @@ impl IntoValue for &&Value {
     }
 }
 
+// ============ HTTP type implementations ============
+
+#[cfg(feature = "http")]
+mod http_impl {
+    use super::{IntoValue, Value};
+
+    impl IntoValue for &http::Method {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::String(self.to_string().into()))
+        }
+    }
+
+    impl IntoValue for &&http::Method {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::String((*self).to_string().into()))
+        }
+    }
+
+    impl IntoValue for &http::StatusCode {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::I64(self.as_u16() as i64))
+        }
+    }
+
+    impl IntoValue for &&http::StatusCode {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::I64((*self).as_u16() as i64))
+        }
+    }
+
+    impl IntoValue for &http::Version {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::String(format!("{self:?}").into()))
+        }
+    }
+
+    impl IntoValue for &&http::Version {
+        fn into_value(self) -> Option<Value> {
+            Some(Value::String(format!("{:?}", *self).into()))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +300,58 @@ mod tests {
             IntoValue::into_value(&value),
             Some(Value::String("test".into()))
         );
+    }
+}
+
+#[cfg(all(test, feature = "http"))]
+mod http_tests {
+    use super::*;
+
+    #[test]
+    fn test_http_method() {
+        assert_eq!(
+            IntoValue::into_value(&http::Method::GET),
+            Some(Value::String("GET".into()))
+        );
+        assert_eq!(
+            IntoValue::into_value(&http::Method::POST),
+            Some(Value::String("POST".into()))
+        );
+    }
+
+    #[test]
+    fn test_http_status_code() {
+        assert_eq!(
+            IntoValue::into_value(&http::StatusCode::OK),
+            Some(Value::I64(200))
+        );
+        assert_eq!(
+            IntoValue::into_value(&http::StatusCode::NOT_FOUND),
+            Some(Value::I64(404))
+        );
+    }
+
+    #[test]
+    fn test_http_version() {
+        assert_eq!(
+            IntoValue::into_value(&http::Version::HTTP_11),
+            Some(Value::String("HTTP/1.1".into()))
+        );
+        assert_eq!(
+            IntoValue::into_value(&http::Version::HTTP_2),
+            Some(Value::String("HTTP/2.0".into()))
+        );
+    }
+
+    #[test]
+    fn test_http_option() {
+        let method: Option<http::Method> = Some(http::Method::GET);
+        assert_eq!(
+            IntoValue::into_value(&method),
+            Some(Value::String("GET".into()))
+        );
+
+        let no_method: Option<http::Method> = None;
+        assert_eq!(IntoValue::into_value(&no_method), None);
     }
 }
