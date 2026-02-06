@@ -458,10 +458,7 @@ mod tonic_tests {
     #[test]
     fn test_tonic_code() {
         // OTel semantic convention: rpc.grpc.status_code is an integer
-        assert_eq!(
-            IntoValue::into_value(&tonic::Code::Ok),
-            Some(Value::I64(0))
-        );
+        assert_eq!(IntoValue::into_value(&tonic::Code::Ok), Some(Value::I64(0)));
         assert_eq!(
             IntoValue::into_value(&tonic::Code::InvalidArgument),
             Some(Value::I64(3))
