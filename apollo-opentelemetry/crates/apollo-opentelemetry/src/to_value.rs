@@ -13,9 +13,6 @@ use opentelemetry::Value;
 /// Returns `Option<Value>` to support optional attributes. When the result is
 /// `None`, the OTel attribute will be skipped entirely.
 ///
-/// This trait should be implemented for references (`&T` and `&&T`) rather than owned
-/// values, allowing attribute values to be borrowed without moving.
-///
 /// # Implementing for Custom Types
 ///
 /// ```ignore
@@ -24,8 +21,8 @@ use opentelemetry::Value;
 ///
 /// struct UserId(u64);
 ///
-/// impl IntoValue for &UserId {
-///     fn to_value(self) -> Option<Value> {
+/// impl ToValue for UserId {
+///     fn to_value(&self) -> Option<Value> {
 ///         Some(Value::I64(self.0 as i64))
 ///     }
 /// }
@@ -34,84 +31,55 @@ pub trait ToValue {
     /// Converts this value into an OpenTelemetry [`Value`].
     ///
     /// Returns `None` if the attribute should be skipped.
-    fn to_value(self) -> Option<Value>;
+    fn to_value(&self) -> Option<Value>;
 }
 
-// ============ Option implementations ============
+// ============ Blanket impl for references ============
+
+impl<T: ToValue + ?Sized> ToValue for &T {
+    fn to_value(&self) -> Option<Value> {
+        (*self).to_value()
+    }
+}
+
+// ============ Option implementation ============
 
 impl<T: ToValue> ToValue for Option<T> {
-    fn to_value(self) -> Option<Value> {
-        self.and_then(|val| val.to_value())
-    }
-}
-
-impl<T> ToValue for &Option<T>
-where
-    for<'a> &'a T: ToValue,
-{
-    fn to_value(self) -> Option<Value> {
+    fn to_value(&self) -> Option<Value> {
         self.as_ref().and_then(|val| val.to_value())
     }
-}
-
-impl<T> ToValue for &&Option<T>
-where
-    for<'a> &'a T: ToValue,
-{
-    fn to_value(self) -> Option<Value> {
-        self.as_ref().and_then(|val| val.to_value())
-    }
-}
-
-macro_rules! impl_to_value_copy {
-    ($ty:ty => $variant:ident) => {
-        impl ToValue for &$ty {
-            fn to_value(self) -> Option<Value> {
-                Some(Value::$variant(*self))
-            }
-        }
-
-        impl ToValue for &&$ty {
-            fn to_value(self) -> Option<Value> {
-                Some(Value::$variant(**self))
-            }
-        }
-    };
-    ($ty:ty => $variant:ident as $cast:ty) => {
-        impl ToValue for &$ty {
-            fn to_value(self) -> Option<Value> {
-                Some(Value::$variant(*self as $cast))
-            }
-        }
-
-        impl ToValue for &&$ty {
-            fn to_value(self) -> Option<Value> {
-                Some(Value::$variant(**self as $cast))
-            }
-        }
-    };
-}
-
-macro_rules! impl_to_value_string {
-    ($ty:ty) => {
-        impl ToValue for &$ty {
-            fn to_value(self) -> Option<Value> {
-                Some(Value::String(self.to_string().into()))
-            }
-        }
-
-        impl ToValue for &&$ty {
-            fn to_value(self) -> Option<Value> {
-                Some(Value::String((*self).to_string().into()))
-            }
-        }
-    };
 }
 
 // ============ Primitive implementations ============
 
-impl_to_value_string!(str);
-impl_to_value_string!(String);
+macro_rules! impl_to_value_copy {
+    ($ty:ty => $variant:ident) => {
+        impl ToValue for $ty {
+            fn to_value(&self) -> Option<Value> {
+                Some(Value::$variant(*self))
+            }
+        }
+    };
+    ($ty:ty => $variant:ident as $cast:ty) => {
+        impl ToValue for $ty {
+            fn to_value(&self) -> Option<Value> {
+                Some(Value::$variant(*self as $cast))
+            }
+        }
+    };
+}
+
+impl ToValue for str {
+    fn to_value(&self) -> Option<Value> {
+        Some(Value::String(self.to_string().into()))
+    }
+}
+
+impl ToValue for String {
+    fn to_value(&self) -> Option<Value> {
+        Some(Value::String(self.clone().into()))
+    }
+}
 
 impl_to_value_copy!(i64 => I64);
 impl_to_value_copy!(i32 => I64 as i64);
@@ -131,15 +99,9 @@ impl_to_value_copy!(bool => Bool);
 
 // ============ Value pass-through ============
 
-impl ToValue for &Value {
-    fn to_value(self) -> Option<Value> {
+impl ToValue for Value {
+    fn to_value(&self) -> Option<Value> {
         Some(self.clone())
-    }
-}
-
-impl ToValue for &&Value {
-    fn to_value(self) -> Option<Value> {
-        Some((*self).clone())
     }
 }
 
@@ -149,39 +111,21 @@ impl ToValue for &&Value {
 mod http_impl {
     use super::{ToValue, Value};
 
-    impl ToValue for &http::Method {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for http::Method {
+        fn to_value(&self) -> Option<Value> {
             Some(Value::String(self.to_string().into()))
         }
     }
 
-    impl ToValue for &&http::Method {
-        fn to_value(self) -> Option<Value> {
-            Some(Value::String((*self).to_string().into()))
-        }
-    }
-
-    impl ToValue for &http::StatusCode {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for http::StatusCode {
+        fn to_value(&self) -> Option<Value> {
             Some(Value::I64(self.as_u16() as i64))
         }
     }
 
-    impl ToValue for &&http::StatusCode {
-        fn to_value(self) -> Option<Value> {
-            Some(Value::I64((*self).as_u16() as i64))
-        }
-    }
-
-    impl ToValue for &http::Version {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for http::Version {
+        fn to_value(&self) -> Option<Value> {
             Some(Value::String(format!("{self:?}").into()))
-        }
-    }
-
-    impl ToValue for &&http::Version {
-        fn to_value(self) -> Option<Value> {
-            Some(Value::String(format!("{:?}", *self).into()))
         }
     }
 }
@@ -194,7 +138,7 @@ mod tests {
     fn test_string_types() {
         let hello: &str = "hello";
         assert_eq!(
-            ToValue::to_value(hello),
+            ToValue::to_value(&hello),
             Some(Value::String("hello".into()))
         );
         assert_eq!(
@@ -272,86 +216,49 @@ mod tests {
 mod tonic_impl {
     use super::{ToValue, Value};
 
-    impl ToValue for &tonic::Code {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for tonic::Code {
+        fn to_value(&self) -> Option<Value> {
             // OTel semantic convention: rpc.grpc.status_code is an integer
             Some(Value::I64(i32::from(*self) as i64))
         }
     }
 
-    impl ToValue for &&tonic::Code {
-        fn to_value(self) -> Option<Value> {
-            <&tonic::Code as ToValue>::to_value(*self)
-        }
-    }
-
-    impl ToValue for &tonic::Status {
-        fn to_value(self) -> Option<Value> {
-            // Convert status to its code name
-            ToValue::to_value(&self.code())
-        }
-    }
-
-    impl ToValue for &&tonic::Status {
-        fn to_value(self) -> Option<Value> {
-            <&tonic::Status as ToValue>::to_value(*self)
+    impl ToValue for tonic::Status {
+        fn to_value(&self) -> Option<Value> {
+            self.code().to_value()
         }
     }
 
     // MetadataKey for ASCII metadata
-    impl ToValue for &tonic::metadata::MetadataKey<tonic::metadata::Ascii> {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for tonic::metadata::MetadataKey<tonic::metadata::Ascii> {
+        fn to_value(&self) -> Option<Value> {
             Some(Value::String(self.as_str().to_string().into()))
-        }
-    }
-
-    impl ToValue for &&tonic::metadata::MetadataKey<tonic::metadata::Ascii> {
-        fn to_value(self) -> Option<Value> {
-            <&tonic::metadata::MetadataKey<tonic::metadata::Ascii> as ToValue>::to_value(*self)
         }
     }
 
     // MetadataKey for binary metadata
-    impl ToValue for &tonic::metadata::MetadataKey<tonic::metadata::Binary> {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for tonic::metadata::MetadataKey<tonic::metadata::Binary> {
+        fn to_value(&self) -> Option<Value> {
             Some(Value::String(self.as_str().to_string().into()))
         }
     }
 
-    impl ToValue for &&tonic::metadata::MetadataKey<tonic::metadata::Binary> {
-        fn to_value(self) -> Option<Value> {
-            <&tonic::metadata::MetadataKey<tonic::metadata::Binary> as ToValue>::to_value(*self)
-        }
-    }
-
     // MetadataValue for ASCII - convert to owned string
-    impl ToValue for &tonic::metadata::MetadataValue<tonic::metadata::Ascii> {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for tonic::metadata::MetadataValue<tonic::metadata::Ascii> {
+        fn to_value(&self) -> Option<Value> {
             self.to_str()
                 .ok()
                 .map(|s| Value::String(s.to_string().into()))
         }
     }
 
-    impl ToValue for &&tonic::metadata::MetadataValue<tonic::metadata::Ascii> {
-        fn to_value(self) -> Option<Value> {
-            <&tonic::metadata::MetadataValue<tonic::metadata::Ascii> as ToValue>::to_value(*self)
-        }
-    }
-
     // Binary metadata values are converted to base64
-    impl ToValue for &tonic::metadata::MetadataValue<tonic::metadata::Binary> {
-        fn to_value(self) -> Option<Value> {
+    impl ToValue for tonic::metadata::MetadataValue<tonic::metadata::Binary> {
+        fn to_value(&self) -> Option<Value> {
             use base64::Engine;
             let bytes = self.as_encoded_bytes();
             let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
             Some(Value::String(encoded.into()))
-        }
-    }
-
-    impl ToValue for &&tonic::metadata::MetadataValue<tonic::metadata::Binary> {
-        fn to_value(self) -> Option<Value> {
-            <&tonic::metadata::MetadataValue<tonic::metadata::Binary> as ToValue>::to_value(*self)
         }
     }
 }
