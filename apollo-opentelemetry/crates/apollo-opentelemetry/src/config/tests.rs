@@ -1,4 +1,3 @@
-
 #[test]
 fn rate_limited_span_processor_auto_computes_concurrent_exports() {
     // When only max_rate is set, max_concurrent_exports is computed to achieve it.
