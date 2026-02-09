@@ -220,13 +220,19 @@ macro_rules! assert_log {
 ///
 /// let ctx = TelemetryContext::new();
 ///
-/// info!("hello world");
+/// info!(user_id = 123; "hello world");
 ///
 /// // Assert by substring
 /// assert_log_contains!(ctx, "hello");
 ///
 /// // Assert by substring and level
 /// assert_log_contains!(ctx, "hello", level = log::Level::Info);
+///
+/// // Assert by substring and attributes
+/// assert_log_contains!(ctx, "hello", "user_id" = 123i64);
+///
+/// // Assert by substring, level, and attributes
+/// assert_log_contains!(ctx, "hello", level = log::Level::Info, "user_id" = 123i64);
 /// ```
 #[macro_export]
 macro_rules! assert_log_contains {
@@ -237,12 +243,12 @@ macro_rules! assert_log_contains {
         let severity = $crate::private::level_to_severity($level);
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), Some(severity), Some(&$level), &[]);
     }};
-    ($ctx:expr, $msg:expr, $($key:expr => $value:expr),+ $(,)?) => {{
+    ($ctx:expr, $msg:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), None, None, attrs);
     }};
-    ($ctx:expr, $msg:expr, level = $level:expr, $($key:expr => $value:expr),+ $(,)?) => {{
+    ($ctx:expr, $msg:expr, level = $level:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let severity = $crate::private::level_to_severity($level);
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
