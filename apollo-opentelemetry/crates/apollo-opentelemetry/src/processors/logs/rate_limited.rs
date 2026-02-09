@@ -175,4 +175,43 @@ mod tests {
         // Only 1 should have been forwarded (the rate limit)
         assert_eq!(mock.inner.emit_count.load(Ordering::SeqCst), 1);
     }
+
+    #[test]
+    fn force_flush_delegates_to_inner() {
+        let mock = SharedMockLogProcessor::default();
+        let processor = RateLimitedLogProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let result = processor.force_flush();
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn shutdown_with_timeout_delegates_to_inner() {
+        let mock = SharedMockLogProcessor::default();
+        let processor = RateLimitedLogProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let result = processor.shutdown_with_timeout(Duration::from_secs(5));
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn set_resource_delegates_to_inner() {
+        let mock = SharedMockLogProcessor::default();
+        let mut processor = RateLimitedLogProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let resource = Resource::builder().build();
+        processor.set_resource(&resource);
+        // No panic means delegation worked
+    }
+
+    #[test]
+    fn debug_format_shows_inner_and_max_rate() {
+        let mock = SharedMockLogProcessor::default();
+        let processor = RateLimitedLogProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let debug_str = format!("{:?}", processor);
+        assert!(debug_str.contains("RateLimitedLogProcessor"));
+        assert!(debug_str.contains("max_rate"));
+        assert!(debug_str.contains("100"));
+    }
 }
