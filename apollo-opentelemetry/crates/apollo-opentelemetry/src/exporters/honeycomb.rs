@@ -45,7 +45,7 @@ pub(crate) fn build_http_span_exporter(
 
     SpanExporter::builder()
         .with_http()
-        .with_endpoint(&config.endpoint)
+        .with_endpoint(config.endpoint.as_str())
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -102,7 +102,7 @@ pub(crate) fn build_grpc_span_exporter(
 
     SpanExporter::builder()
         .with_tonic()
-        .with_endpoint(&config.endpoint)
+        .with_endpoint(config.endpoint.as_str())
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -147,7 +147,7 @@ pub(crate) fn build_http_log_exporter(
 
     LogExporter::builder()
         .with_http()
-        .with_endpoint(&config.endpoint)
+        .with_endpoint(config.endpoint.as_str())
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -204,7 +204,7 @@ pub(crate) fn build_grpc_log_exporter(
 
     LogExporter::builder()
         .with_tonic()
-        .with_endpoint(&config.endpoint)
+        .with_endpoint(config.endpoint.as_str())
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -249,7 +249,7 @@ pub(crate) fn build_http_metric_exporter(
 
     MetricExporter::builder()
         .with_http()
-        .with_endpoint(&config.endpoint)
+        .with_endpoint(config.endpoint.as_str())
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
@@ -306,7 +306,7 @@ pub(crate) fn build_grpc_metric_exporter(
 
     MetricExporter::builder()
         .with_tonic()
-        .with_endpoint(&config.endpoint)
+        .with_endpoint(config.endpoint.as_str())
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {

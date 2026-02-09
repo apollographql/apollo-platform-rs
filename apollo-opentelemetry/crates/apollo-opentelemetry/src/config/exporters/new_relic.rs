@@ -4,7 +4,7 @@
 //! for details.
 
 use apollo_configuration::configuration;
-use apollo_configuration::types::HeaderValue;
+use apollo_configuration::types::{HeaderValue, Url};
 use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
@@ -24,7 +24,7 @@ pub(crate) struct NewRelicHttpExporterConfig {
     /// - EU: `https://otlp.eu01.nr-data.net:4318`
     /// - FedRAMP: `https://gov-otlp.nr-data.net:4318`
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,
@@ -52,7 +52,7 @@ pub(crate) struct NewRelicGrpcExporterConfig {
     /// - EU: `https://otlp.eu01.nr-data.net:4317`
     /// - FedRAMP: `https://gov-otlp.nr-data.net:4317`
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,

@@ -22,7 +22,7 @@ pub(crate) fn build_http_span_exporter(
 
     SpanExporter::builder()
         .with_http()
-        .with_endpoint(&config.endpoint)
+        .with_endpoint(config.endpoint.as_str())
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {

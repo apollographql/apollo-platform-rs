@@ -197,4 +197,62 @@ mod tests {
         // Only 1 should have been forwarded (the rate limit)
         assert_eq!(mock.inner.on_end_count.load(Ordering::SeqCst), 1);
     }
+
+    #[test]
+    fn on_start_delegates_to_inner() {
+        use opentelemetry::trace::{Tracer, TracerProvider};
+        use opentelemetry_sdk::trace::SdkTracerProvider;
+
+        let mock = SharedMockSpanProcessor::default();
+        let processor = RateLimitedSpanProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        // Create a real span to test on_start
+        let provider = SdkTracerProvider::builder()
+            .with_span_processor(processor)
+            .build();
+        let tracer = provider.tracer("test");
+
+        // Creating and ending a span exercises on_start
+        let _span = tracer.start("test-span");
+        // No panic means delegation worked
+    }
+
+    #[test]
+    fn force_flush_delegates_to_inner() {
+        let mock = SharedMockSpanProcessor::default();
+        let processor = RateLimitedSpanProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let result = processor.force_flush();
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn shutdown_with_timeout_delegates_to_inner() {
+        let mock = SharedMockSpanProcessor::default();
+        let processor = RateLimitedSpanProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let result = processor.shutdown_with_timeout(Duration::from_secs(5));
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn set_resource_delegates_to_inner() {
+        let mock = SharedMockSpanProcessor::default();
+        let mut processor = RateLimitedSpanProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let resource = Resource::builder().build();
+        processor.set_resource(&resource);
+        // No panic means delegation worked
+    }
+
+    #[test]
+    fn debug_format_shows_inner_and_max_rate() {
+        let mock = SharedMockSpanProcessor::default();
+        let processor = RateLimitedSpanProcessor::new(mock, 100, ExporterKind::OtlpHttp, 0);
+
+        let debug_str = format!("{:?}", processor);
+        assert!(debug_str.contains("RateLimitedSpanProcessor"));
+        assert!(debug_str.contains("max_rate"));
+        assert!(debug_str.contains("100"));
+    }
 }

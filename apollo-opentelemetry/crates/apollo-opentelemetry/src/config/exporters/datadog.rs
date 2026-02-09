@@ -1,6 +1,7 @@
 //! Datadog exporter configuration.
 
 use apollo_configuration::configuration;
+use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 
 /// Datadog exporter configuration.
@@ -17,7 +18,7 @@ pub(crate) struct DatadogNativeExporterConfig {
     /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/logs
     /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Service name override.
     pub(crate) service: Option<String>,

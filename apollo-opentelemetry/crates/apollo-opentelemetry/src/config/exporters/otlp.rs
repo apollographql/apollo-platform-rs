@@ -4,8 +4,7 @@
 //! for details on configuration options and defaults.
 
 use apollo_configuration::configuration;
-use apollo_configuration::types::HeaderName;
-use apollo_configuration::types::HeaderValue;
+use apollo_configuration::types::{HeaderName, HeaderValue, Url};
 use apollo_redaction::Redacted;
 
 /// OTLP HTTP exporter configuration.
@@ -19,8 +18,8 @@ pub(crate) struct OtlpHttpExporterConfig {
     ///
     /// Default: `http://localhost:4318` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
     /// Signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended.
-    #[config(default = "http://localhost:4318".to_string())]
-    pub(crate) endpoint: String,
+    #[config(default = "http://localhost:4318".parse::<url::Url>().unwrap().into())]
+    pub(crate) endpoint: Url,
 
     /// Message encoding format.
     ///
@@ -55,8 +54,8 @@ pub(crate) struct OtlpGrpcExporterConfig {
     /// Server address.
     ///
     /// Default: `http://localhost:4317` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
-    #[config(default = "http://localhost:4317".to_string())]
-    pub(crate) endpoint: String,
+    #[config(default = "http://localhost:4317".parse::<url::Url>().unwrap().into())]
+    pub(crate) endpoint: Url,
 
     /// Compression algorithm.
     ///
