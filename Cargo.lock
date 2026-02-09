@@ -462,6 +462,7 @@ dependencies = [
 name = "apollo-opentelemetry-test"
 version = "0.1.0"
 dependencies = [
+ "apollo-opentelemetry-stdout",
  "ctor",
  "env_filter",
  "futures",

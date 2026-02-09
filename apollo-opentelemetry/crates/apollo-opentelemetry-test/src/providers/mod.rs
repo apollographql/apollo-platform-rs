@@ -18,15 +18,19 @@ pub(crate) use tracer::TestScopedTracerProvider;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::io::Write;
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::Duration;
 
+use apollo_opentelemetry_stdout::{OutputFormat, StdoutLogExporter, StdoutSpanExporter};
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
-use apollo_opentelemetry_stdout::{OutputFormat, SharedWriter, StdoutSpanExporter};
+
+/// A writer that can be shared across threads.
+pub(crate) type SharedWriter = Arc<Mutex<dyn Write + Send>>;
 
 /// Options for creating test providers.
 #[derive(Default)]
@@ -56,13 +60,11 @@ impl TestProviders {
         let span_exporter = InMemorySpanExporter::default();
         let tracer_provider = match options.output.clone() {
             Some(writer) => {
-                let stdout_exporter = StdoutSpanExporter::with_writer(
-                    OutputFormat::Pretty,
-                    writer,
-                    options.use_color,
-                );
+                let stdout_exporter =
+                    StdoutSpanExporter::with_writer(OutputFormat::Pretty, writer, options.use_color);
                 SdkTracerProvider::builder()
                     .with_simple_exporter(stdout_exporter)
+                    .with_simple_exporter(span_exporter.clone())
                     .build()
             }
             None => SdkTracerProvider::builder()
@@ -80,13 +82,13 @@ impl TestProviders {
         // Create logger provider with in-memory log exporter and optional printing
         let log_exporter = InMemoryLogExporter::default();
         let logger_provider = match options.output {
-            Some(writer) => SdkLoggerProvider::builder()
-                .with_log_processor(PrintingLogProcessor::new(
-                    log_exporter.clone(),
-                    writer,
-                    options.use_color,
-                ))
-                .build(),
+            Some(writer) => {
+                let stdout_exporter =
+                    StdoutLogExporter::with_writer(OutputFormat::Pretty, writer, options.use_color);
+                SdkLoggerProvider::builder()
+                    .with_simple_exporter(stdout_exporter)
+                    .build()
+            }
             None => SdkLoggerProvider::builder()
                 .with_simple_exporter(log_exporter.clone())
                 .build(),

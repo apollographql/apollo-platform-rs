@@ -1,65 +1,12 @@
 //! Runtime-aware logger provider for test isolation.
-//!
-//! Uses the OpenTelemetry logging subsystem with a runtime-aware provider
-//! that dispatches to test-specific logger providers based on thread context.
 
 use std::borrow::Cow;
-use std::time::Duration;
 
 use opentelemetry::InstrumentationScope;
 use opentelemetry::logs::{Logger, LoggerProvider};
-use opentelemetry_sdk::logs::{
-    LogBatch, LogExporter, LogProcessor, SdkLogRecord, SdkLoggerProvider,
-};
+use opentelemetry_sdk::logs::{SdkLogRecord, SdkLoggerProvider};
 
 use super::get_test_providers;
-use super::print::{SharedWriter, print_log_record};
-
-/// A log processor that prints logs to a writer and exports them.
-pub(crate) struct PrintingLogProcessor<E: LogExporter> {
-    exporter: E,
-    writer: SharedWriter,
-    use_color: bool,
-}
-
-impl<E: LogExporter> PrintingLogProcessor<E> {
-    pub fn new(exporter: E, writer: SharedWriter, use_color: bool) -> Self {
-        Self {
-            exporter,
-            writer,
-            use_color,
-        }
-    }
-}
-
-impl<E: LogExporter> std::fmt::Debug for PrintingLogProcessor<E> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PrintingLogProcessor").finish()
-    }
-}
-
-impl<E: LogExporter + 'static> LogProcessor for PrintingLogProcessor<E> {
-    fn emit(&self, record: &mut SdkLogRecord, scope: &InstrumentationScope) {
-        print_log_record(&self.writer, record, scope, self.use_color);
-
-        let log_tuple: (&SdkLogRecord, &InstrumentationScope) = (record, scope);
-        let log_tuples = [log_tuple];
-        let batch = LogBatch::new(&log_tuples);
-        let _ = futures::executor::block_on(self.exporter.export(batch));
-    }
-
-    fn force_flush(&self) -> opentelemetry_sdk::error::OTelSdkResult {
-        Ok(())
-    }
-
-    fn shutdown(&self) -> opentelemetry_sdk::error::OTelSdkResult {
-        Ok(())
-    }
-
-    fn shutdown_with_timeout(&self, _timeout: Duration) -> opentelemetry_sdk::error::OTelSdkResult {
-        Ok(())
-    }
-}
 
 /// A logger provider that dispatches to test-specific providers based on context.
 ///

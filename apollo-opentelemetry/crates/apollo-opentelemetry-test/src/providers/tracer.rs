@@ -1,58 +1,12 @@
 //! Runtime-aware tracer provider for test isolation.
 
 use std::borrow::Cow;
-use std::time::Duration;
 
 use opentelemetry::InstrumentationScope;
 use opentelemetry::trace::TracerProvider;
-use opentelemetry_sdk::trace::{SdkTracerProvider, SpanData, SpanExporter, SpanProcessor};
+use opentelemetry_sdk::trace::SdkTracerProvider;
 
 use super::get_test_providers;
-use super::print::{SharedWriter, print_span};
-
-/// A span processor that prints spans to a writer and exports them.
-pub(crate) struct PrintingSpanProcessor<E: SpanExporter> {
-    exporter: E,
-    writer: SharedWriter,
-    use_color: bool,
-}
-
-impl<E: SpanExporter> PrintingSpanProcessor<E> {
-    pub fn new(exporter: E, writer: SharedWriter, use_color: bool) -> Self {
-        Self {
-            exporter,
-            writer,
-            use_color,
-        }
-    }
-}
-
-impl<E: SpanExporter> std::fmt::Debug for PrintingSpanProcessor<E> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PrintingSpanProcessor").finish()
-    }
-}
-
-impl<E: SpanExporter + 'static> SpanProcessor for PrintingSpanProcessor<E> {
-    fn on_start(&self, _span: &mut opentelemetry_sdk::trace::Span, _cx: &opentelemetry::Context) {}
-
-    fn on_end(&self, span: SpanData) {
-        print_span(&self.writer, &span, self.use_color);
-        let _ = futures::executor::block_on(self.exporter.export(vec![span]));
-    }
-
-    fn force_flush(&self) -> opentelemetry_sdk::error::OTelSdkResult {
-        Ok(())
-    }
-
-    fn shutdown(&self) -> opentelemetry_sdk::error::OTelSdkResult {
-        Ok(())
-    }
-
-    fn shutdown_with_timeout(&self, _timeout: Duration) -> opentelemetry_sdk::error::OTelSdkResult {
-        Ok(())
-    }
-}
 
 /// A tracer provider that dispatches to test-specific providers based on context.
 ///
