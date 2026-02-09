@@ -64,10 +64,12 @@ mod error;
 mod exporters;
 mod providers;
 mod telemetry;
+mod to_value;
 
 pub use config::OpenTelemetryConfig;
 pub use error::InitError;
 pub use telemetry::{Telemetry, TelemetryBuilder};
+pub use to_value::ToValue;
 mod macros;
 
 /// Private module for macro implementation details.
