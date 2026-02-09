@@ -1,0 +1,37 @@
+[package]
+name = "apollo-opentelemetry-stdout"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Stdout exporters for OpenTelemetry with pretty and JSON output formats"
+
+[features]
+default = ["traces", "logs", "metrics"]
+traces = []
+logs = []
+metrics = []
+
+[dependencies]
+# OpenTelemetry
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+opentelemetry-proto = { version = "0.31.0", features = [
+    "trace",
+    "logs",
+    "metrics",
+    "gen-tonic-messages",
+    "with-serde",
+] }
+
+# Async
+futures = { workspace = true }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Terminal colors
+owo-colors = { version = "4", features = ["supports-colors"] }
+
+[dev-dependencies]
+tokio = { workspace = true }
