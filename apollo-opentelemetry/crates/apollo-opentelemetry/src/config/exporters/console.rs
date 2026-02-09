@@ -12,6 +12,25 @@ pub(crate) struct ConsoleExporterConfig {
     pub(crate) pretty_print: Option<bool>,
 }
 
+impl ConsoleExporterConfig {
+    /// Convert console config to stdout exporter output format.
+    #[cfg(feature = "stdout")]
+    pub(crate) fn output_format(&self) -> apollo_opentelemetry_stdout::OutputFormat {
+        use apollo_opentelemetry_stdout::OutputFormat;
+        match self.format {
+            Some(ConsoleFormat::Json) => OutputFormat::Json,
+            Some(ConsoleFormat::Text) => OutputFormat::Pretty,
+            None => {
+                if self.pretty_print == Some(true) {
+                    OutputFormat::Pretty
+                } else {
+                    OutputFormat::Auto
+                }
+            }
+        }
+    }
+}
+
 /// Console output format.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
@@ -22,7 +41,7 @@ pub(crate) enum ConsoleFormat {
     Text,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "stdout"))]
 mod tests {
     use apollo_configuration::parse_yaml;
 

@@ -117,10 +117,12 @@ fn add_simple_log_processor(
             let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
-        LogExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for logs".to_string(),
-        }),
+        #[cfg(feature = "stdout")]
+        LogExporter::Console(config) => {
+            let exporter =
+                apollo_opentelemetry_stdout::StdoutLogExporter::new(config.output_format());
+            Ok(builder.with_simple_exporter(exporter))
+        }
     }
 }
 
@@ -251,10 +253,12 @@ fn add_batch_log_processor(
                 .build();
             Ok(builder.with_log_processor(batch_processor))
         }
-        LogExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for logs".to_string(),
-        }),
+        #[cfg(feature = "stdout")]
+        LogExporter::Console(config) => {
+            let exporter =
+                apollo_opentelemetry_stdout::StdoutLogExporter::new(config.output_format());
+            Ok(builder.with_batch_exporter(exporter))
+        }
     }
 }
 
@@ -449,9 +453,11 @@ fn add_rate_limited_log_processor(
             );
             Ok(builder.with_log_processor(rate_limited))
         }
+        // Console exporter doesn't support rate limiting - it's meant for debugging
+        #[cfg(feature = "stdout")]
         LogExporter::Console(_) => Err(InitError::Exporter {
             exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for logs".to_string(),
+            reason: "Console exporter does not support rate limiting".to_string(),
         }),
     }
 }

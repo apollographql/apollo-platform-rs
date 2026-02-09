@@ -144,10 +144,12 @@ fn add_simple_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        SpanExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for traces".to_string(),
-        }),
+        #[cfg(feature = "stdout")]
+        SpanExporter::Console(config) => {
+            let exporter =
+                apollo_opentelemetry_stdout::StdoutSpanExporter::new(config.output_format());
+            Ok(builder.with_simple_exporter(exporter))
+        }
     }
 }
 
@@ -283,10 +285,12 @@ fn add_batch_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        SpanExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for traces".to_string(),
-        }),
+        #[cfg(feature = "stdout")]
+        SpanExporter::Console(config) => {
+            let exporter =
+                apollo_opentelemetry_stdout::StdoutSpanExporter::new(config.output_format());
+            Ok(builder.with_batch_exporter(exporter))
+        }
     }
 }
 
@@ -486,9 +490,11 @@ fn add_rate_limited_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
+        // Console exporter doesn't support rate limiting - it's meant for debugging
+        #[cfg(feature = "stdout")]
         SpanExporter::Console(_) => Err(InitError::Exporter {
             exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for traces".to_string(),
+            reason: "Console exporter does not support rate limiting".to_string(),
         }),
     }
 }

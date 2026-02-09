@@ -8,7 +8,8 @@
     feature = "honeycomb",
     feature = "new-relic",
     feature = "grafana-cloud",
-    feature = "datadog-otlp"
+    feature = "datadog-otlp",
+    feature = "stdout"
 ))]
 use std::time::Duration;
 
@@ -18,14 +19,14 @@ use opentelemetry_sdk::Resource;
     feature = "honeycomb",
     feature = "new-relic",
     feature = "grafana-cloud",
-    feature = "datadog-otlp"
+    feature = "datadog-otlp",
+    feature = "stdout"
 ))]
 use opentelemetry_sdk::metrics::PeriodicReader;
 use opentelemetry_sdk::metrics::{MeterProviderBuilder, SdkMeterProvider};
 
 use crate::InitError;
 use crate::config::{MetricExporter, MetricReader, OpenTelemetryConfig};
-use crate::error::ExporterKind;
 
 /// Build a MeterProvider from configuration.
 pub(crate) fn build_meter_provider(
@@ -68,7 +69,8 @@ fn add_periodic_reader(
         feature = "honeycomb",
         feature = "new-relic",
         feature = "grafana-cloud",
-        feature = "datadog-otlp"
+        feature = "datadog-otlp",
+        feature = "stdout"
     ))]
     let interval = Duration::from_millis(interval_ms);
 
@@ -145,10 +147,15 @@ fn add_periodic_reader(
                 .build();
             Ok(builder.with_reader(reader))
         }
-        MetricExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for metrics".to_string(),
-        }),
+        #[cfg(feature = "stdout")]
+        MetricExporter::Console(config) => {
+            let exporter =
+                apollo_opentelemetry_stdout::StdoutMetricExporter::new(config.output_format());
+            let reader = PeriodicReader::builder(exporter)
+                .with_interval(interval)
+                .build();
+            Ok(builder.with_reader(reader))
+        }
     }
 }
 
