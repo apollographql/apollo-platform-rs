@@ -2,6 +2,8 @@
 //!
 //! This module contains builders that convert configuration into OpenTelemetry exporters.
 
+pub(crate) mod instrumented;
+
 #[cfg(feature = "otlp")]
 pub(crate) mod otlp;
 

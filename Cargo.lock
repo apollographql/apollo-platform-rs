@@ -441,6 +441,7 @@ dependencies = [
  "serde",
  "tokio",
  "tonic",
+ "url",
 ]
 
 [[package]]

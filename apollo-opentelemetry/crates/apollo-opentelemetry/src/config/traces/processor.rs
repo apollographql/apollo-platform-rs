@@ -77,19 +77,36 @@ pub(crate) struct SimpleSpanProcessorConfig {
 ///
 /// # Observability
 ///
-/// The processor emits metrics to track rate limiting behavior:
+/// **UNSTABLE:** Metrics follow the [OTel SDK semantic conventions] which are currently
+/// in development status. Metric names and attributes may change in future releases.
 ///
-/// **Metric:** `apollo.otel.rate_limiter_processor.span.processed`
+/// **Processor metric:** `otel.sdk.processor.span.processed`
 ///
-/// | Attribute  | Description                                        |
-/// |------------|----------------------------------------------------|
-/// | `exporter` | Exporter name (e.g., `otlp_http`, `honeycomb_grpc`)|
-/// | `status`   | `accepted` or `dropped`                            |
+/// | Attribute            | Description                                           |
+/// |----------------------|-------------------------------------------------------|
+/// | `otel.component.type`| `rate_limited_span_processor`                         |
+/// | `otel.component.name`| `rate_limited_span_processor/{instance_id}`           |
+/// | `error.type`         | `rate_limited` (only present when spans are dropped)  |
+///
+/// **Exporter metric:** `otel.sdk.exporter.span.exported`
+///
+/// | Attribute            | Description                                           |
+/// |----------------------|-------------------------------------------------------|
+/// | `otel.component.type`| `{exporter}_exporter` (e.g., `otlp_http_exporter`)    |
+/// | `otel.component.name`| `{exporter}_exporter/{instance_id}`                   |
+/// | `server.address`     | Destination host (e.g., `localhost`)                  |
+/// | `server.port`        | Destination port (e.g., `4318`)                       |
+/// | `error.type`         | `export_failed` (only present on failure)             |
+///
+/// The processor and exporter share the same `{instance_id}` so you can correlate
+/// rate-limited drops with export failures for the same pipeline.
 ///
 /// Use these metrics to:
-/// - Alert when drops exceed a threshold (indicating the rate limit is too low)
-/// - Calculate drop rates: `dropped / (accepted + dropped)`
-/// - Monitor per-exporter behavior when using multiple exporters
+/// - Alert when processor drops exceed a threshold (rate limit too low)
+/// - Monitor exporter failures and retries
+/// - Calculate drop rates by comparing records with/without `error.type`
+///
+/// [OTel SDK semantic conventions]: https://github.com/open-telemetry/semantic-conventions/blob/main/docs/otel/sdk-metrics.md
 ///
 /// # Defaults
 ///

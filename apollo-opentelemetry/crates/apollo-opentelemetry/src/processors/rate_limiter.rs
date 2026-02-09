@@ -2,44 +2,68 @@
 //!
 //! Provides cost protection by limiting export rate and emitting metrics
 //! for monitoring dropped items.
+//!
+//! **UNSTABLE:** Metrics follow the [OTel SDK semantic conventions] which are currently
+//! in development status. Metric names and attributes may change in future releases.
+//!
+//! [OTel SDK semantic conventions]: https://github.com/open-telemetry/semantic-conventions/blob/main/docs/otel/sdk-metrics.md
 
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use governor::clock::DefaultClock;
 use governor::state::{InMemoryState, NotKeyed};
 use governor::{Quota, RateLimiter as GovernorRateLimiter};
+use log::warn;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 
+use crate::error::ExporterKind;
+
 /// Rate limiter that emits metrics for processed items.
 ///
-/// Wraps `governor` and increments a counter for each item with a `status`
-/// attribute indicating whether it was accepted or dropped.
+/// Wraps `governor` and increments a counter following the OTel SDK spec:
+/// - Successful processing: no `error.type` attribute
+/// - Failed processing: `error.type=rate_limited`
 pub(crate) struct RateLimiter {
     limiter: GovernorRateLimiter<NotKeyed, InMemoryState, DefaultClock>,
     max_rate: u32,
     counter: Counter<u64>,
-    accepted_attributes: Vec<KeyValue>,
+    /// Attributes for successful processing (no error.type)
+    success_attributes: Vec<KeyValue>,
+    /// Attributes for dropped items (error.type=rate_limited)
     dropped_attributes: Vec<KeyValue>,
+    /// Whether we've logged the first rate limit warning
+    logged_warning: AtomicBool,
+    /// Exporter kind for logging
+    exporter: ExporterKind,
 }
 
 impl RateLimiter {
-    /// `attributes` are the base attributes; `status` is added automatically.
-    pub(crate) fn new(max_rate: u32, counter: Counter<u64>, attributes: Vec<KeyValue>) -> Self {
+    /// `attributes` are the base attributes; `error.type` is added for drops per OTel spec.
+    pub(crate) fn new(
+        max_rate: u32,
+        counter: Counter<u64>,
+        attributes: Vec<KeyValue>,
+        exporter: ExporterKind,
+    ) -> Self {
         let quota = Quota::per_second(NonZeroU32::new(max_rate).unwrap_or(NonZeroU32::MIN));
 
-        let mut accepted_attributes = attributes.clone();
-        accepted_attributes.push(KeyValue::new("status", "accepted"));
+        // Success: base attributes only (no error.type per spec)
+        let success_attributes = attributes.clone();
 
+        // Dropped: add error.type=rate_limited per spec
         let mut dropped_attributes = attributes;
-        dropped_attributes.push(KeyValue::new("status", "dropped"));
+        dropped_attributes.push(KeyValue::new("error.type", "rate_limited"));
 
         Self {
             limiter: GovernorRateLimiter::direct(quota),
             max_rate,
             counter,
-            accepted_attributes,
+            success_attributes,
             dropped_attributes,
+            logged_warning: AtomicBool::new(false),
+            exporter,
         }
     }
 
@@ -50,10 +74,19 @@ impl RateLimiter {
     /// Returns `true` if accepted, `false` if dropped. Increments the counter.
     pub fn check(&self) -> bool {
         if self.limiter.check().is_ok() {
-            self.counter.add(1, &self.accepted_attributes);
+            self.counter.add(1, &self.success_attributes);
             true
         } else {
             self.counter.add(1, &self.dropped_attributes);
+            // Log warning on first drop
+            if !self.logged_warning.swap(true, Ordering::Relaxed) {
+                warn!(
+                    "Rate limit exceeded for {} exporter (max_rate={}), dropping telemetry. \
+                     Check otel.sdk.processor.*.processed metrics for drop counts.",
+                    self.exporter.as_str(),
+                    self.max_rate
+                );
+            }
             false
         }
     }
@@ -65,38 +98,41 @@ mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
     use opentelemetry::global;
 
-    fn create_test_limiter(max_rate: u32, exporter: &'static str) -> RateLimiter {
+    fn create_test_limiter(max_rate: u32) -> RateLimiter {
         let meter = global::meter_provider().meter("test");
         let counter = meter
-            .u64_counter("apollo.otel.rate_limiter_processor.test.processed")
+            .u64_counter("otel.sdk.processor.test.processed")
             .build();
-        let attributes = vec![KeyValue::new("exporter", exporter)];
-        RateLimiter::new(max_rate, counter, attributes)
+        let attributes = vec![
+            KeyValue::new("otel.component.type", "rate_limited_span_processor"),
+            KeyValue::new("otel.component.name", "rate_limited_span_processor/test"),
+        ];
+        RateLimiter::new(max_rate, counter, attributes, ExporterKind::OtlpHttp)
     }
 
     #[test]
     fn test_rate_limiter_accepts_within_limit() {
         let ctx = TelemetryContext::new();
-        let limiter = create_test_limiter(100, "test_exporter");
+        let limiter = create_test_limiter(100);
 
         // Should accept items within limit
         for _ in 0..50 {
             assert!(limiter.check());
         }
 
-        // Should have recorded accepted items
+        // Should have recorded accepted items (no error.type per spec)
         assert_metric!(
             ctx,
-            "apollo.otel.rate_limiter_processor.test.processed",
-            "exporter" = "test_exporter",
-            "status" = "accepted"
+            "otel.sdk.processor.test.processed",
+            "otel.component.type" = "rate_limited_span_processor",
+            "otel.component.name" = "rate_limited_span_processor/test"
         );
     }
 
     #[test]
     fn test_rate_limiter_drops_over_limit() {
         let ctx = TelemetryContext::new();
-        let limiter = create_test_limiter(1, "test_exporter");
+        let limiter = create_test_limiter(1);
 
         // First one should succeed
         assert!(limiter.check());
@@ -111,18 +147,13 @@ mod tests {
 
         assert!(drops > 0, "Should have dropped some items");
 
-        // Verify metrics were recorded with correct attributes
+        // Verify dropped metrics have error.type=rate_limited per spec
         assert_metric!(
             ctx,
-            "apollo.otel.rate_limiter_processor.test.processed",
-            "exporter" = "test_exporter",
-            "status" = "accepted"
-        );
-        assert_metric!(
-            ctx,
-            "apollo.otel.rate_limiter_processor.test.processed",
-            "exporter" = "test_exporter",
-            "status" = "dropped"
+            "otel.sdk.processor.test.processed",
+            "otel.component.type" = "rate_limited_span_processor",
+            "otel.component.name" = "rate_limited_span_processor/test",
+            "error.type" = "rate_limited"
         );
     }
 }

@@ -38,18 +38,23 @@ impl<P: Debug> Debug for RateLimitedLogProcessor<P> {
 }
 
 impl<P> RateLimitedLogProcessor<P> {
-    pub(crate) fn new(inner: P, max_rate: u32, exporter: ExporterKind) -> Self {
+    pub(crate) fn new(inner: P, max_rate: u32, exporter: ExporterKind, instance_id: u64) -> Self {
         let meter = global::meter("apollo-opentelemetry");
         let counter = meter
-            .u64_counter("apollo.otel.rate_limiter_processor.log.processed")
-            .with_description("Number of logs processed by the rate limiter processor")
+            .u64_counter("otel.sdk.processor.log.processed")
+            .with_description("The number of log records for which the processing has finished")
             .with_unit("{log_record}")
             .build();
-        let attributes = vec![KeyValue::new("exporter", exporter.as_str())];
+        // Use instance_id to match the associated exporter's component name
+        let component_name = format!("rate_limited_log_processor/{}", instance_id);
+        let attributes = vec![
+            KeyValue::new("otel.component.type", "rate_limited_log_processor"),
+            KeyValue::new("otel.component.name", component_name),
+        ];
 
         Self {
             inner,
-            limiter: Arc::new(RateLimiter::new(max_rate, counter, attributes)),
+            limiter: Arc::new(RateLimiter::new(max_rate, counter, attributes, exporter)),
         }
     }
 }
@@ -134,7 +139,7 @@ mod tests {
     #[test]
     fn logs_within_limit_are_forwarded() {
         let mock = SharedMockLogProcessor::default();
-        let processor = RateLimitedLogProcessor::new(mock.clone(), 100, ExporterKind::OtlpHttp);
+        let processor = RateLimitedLogProcessor::new(mock.clone(), 100, ExporterKind::OtlpHttp, 0);
 
         // Create a logger provider to get proper log records
         let provider = SdkLoggerProvider::builder().build();
@@ -154,7 +159,7 @@ mod tests {
     fn logs_over_limit_are_dropped() {
         let mock = SharedMockLogProcessor::default();
         // Very low limit to trigger drops
-        let processor = RateLimitedLogProcessor::new(mock.clone(), 1, ExporterKind::OtlpHttp);
+        let processor = RateLimitedLogProcessor::new(mock.clone(), 1, ExporterKind::OtlpHttp, 0);
 
         // Create a logger provider to get proper log records
         let provider = SdkLoggerProvider::builder().build();

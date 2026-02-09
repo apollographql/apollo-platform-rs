@@ -37,18 +37,23 @@ impl<P: Debug> Debug for RateLimitedSpanProcessor<P> {
 }
 
 impl<P> RateLimitedSpanProcessor<P> {
-    pub(crate) fn new(inner: P, max_rate: u32, exporter: ExporterKind) -> Self {
+    pub(crate) fn new(inner: P, max_rate: u32, exporter: ExporterKind, instance_id: u64) -> Self {
         let meter = global::meter("apollo-opentelemetry");
         let counter = meter
-            .u64_counter("apollo.otel.rate_limiter_processor.span.processed")
-            .with_description("Number of spans processed by the rate limiter processor")
+            .u64_counter("otel.sdk.processor.span.processed")
+            .with_description("The number of spans for which the processing has finished")
             .with_unit("{span}")
             .build();
-        let attributes = vec![KeyValue::new("exporter", exporter.as_str())];
+        // Use instance_id to match the associated exporter's component name
+        let component_name = format!("rate_limited_span_processor/{}", instance_id);
+        let attributes = vec![
+            KeyValue::new("otel.component.type", "rate_limited_span_processor"),
+            KeyValue::new("otel.component.name", component_name),
+        ];
 
         Self {
             inner,
-            limiter: Arc::new(RateLimiter::new(max_rate, counter, attributes)),
+            limiter: Arc::new(RateLimiter::new(max_rate, counter, attributes, exporter)),
         }
     }
 }
@@ -168,7 +173,7 @@ mod tests {
     #[test]
     fn spans_within_limit_are_forwarded() {
         let mock = SharedMockSpanProcessor::default();
-        let processor = RateLimitedSpanProcessor::new(mock.clone(), 100, ExporterKind::OtlpHttp);
+        let processor = RateLimitedSpanProcessor::new(mock.clone(), 100, ExporterKind::OtlpHttp, 0);
 
         // End 50 spans - all should be forwarded
         for _ in 0..50 {
@@ -182,7 +187,7 @@ mod tests {
     fn spans_over_limit_are_dropped() {
         let mock = SharedMockSpanProcessor::default();
         // Very low limit to trigger drops
-        let processor = RateLimitedSpanProcessor::new(mock.clone(), 1, ExporterKind::OtlpHttp);
+        let processor = RateLimitedSpanProcessor::new(mock.clone(), 1, ExporterKind::OtlpHttp, 0);
 
         // End 10 spans rapidly - most should be dropped
         for _ in 0..10 {
