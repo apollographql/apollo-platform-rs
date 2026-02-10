@@ -2,3 +2,116 @@
 
 mod span;
 mod span_event;
+
+/// Instruments a function with an OpenTelemetry span.
+///
+/// The span is automatically started when the function begins and ended
+/// when it returns. Both sync and async functions are supported.
+///
+/// # Syntax
+///
+/// The macro uses the same syntax as the `span!` macro:
+///
+/// ```text
+/// #[traced]                                           // defaults to function name
+/// #[traced("span-name")]                              // custom span name
+/// #[traced("span-name", kind: SpanKind::Server)]      // with span kind
+/// #[traced("span-name", "key" = "literal")]           // with literal attribute
+/// #[traced("span-name", "key" = CONST_VALUE)]         // with expression attribute
+/// #[traced("tracer-name", "span-name")]               // explicit tracer
+/// #[traced("tracer-name", "span-name", kind: SpanKind::X, "key" = value)]
+/// ```
+///
+/// # Attributes
+///
+/// Attribute values can be literals or expressions:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// const VERSION: &str = "1.0";
+///
+/// #[traced("request", "api.version" = VERSION, "http.method" = "GET")]
+/// fn handle() { }
+/// ```
+///
+/// # Parameter Attributes
+///
+/// Parameters can be annotated with `#[attr]` to include them as span attributes:
+///
+/// - `#[attr]` - Uses parameter name as attribute key
+/// - `#[attr("custom.key")]` - Uses custom key for the attribute
+///
+/// Note: `#[attr]` captures the parameter value directly. For computed values
+/// or expressions, use manual attributes in the macro arguments instead.
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// #[traced]
+/// fn process(#[attr] user_id: u64, #[attr("request.method")] method: &str) {
+///     let _ = (user_id, method);
+/// }
+/// ```
+///
+/// # Examples
+///
+/// Basic usage - span name defaults to function name:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// #[traced]
+/// fn process_data() { }
+/// ```
+///
+/// Custom span name:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// #[traced("custom-span")]
+/// fn handler() { }
+/// ```
+///
+/// With span kind:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+/// use opentelemetry::trace::SpanKind;
+///
+/// #[traced("handle-request", kind: SpanKind::Server)]
+/// async fn handle_request() { }
+/// ```
+///
+/// With attributes:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// #[traced("db-query", "db.system" = "postgresql")]
+/// fn query_database() { }
+/// ```
+///
+/// With explicit tracer name:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// #[traced("my-component", "process")]
+/// fn process_item() { }
+/// ```
+///
+/// Full example combining tracer, span name, kind, and attributes:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+/// use opentelemetry::trace::SpanKind;
+///
+/// #[traced("http-client", "http.request", kind: SpanKind::Client, "http.method" = "GET")]
+/// async fn make_request(#[attr("http.url")] url: &str) -> i32 {
+///     let _ = url;
+///     200
+/// }
+/// ```
+pub use apollo_opentelemetry_macros::traced;
