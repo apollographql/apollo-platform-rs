@@ -24,15 +24,35 @@ mod span_event;
 ///
 /// # Attributes
 ///
-/// Attribute values can be literals or expressions:
+/// Attribute values can be literals, constants, or expressions that reference
+/// parameters:
 ///
 /// ```
 /// use apollo_opentelemetry::traced;
 ///
 /// const VERSION: &str = "1.0";
 ///
-/// #[traced("request", "api.version" = VERSION, "http.method" = "GET")]
-/// fn handle() { }
+/// struct Request { path: String }
+/// impl Request {
+///     fn path(&self) -> &str { &self.path }
+/// }
+///
+/// #[traced("request", "api.version" = VERSION, "url.path" = request.path())]
+/// fn handle(request: &Request) {
+///     let _ = request;
+/// }
+/// ```
+///
+/// `Option<T>` values are supported - if the value is `None`, the attribute
+/// is omitted:
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// #[traced("query", "user.id" = user_id)]
+/// fn query(user_id: Option<i64>) {
+///     let _ = user_id;
+/// }
 /// ```
 ///
 /// # Parameter Attributes
