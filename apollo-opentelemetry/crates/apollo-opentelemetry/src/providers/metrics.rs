@@ -149,8 +149,9 @@ fn add_periodic_reader(
         }
         #[cfg(feature = "stdout")]
         MetricExporter::Console(config) => {
-            let exporter =
-                apollo_opentelemetry_stdout::StdoutMetricExporter::new(config.output_format());
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutMetricExporter::new(
+                config.output_format(),
+            );
             let reader = PeriodicReader::builder(exporter)
                 .with_interval(interval)
                 .build();

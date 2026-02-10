@@ -22,7 +22,7 @@ use std::io::Write;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::Duration;
 
-use apollo_opentelemetry_stdout::{OutputFormat, StdoutLogExporter, StdoutSpanExporter};
+use apollo_opentelemetry_stdout::__private::{OutputFormat, StdoutLogExporter, StdoutSpanExporter};
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
@@ -60,8 +60,11 @@ impl TestProviders {
         let span_exporter = InMemorySpanExporter::default();
         let tracer_provider = match options.output.clone() {
             Some(writer) => {
-                let stdout_exporter =
-                    StdoutSpanExporter::with_writer(OutputFormat::Pretty, writer, options.use_color);
+                let stdout_exporter = StdoutSpanExporter::with_writer(
+                    OutputFormat::Pretty,
+                    writer,
+                    options.use_color,
+                );
                 SdkTracerProvider::builder()
                     .with_simple_exporter(stdout_exporter)
                     .with_simple_exporter(span_exporter.clone())

@@ -176,8 +176,14 @@ fn print_data_points(writer: &SharedWriter, metric: &Metric, use_color: bool) {
                     let attrs: Vec<_> = dp.attributes().cloned().collect();
                     let bounds: Vec<_> = dp.bounds().collect();
                     let counts: Vec<_> = dp.bucket_counts().collect();
-                    let summary =
-                        format_histogram_summary(dp.count(), None::<f64>, None, None, &bounds, &counts);
+                    let summary = format_histogram_summary(
+                        dp.count(),
+                        None::<f64>,
+                        None,
+                        None,
+                        &bounds,
+                        &counts,
+                    );
                     print_data_point_line(writer, &attrs, &summary, use_color);
                 }
             }
@@ -207,8 +213,14 @@ fn print_data_points(writer: &SharedWriter, metric: &Metric, use_color: bool) {
                     let attrs: Vec<_> = dp.attributes().cloned().collect();
                     let bounds: Vec<_> = dp.bounds().collect();
                     let counts: Vec<_> = dp.bucket_counts().collect();
-                    let summary =
-                        format_histogram_summary(dp.count(), None::<f64>, None, None, &bounds, &counts);
+                    let summary = format_histogram_summary(
+                        dp.count(),
+                        None::<f64>,
+                        None,
+                        None,
+                        &bounds,
+                        &counts,
+                    );
                     print_data_point_line(writer, &attrs, &summary, use_color);
                 }
             }

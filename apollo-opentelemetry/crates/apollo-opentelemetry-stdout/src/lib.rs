@@ -1,3 +1,8 @@
+//! Stdout support for the `apollo-opentelemetry` crate.
+//! See `apollo-opentelemetry` crate for documentation.
+#![doc(hidden)]
+#![forbid(unsafe_code)]
+
 //! Stdout exporters for OpenTelemetry.
 //!
 //! This crate provides exporters that write telemetry data to stdout in either
@@ -9,17 +14,7 @@
 //! - **Json**: Full OTLP JSON (JSON Lines format, one object per line)
 //! - **Auto**: Detects TTY - pretty if interactive terminal, JSON otherwise (default)
 //!
-//! # Example
-//!
-//! ```no_run
-//! use apollo_opentelemetry_stdout::{OutputFormat, StdoutSpanExporter};
-//! use opentelemetry_sdk::trace::SdkTracerProvider;
-//!
-//! let exporter = StdoutSpanExporter::new(OutputFormat::Auto);
-//! let provider = SdkTracerProvider::builder()
-//!     .with_simple_exporter(exporter)
-//!     .build();
-//! ```
+//! This crate is internally used by the `apollo-opentelemetry` crate and should not be used directly.
 
 mod format;
 mod writer;
@@ -42,14 +37,18 @@ mod metric;
 #[path = "pretty/metric.rs"]
 mod pretty_metric;
 
-pub use format::OutputFormat;
-pub use writer::SharedWriter;
+/// Internal module for sibling crates. Not part of the public API.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::format::OutputFormat;
+    pub use crate::writer::SharedWriter;
 
-#[cfg(feature = "traces")]
-pub use span::StdoutSpanExporter;
+    #[cfg(feature = "traces")]
+    pub use crate::span::StdoutSpanExporter;
 
-#[cfg(feature = "logs")]
-pub use log::StdoutLogExporter;
+    #[cfg(feature = "logs")]
+    pub use crate::log::StdoutLogExporter;
 
-#[cfg(feature = "metrics")]
-pub use metric::StdoutMetricExporter;
+    #[cfg(feature = "metrics")]
+    pub use crate::metric::StdoutMetricExporter;
+}

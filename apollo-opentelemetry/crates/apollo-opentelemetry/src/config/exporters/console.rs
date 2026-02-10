@@ -15,8 +15,8 @@ pub(crate) struct ConsoleExporterConfig {
 impl ConsoleExporterConfig {
     /// Convert console config to stdout exporter output format.
     #[cfg(feature = "stdout")]
-    pub(crate) fn output_format(&self) -> apollo_opentelemetry_stdout::OutputFormat {
-        use apollo_opentelemetry_stdout::OutputFormat;
+    pub(crate) fn output_format(&self) -> apollo_opentelemetry_stdout::__private::OutputFormat {
+        use apollo_opentelemetry_stdout::__private::OutputFormat;
         match self.format {
             Some(ConsoleFormat::Json) => OutputFormat::Json,
             Some(ConsoleFormat::Text) => OutputFormat::Pretty,

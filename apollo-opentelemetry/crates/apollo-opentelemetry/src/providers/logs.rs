@@ -119,8 +119,9 @@ fn add_simple_log_processor(
         }
         #[cfg(feature = "stdout")]
         LogExporter::Console(config) => {
-            let exporter =
-                apollo_opentelemetry_stdout::StdoutLogExporter::new(config.output_format());
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::new(
+                config.output_format(),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
     }
@@ -255,8 +256,9 @@ fn add_batch_log_processor(
         }
         #[cfg(feature = "stdout")]
         LogExporter::Console(config) => {
-            let exporter =
-                apollo_opentelemetry_stdout::StdoutLogExporter::new(config.output_format());
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::new(
+                config.output_format(),
+            );
             Ok(builder.with_batch_exporter(exporter))
         }
     }

@@ -146,8 +146,9 @@ fn add_simple_span_processor(
         }),
         #[cfg(feature = "stdout")]
         SpanExporter::Console(config) => {
-            let exporter =
-                apollo_opentelemetry_stdout::StdoutSpanExporter::new(config.output_format());
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::new(
+                config.output_format(),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
     }
@@ -287,8 +288,9 @@ fn add_batch_span_processor(
         }),
         #[cfg(feature = "stdout")]
         SpanExporter::Console(config) => {
-            let exporter =
-                apollo_opentelemetry_stdout::StdoutSpanExporter::new(config.output_format());
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::new(
+                config.output_format(),
+            );
             Ok(builder.with_batch_exporter(exporter))
         }
     }
