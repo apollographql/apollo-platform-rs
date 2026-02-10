@@ -28,13 +28,9 @@ pub enum RateLimitProcessorConfigError {
         )
     )]
     ConcurrentExportsLimitExceeded {
-        #[extension]
         max_rate: u32,
-        #[extension]
         required_concurrent: u32,
-        #[extension]
         limit: u32,
-        #[extension]
         max_achievable_rate: u32,
     },
 
@@ -42,9 +38,7 @@ pub enum RateLimitProcessorConfigError {
     #[error("batch processor throughput ({throughput}/s) is less than max_rate ({max_rate}/s)")]
     #[diagnostic(code(telemetry::rate_limited_processor::configured_throughput_insufficient))]
     ThroughputInsufficient {
-        #[extension]
         throughput: u32,
-        #[extension]
         max_rate: u32,
         #[help]
         help: String,
