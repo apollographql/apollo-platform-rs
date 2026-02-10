@@ -52,12 +52,6 @@ pub(crate) struct BatchSpanProcessorConfig {
     /// Default: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
     #[config(default = 2048)]
     pub(crate) max_queue_size: u32,
-
-    /// Maximum number of concurrent export operations.
-    ///
-    /// Default: 1 (no concurrency).
-    #[config(default = 1)]
-    pub(crate) max_concurrent_exports: u32,
 }
 
 /// Simple span processor configuration.
@@ -111,8 +105,7 @@ pub(crate) struct SimpleSpanProcessorConfig {
 /// # Defaults
 ///
 /// Most users only need to set `max_rate`. Batch parameters are auto-tuned:
-/// - `max_concurrent_exports` is computed to achieve `max_rate` with default batch sizes
-/// - Default batch size (512) is kept small for APM compatibility
+/// - `max_export_batch_size` is computed to achieve `max_rate` with the default schedule delay
 #[configuration(validate = validate_rate_limited_processor)]
 pub(crate) struct RateLimitedSpanProcessorConfig {
     #[config(required)]
@@ -147,13 +140,6 @@ pub(crate) struct RateLimitedSpanProcessorConfig {
     /// If not specified, defaults to 2048 per
     /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
     pub(crate) max_queue_size: Option<u32>,
-
-    /// Maximum number of concurrent export operations.
-    ///
-    /// If not specified, computed to achieve `max_rate` given the batch settings.
-    /// This is the preferred lever for achieving higher throughput since APMs
-    /// work better with smaller, more frequent batches rather than larger ones.
-    pub(crate) max_concurrent_exports: Option<u32>,
 }
 
 impl BatchProcessorConfig for RateLimitedSpanProcessorConfig {
@@ -171,10 +157,6 @@ impl BatchProcessorConfig for RateLimitedSpanProcessorConfig {
 
     fn max_queue_size(&self) -> Option<u32> {
         self.max_queue_size
-    }
-
-    fn max_concurrent_exports(&self) -> Option<u32> {
-        self.max_concurrent_exports
     }
 }
 

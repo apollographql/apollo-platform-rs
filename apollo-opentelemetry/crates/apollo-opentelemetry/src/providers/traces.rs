@@ -15,8 +15,8 @@ use opentelemetry_sdk::trace::BatchSpanProcessor;
 use opentelemetry_sdk::trace::{SdkTracerProvider, SpanLimits, TracerProviderBuilder};
 
 use crate::InitError;
+use crate::config::RateLimitedProcessorConfig;
 use crate::config::traces::{RateLimitedSpanProcessorConfig, SpanLimitsConfig};
-use crate::config::{BatchProcessorConfig, RateLimitedProcessorConfig};
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
 #[cfg(any(
@@ -605,9 +605,8 @@ mod tests {
                     - rate_limited:
                         max_rate: 500
                         schedule_delay: 1000
-                        max_export_batch_size: 256
+                        max_export_batch_size: 2500
                         max_queue_size: 1024
-                        max_concurrent_exports: 2
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
