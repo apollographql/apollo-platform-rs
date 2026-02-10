@@ -2,8 +2,8 @@
 
 use syn::{FnArg, ItemFn, Meta, Pat, PatType};
 
-use crate::ir::{ManualAttribute, ParamAttribute, SpanConfig, TracedFn};
-use crate::parse::TracedArgs;
+use super::ir::{ManualAttribute, ParamAttribute, SpanConfig, TracedFn};
+use super::parse::TracedArgs;
 
 /// Lowers the parsed AST to the intermediate representation.
 pub fn lower(args: TracedArgs, func: ItemFn) -> TracedFn {

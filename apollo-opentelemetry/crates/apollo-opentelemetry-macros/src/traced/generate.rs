@@ -5,7 +5,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{ManualAttribute, ParamAttribute, TracedFn};
+use super::ir::{ManualAttribute, ParamAttribute, TracedFn};
 
 pub fn generate(ir: &TracedFn) -> TokenStream {
     if ir.is_async {
