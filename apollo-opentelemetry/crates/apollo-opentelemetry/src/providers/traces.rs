@@ -9,7 +9,8 @@ use opentelemetry_sdk::Resource;
     feature = "honeycomb",
     feature = "new-relic",
     feature = "grafana-cloud",
-    feature = "datadog-otlp"
+    feature = "datadog-otlp",
+    feature = "stdout"
 ))]
 use opentelemetry_sdk::trace::BatchSpanProcessor;
 use opentelemetry_sdk::trace::{SdkTracerProvider, SpanLimits, TracerProviderBuilder};
@@ -35,7 +36,8 @@ use crate::exporters::instrumented::InstrumentedSpanExporter;
     feature = "honeycomb",
     feature = "new-relic",
     feature = "grafana-cloud",
-    feature = "datadog-otlp"
+    feature = "datadog-otlp",
+    feature = "stdout"
 ))]
 use crate::processors::trace::RateLimitedSpanProcessor;
 
@@ -492,12 +494,19 @@ fn add_rate_limited_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        // Console exporter doesn't support rate limiting - it's meant for debugging
         #[cfg(feature = "stdout")]
-        SpanExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter does not support rate limiting".to_string(),
-        }),
+        SpanExporter::Console(exporter_config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::new(
+                exporter_config.output_format(),
+            );
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            // Console exporter doesn't use InstrumentedSpanExporter, so use 0 as instance_id
+            let rate_limited =
+                RateLimitedSpanProcessor::new(batch_processor, max_rate, ExporterKind::Console, 0);
+            Ok(builder.with_span_processor(rate_limited))
+        }
     }
 }
 

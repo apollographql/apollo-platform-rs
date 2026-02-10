@@ -9,7 +9,8 @@ use opentelemetry_sdk::Resource;
     feature = "honeycomb",
     feature = "new-relic",
     feature = "grafana-cloud",
-    feature = "datadog-otlp"
+    feature = "datadog-otlp",
+    feature = "stdout"
 ))]
 use opentelemetry_sdk::logs::BatchLogProcessor;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
@@ -34,7 +35,8 @@ use crate::exporters::instrumented::InstrumentedLogExporter;
     feature = "honeycomb",
     feature = "new-relic",
     feature = "grafana-cloud",
-    feature = "datadog-otlp"
+    feature = "datadog-otlp",
+    feature = "stdout"
 ))]
 use crate::processors::logs::RateLimitedLogProcessor;
 
@@ -455,12 +457,19 @@ fn add_rate_limited_log_processor(
             );
             Ok(builder.with_log_processor(rate_limited))
         }
-        // Console exporter doesn't support rate limiting - it's meant for debugging
         #[cfg(feature = "stdout")]
-        LogExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter does not support rate limiting".to_string(),
-        }),
+        LogExporter::Console(exporter_config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::new(
+                exporter_config.output_format(),
+            );
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            // Console exporter doesn't use InstrumentedLogExporter, so use 0 as instance_id
+            let rate_limited =
+                RateLimitedLogProcessor::new(batch_processor, max_rate, ExporterKind::Console, 0);
+            Ok(builder.with_log_processor(rate_limited))
+        }
     }
 }
 
