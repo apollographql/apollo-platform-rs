@@ -6,8 +6,50 @@
 use std::time::Duration;
 
 use apollo_configuration::ErrorCollector;
+use apollo_errors::Error;
+use miette::Diagnostic;
 
-use crate::InitError;
+/// Rate-limited processor configuration errors.
+#[derive(Debug, Error, Diagnostic)]
+pub enum RateLimitProcessorConfigError {
+    /// The configured max_rate would require more concurrent exports than allowed.
+    #[error(
+        "max_rate of {max_rate}/s would require {required_concurrent} concurrent exports, \
+         exceeding the limit of {limit}"
+    )]
+    #[diagnostic(
+        code(telemetry::rate_limit_config::concurrent_exports_limit_exceeded),
+        help(
+            "Either:\n  \
+             - decrease max_rate to at most {max_achievable_rate}/s, or\n  \
+             - increase max_export_batch_size, or\n  \
+             - decrease schedule_delay, or\n  \
+             - explicitly set max_concurrent_exports if you need more concurrency"
+        )
+    )]
+    ConcurrentExportsLimitExceeded {
+        #[extension]
+        max_rate: u32,
+        #[extension]
+        required_concurrent: u32,
+        #[extension]
+        limit: u32,
+        #[extension]
+        max_achievable_rate: u32,
+    },
+
+    /// The batch processor throughput is insufficient for the configured max_rate.
+    #[error("batch processor throughput ({throughput}/s) is less than max_rate ({max_rate}/s)")]
+    #[diagnostic(code(telemetry::rate_limit_config::throughput_insufficient))]
+    ThroughputInsufficient {
+        #[extension]
+        throughput: u32,
+        #[extension]
+        max_rate: u32,
+        #[help]
+        help: String,
+    },
+}
 
 /// Default schedule delay in milliseconds (SDK default).
 pub(crate) const DEFAULT_SCHEDULE_DELAY: u64 = 5000;
@@ -134,22 +176,14 @@ pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
     if config.max_concurrent_exports().is_none()
         && required_concurrent > MAX_CONCURRENT_EXPORTS_LIMIT
     {
-        errors.report(InitError::RateLimitedProcessorConfig {
-            message: format!(
-                "max_rate of {}/s would require {} concurrent exports, exceeding the limit of {}",
-                config.max_rate(),
+        errors.report(
+            RateLimitProcessorConfigError::ConcurrentExportsLimitExceeded {
+                max_rate: config.max_rate(),
                 required_concurrent,
-                MAX_CONCURRENT_EXPORTS_LIMIT,
-            ),
-            help: format!(
-                "Either:\n  \
-                 - decrease max_rate to at most {}/s, or\n  \
-                 - increase max_export_batch_size, or\n  \
-                 - decrease schedule_delay, or\n  \
-                 - explicitly set max_concurrent_exports if you need more concurrency",
-                config.max_achievable_rate_at_concurrent_limit()
-            ),
-        });
+                limit: MAX_CONCURRENT_EXPORTS_LIMIT,
+                max_achievable_rate: config.max_achievable_rate_at_concurrent_limit(),
+            },
+        );
         return;
     }
 
@@ -189,12 +223,9 @@ pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
             max_throughput_int
         ));
 
-        errors.report(InitError::RateLimitedProcessorConfig {
-            message: format!(
-                "batch processor throughput ({}/s) is less than max_rate ({}/s)",
-                max_throughput_int,
-                config.max_rate(),
-            ),
+        errors.report(RateLimitProcessorConfigError::ThroughputInsufficient {
+            throughput: max_throughput_int,
+            max_rate: config.max_rate(),
             help: format!(
                 "To achieve max_rate of {}/s, either:\n  - {}",
                 config.max_rate(),
@@ -296,9 +327,8 @@ mod tests {
         assert_eq!(config.required_concurrent_exports_for_rate(), 5);
     }
 
-    // Validation tests via YAML parsing
-
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_passes_when_throughput_sufficient() {
         // max_rate=100, throughput=102.4 with defaults - should pass validation
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
@@ -317,6 +347,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_fails_when_throughput_insufficient() {
         // max_rate=500, throughput=102.4 with defaults - should fail validation
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
@@ -333,11 +364,19 @@ mod tests {
         );
         let err = result.unwrap_err();
         let message = format!("{err:?}");
-        assert!(message.contains("102/s"), "error should mention throughput");
-        assert!(message.contains("500/s"), "error should mention max_rate");
+        // Debug format shows struct fields: ThroughputInsufficient { throughput: 102, max_rate: 500, ... }
+        assert!(
+            message.contains("throughput: 102"),
+            "error should mention throughput: {message}"
+        );
+        assert!(
+            message.contains("max_rate: 500"),
+            "error should mention max_rate: {message}"
+        );
     }
 
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_passes_with_sufficient_concurrent_exports() {
         // max_rate=500, with 5 concurrent exports = 512 throughput
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
@@ -357,6 +396,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_passes_with_faster_schedule_delay() {
         // max_rate=500, with 1000ms delay = 512 throughput
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
@@ -376,6 +416,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_passes_with_larger_batch_size_yaml() {
         // max_rate=500, with 2500 batch size = 500 throughput
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
@@ -395,6 +436,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_error_suggests_concurrent_exports() {
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
             indoc::indoc! {"
@@ -417,6 +459,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_error_omits_suggestion_for_explicit_value() {
         // All batch params explicitly set, so only max_rate suggestion should appear
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
@@ -448,6 +491,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "otlp")]
     fn validation_fails_when_rate_exceeds_concurrent_exports_limit() {
         // max_rate=2000 with defaults would need ~20 concurrent exports,
         // exceeding the limit of 16. Max achievable is 16*512*0.2 = 1638/s
@@ -465,13 +509,14 @@ mod tests {
         );
         let err = result.unwrap_err();
         let message = format!("{err:?}");
+        // Debug format shows struct fields: ConcurrentExportsLimitExceeded { limit: 16, max_achievable_rate: 1638, ... }
         assert!(
-            message.contains("exceeding the limit of 16"),
+            message.contains("limit: 16"),
             "error should mention concurrent exports limit: {message}"
         );
         assert!(
-            message.contains("1638"),
-            "error should suggest max achievable rate: {message}"
+            message.contains("max_achievable_rate: 1638"),
+            "error should include max achievable rate: {message}"
         );
     }
 }

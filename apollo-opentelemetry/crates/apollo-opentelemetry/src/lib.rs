@@ -67,7 +67,7 @@ mod providers;
 mod telemetry;
 
 pub use config::OpenTelemetryConfig;
-pub use error::InitError;
+pub use error::{InitError, RateLimitProcessorConfigError};
 pub use telemetry::{Telemetry, TelemetryBuilder};
 mod macros;
 

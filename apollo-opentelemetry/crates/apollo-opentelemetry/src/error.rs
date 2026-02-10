@@ -5,6 +5,8 @@ use std::fmt;
 use apollo_errors::Error;
 use miette::Diagnostic;
 
+pub use crate::config::processor::RateLimitProcessorConfigError;
+
 /// Exporter type for consistent error reporting and metrics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ExporterKind {
@@ -79,14 +81,9 @@ pub enum InitError {
     },
 
     /// Rate-limited processor configuration is invalid.
-    #[error("{message}")]
-    #[diagnostic(code(telemetry::rate_limit_config))]
-    RateLimitedProcessorConfig {
-        #[extension]
-        message: String,
-        #[help]
-        help: String,
-    },
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    RateLimitProcessorConfig(#[from] RateLimitProcessorConfigError),
 }
 
 #[cfg(test)]
