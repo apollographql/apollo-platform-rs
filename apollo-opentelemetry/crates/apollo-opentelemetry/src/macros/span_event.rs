@@ -34,6 +34,15 @@
 /// .with_context(cx)
 /// .await;
 /// ```
+///
+/// # Optional Attributes
+///
+/// Attributes can be optional - if the value is `None`, the attribute is skipped:
+///
+/// ```ignore
+/// let error_code: Option<i64> = None;
+/// span_event!("completed", "error.code" = error_code);
+/// ```
 #[macro_export]
 macro_rules! span_event {
     // Simple event with just a name
@@ -44,13 +53,20 @@ macro_rules! span_event {
     }};
 
     // Event with attributes
-    ($name:literal, $($key:literal = $value:expr),+ $(,)?) => {{
+    ($name:literal, $($key:literal = $value:tt),+ $(,)?) => {{
         use $crate::__private::opentelemetry::trace::TraceContextExt;
         use $crate::__private::opentelemetry::KeyValue;
         use $crate::__private::opentelemetry::Context;
+        let __attrs = [$((
+            $key,
+            $crate::__attr_to_option!($value)
+        )),+];
         Context::current().span().add_event(
             $name,
-            vec![$(KeyValue::new($key, $value)),+]
+            __attrs
+                .into_iter()
+                .filter_map(|(k, v)| v.map(|v| KeyValue::new(k, v)))
+                .collect::<Vec<_>>()
         );
     }};
 }
