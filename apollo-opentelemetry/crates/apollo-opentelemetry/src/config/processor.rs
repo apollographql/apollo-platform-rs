@@ -12,27 +12,6 @@ use miette::Diagnostic;
 /// Rate-limited processor configuration errors.
 #[derive(Debug, Error, Diagnostic)]
 pub enum RateLimitProcessorConfigError {
-    /// The configured max_rate would require a batch size larger than allowed.
-    #[error(
-        "max_rate of {max_rate}/s would require batch size of {required_batch_size}, \
-         exceeding the limit of {limit}"
-    )]
-    #[diagnostic(
-        code(telemetry::rate_limited_processor::batch_size_limit_exceeded),
-        help(
-            "Either:\n  \
-             - decrease max_rate to at most {max_achievable_rate}/s, or\n  \
-             - decrease schedule_delay to export more frequently, or\n  \
-             - explicitly set max_export_batch_size if your APM supports larger batches"
-        )
-    )]
-    BatchSizeLimitExceeded {
-        max_rate: u32,
-        required_batch_size: u32,
-        limit: u32,
-        max_achievable_rate: u32,
-    },
-
     /// The batch processor throughput is insufficient for the configured max_rate.
     #[error("batch processor throughput ({throughput}/s) is less than max_rate ({max_rate}/s)")]
     #[diagnostic(code(telemetry::rate_limited_processor::configured_throughput_insufficient))]
@@ -108,8 +87,10 @@ pub(crate) trait RateLimitedProcessorConfig: BatchProcessorConfig {
         (self.max_rate() as f64 / self.exports_per_second()).ceil() as u32
     }
 
-    fn max_achievable_rate_at_batch_limit(&self) -> u32 {
-        (MAX_BATCH_SIZE_LIMIT as f64 * self.exports_per_second()).floor() as u32
+    /// Returns the schedule delay needed to achieve max_rate with current batch size.
+    fn required_schedule_delay_for_rate(&self) -> u64 {
+        (1000.0 * self.effective_max_export_batch_size() as f64 / self.max_rate() as f64).floor()
+            as u64
     }
 
     /// Returns the batch size to use: the user's explicit value if set, otherwise computed.
@@ -150,38 +131,57 @@ pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
     config: &T,
     mut errors: ErrorCollector<'_>,
 ) {
-    // Check if achieving max_rate would require a batch size larger than allowed
     let required_batch_size = config.required_batch_size_for_rate();
-    if config.max_export_batch_size().is_none() && required_batch_size > MAX_BATCH_SIZE_LIMIT {
-        errors.report(RateLimitProcessorConfigError::BatchSizeLimitExceeded {
-            max_rate: config.max_rate(),
-            required_batch_size,
-            limit: MAX_BATCH_SIZE_LIMIT,
-            max_achievable_rate: config.max_achievable_rate_at_batch_limit(),
-        });
-        return;
+    let batch_size_explicitly_set = config.max_export_batch_size().is_some();
+
+    // When batch_size is not set, we auto-compute it (capped at limit for validation)
+    // When batch_size is set, we use the user's value
+    let effective_batch_size = if batch_size_explicitly_set {
+        config.effective_max_export_batch_size()
+    } else {
+        required_batch_size.min(MAX_BATCH_SIZE_LIMIT)
+    };
+
+    let max_throughput = config.exports_per_second() * effective_batch_size as f64;
+
+    if max_throughput >= config.max_rate() as f64 {
+        return; // Throughput is sufficient
     }
 
-    // If batch_size is not explicitly set, it will be auto-computed (within limits)
-    if config.max_export_batch_size().is_none() {
-        return;
+    let max_throughput_int = max_throughput.floor() as u32;
+
+    // Build suggestions only for parameters that weren't explicitly set
+    let mut suggestions = Vec::new();
+
+    if config.schedule_delay().is_none() {
+        suggestions.push(format!(
+            "decrease schedule_delay to at most {}ms",
+            config.required_schedule_delay_for_rate()
+        ));
     }
 
-    // batch_size is explicitly set - check if throughput is sufficient
-    let max_throughput = config.max_throughput();
-    if max_throughput < config.max_rate() as f64 {
-        let max_throughput_int = max_throughput.floor() as u32;
-
-        errors.report(RateLimitProcessorConfigError::ThroughputInsufficient {
-            throughput: max_throughput_int,
-            max_rate: config.max_rate(),
-            help: format!(
-                "To achieve max_rate of {}/s, decrease max_rate to at most {}",
-                config.max_rate(),
-                max_throughput_int
-            ),
-        });
+    if !batch_size_explicitly_set {
+        suggestions.push(format!(
+            "explicitly set max_export_batch_size to at least {} if your APM supports larger batches",
+            required_batch_size
+        ));
     }
+
+    // Always suggest reducing max_rate as a fallback
+    suggestions.push(format!(
+        "decrease max_rate to at most {}",
+        max_throughput_int
+    ));
+
+    errors.report(RateLimitProcessorConfigError::ThroughputInsufficient {
+        throughput: max_throughput_int,
+        max_rate: config.max_rate(),
+        help: format!(
+            "To achieve max_rate of {}/s, either:\n  - {}",
+            config.max_rate(),
+            suggestions.join(", or\n  - ")
+        ),
+    });
 }
 
 #[cfg(test)]
@@ -430,12 +430,13 @@ mod test {
         assert!(result.is_err());
         let err = format!("{:?}", result.unwrap_err());
         assert!(
-            err.contains("BatchSizeLimitExceeded"),
-            "should report batch size limit exceeded: {err}"
+            err.contains("ThroughputInsufficient"),
+            "should report throughput insufficient: {err}"
         );
+        // Should suggest explicitly setting batch_size
         assert!(
-            err.contains("limit: 8192"),
-            "should mention the batch size limit: {err}"
+            err.contains("explicitly set max_export_batch_size"),
+            "should suggest explicitly setting batch_size: {err}"
         );
     }
 
@@ -476,8 +477,8 @@ mod test {
         assert!(result.is_err());
         let err = format!("{:?}", result.unwrap_err());
         assert!(
-            err.contains("BatchSizeLimitExceeded"),
-            "should report batch size limit exceeded: {err}"
+            err.contains("ThroughputInsufficient"),
+            "should report throughput insufficient: {err}"
         );
     }
 }
