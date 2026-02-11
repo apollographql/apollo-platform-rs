@@ -146,7 +146,7 @@ apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
 apollo-qos = { path = "apollo-qos/crates/apollo-qos" }
 
 # Internal crates - apollo-redaction
-apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.0.3", registry = "apollographql-apollo-platform"}
 
 # Internal crates - apollo-opentelemetry
 apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" }
