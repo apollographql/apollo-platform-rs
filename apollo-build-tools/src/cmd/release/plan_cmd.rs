@@ -3,17 +3,16 @@
 use crate::cmd::publish_external::build_version;
 use crate::release_plan::create_release_plan;
 use crate::services::{Context, FakeFileOps};
-use crate::support::config::ReleaseConfig;
 use crate::support::interactive;
 use crate::version::{
-    update_cargo_toml_version, update_dependency_versions, update_git_deps_to_registry,
+    normalize_internal_dependencies, update_cargo_toml_version, update_git_deps_to_registry,
 };
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 #[derive(Args)]
@@ -95,9 +94,6 @@ impl PlanCmd {
     ) -> Result<()> {
         let workspace_root = ctx.workspace_root();
 
-        // Load publish config
-        let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
-
         // Build version map for dependency updates (SAME as update.rs)
         // Start with crates being released
         let mut version_map: HashMap<String, Version> = plan
@@ -152,6 +148,9 @@ impl PlanCmd {
                 .map(|(path, content)| (path.to_string_lossy().into_owned(), content.as_str())),
         );
 
+        // Build set of internal crates being released for normalization
+        let internal_crates: HashSet<String> = version_map.keys().cloned().collect();
+
         // Apply the EXACT SAME transformations as update.rs
         for release in &plan.releases {
             let crate_info = workspace.get_crate(&release.name).unwrap();
@@ -160,13 +159,8 @@ impl PlanCmd {
             // Update crate version (SAME as update.rs)
             update_cargo_toml_version(&cargo_toml, &release.new_version, &fake_fs)?;
 
-            // Update path dependencies with version and registry (SAME as update.rs)
-            update_dependency_versions(
-                &cargo_toml,
-                &version_map,
-                Some(config.publish()),
-                &fake_fs,
-            )?;
+            // Normalize internal deps to workspace = true (SAME as update.rs)
+            normalize_internal_dependencies(&cargo_toml, &internal_crates, &fake_fs)?;
 
             // Update external git dependencies to registry versions (SAME as update.rs)
             if !external_versions.is_empty()

@@ -12,14 +12,15 @@ use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
 use crate::version::{
-    update_cargo_toml_version, update_dependency_versions, update_git_deps_to_registry,
+    normalize_internal_dependencies, update_cargo_toml_version, update_git_deps_to_registry,
+    update_workspace_dependency_version,
 };
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::Command;
 
 /// Update final branch from current release branch state
@@ -277,7 +278,11 @@ The Release Publish workflow will:
                 })
                 .collect();
 
-            // Update versions to final, update path dependencies, and roll up changelogs
+            // Build set of internal crates being released for normalization
+            let internal_crates: HashSet<String> = version_map.keys().cloned().collect();
+            let workspace_toml = workspace_root.join("Cargo.toml");
+
+            // Update versions to final, normalize dependencies, and roll up changelogs
             let rollup = ChangelogRollup::new(ctx);
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
@@ -286,13 +291,19 @@ The Release Publish workflow will:
                 // Update crate version
                 update_cargo_toml_version(&cargo_toml, &release.new_version, &*ctx.fs)?;
 
-                // Update path dependencies with version and registry
-                update_dependency_versions(
-                    &cargo_toml,
-                    &version_map,
+                // Update version in workspace dependencies (centralized version management)
+                // This will create the entry if it doesn't exist
+                update_workspace_dependency_version(
+                    &workspace_toml,
+                    &release.name,
+                    &crate_info.path.to_string_lossy(),
+                    &release.new_version,
                     Some(config.publish()),
                     &*ctx.fs,
                 )?;
+
+                // Normalize internal deps to workspace = true (removes version/path overrides)
+                normalize_internal_dependencies(&cargo_toml, &internal_crates, &*ctx.fs)?;
 
                 // Update external git dependencies to registry versions
                 if !external_versions.is_empty()
@@ -316,18 +327,13 @@ The Release Publish workflow will:
                 )?;
             }
 
-            // Re-pin dependencies in crates that aren't being released
+            // Normalize dependencies in crates that aren't being released
             for repin in &plan.repin_only {
                 if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
                     let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
-                    // Update path dependencies with version and registry
-                    update_dependency_versions(
-                        &cargo_toml,
-                        &version_map,
-                        Some(config.publish()),
-                        &*ctx.fs,
-                    )?;
+                    // Normalize internal deps to workspace = true
+                    normalize_internal_dependencies(&cargo_toml, &internal_crates, &*ctx.fs)?;
                 }
             }
 

@@ -207,7 +207,11 @@ fn create_crate_release(
     })
 }
 
-/// Find crates that need dependencies re-pinned but aren't being released
+/// Find crates that need dependencies updated but aren't being released
+///
+/// This includes crates with ANY dependency (pinned or unpinned) to a crate
+/// being released. Even pinned dependencies need their version numbers updated
+/// when the target crate gets a new release.
 fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<RepinAction> {
     let releasing: HashSet<_> = releases.iter().map(|r| r.name.as_str()).collect();
 
@@ -219,11 +223,9 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
             continue;
         }
 
-        // Check for unpinned deps to released crates
-        for (dep_name, state) in &crate_info.internal_deps {
-            if state.is_unpinned()
-                && let Some(release) = releases.iter().find(|r| &r.name == dep_name)
-            {
+        // Check for ANY deps to released crates (pinned or unpinned)
+        for dep_name in crate_info.internal_deps.keys() {
+            if let Some(release) = releases.iter().find(|r| &r.name == dep_name) {
                 actions.push(RepinAction {
                     crate_name: crate_name.clone(),
                     dependency: dep_name.clone(),
@@ -518,14 +520,18 @@ mod tests {
     }
 
     #[test]
-    fn test_pinned_dep_not_included() {
+    fn test_pinned_dep_not_included_in_release() {
         let workspace = fixtures::two_crates_pinned();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Only crate-a releases, crate-b is pinned so not included
+        // Only crate-a releases, crate-b is pinned so not included in releases
         assert_eq!(plan.releases.len(), 1);
         assert_eq!(plan.releases[0].name, "crate-a");
-        assert!(plan.repin_only.is_empty());
+
+        // But crate-b still needs its dependency version updated
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
+        assert_eq!(plan.repin_only[0].dependency, "crate-a");
     }
 
     #[test]
