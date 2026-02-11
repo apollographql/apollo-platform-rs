@@ -26,6 +26,23 @@ impl CrateRelease {
     pub(crate) fn tag(&self) -> String {
         format!("{}@{}", self.name, self.new_version)
     }
+
+    /// Get the actual version component that changed (by comparing versions)
+    ///
+    /// This differs from `bump_type` for pre-1.0 breaking changes:
+    /// - `bump_type` is `Major` (semantic: breaking change)
+    /// - `actual_bump()` returns `Minor` (what actually changed: 0.1.0 -> 0.2.0)
+    pub(crate) fn actual_bump(&self) -> BumpLevel {
+        if self.new_version.major > self.current_version.major {
+            BumpLevel::Major
+        } else if self.new_version.minor > self.current_version.minor {
+            BumpLevel::Minor
+        } else if self.new_version.patch > self.current_version.patch {
+            BumpLevel::Patch
+        } else {
+            BumpLevel::None
+        }
+    }
 }
 
 /// Reason why a crate is being released
@@ -291,7 +308,9 @@ impl ReleasePlan {
                 release.new_version.to_string().green()
             );
 
-            let bump_str = match release.bump_type {
+            // Show the actual version component that changed (not the semantic bump_type)
+            // For pre-1.0 breaking changes, bump_type is Major but actual bump is Minor
+            let bump_str = match release.actual_bump() {
                 BumpLevel::Major => "major".red(),
                 BumpLevel::Minor => "minor".yellow(),
                 BumpLevel::Patch => "patch".blue(),
@@ -381,6 +400,44 @@ mod tests {
             reason: ReleaseReason::FirstRelease,
         };
         assert_eq!(release.tag(), "apollo-errors@0.2.0");
+    }
+
+    #[test]
+    fn test_actual_bump_major() {
+        let release = CrateRelease {
+            name: "test".to_string(),
+            current_version: Version::new(1, 0, 0),
+            new_version: Version::new(2, 0, 0),
+            bump_type: BumpLevel::Major,
+            reason: ReleaseReason::FirstRelease,
+        };
+        assert_eq!(release.actual_bump(), BumpLevel::Major);
+    }
+
+    #[test]
+    fn test_actual_bump_minor() {
+        let release = CrateRelease {
+            name: "test".to_string(),
+            current_version: Version::new(1, 0, 0),
+            new_version: Version::new(1, 1, 0),
+            bump_type: BumpLevel::Minor,
+            reason: ReleaseReason::FirstRelease,
+        };
+        assert_eq!(release.actual_bump(), BumpLevel::Minor);
+    }
+
+    #[test]
+    fn test_actual_bump_pre_1_0_breaking_change() {
+        // Pre-1.0 breaking change: bump_type is Major but actual bump is Minor
+        let release = CrateRelease {
+            name: "test".to_string(),
+            current_version: Version::new(0, 1, 0),
+            new_version: Version::new(0, 2, 0),
+            bump_type: BumpLevel::Major, // Semantic: breaking change
+            reason: ReleaseReason::FirstRelease,
+        };
+        // Actual version component changed is minor (0.1 -> 0.2)
+        assert_eq!(release.actual_bump(), BumpLevel::Minor);
     }
 
     #[test]
