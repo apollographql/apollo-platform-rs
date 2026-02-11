@@ -6,7 +6,7 @@ license.workspace = true
 description = "Cross-Origin Resource Sharing (CORS) for Apollo platform"
 
 [dependencies]
-apollo-configuration = { path = "../../../apollo-configuration/crates/apollo-configuration" , version = "0.0.1", registry = "apollographql-apollo-platform"}
+apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
