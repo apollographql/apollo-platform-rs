@@ -208,6 +208,46 @@ impl StartCmd {
         println!("{}", "Release branch created!".green().bold());
         println!();
 
+        // If there are additional crates, trigger the workflow with them
+        // Otherwise, the push trigger will handle it
+        if !additional.is_empty() && !self.dry_run {
+            println!("{}", "Triggering CI with additional crates:".bold());
+            let include_list = additional.join(",");
+            println!("  {}", include_list.cyan());
+
+            let status = std::process::Command::new("gh")
+                .args([
+                    "workflow",
+                    "run",
+                    "release-branch-update.yml",
+                    "-f",
+                    &format!("branch={}", release_branch),
+                    "-f",
+                    &format!("include={}", include_list),
+                ])
+                .status();
+
+            match status {
+                Ok(s) if s.success() => {
+                    println!("  {}", "✓ Workflow triggered".green());
+                }
+                Ok(_) => {
+                    println!(
+                        "  {} Failed to trigger workflow. You may need to trigger it manually.",
+                        "⚠".yellow()
+                    );
+                }
+                Err(e) => {
+                    println!(
+                        "  {} Could not run gh command: {}. You may need to trigger the workflow manually.",
+                        "⚠".yellow(),
+                        e
+                    );
+                }
+            }
+            println!();
+        }
+
         if self.dry_run {
             println!(
                 "{}",

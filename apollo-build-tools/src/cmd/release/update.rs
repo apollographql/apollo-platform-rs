@@ -7,7 +7,7 @@
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::publish_external::build_version;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan;
+use crate::release_plan::create_release_plan_with_additions;
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
@@ -32,6 +32,10 @@ use std::process::Command;
 pub(crate) struct UpdateCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     pub branch: String,
+
+    /// Additional crates to include in the release (e.g., derive macros)
+    #[arg(long = "include", value_name = "CRATE")]
+    pub include: Vec<String>,
 
     /// Dry-run mode: show what would happen without making changes
     #[arg(long)]
@@ -99,7 +103,8 @@ impl UpdateCmd {
         // This is called during an ongoing release where the branch already exists,
         // so we don't check primary_has_changes
         let workspace = Workspace::load_with_context(ctx)?;
-        let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
+        let mut plan =
+            create_release_plan_with_additions(&workspace, &info.primary_crate, &self.include)?;
         // Use the version from the branch name (set by release start --version)
         plan.override_primary_version(info.version.clone());
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
@@ -453,6 +458,7 @@ mod tests {
 
         let cmd = UpdateCmd {
             branch: "not-a-release-branch".to_string(),
+            include: vec![],
             dry_run: false,
             create_pr: false,
         };
@@ -474,6 +480,7 @@ mod tests {
 
         let cmd = UpdateCmd {
             branch: "release/my-crate@1.0.0".to_string(),
+            include: vec![],
             dry_run: false,
             create_pr: false,
         };
@@ -494,6 +501,7 @@ mod tests {
 
         let cmd = UpdateCmd {
             branch: "release/my-crate@1.0.0".to_string(),
+            include: vec![],
             dry_run: false,
             create_pr: false,
         };

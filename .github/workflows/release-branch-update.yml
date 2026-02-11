@@ -13,6 +13,16 @@ on:
       - '!release/**-rc'
       - '!release/**-final'
       - '!main'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Release branch name (e.g., release/apollo-errors@0.3.0)'
+        required: true
+        type: string
+      include:
+        description: 'Additional crates to include (comma-separated, e.g., apollo-errors-derive)'
+        required: false
+        type: string
 
 env:
   CARGO_TERM_COLOR: always
@@ -34,9 +44,19 @@ jobs:
       pull-requests: write  # Create PRs
 
     steps:
+      - name: Determine branch name
+        id: branch
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "name=${{ inputs.branch }}" >> $GITHUB_OUTPUT
+          else
+            echo "name=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+          fi
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ steps.branch.outputs.name }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -54,7 +74,20 @@ jobs:
         env:
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: apollo-build-tools release publish-external-deps "${{ github.ref_name }}"
+        run: apollo-build-tools release publish-external-deps "${{ steps.branch.outputs.name }}"
+
+      - name: Build include flags
+        id: include
+        run: |
+          INCLUDE_FLAGS=""
+          if [ -n "${{ inputs.include }}" ]; then
+            # Convert comma-separated list to --include flags
+            IFS=',' read -ra CRATES <<< "${{ inputs.include }}"
+            for crate in "${CRATES[@]}"; do
+              INCLUDE_FLAGS="$INCLUDE_FLAGS --include $(echo $crate | xargs)"
+            done
+          fi
+          echo "flags=$INCLUDE_FLAGS" >> $GITHUB_OUTPUT
 
       - name: Update final branch and create PR
         env:
@@ -62,4 +95,4 @@ jobs:
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
-        run: apollo-build-tools release update "${{ github.ref_name }}" --create-pr
+        run: apollo-build-tools release update "${{ steps.branch.outputs.name }}" ${{ steps.include.outputs.flags }} --create-pr
