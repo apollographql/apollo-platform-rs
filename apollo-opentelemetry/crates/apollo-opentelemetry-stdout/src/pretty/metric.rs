@@ -317,7 +317,199 @@ fn format_buckets(bounds: &[f64], counts: &[u64]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::writer::SharedWriter;
     use insta::assert_snapshot;
+    use opentelemetry::KeyValue;
+    use opentelemetry::metrics::MeterProvider;
+    use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    struct TestBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for TestBuffer {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn create_test_writer() -> (SharedWriter, Arc<Mutex<Vec<u8>>>) {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        (writer, buffer)
+    }
+
+    fn get_output(buffer: &Arc<Mutex<Vec<u8>>>) -> String {
+        // Remove timestamp prefix (first 12 chars like "00:00:00.000") for stable snapshots
+        let raw = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+        raw.lines()
+            .map(|line| {
+                if line.len() > 12 && line.chars().nth(2) == Some(':') {
+                    &line[12..]
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn create_meter_provider_with_exporter() -> (SdkMeterProvider, InMemoryMetricExporter) {
+        let exporter = InMemoryMetricExporter::default();
+        let reader = PeriodicReader::builder(exporter.clone())
+            .with_interval(Duration::from_millis(100))
+            .build();
+        let provider = SdkMeterProvider::builder().with_reader(reader).build();
+        (provider, exporter)
+    }
+
+    #[test]
+    fn test_print_counter_metric() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        let counter = meter.u64_counter("requests_total").build();
+        counter.add(42, &[KeyValue::new("method", "GET")]);
+        counter.add(10, &[KeyValue::new("method", "POST")]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        assert!(!metrics.is_empty(), "should have collected metrics");
+
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[COUNTER]"), "should show COUNTER tag");
+        assert!(output.contains("requests_total"), "should show metric name");
+        assert!(output.contains("method="), "should show attributes");
+    }
+
+    #[test]
+    fn test_print_gauge_metric() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        let gauge = meter.f64_gauge("temperature").with_unit("celsius").build();
+        gauge.record(23.5, &[KeyValue::new("location", "office")]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[GAUGE]"), "should show GAUGE tag");
+        assert!(output.contains("temperature"), "should show metric name");
+        assert!(output.contains("(celsius)"), "should show unit");
+        assert!(output.contains("23.5"), "should show value");
+    }
+
+    #[test]
+    fn test_print_histogram_metric() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        let histogram = meter
+            .f64_histogram("request_duration")
+            .with_unit("ms")
+            .build();
+        histogram.record(5.0, &[]);
+        histogram.record(15.0, &[]);
+        histogram.record(150.0, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[HISTOGRAM]"), "should show HISTOGRAM tag");
+        assert!(
+            output.contains("request_duration"),
+            "should show metric name"
+        );
+        assert!(output.contains("count=3"), "should show count");
+    }
+
+    #[test]
+    fn test_print_metric_with_scope() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("my_library");
+
+        let counter = meter.u64_counter("operations").build();
+        counter.add(1, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("my_library"), "should show scope name");
+    }
+
+    #[test]
+    fn test_print_data_point_line_without_attributes() {
+        let (writer, buffer) = create_test_writer();
+        print_data_point_line(&writer, &[], "42", false);
+
+        let output = get_output(&buffer);
+        assert_snapshot!(output, @"  • 42");
+    }
+
+    #[test]
+    fn test_print_data_point_line_with_attributes() {
+        let (writer, buffer) = create_test_writer();
+        let attrs = vec![
+            KeyValue::new("method", "GET"),
+            KeyValue::new("status", "200"),
+        ];
+        print_data_point_line(&writer, &attrs, "100", false);
+
+        let output = get_output(&buffer);
+        assert!(output.contains("• 100"), "should show value");
+        assert!(output.contains("method=GET"), "should show first attr");
+        assert!(output.contains("status=200"), "should show second attr");
+    }
+
+    #[test]
+    fn test_get_metric_kind_counter() {
+        // Test via the output since we can't easily construct Metric directly
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        let counter = meter.u64_counter("test_counter").build();
+        counter.add(1, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[COUNTER]"));
+    }
 
     #[test]
     fn test_format_histogram_summary_count_only() {

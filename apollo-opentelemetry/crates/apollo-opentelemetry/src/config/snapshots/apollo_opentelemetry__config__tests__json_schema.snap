@@ -248,7 +248,6 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "ConsoleExporterConfig": {
       "additionalProperties": false,
-      "description": "Console exporter configuration for debugging purposes.",
       "properties": {
         "format": {
           "$ref": "#/$defs/OutputFormat",
