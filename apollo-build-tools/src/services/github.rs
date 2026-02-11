@@ -69,6 +69,9 @@ pub(crate) trait GithubOps {
     /// Edit a PR title
     fn pr_edit_title(&self, pr_number: u32, title: &str) -> Result<()>;
 
+    /// Edit a PR body
+    fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()>;
+
     /// Trigger a workflow
     fn workflow_run(&self, workflow: &str, inputs: &[(&str, &str)]) -> Result<()>;
 

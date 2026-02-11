@@ -181,108 +181,67 @@ impl StartCmd {
         let info = ReleaseBranchInfo::parse(&release_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
 
-        // Resolve the ref to push - use origin/<ref> for branch names to ensure we push remote state
-        // but don't prefix commit hashes (40 hex chars) or already-qualified refs
-        let source_ref = if self.git_ref.starts_with("origin/")
-            || self.git_ref.contains('/')
-            || is_commit_hash(&self.git_ref)
-        {
-            self.git_ref.clone()
-        } else {
-            format!("origin/{}", self.git_ref)
-        };
-
-        // Confirm before pushing (skip if dry-run since no changes will be made)
+        // Confirm before triggering (skip if dry-run since no changes will be made)
         if !self.dry_run && !interactive::confirm("Proceed with release?")? {
             println!("{}", "Release cancelled.".yellow());
             return Ok(());
         }
 
-        // Push the ref directly to origin as the release branch (no local modifications)
-        println!("{}", "Creating release branch:".bold());
-        println!("  {} (from {})", release_branch.cyan(), source_ref.cyan());
-        ctx.git
-            .push_ref_as_branch(&source_ref, &release_branch, self.dry_run)?;
+        // Build releases list with crate@version pairs
+        let releases_list: Vec<String> = plan
+            .releases
+            .iter()
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect();
+        let releases_str = releases_list.join(",");
 
-        println!();
-        println!("{}", "Release branch created!".green().bold());
-        println!();
-
-        // If there are additional crates, trigger the workflow with full releases list
-        // Otherwise, the push trigger will handle it (with just the primary crate)
-        if !additional.is_empty() && !self.dry_run {
-            // Build releases list with crate@version pairs
-            let releases_list: Vec<String> = plan
-                .releases
-                .iter()
-                .map(|r| format!("{}@{}", r.name, r.new_version))
-                .collect();
-            let releases_str = releases_list.join(",");
-
-            println!("{}", "Triggering CI with releases:".bold());
-            println!("  {}", releases_str.cyan());
-
-            let status = std::process::Command::new("gh")
-                .args([
-                    "workflow",
-                    "run",
-                    "release-branch-update.yml",
-                    "-f",
-                    &format!("releases={}", releases_str),
-                ])
-                .status();
-
-            match status {
-                Ok(s) if s.success() => {
-                    println!("  {}", "✓ Workflow triggered".green());
-                }
-                Ok(_) => {
-                    println!(
-                        "  {} Failed to trigger workflow. You may need to trigger it manually.",
-                        "⚠".yellow()
-                    );
-                }
-                Err(e) => {
-                    println!(
-                        "  {} Could not run gh command: {}. You may need to trigger the workflow manually.",
-                        "⚠".yellow(),
-                        e
-                    );
-                }
-            }
-            println!();
-        }
+        println!("{}", "Triggering release workflow:".bold());
+        println!("  Branch: {}", release_branch.cyan());
+        println!("  Source: {}", self.git_ref.cyan());
+        println!("  Releases: {}", releases_str.cyan());
 
         if self.dry_run {
             println!(
                 "{}",
-                "Run without --dry-run to push and trigger CI.".yellow()
+                "[dry-run] Would trigger workflow with above parameters.".yellow()
             );
         } else {
-            println!("CI will now automatically:");
-            println!(
-                "  1. Create {} (final branch)",
-                info.final_branch_name().cyan()
-            );
-            println!("  2. Open a PR from final → release branch");
-            println!();
-            println!("Next steps:");
-            println!("  1. Wait for CI to create the final branch and PR");
-            println!(
-                "  2. To create an RC, run: {} release rc {}",
-                "apollo-build-tools".cyan(),
-                release_branch.cyan()
-            );
-            println!(
-                "  3. If fixes needed, cherry-pick onto {} and push",
-                release_branch
-            );
-            println!(
-                "  4. Optionally curate the changelog on {}",
-                info.final_branch_name()
-            );
-            println!("  5. When ready, merge the final PR to trigger publish");
+            ctx.github.workflow_run(
+                "release-branch-update.yml",
+                &[("releases", &releases_str), ("ref", &self.git_ref)],
+            )?;
+            println!("  {}", "✓ Workflow triggered".green());
         }
+
+        println!();
+        println!("CI will now automatically:");
+        println!(
+            "  1. Create {} (release branch from {})",
+            release_branch.cyan(),
+            self.git_ref.cyan()
+        );
+        println!(
+            "  2. Create {} (final branch)",
+            info.final_branch_name().cyan()
+        );
+        println!("  3. Open a PR from final → release branch");
+        println!();
+        println!("Next steps:");
+        println!("  1. Wait for CI to create the branches and PR");
+        println!(
+            "  2. To create an RC, run: {} release rc {}",
+            "apollo-build-tools".cyan(),
+            release_branch.cyan()
+        );
+        println!(
+            "  3. If fixes needed, cherry-pick onto {} and push",
+            release_branch
+        );
+        println!(
+            "  4. Optionally curate the changelog on {}",
+            info.final_branch_name()
+        );
+        println!("  5. When ready, merge the final PR to trigger publish");
 
         // Print re-pin actions if any
         if !plan.repin_only.is_empty() {
@@ -301,11 +260,6 @@ impl StartCmd {
 
         Ok(())
     }
-}
-
-/// Check if a string looks like a git commit hash (40 hex characters)
-fn is_commit_hash(s: &str) -> bool {
-    s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 #[cfg(test)]
@@ -402,36 +356,5 @@ mod tests {
 
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 2);
-    }
-
-    #[test]
-    fn test_is_commit_hash_valid() {
-        assert!(is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcd"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_uppercase() {
-        assert!(is_commit_hash("A1B2C3D4E5F6789012345678901234567890ABCD"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_too_short() {
-        assert!(!is_commit_hash("abc123"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_too_long() {
-        assert!(!is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcde"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_invalid_chars() {
-        assert!(!is_commit_hash("g1b2c3d4e5f6789012345678901234567890abcd"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_not_a_hash() {
-        assert!(!is_commit_hash("main"));
-        assert!(!is_commit_hash("origin/main"));
     }
 }

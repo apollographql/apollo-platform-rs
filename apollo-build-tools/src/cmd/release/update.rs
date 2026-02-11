@@ -181,14 +181,27 @@ impl UpdateCmd {
         println!();
         println!("{}", "Managing final PR:".bold());
 
+        // Generate the PR body
+        let pr_body = self.generate_pr_body(info, plan);
+        let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
+
         // Check if PR already exists
         if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)? {
             println!(
-                "  PR #{} already exists for {} → {}",
+                "  PR #{} exists for {} → {}",
                 pr_number.to_string().cyan(),
                 final_branch,
                 info.branch_name
             );
+
+            if self.dry_run {
+                println!("  {} Would update PR body", "[dry-run]".yellow());
+            } else {
+                // Update the PR body with latest release plan
+                println!("  Updating PR body...");
+                ctx.github.pr_edit_body(pr_number, &pr_body)?;
+            }
+
             println!("  {}", "✓".green());
             return Ok(());
         }
@@ -205,38 +218,6 @@ impl UpdateCmd {
 
         // Create the PR
         println!("  Creating PR: {} → {}", final_branch, info.branch_name);
-
-        // Build the list of crates being released
-        let crate_list: Vec<String> = plan
-            .releases
-            .iter()
-            .map(|r| format!("- {} v{}", r.name, r.new_version))
-            .collect();
-        let crates_section = if crate_list.len() > 1 {
-            format!(
-                "\n\n## Crates\n\nThis release includes:\n{}",
-                crate_list.join("\n")
-            )
-        } else {
-            String::new()
-        };
-
-        let pr_body = format!(
-            r#"## Summary
-Final release for {} v{}{}
-
-This PR contains the final version bumps and curated changelog.
-
-**After merging this PR, run `release finish` to trigger the publish workflow.**
-
-The Release Publish workflow will:
-- Create git tags for all crates
-- Create GitHub releases with changelogs
-- Publish to crates.io (if configured)"#,
-            info.primary_crate, info.version, crates_section
-        );
-
-        let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
 
         let pr_url = ctx
             .github
@@ -264,6 +245,60 @@ The Release Publish workflow will:
         println!("  {}", "✓".green());
 
         Ok(())
+    }
+
+    /// Generate the PR body with release plan details
+    fn generate_pr_body(
+        &self,
+        info: &ReleaseBranchInfo,
+        plan: &crate::release_plan::ReleasePlan,
+    ) -> String {
+        // Build releases section with checkboxes (parseable by CI)
+        let release_checkboxes: Vec<String> = plan
+            .releases
+            .iter()
+            .map(|r| {
+                let bump_desc = match r.bump_type {
+                    crate::commits::BumpLevel::Major => "major",
+                    crate::commits::BumpLevel::Minor => "minor",
+                    crate::commits::BumpLevel::Patch => "patch",
+                    crate::commits::BumpLevel::None => "no change",
+                };
+                format!(
+                    "- [x] `{}@{}` ({} → {}, {})",
+                    r.name, r.new_version, r.current_version, r.new_version, bump_desc
+                )
+            })
+            .collect();
+
+        format!(
+            r#"## Summary
+
+Final release for **{}** v{}
+
+This PR contains the final version bumps and curated changelog.
+
+## Releases
+
+<!-- RELEASES_START -->
+{}
+<!-- RELEASES_END -->
+
+## Instructions
+
+**After merging this PR, run `release finish` to trigger the publish workflow.**
+
+The Release Publish workflow will:
+- Create git tags for all crates
+- Create GitHub releases with changelogs
+- Publish to crates.io (if configured)
+
+---
+*This PR was created by `apollo-build-tools release update`*"#,
+            info.primary_crate,
+            info.version,
+            release_checkboxes.join("\n")
+        )
     }
 
     /// Update the final branch by merging the release branch into it

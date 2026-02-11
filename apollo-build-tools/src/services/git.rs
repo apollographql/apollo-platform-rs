@@ -140,7 +140,4 @@ pub(crate) trait GitOps {
 
     /// Delete remote branch
     fn delete_remote_branch(&self, name: &str, dry_run: bool) -> Result<()>;
-
-    /// Push ref as new remote branch
-    fn push_ref_as_branch(&self, git_ref: &str, branch_name: &str, dry_run: bool) -> Result<()>;
 }
