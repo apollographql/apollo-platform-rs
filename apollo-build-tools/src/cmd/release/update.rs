@@ -110,7 +110,7 @@ impl UpdateCmd {
 
         // Create or update the PR if requested
         if self.create_pr {
-            self.create_or_update_pr(ctx, &info)?;
+            self.create_or_update_pr(ctx, &info, &plan)?;
         }
 
         // Return to original branch
@@ -127,7 +127,12 @@ impl UpdateCmd {
     }
 
     /// Create or update the final PR
-    fn create_or_update_pr(&self, ctx: &Context, info: &ReleaseBranchInfo) -> Result<()> {
+    fn create_or_update_pr(
+        &self,
+        ctx: &Context,
+        info: &ReleaseBranchInfo,
+        plan: &crate::release_plan::ReleasePlan,
+    ) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         let final_branch = info.final_branch_name();
 
@@ -159,9 +164,24 @@ impl UpdateCmd {
         // Create the PR
         println!("  Creating PR: {} → {}", final_branch, info.branch_name);
 
+        // Build the list of crates being released
+        let crate_list: Vec<String> = plan
+            .releases
+            .iter()
+            .map(|r| format!("- {} v{}", r.name, r.new_version))
+            .collect();
+        let crates_section = if crate_list.len() > 1 {
+            format!(
+                "\n\n## Crates\n\nThis release includes:\n{}",
+                crate_list.join("\n")
+            )
+        } else {
+            String::new()
+        };
+
         let pr_body = format!(
             r#"## Summary
-Final release for {} v{}
+Final release for {} v{}{}
 
 This PR contains the final version bumps and curated changelog.
 
@@ -171,7 +191,7 @@ The Release Publish workflow will:
 - Create git tags for all crates
 - Create GitHub releases with changelogs
 - Publish to crates.io (if configured)"#,
-            info.primary_crate, info.version
+            info.primary_crate, info.version, crates_section
         );
 
         let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
