@@ -398,6 +398,8 @@ macro_rules! span_attr {
 ///
 /// Use this to mark the current span as failed with a descriptive error message.
 ///
+/// Note: execution will continue after this macro has been called.
+///
 /// # Examples
 ///
 /// ```
