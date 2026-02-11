@@ -383,15 +383,10 @@ macro_rules! __attr_to_option {
 #[macro_export]
 macro_rules! span_attr {
     ($($key:literal = $value:expr),+ $(,)?) => {{
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::Context;
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::trace::{Span as _, TraceContextExt as _};
-        #[allow(unused_imports)]
-        use $crate::ToValue;
+        use $crate::__private::opentelemetry::trace::{TraceContextExt as _};
         $(
-            if let Some(__attr_val) = ToValue::to_value(&$value) {
-                Context::current().span().set_attribute(
+            if let Some(__attr_val) = $crate::ToValue::to_value(&$value) {
+                $crate::__private::opentelemetry::Context::current().span().set_attribute(
                     $crate::__private::opentelemetry::KeyValue::new($key, __attr_val),
                 );
             }
@@ -417,11 +412,8 @@ macro_rules! span_attr {
 #[macro_export]
 macro_rules! span_err {
     ($($arg:tt)*) => {{
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::Context;
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::trace::{Span as _, Status, TraceContextExt as _};
-        Context::current().span().set_status(Status::error(format!($($arg)*)));
+        use $crate::__private::opentelemetry::trace::{Status, TraceContextExt as _};
+        $crate::__private::opentelemetry::Context::current().span().set_status(Status::error(format!($($arg)*)));
     }};
 }
 
@@ -443,11 +435,10 @@ macro_rules! span_err {
 #[macro_export]
 macro_rules! span_ok {
     () => {{
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::Context;
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::trace::{Span as _, Status, TraceContextExt as _};
-        Context::current().span().set_status(Status::Ok);
+        use $crate::__private::opentelemetry::trace::{Status, TraceContextExt as _};
+        $crate::__private::opentelemetry::Context::current()
+            .span()
+            .set_status(Status::Ok);
     }};
 }
 
