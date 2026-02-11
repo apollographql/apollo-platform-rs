@@ -570,4 +570,158 @@ mod tests {
         let counts = vec![2, 0, 5, 1]; // Skip empty buckets
         assert_snapshot!(format_buckets(&bounds, &counts), @"≤10.000:2 ≤100.000:5 +∞:1");
     }
+
+    #[test]
+    fn test_print_up_down_counter_i64() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        // i64_up_down_counter creates a non-monotonic I64 Sum
+        let counter = meter.i64_up_down_counter("active_connections").build();
+        counter.add(5, &[KeyValue::new("host", "server1")]);
+        counter.add(-2, &[KeyValue::new("host", "server1")]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(
+            output.contains("[SUM]"),
+            "should show SUM tag for non-monotonic"
+        );
+        assert!(
+            output.contains("active_connections"),
+            "should show metric name"
+        );
+    }
+
+    #[test]
+    fn test_print_up_down_counter_f64() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        // f64_up_down_counter creates a non-monotonic F64 Sum
+        let counter = meter.f64_up_down_counter("balance").build();
+        counter.add(100.5, &[]);
+        counter.add(-50.25, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(
+            output.contains("[SUM]"),
+            "should show SUM tag for non-monotonic"
+        );
+        assert!(output.contains("balance"), "should show metric name");
+    }
+
+    #[test]
+    fn test_print_i64_gauge() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        let gauge = meter.i64_gauge("queue_depth").build();
+        gauge.record(42, &[KeyValue::new("queue", "main")]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[GAUGE]"), "should show GAUGE tag");
+        assert!(output.contains("queue_depth"), "should show metric name");
+        assert!(output.contains("42"), "should show value");
+    }
+
+    #[test]
+    fn test_print_u64_gauge() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        let gauge = meter.u64_gauge("memory_bytes").build();
+        gauge.record(1024, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[GAUGE]"), "should show GAUGE tag");
+        assert!(output.contains("1024"), "should show value");
+    }
+
+    #[test]
+    fn test_print_metric_with_color() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        let counter = meter.u64_counter("colored_metric").build();
+        counter.add(1, &[KeyValue::new("key", "value")]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            // Test with color enabled
+            print_resource_metrics(&writer, rm, true);
+        }
+
+        let output = get_output(&buffer);
+        // Output should still contain the metric info regardless of color
+        assert!(output.contains("colored_metric"), "should show metric name");
+        assert!(output.contains("COUNTER"), "should show tag");
+    }
+
+    #[test]
+    fn test_print_data_point_line_with_color() {
+        let (writer, buffer) = create_test_writer();
+        let attrs = vec![KeyValue::new("env", "prod")];
+        print_data_point_line(&writer, &attrs, "999", true);
+
+        let output = get_output(&buffer);
+        assert!(output.contains("999"), "should show value");
+        assert!(output.contains("env="), "should show attribute key");
+    }
+
+    #[test]
+    fn test_print_f64_counter() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        // f64_counter creates a monotonic F64 Sum
+        let counter = meter.f64_counter("bytes_sent").build();
+        counter.add(1024.5, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[COUNTER]"), "should show COUNTER tag");
+        assert!(output.contains("bytes_sent"), "should show metric name");
+    }
 }

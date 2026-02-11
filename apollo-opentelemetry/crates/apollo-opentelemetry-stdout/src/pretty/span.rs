@@ -68,3 +68,127 @@ pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData, use_color: bool
         writer.write_line(&line);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::writer::SharedWriter;
+    use opentelemetry::InstrumentationScope;
+    use opentelemetry::KeyValue;
+    use opentelemetry::trace::{SpanContext, SpanId, SpanKind, TraceFlags, TraceId, TraceState};
+    use opentelemetry_sdk::trace::{SpanData, SpanEvents, SpanLinks};
+    use std::borrow::Cow;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+    use std::time::SystemTime;
+
+    struct TestBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for TestBuffer {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn create_test_writer() -> (SharedWriter, Arc<Mutex<Vec<u8>>>) {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        (writer, buffer)
+    }
+
+    fn get_output(buffer: &Arc<Mutex<Vec<u8>>>) -> String {
+        let raw = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+        // Remove timestamp prefix for stable assertions
+        raw.lines()
+            .map(|line| {
+                if line.len() > 12 && line.chars().nth(2) == Some(':') {
+                    &line[12..]
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn create_span_context() -> SpanContext {
+        SpanContext::new(
+            TraceId::from_hex("00000000000000000000000000000001").unwrap(),
+            SpanId::from_hex("0000000000000001").unwrap(),
+            TraceFlags::SAMPLED,
+            false,
+            TraceState::default(),
+        )
+    }
+
+    fn create_test_span(status: Status) -> SpanData {
+        SpanData {
+            span_context: create_span_context(),
+            parent_span_id: SpanId::INVALID,
+            parent_span_is_remote: false,
+            span_kind: SpanKind::Internal,
+            name: Cow::Borrowed("test-span"),
+            start_time: SystemTime::UNIX_EPOCH,
+            end_time: SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(100),
+            attributes: vec![KeyValue::new("key", "value")],
+            dropped_attributes_count: 0,
+            events: SpanEvents::default(),
+            links: SpanLinks::default(),
+            status,
+            instrumentation_scope: InstrumentationScope::builder("test-scope").build(),
+        }
+    }
+
+    #[test]
+    fn test_print_span_status_ok() {
+        let (writer, buffer) = create_test_writer();
+        let span = create_test_span(Status::Ok);
+
+        print_span(&writer, &span, false);
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[OK]"), "should show OK status");
+        assert!(output.contains("test-span"), "should show span name");
+        assert!(output.contains("test-scope"), "should show scope name");
+    }
+
+    #[test]
+    fn test_print_span_status_unset() {
+        let (writer, buffer) = create_test_writer();
+        let span = create_test_span(Status::Unset);
+
+        print_span(&writer, &span, false);
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[UNSET]"), "should show UNSET status");
+    }
+
+    #[test]
+    fn test_print_span_status_error() {
+        let (writer, buffer) = create_test_writer();
+        let span = create_test_span(Status::Error {
+            description: Cow::Borrowed("something went wrong"),
+        });
+
+        print_span(&writer, &span, false);
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[ERROR]"), "should show ERROR status");
+    }
+
+    #[test]
+    fn test_print_span_with_color() {
+        let (writer, buffer) = create_test_writer();
+        let span = create_test_span(Status::Ok);
+
+        print_span(&writer, &span, true);
+
+        let output = get_output(&buffer);
+        assert!(output.contains("test-span"), "should show span name");
+        assert!(output.contains("OK"), "should show status");
+    }
+}
