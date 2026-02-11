@@ -111,9 +111,7 @@ fn build_attr_pairs(
     let param_pairs = param_attrs.iter().map(|a| {
         let key = &a.key;
         let ident = &a.param_ident;
-        // Take a reference to avoid moving the parameter
-        // span! will add another & but we implement &&T for all T
-        quote! { #key = &#ident }
+        quote! { #key = #ident }
     });
 
     let manual_pairs = manual_attrs.iter().map(|a| {
