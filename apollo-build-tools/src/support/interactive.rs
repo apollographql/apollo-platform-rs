@@ -208,6 +208,64 @@ pub(crate) fn prompt_version(calculated_version: &Version) -> Result<Option<Vers
     Ok(Some(version))
 }
 
+/// Version override for a crate
+#[derive(Debug, Clone)]
+pub(crate) struct VersionOverride {
+    pub crate_name: String,
+    pub new_version: Version,
+}
+
+/// Prompt for versions for all crates in a release
+///
+/// Shows each crate with its calculated version and allows the user to change it.
+/// Returns a list of version overrides for crates where the user changed the version.
+/// Returns empty vec if not interactive or no changes made.
+pub(crate) fn prompt_release_versions(
+    releases: &[(String, Version)],
+) -> Result<Vec<VersionOverride>> {
+    if !is_interactive() || releases.is_empty() {
+        return Ok(vec![]);
+    }
+
+    // If only one crate, use simpler prompt
+    if releases.len() == 1 {
+        let (name, version) = &releases[0];
+        if let Some(new_version) = prompt_version(version)? {
+            return Ok(vec![VersionOverride {
+                crate_name: name.clone(),
+                new_version,
+            }]);
+        }
+        return Ok(vec![]);
+    }
+
+    // Multiple crates - prompt for each
+    let mut overrides = Vec::new();
+
+    for (name, calculated_version) in releases {
+        let prompt = format!("{} version", name);
+        let input: String = Input::new()
+            .with_prompt(&prompt)
+            .default(calculated_version.to_string())
+            .interact_text()
+            .map_err(|e| miette::miette!("Input cancelled: {}", e))?;
+
+        let input = input.trim();
+
+        // If changed, add override
+        if input != calculated_version.to_string() {
+            let version = Version::parse(input)
+                .map_err(|e| miette::miette!("Invalid version '{}': {}", input, e))?;
+            overrides.push(VersionOverride {
+                crate_name: name.clone(),
+                new_version: version,
+            });
+        }
+    }
+
+    Ok(overrides)
+}
+
 /// Information about a related crate that could be included in a release
 #[derive(Debug)]
 pub(crate) struct RelatedCrate {

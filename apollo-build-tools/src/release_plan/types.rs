@@ -182,6 +182,39 @@ impl ReleasePlan {
         }
     }
 
+    /// Override a specific crate's version
+    ///
+    /// Updates the version for the named crate and adjusts related fields.
+    pub(crate) fn override_crate_version(&mut self, crate_name: &str, new_version: Version) {
+        // Update primary version if this is the primary crate
+        if crate_name == self.primary_crate {
+            self.primary_version = new_version.clone();
+        }
+
+        // Update the release entry
+        for release in &mut self.releases {
+            if release.name == crate_name {
+                release.new_version = new_version.clone();
+                break;
+            }
+        }
+
+        // Update repin actions for this crate
+        for repin in &mut self.repin_only {
+            if repin.dependency == crate_name {
+                repin.new_tag = format!("{}@{}", crate_name, new_version);
+            }
+        }
+    }
+
+    /// Get release versions as name-version pairs for prompting
+    pub(crate) fn release_versions(&self) -> Vec<(String, Version)> {
+        self.releases
+            .iter()
+            .map(|r| (r.name.clone(), r.new_version.clone()))
+            .collect()
+    }
+
     /// Print a human-readable representation of the release plan
     pub(crate) fn print(&self) {
         println!("{}", "Release Plan".bold().underline());
