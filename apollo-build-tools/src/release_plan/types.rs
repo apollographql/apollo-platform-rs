@@ -100,6 +100,22 @@ pub(crate) struct DependencyPin {
     pub version: semver::Version,
 }
 
+/// A pinned dependency that has unreleased changes
+///
+/// This warns the user that they might want to release the dependency first,
+/// especially if the releasing crate depends on the new (unreleased) functionality.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct StaleDependency {
+    /// Crate that has the pinned dependency
+    pub crate_name: String,
+    /// Name of the dependency with unreleased changes
+    pub dependency: String,
+    /// Tag the dependency is currently pinned to
+    pub pinned_tag: String,
+    /// Number of commits since the pinned tag
+    pub commits_since: usize,
+}
+
 /// A complete release plan
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReleasePlan {
@@ -113,6 +129,8 @@ pub(crate) struct ReleasePlan {
     pub repin_only: Vec<RepinAction>,
     /// Dependencies that will be pinned to their already-published versions
     pub dependency_pins: Vec<DependencyPin>,
+    /// Pinned dependencies with unreleased changes (potential issues)
+    pub stale_deps: Vec<StaleDependency>,
     /// External git dependencies that must be published first
     pub external_deps: Vec<ExternalGitDep>,
     /// Whether the primary crate has changes since last release
@@ -196,6 +214,33 @@ impl ReleasePlan {
             println!(
                 "{}",
                 "Run `apollo-build-tools publish-external` for each before releasing.".dimmed()
+            );
+            println!();
+        }
+
+        // Print stale dependencies warning
+        if !self.stale_deps.is_empty() {
+            println!(
+                "{}",
+                "⚠️  Pinned Dependencies with Unreleased Changes:"
+                    .yellow()
+                    .bold()
+            );
+            println!();
+            for stale in &self.stale_deps {
+                println!(
+                    "  {} → {} pinned to {} ({} commit(s) since)",
+                    stale.crate_name.dimmed(),
+                    stale.dependency.cyan(),
+                    stale.pinned_tag.yellow(),
+                    stale.commits_since
+                );
+            }
+            println!();
+            println!(
+                "{}",
+                "Consider releasing these dependencies first if you need their new changes."
+                    .dimmed()
             );
             println!();
         }
@@ -313,6 +358,7 @@ mod tests {
             releases: vec![],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -364,6 +410,7 @@ mod tests {
             ],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -408,6 +455,7 @@ mod tests {
             ],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -456,6 +504,7 @@ mod tests {
                 },
             ],
             dependency_pins: vec![],
+            stale_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -535,6 +584,7 @@ mod tests {
             releases: vec![],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -573,6 +623,7 @@ mod tests {
                 new_tag: "primary@1.0.0".to_string(),
             }],
             dependency_pins: vec![],
+            stale_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -621,6 +672,7 @@ mod tests {
             ],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
