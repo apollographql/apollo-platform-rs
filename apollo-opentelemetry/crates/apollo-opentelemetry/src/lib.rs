@@ -72,6 +72,7 @@ pub use error::{InitError, RateLimitProcessorConfigError};
 pub use telemetry::{Telemetry, TelemetryBuilder};
 pub use to_value::ToValue;
 mod macros;
+pub use macros::traced;
 
 /// Private module for macro implementation details.
 /// Not part of the public API - may change without notice.

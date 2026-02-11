@@ -23,6 +23,7 @@ datadog = []
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
 apollo-errors = { workspace = true }
+apollo-opentelemetry-macros = { path = "../apollo-opentelemetry-macros" }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 base64 = { workspace = true }
 governor = {workspace = true}
