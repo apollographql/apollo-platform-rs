@@ -678,7 +678,8 @@ mod tests {
         let plan = create_release_plan(&workspace, "my-crate").unwrap();
 
         assert_eq!(plan.releases[0].bump_type, BumpLevel::Major);
-        assert_eq!(plan.releases[0].new_version, Version::new(1, 0, 0));
+        // Pre-1.0 versions: breaking changes bump minor (0.1.0 -> 0.2.0)
+        assert_eq!(plan.releases[0].new_version, Version::new(0, 2, 0));
     }
 
     #[test]
