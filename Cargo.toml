@@ -135,7 +135,7 @@ apollo-client-grpc = { path = "apollo-clients/crates/apollo-client-grpc" }
 apollo-client-sockets = { path = "apollo-clients/crates/apollo-client-sockets" }
 
 # Internal crates - apollo-errors
-apollo-errors = { path = "apollo-errors/crates/apollo-errors" }
+apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.3.0", registry = "apollographql-apollo-platform"}
 apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" }
 
 # Internal crates - apollo-configuration

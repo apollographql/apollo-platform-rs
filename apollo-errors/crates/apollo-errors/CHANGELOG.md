@@ -5,6 +5,34 @@ All notable changes to **apollo-errors** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0]
+
+### 💥 Breaking Changes
+
+#### add http_header attribute for returning error fields as HTTP headers ([#230](https://github.com/apollographql/apollo-platform-rs/pull/230)) by @BrynCooke
+
+Error struct fields can now be annotated with `#[http_header("Header-Name")]` to
+automatically include them as HTTP response headers when using the Tower middleware.
+
+```rust
+#[http_status(429)]
+RateLimitExceeded {
+    #[http_header("Retry-After")]
+    retry_after: u64
+},
+```
+
+For `Option<T>` fields, headers are only included when the value is `Some`.
+
+**Breaking Changes**
+
+- `Error::http_status()` now returns `http::StatusCode` instead of `u16`. Update
+comparisons from `error.http_status() == 404` to
+`error.http_status() == http::StatusCode::NOT_FOUND`.
+- `CatalogVariantEntry.http_status` changed from `u16` to `http::StatusCode`.
+
+
+
 ## [0.2.0]
 
 ### ✨ Features

@@ -3,7 +3,7 @@ name = "apollo-errors"
 edition.workspace = true
 license.workspace = true
 description = "Structured error handling with automatic format conversion"
-version = "0.2.2"
+version = "0.3.0"
 
 [dependencies]
 apollo-errors-derive = { path = "../apollo-errors-derive", version = "0.1.2", registry = "apollographql-apollo-platform"}
