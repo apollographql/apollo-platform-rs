@@ -271,8 +271,8 @@ pub(crate) fn prompt_release_versions(
 pub(crate) struct RelatedCrate {
     /// Name of the related crate
     pub name: String,
-    /// Number of unreleased commits
-    pub commits_since: usize,
+    /// Unreleased commit messages (first line only)
+    pub commits: Vec<String>,
 }
 
 /// Find related crates that have unreleased changes
@@ -296,9 +296,14 @@ pub(crate) fn find_related_crates_with_changes(
         if let Some(crate_info) = workspace.get_crate(&candidate)
             && (crate_info.has_changes() || crate_info.last_tag.is_none())
         {
+            let commits: Vec<String> = crate_info
+                .commits_since_tag
+                .iter()
+                .map(|c| c.message.clone())
+                .collect();
             related.push(RelatedCrate {
                 name: candidate,
-                commits_since: crate_info.commits_since_tag.len(),
+                commits,
             });
         }
     }
@@ -308,10 +313,13 @@ pub(crate) fn find_related_crates_with_changes(
 
 /// Prompt the user to include related crates in the release
 ///
-/// For each related crate with changes, asks the user if they want to include it.
+/// For each related crate with changes, shows the commits and asks the user
+/// if they want to include it.
 /// Returns the list of crate names the user confirmed.
 /// Returns empty vec if not interactive.
 pub(crate) fn prompt_include_related_crates(related: &[RelatedCrate]) -> Result<Vec<String>> {
+    use colored::Colorize;
+
     if !is_interactive() || related.is_empty() {
         return Ok(vec![]);
     }
@@ -319,16 +327,24 @@ pub(crate) fn prompt_include_related_crates(related: &[RelatedCrate]) -> Result<
     let mut included = Vec::new();
 
     for crate_info in related {
-        let commits_text = if crate_info.commits_since == 1 {
+        let commit_count = crate_info.commits.len();
+        let commits_text = if commit_count == 1 {
             "1 unreleased commit".to_string()
         } else {
-            format!("{} unreleased commits", crate_info.commits_since)
+            format!("{} unreleased commits", commit_count)
         };
 
-        let prompt = format!(
-            "{} has {}. Include in release?",
-            crate_info.name, commits_text
-        );
+        // Show the crate name and commit count
+        println!();
+        println!("{} has {}:", crate_info.name.cyan().bold(), commits_text);
+
+        // Show each commit (indented)
+        for commit in &crate_info.commits {
+            println!("  • {}", commit);
+        }
+        println!();
+
+        let prompt = format!("Include {} in release?", crate_info.name);
 
         let confirmed = Confirm::new()
             .with_prompt(&prompt)
