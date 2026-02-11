@@ -253,19 +253,19 @@ impl UpdateCmd {
         info: &ReleaseBranchInfo,
         plan: &crate::release_plan::ReleasePlan,
     ) -> String {
-        // Build releases section with checkboxes (parseable by CI)
-        let release_checkboxes: Vec<String> = plan
+        // Build releases section (parseable by CI via RELEASES markers)
+        let release_lines: Vec<String> = plan
             .releases
             .iter()
             .map(|r| {
-                let bump_desc = match r.bump_type {
+                let bump_desc = match r.actual_bump() {
                     crate::commits::BumpLevel::Major => "major",
                     crate::commits::BumpLevel::Minor => "minor",
                     crate::commits::BumpLevel::Patch => "patch",
                     crate::commits::BumpLevel::None => "no change",
                 };
                 format!(
-                    "- [x] `{}@{}` ({} → {}, {})",
+                    "- `{}@{}` ({} → {}, {})",
                     r.name, r.new_version, r.current_version, r.new_version, bump_desc
                 )
             })
@@ -297,7 +297,7 @@ The Release Publish workflow will:
 *This PR was created by `apollo-build-tools release update`*"#,
             info.primary_crate,
             info.version,
-            release_checkboxes.join("\n")
+            release_lines.join("\n")
         )
     }
 

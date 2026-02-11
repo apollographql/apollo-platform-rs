@@ -75,7 +75,7 @@ jobs:
               echo "skip=true" >> $GITHUB_OUTPUT
             else
               # Parse releases from PR body (between RELEASES_START and RELEASES_END markers)
-              # Format: - [x] `crate@version`
+              # Format: - `crate@version` (old → new, bump)
               RELEASES=$(echo "$PR_BODY" | sed -n '/<!-- RELEASES_START -->/,/<!-- RELEASES_END -->/p' | grep -oE '\`[^@]+@[0-9]+\.[0-9]+\.[0-9]+\`' | tr -d '\`' | tr '\n' ',' | sed 's/,$//')
               if [ -z "$RELEASES" ]; then
                 echo "::error::Failed to parse releases from PR body"
