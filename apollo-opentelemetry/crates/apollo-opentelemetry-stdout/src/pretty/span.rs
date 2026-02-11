@@ -72,48 +72,13 @@ pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData, use_color: bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::writer::SharedWriter;
+    use crate::test_utils::{create_test_writer, get_output};
     use opentelemetry::InstrumentationScope;
     use opentelemetry::KeyValue;
     use opentelemetry::trace::{SpanContext, SpanId, SpanKind, TraceFlags, TraceId, TraceState};
     use opentelemetry_sdk::trace::{SpanData, SpanEvents, SpanLinks};
     use std::borrow::Cow;
-    use std::io::Write;
-    use std::sync::{Arc, Mutex};
     use std::time::SystemTime;
-
-    struct TestBuffer(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for TestBuffer {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    fn create_test_writer() -> (SharedWriter, Arc<Mutex<Vec<u8>>>) {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
-        (writer, buffer)
-    }
-
-    fn get_output(buffer: &Arc<Mutex<Vec<u8>>>) -> String {
-        let raw = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
-        // Remove timestamp prefix for stable assertions
-        raw.lines()
-            .map(|line| {
-                if line.len() > 12 && line.chars().nth(2) == Some(':') {
-                    &line[12..]
-                } else {
-                    line
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
 
     fn create_span_context() -> SpanContext {
         SpanContext::new(

@@ -17,6 +17,8 @@
 //! This crate is internally used by the `apollo-opentelemetry` crate and should not be used directly.
 
 mod format;
+#[cfg(test)]
+pub(crate) mod test_utils;
 mod writer;
 
 #[cfg(any(feature = "traces", feature = "logs", feature = "metrics"))]

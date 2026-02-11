@@ -317,47 +317,12 @@ fn format_buckets(bounds: &[f64], counts: &[u64]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::writer::SharedWriter;
+    use crate::test_utils::{create_test_writer, get_output};
     use insta::assert_snapshot;
     use opentelemetry::KeyValue;
     use opentelemetry::metrics::MeterProvider;
     use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
-    use std::io::Write;
-    use std::sync::{Arc, Mutex};
     use std::time::Duration;
-
-    struct TestBuffer(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for TestBuffer {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    fn create_test_writer() -> (SharedWriter, Arc<Mutex<Vec<u8>>>) {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
-        (writer, buffer)
-    }
-
-    fn get_output(buffer: &Arc<Mutex<Vec<u8>>>) -> String {
-        // Remove timestamp prefix (first 12 chars like "00:00:00.000") for stable snapshots
-        let raw = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
-        raw.lines()
-            .map(|line| {
-                if line.len() > 12 && line.chars().nth(2) == Some(':') {
-                    &line[12..]
-                } else {
-                    line
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
 
     fn create_meter_provider_with_exporter() -> (SdkMeterProvider, InMemoryMetricExporter) {
         let exporter = InMemoryMetricExporter::default();
