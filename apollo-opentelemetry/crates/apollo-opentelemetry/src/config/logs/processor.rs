@@ -119,43 +119,61 @@ pub(crate) struct RateLimitedLogRecordProcessorConfig {
 
     /// Maximum time to wait before exporting a batch (in milliseconds).
     ///
-    /// If not specified, defaults to 5000ms per
-    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
-    pub(crate) schedule_delay: Option<u64>,
+    /// Default: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    #[config(default = 5000)]
+    pub(crate) schedule_delay: u64,
 
     /// Maximum time to wait for export to complete (in milliseconds).
     ///
-    /// If not specified, defaults to 30000ms per
-    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
-    pub(crate) export_timeout: Option<u64>,
+    /// Default: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    #[config(default = 30000)]
+    pub(crate) export_timeout: u64,
 
     /// Maximum number of log records per batch.
     ///
-    /// If not specified, defaults to 512 per
-    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
-    pub(crate) max_export_batch_size: Option<u32>,
+    /// Default: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    #[config(default = 512)]
+    pub(crate) max_export_batch_size: u32,
 
     /// Maximum queue size for pending log records.
     ///
-    /// If not specified, defaults to 2048 per
-    /// [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
-    pub(crate) max_queue_size: Option<u32>,
+    /// Default: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    #[config(default = 2048)]
+    pub(crate) max_queue_size: u32,
 }
 
-impl BatchProcessorConfig for RateLimitedLogRecordProcessorConfig {
-    fn schedule_delay(&self) -> Option<u64> {
+impl BatchProcessorConfig for BatchLogRecordProcessorConfig {
+    fn schedule_delay(&self) -> u64 {
         self.schedule_delay
     }
 
-    fn export_timeout(&self) -> Option<u64> {
+    fn export_timeout(&self) -> u64 {
         self.export_timeout
     }
 
-    fn max_export_batch_size(&self) -> Option<u32> {
+    fn max_export_batch_size(&self) -> u32 {
         self.max_export_batch_size
     }
 
-    fn max_queue_size(&self) -> Option<u32> {
+    fn max_queue_size(&self) -> u32 {
+        self.max_queue_size
+    }
+}
+
+impl BatchProcessorConfig for RateLimitedLogRecordProcessorConfig {
+    fn schedule_delay(&self) -> u64 {
+        self.schedule_delay
+    }
+
+    fn export_timeout(&self) -> u64 {
+        self.export_timeout
+    }
+
+    fn max_export_batch_size(&self) -> u32 {
+        self.max_export_batch_size
+    }
+
+    fn max_queue_size(&self) -> u32 {
         self.max_queue_size
     }
 }

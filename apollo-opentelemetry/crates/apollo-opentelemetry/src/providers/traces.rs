@@ -15,8 +15,11 @@ use opentelemetry_sdk::trace::BatchSpanProcessor;
 use opentelemetry_sdk::trace::{SdkTracerProvider, SpanLimits, TracerProviderBuilder};
 
 use crate::InitError;
+use crate::config::BatchProcessorConfig;
 use crate::config::RateLimitedProcessorConfig;
-use crate::config::traces::{RateLimitedSpanProcessorConfig, SpanLimitsConfig};
+use crate::config::traces::{
+    BatchSpanProcessorConfig, RateLimitedSpanProcessorConfig, SpanLimitsConfig,
+};
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
 #[cfg(any(
@@ -78,9 +81,7 @@ fn add_span_processor(
     config: &SpanProcessor,
 ) -> Result<TracerProviderBuilder, InitError> {
     match config {
-        SpanProcessor::Batch(batch_config) => {
-            add_batch_span_processor(builder, &batch_config.exporter)
-        }
+        SpanProcessor::Batch(batch_config) => add_batch_span_processor(builder, batch_config),
         SpanProcessor::Simple(simple_config) => {
             add_simple_span_processor(builder, &simple_config.exporter)
         }
@@ -152,92 +153,130 @@ fn add_simple_span_processor(
 
 fn add_batch_span_processor(
     #[allow(unused_variables)] builder: TracerProviderBuilder,
-    exporter_config: &SpanExporter,
+    config: &BatchSpanProcessorConfig,
 ) -> Result<TracerProviderBuilder, InitError> {
-    match exporter_config {
+    #[allow(unused_variables)]
+    let batch_config = config.to_trace_batch_config();
+    match &config.exporter {
         #[cfg(feature = "otlp")]
-        SpanExporter::OtlpHttp(config) => {
-            let exporter = crate::exporters::otlp::build_otlp_span_exporter(config)?;
-            let exporter =
-                InstrumentedSpanExporter::new(exporter, ExporterKind::OtlpHttp, &config.endpoint);
-            Ok(builder.with_batch_exporter(exporter))
+        SpanExporter::OtlpHttp(exporter_config) => {
+            let exporter = crate::exporters::otlp::build_otlp_span_exporter(exporter_config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::OtlpHttp,
+                &exporter_config.endpoint,
+            );
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "otlp")]
-        SpanExporter::OtlpGrpc(config) => {
-            let exporter = crate::exporters::otlp::build_otlp_grpc_span_exporter(config)?;
-            let exporter =
-                InstrumentedSpanExporter::new(exporter, ExporterKind::OtlpGrpc, &config.endpoint);
-            Ok(builder.with_batch_exporter(exporter))
+        SpanExporter::OtlpGrpc(exporter_config) => {
+            let exporter = crate::exporters::otlp::build_otlp_grpc_span_exporter(exporter_config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::OtlpGrpc,
+                &exporter_config.endpoint,
+            );
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "honeycomb")]
-        SpanExporter::HoneycombHttp(config) => {
-            let exporter = crate::exporters::honeycomb::build_http_span_exporter(config)?;
+        SpanExporter::HoneycombHttp(exporter_config) => {
+            let exporter = crate::exporters::honeycomb::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "honeycomb")]
-        SpanExporter::HoneycombGrpc(config) => {
-            let exporter = crate::exporters::honeycomb::build_grpc_span_exporter(config)?;
+        SpanExporter::HoneycombGrpc(exporter_config) => {
+            let exporter = crate::exporters::honeycomb::build_grpc_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "new-relic")]
-        SpanExporter::NewRelicHttp(config) => {
-            let exporter = crate::exporters::new_relic::build_http_span_exporter(config)?;
+        SpanExporter::NewRelicHttp(exporter_config) => {
+            let exporter = crate::exporters::new_relic::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "new-relic")]
-        SpanExporter::NewRelicGrpc(config) => {
-            let exporter = crate::exporters::new_relic::build_grpc_span_exporter(config)?;
+        SpanExporter::NewRelicGrpc(exporter_config) => {
+            let exporter = crate::exporters::new_relic::build_grpc_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "grafana-cloud")]
-        SpanExporter::GrafanaCloud(config) => {
-            let exporter = crate::exporters::grafana_cloud::build_http_span_exporter(config)?;
+        SpanExporter::GrafanaCloud(exporter_config) => {
+            let exporter =
+                crate::exporters::grafana_cloud::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlpHttp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
+        SpanExporter::DatadogOtlpHttp(exporter_config) => {
+            let exporter =
+                crate::exporters::datadog_otlp::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlpGrpc(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
+        SpanExporter::DatadogOtlpGrpc(exporter_config) => {
+            let exporter =
+                crate::exporters::datadog_otlp::build_grpc_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::Datadog(_) => Err(InitError::Exporter {

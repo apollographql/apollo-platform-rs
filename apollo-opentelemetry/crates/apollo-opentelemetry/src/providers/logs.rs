@@ -15,9 +15,10 @@ use opentelemetry_sdk::logs::BatchLogProcessor;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
 
 use crate::InitError;
-use crate::config::logs::RateLimitedLogRecordProcessorConfig;
+use crate::config::logs::{BatchLogRecordProcessorConfig, RateLimitedLogRecordProcessorConfig};
 use crate::config::{
-    LogExporter, LogRecordProcessor, OpenTelemetryConfig, RateLimitedProcessorConfig,
+    BatchProcessorConfig, LogExporter, LogRecordProcessor, OpenTelemetryConfig,
+    RateLimitedProcessorConfig,
 };
 use crate::error::ExporterKind;
 #[cfg(any(
@@ -58,9 +59,7 @@ fn add_log_processor(
     config: &LogRecordProcessor,
 ) -> Result<LoggerProviderBuilder, InitError> {
     match config {
-        LogRecordProcessor::Batch(batch_config) => {
-            add_batch_log_processor(builder, &batch_config.exporter)
-        }
+        LogRecordProcessor::Batch(batch_config) => add_batch_log_processor(builder, batch_config),
         LogRecordProcessor::Simple(simple_config) => {
             add_simple_log_processor(builder, &simple_config.exporter)
         }
@@ -127,86 +126,130 @@ fn add_simple_log_processor(
 
 fn add_batch_log_processor(
     #[allow(unused_variables)] builder: LoggerProviderBuilder,
-    exporter_config: &LogExporter,
+    config: &BatchLogRecordProcessorConfig,
 ) -> Result<LoggerProviderBuilder, InitError> {
-    match exporter_config {
+    #[allow(unused_variables)]
+    let batch_config = config.to_logs_batch_config();
+    match &config.exporter {
         #[cfg(feature = "otlp")]
-        LogExporter::OtlpHttp(config) => {
-            let exporter = crate::exporters::otlp::build_otlp_log_exporter(config)?;
-            let exporter =
-                InstrumentedLogExporter::new(exporter, ExporterKind::OtlpHttp, &config.endpoint);
-            Ok(builder.with_batch_exporter(exporter))
+        LogExporter::OtlpHttp(exporter_config) => {
+            let exporter = crate::exporters::otlp::build_otlp_log_exporter(exporter_config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::OtlpHttp,
+                &exporter_config.endpoint,
+            );
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "otlp")]
-        LogExporter::OtlpGrpc(config) => {
-            let exporter = crate::exporters::otlp::build_otlp_grpc_log_exporter(config)?;
-            let exporter =
-                InstrumentedLogExporter::new(exporter, ExporterKind::OtlpGrpc, &config.endpoint);
-            Ok(builder.with_batch_exporter(exporter))
+        LogExporter::OtlpGrpc(exporter_config) => {
+            let exporter = crate::exporters::otlp::build_otlp_grpc_log_exporter(exporter_config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::OtlpGrpc,
+                &exporter_config.endpoint,
+            );
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "honeycomb")]
-        LogExporter::HoneycombHttp(config) => {
-            let exporter = crate::exporters::honeycomb::build_http_log_exporter(config)?;
+        LogExporter::HoneycombHttp(exporter_config) => {
+            let exporter = crate::exporters::honeycomb::build_http_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "honeycomb")]
-        LogExporter::HoneycombGrpc(config) => {
-            let exporter = crate::exporters::honeycomb::build_grpc_log_exporter(config)?;
+        LogExporter::HoneycombGrpc(exporter_config) => {
+            let exporter = crate::exporters::honeycomb::build_grpc_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "new-relic")]
-        LogExporter::NewRelicHttp(config) => {
-            let exporter = crate::exporters::new_relic::build_http_log_exporter(config)?;
+        LogExporter::NewRelicHttp(exporter_config) => {
+            let exporter = crate::exporters::new_relic::build_http_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "new-relic")]
-        LogExporter::NewRelicGrpc(config) => {
-            let exporter = crate::exporters::new_relic::build_grpc_log_exporter(config)?;
+        LogExporter::NewRelicGrpc(exporter_config) => {
+            let exporter = crate::exporters::new_relic::build_grpc_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "grafana-cloud")]
-        LogExporter::GrafanaCloud(config) => {
-            let exporter = crate::exporters::grafana_cloud::build_http_log_exporter(config)?;
+        LogExporter::GrafanaCloud(exporter_config) => {
+            let exporter =
+                crate::exporters::grafana_cloud::build_http_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &config.endpoint,
+                &exporter_config.endpoint,
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "datadog-otlp")]
-        LogExporter::DatadogOtlpHttp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_http_log_exporter(config)?;
+        LogExporter::DatadogOtlpHttp(exporter_config) => {
             let exporter =
-                InstrumentedLogExporter::new(exporter, ExporterKind::DatadogHttp, &config.endpoint);
-            Ok(builder.with_batch_exporter(exporter))
+                crate::exporters::datadog_otlp::build_http_log_exporter(exporter_config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::DatadogHttp,
+                &exporter_config.endpoint,
+            );
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "datadog-otlp")]
-        LogExporter::DatadogOtlpGrpc(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
+        LogExporter::DatadogOtlpGrpc(exporter_config) => {
             let exporter =
-                InstrumentedLogExporter::new(exporter, ExporterKind::DatadogGrpc, &config.endpoint);
-            Ok(builder.with_batch_exporter(exporter))
+                crate::exporters::datadog_otlp::build_grpc_log_exporter(exporter_config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::DatadogGrpc,
+                &exporter_config.endpoint,
+            );
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
         LogExporter::Console(_) => Err(InitError::Exporter {
             exporter: ExporterKind::Console,

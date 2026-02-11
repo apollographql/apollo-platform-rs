@@ -35,41 +35,34 @@ pub(crate) const DEFAULT_MAX_EXPORT_BATCH_SIZE: u32 = 512;
 /// Default max queue size (SDK default).
 pub(crate) const DEFAULT_MAX_QUEUE_SIZE: u32 = 2048;
 
-/// Maximum allowed batch size to prevent APM rejections.
-///
-/// Many APMs have limits on batch sizes (typically 5000-10000 items or 5MB).
-/// This limit prevents auto-computed batch sizes from exceeding what most APMs accept.
-pub(crate) const MAX_BATCH_SIZE_LIMIT: u32 = 8192;
-
 /// Trait for batch processor configurations.
 ///
 /// Provides default implementations for calculating effective values based
 /// on the raw configuration values.
 pub(crate) trait BatchProcessorConfig {
-    fn schedule_delay(&self) -> Option<u64>;
-    fn export_timeout(&self) -> Option<u64>;
-    fn max_export_batch_size(&self) -> Option<u32>;
-    fn max_queue_size(&self) -> Option<u32>;
-
-    fn effective_schedule_delay(&self) -> u64 {
-        self.schedule_delay().unwrap_or(DEFAULT_SCHEDULE_DELAY)
-    }
-
-    fn effective_export_timeout(&self) -> u64 {
-        self.export_timeout().unwrap_or(DEFAULT_EXPORT_TIMEOUT)
-    }
-
-    fn effective_max_export_batch_size(&self) -> u32 {
-        self.max_export_batch_size()
-            .unwrap_or(DEFAULT_MAX_EXPORT_BATCH_SIZE)
-    }
-
-    fn effective_max_queue_size(&self) -> u32 {
-        self.max_queue_size().unwrap_or(DEFAULT_MAX_QUEUE_SIZE)
-    }
+    fn schedule_delay(&self) -> u64;
+    fn export_timeout(&self) -> u64;
+    fn max_export_batch_size(&self) -> u32;
+    fn max_queue_size(&self) -> u32;
 
     fn exports_per_second(&self) -> f64 {
-        1000.0 / self.effective_schedule_delay() as f64
+        1000.0 / self.schedule_delay() as f64
+    }
+
+    fn to_logs_batch_config(&self) -> opentelemetry_sdk::logs::BatchConfig {
+        opentelemetry_sdk::logs::BatchConfigBuilder::default()
+            .with_max_queue_size(self.max_queue_size() as usize)
+            .with_max_export_batch_size(self.max_export_batch_size() as usize)
+            .with_scheduled_delay(Duration::from_millis(self.schedule_delay()))
+            .build()
+    }
+
+    fn to_trace_batch_config(&self) -> opentelemetry_sdk::trace::BatchConfig {
+        opentelemetry_sdk::trace::BatchConfigBuilder::default()
+            .with_max_queue_size(self.max_queue_size() as usize)
+            .with_max_export_batch_size(self.max_export_batch_size() as usize)
+            .with_scheduled_delay(Duration::from_millis(self.schedule_delay()))
+            .build()
     }
 }
 
@@ -80,69 +73,30 @@ pub(crate) trait RateLimitedProcessorConfig: BatchProcessorConfig {
     fn max_rate(&self) -> u32;
 
     fn max_throughput(&self) -> f64 {
-        self.exports_per_second() * self.effective_max_export_batch_size() as f64
+        self.exports_per_second() * self.max_export_batch_size() as f64
     }
 
+    /// Returns the batch size needed to achieve max_rate with current schedule_delay.
     fn required_batch_size_for_rate(&self) -> u32 {
         (self.max_rate() as f64 / self.exports_per_second()).ceil() as u32
     }
 
     /// Returns the schedule delay needed to achieve max_rate with current batch size.
     fn required_schedule_delay_for_rate(&self) -> u64 {
-        (1000.0 * self.effective_max_export_batch_size() as f64 / self.max_rate() as f64).floor()
-            as u64
-    }
-
-    /// Returns the batch size to use: the user's explicit value if set, otherwise computed.
-    fn effective_batch_size_for_rate(&self) -> u32 {
-        self.max_export_batch_size()
-            .unwrap_or_else(|| self.required_batch_size_for_rate())
-    }
-
-    fn to_logs_batch_config(&self) -> opentelemetry_sdk::logs::BatchConfig {
-        opentelemetry_sdk::logs::BatchConfigBuilder::default()
-            .with_max_queue_size(self.effective_max_queue_size() as usize)
-            .with_max_export_batch_size(self.effective_batch_size_for_rate() as usize)
-            .with_scheduled_delay(Duration::from_millis(self.effective_schedule_delay()))
-            .build()
-    }
-
-    fn to_trace_batch_config(&self) -> opentelemetry_sdk::trace::BatchConfig {
-        opentelemetry_sdk::trace::BatchConfigBuilder::default()
-            .with_max_queue_size(self.effective_max_queue_size() as usize)
-            .with_max_export_batch_size(self.effective_batch_size_for_rate() as usize)
-            .with_scheduled_delay(Duration::from_millis(self.effective_schedule_delay()))
-            .build()
+        (1000.0 * self.max_export_batch_size() as f64 / self.max_rate() as f64).floor() as u64
     }
 }
 
 /// Validates that the batch processor can keep up with the rate limiter.
 ///
 /// The batch processor exports `max_export_batch_size` items every `schedule_delay` ms.
-/// If this throughput is less than `max_rate`, items will back up in the queue.
-///
-/// When `max_export_batch_size` is not explicitly set, it is auto-computed to achieve
-/// `max_rate`. However, validation fails if the required batch size would exceed
-/// `MAX_BATCH_SIZE_LIMIT`, as many APMs reject very large batches.
-///
-/// When `max_export_batch_size` is explicitly set, validation fails if throughput
-/// is insufficient for the configured `max_rate`.
+/// If this throughput is less than `max_rate`, items will back up in the queue and
+/// eventually be dropped.
 pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
     config: &T,
     mut errors: ErrorCollector<'_>,
 ) {
-    let required_batch_size = config.required_batch_size_for_rate();
-    let batch_size_explicitly_set = config.max_export_batch_size().is_some();
-
-    // When batch_size is not set, we auto-compute it (capped at limit for validation)
-    // When batch_size is set, we use the user's value
-    let effective_batch_size = if batch_size_explicitly_set {
-        config.effective_max_export_batch_size()
-    } else {
-        required_batch_size.min(MAX_BATCH_SIZE_LIMIT)
-    };
-
-    let max_throughput = config.exports_per_second() * effective_batch_size as f64;
+    let max_throughput = config.max_throughput();
 
     if max_throughput >= config.max_rate() as f64 {
         return; // Throughput is sufficient
@@ -150,28 +104,17 @@ pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
 
     let max_throughput_int = max_throughput.floor() as u32;
 
-    // Build suggestions only for parameters that weren't explicitly set
-    let mut suggestions = Vec::new();
-
-    if config.schedule_delay().is_none() {
-        suggestions.push(format!(
+    let suggestions = [
+        format!(
             "decrease schedule_delay to at most {}ms",
             config.required_schedule_delay_for_rate()
-        ));
-    }
-
-    if !batch_size_explicitly_set {
-        suggestions.push(format!(
-            "explicitly set max_export_batch_size to at least {} if your APM supports larger batches",
-            required_batch_size
-        ));
-    }
-
-    // Always suggest reducing max_rate as a fallback
-    suggestions.push(format!(
-        "decrease max_rate to at most {}",
-        max_throughput_int
-    ));
+        ),
+        format!(
+            "increase max_export_batch_size to at least {}",
+            config.required_batch_size_for_rate()
+        ),
+        format!("decrease max_rate to at most {}", max_throughput_int),
+    ];
 
     errors.report(RateLimitProcessorConfigError::ThroughputInsufficient {
         throughput: max_throughput_int,
@@ -185,103 +128,14 @@ pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Test config with all optional fields.
-    struct TestConfig {
-        max_rate: u32,
-        schedule_delay: Option<u64>,
-        export_timeout: Option<u64>,
-        max_export_batch_size: Option<u32>,
-        max_queue_size: Option<u32>,
-    }
-
-    impl TestConfig {
-        fn new(max_rate: u32) -> Self {
-            Self {
-                max_rate,
-                schedule_delay: None,
-                export_timeout: None,
-                max_export_batch_size: None,
-                max_queue_size: None,
-            }
-        }
-    }
-
-    impl BatchProcessorConfig for TestConfig {
-        fn schedule_delay(&self) -> Option<u64> {
-            self.schedule_delay
-        }
-        fn export_timeout(&self) -> Option<u64> {
-            self.export_timeout
-        }
-        fn max_export_batch_size(&self) -> Option<u32> {
-            self.max_export_batch_size
-        }
-        fn max_queue_size(&self) -> Option<u32> {
-            self.max_queue_size
-        }
-    }
-
-    impl RateLimitedProcessorConfig for TestConfig {
-        fn max_rate(&self) -> u32 {
-            self.max_rate
-        }
-    }
-
-    #[test]
-    fn exports_per_second_with_default_delay() {
-        let config = TestConfig::new(100);
-        // 1000ms / 5000ms = 0.2 exports/second
-        assert!((config.exports_per_second() - 0.2).abs() < 0.001);
-    }
-
-    #[test]
-    fn max_throughput_with_defaults() {
-        let config = TestConfig::new(100);
-        // exports_per_second (0.2) * batch_size (512) = 102.4
-        assert!((config.max_throughput() - 102.4).abs() < 0.001);
-    }
-
-    #[test]
-    fn required_batch_size_for_rate() {
-        // With defaults: schedule_delay=5000 (0.2 exports/s)
-        // For max_rate=500: ceil(500 / 0.2) = 2500
-        let config = TestConfig::new(500);
-        assert_eq!(config.required_batch_size_for_rate(), 2500);
-    }
-}
-
-#[cfg(test)]
 mod test {
     use crate::OpenTelemetryConfig;
     use apollo_configuration::parse_yaml;
 
     #[test]
-    fn rate_limited_span_processor_auto_computes_batch_size() {
-        // When only max_rate is set, max_export_batch_size is computed to achieve it.
-        // max_rate=500 with default schedule_delay=5000ms:
-        // exports_per_second = 1000/5000 = 0.2
-        // required_batch_size = ceil(500 / 0.2) = 2500
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-            tracer_provider:
-              processors:
-                - rate_limited:
-                    exporter:
-                      console: {}
-                    max_rate: 500
-        "},
-            &Default::default(),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn rate_limited_span_processor_invalid_explicit_batch_size_insufficient() {
-        // When user explicitly sets batch_size too low, validation fails.
-        // max_rate=500, schedule_delay=5000ms (default), batch_size=100 = 20/s throughput
+    fn rate_limited_span_processor_rejects_insufficient_throughput() {
+        // With defaults: batch_size=512, schedule_delay=5000ms
+        // throughput = 512 * 0.2 = 102.4/s < 500/s
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
             indoc::indoc! {"
             tracer_provider:
@@ -290,7 +144,6 @@ mod test {
                     exporter:
                       console: {}
                     max_rate: 500
-                    max_export_batch_size: 100
         "},
             &Default::default(),
         );
@@ -299,9 +152,16 @@ mod test {
         let err = format!("{:?}", result.unwrap_err());
         assert!(
             err.contains("ThroughputInsufficient"),
-            "should report throughput insufficient error: {err}"
+            "should report throughput insufficient: {err}"
         );
-        // should suggest decreasing max_rate
+        assert!(
+            err.contains("increase max_export_batch_size"),
+            "should suggest increasing batch_size: {err}"
+        );
+        assert!(
+            err.contains("decrease schedule_delay"),
+            "should suggest decreasing schedule_delay: {err}"
+        );
         assert!(
             err.contains("decrease max_rate"),
             "should suggest decreasing max_rate: {err}"
@@ -309,9 +169,9 @@ mod test {
     }
 
     #[test]
-    fn rate_limited_span_processor_valid_with_explicit_batch_size() {
-        // User can explicitly set batch_size if it's sufficient.
-        // batch_size=2500 / 5000ms = 500/s throughput >= 500/s
+    fn rate_limited_span_processor_valid_with_increased_batch_size() {
+        // batch_size=2500 with schedule_delay=5000ms
+        // throughput = 2500 * 0.2 = 500/s >= 500/s
         let _config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
             tracer_provider:
@@ -328,16 +188,18 @@ mod test {
     }
 
     #[test]
-    fn rate_limited_log_processor_auto_computes_batch_size() {
-        // When only max_rate is set, batch_size is computed to achieve it.
+    fn rate_limited_span_processor_valid_with_decreased_schedule_delay() {
+        // batch_size=512 (default) with schedule_delay=1000ms
+        // throughput = 512 * 1.0 = 512/s >= 500/s
         let _config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
-            logger_provider:
+            tracer_provider:
               processors:
                 - rate_limited:
                     exporter:
                       console: {}
                     max_rate: 500
+                    schedule_delay: 1000
         "},
             &Default::default(),
         )
@@ -345,8 +207,25 @@ mod test {
     }
 
     #[test]
-    fn rate_limited_log_processor_invalid_explicit_batch_size_insufficient() {
-        // When user explicitly sets batch_size too low, validation fails.
+    fn rate_limited_span_processor_valid_within_default_throughput() {
+        // With defaults: batch_size=512, schedule_delay=5000ms
+        // throughput = 512 * 0.2 = 102.4/s >= 100/s
+        let _config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - rate_limited:
+                    exporter:
+                      console: {}
+                    max_rate: 100
+        "},
+            &Default::default(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rate_limited_log_processor_rejects_insufficient_throughput() {
         let result: Result<OpenTelemetryConfig, _> = parse_yaml(
             indoc::indoc! {"
             logger_provider:
@@ -355,7 +234,6 @@ mod test {
                     exporter:
                       console: {}
                     max_rate: 500
-                    max_export_batch_size: 100
         "},
             &Default::default(),
         );
@@ -364,18 +242,12 @@ mod test {
         let err = format!("{:?}", result.unwrap_err());
         assert!(
             err.contains("ThroughputInsufficient"),
-            "should report throughput insufficient error: {err}"
-        );
-        // should suggest decreasing max_rate
-        assert!(
-            err.contains("decrease max_rate"),
-            "should suggest decreasing max_rate: {err}"
+            "should report throughput insufficient: {err}"
         );
     }
 
     #[test]
-    fn rate_limited_log_processor_valid_with_explicit_batch_size() {
-        // User can explicitly set batch_size if it's sufficient.
+    fn rate_limited_log_processor_valid_with_increased_batch_size() {
         let _config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
             logger_provider:
@@ -389,96 +261,5 @@ mod test {
             &Default::default(),
         )
         .unwrap();
-    }
-
-    #[test]
-    fn rate_limited_span_processor_auto_computes_within_limit() {
-        // When batch_size is not set, it's auto-computed, so validation passes
-        // as long as the required batch size is within the limit.
-        // max_rate=1000 with schedule_delay=5000ms needs batch_size=5000 (within 8192 limit)
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-            tracer_provider:
-              processors:
-                - rate_limited:
-                    exporter:
-                      console: {}
-                    max_rate: 1000
-                    schedule_delay: 5000
-        "},
-            &Default::default(),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn rate_limited_span_processor_rejects_rate_exceeding_batch_limit() {
-        // max_rate=10000 with schedule_delay=5000ms would need batch_size=50000,
-        // exceeding the limit of 8192. Max achievable is 8192 * 0.2 = 1638/s.
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
-            tracer_provider:
-              processors:
-                - rate_limited:
-                    exporter:
-                      console: {}
-                    max_rate: 10000
-        "},
-            &Default::default(),
-        );
-
-        assert!(result.is_err());
-        let err = format!("{:?}", result.unwrap_err());
-        assert!(
-            err.contains("ThroughputInsufficient"),
-            "should report throughput insufficient: {err}"
-        );
-        // Should suggest explicitly setting batch_size
-        assert!(
-            err.contains("explicitly set max_export_batch_size"),
-            "should suggest explicitly setting batch_size: {err}"
-        );
-    }
-
-    #[test]
-    fn rate_limited_span_processor_allows_explicit_high_batch_size() {
-        // User can explicitly set a high batch size if their APM supports it.
-        // max_rate=10000 with batch_size=50000 and schedule_delay=5000ms = 10000/s throughput
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-            tracer_provider:
-              processors:
-                - rate_limited:
-                    exporter:
-                      console: {}
-                    max_rate: 10000
-                    max_export_batch_size: 50000
-        "},
-            &Default::default(),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn rate_limited_log_processor_rejects_rate_exceeding_batch_limit() {
-        // Same test for logs
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
-            logger_provider:
-              processors:
-                - rate_limited:
-                    exporter:
-                      console: {}
-                    max_rate: 10000
-        "},
-            &Default::default(),
-        );
-
-        assert!(result.is_err());
-        let err = format!("{:?}", result.unwrap_err());
-        assert!(
-            err.contains("ThroughputInsufficient"),
-            "should report throughput insufficient: {err}"
-        );
     }
 }

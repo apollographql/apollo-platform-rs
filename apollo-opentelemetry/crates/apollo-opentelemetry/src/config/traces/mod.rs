@@ -6,6 +6,7 @@
 mod processor;
 mod sampler;
 
+pub(crate) use processor::BatchSpanProcessorConfig;
 pub(crate) use processor::RateLimitedSpanProcessorConfig;
 pub(crate) use processor::SpanLimitsConfig;
 pub(crate) use processor::SpanProcessor;
