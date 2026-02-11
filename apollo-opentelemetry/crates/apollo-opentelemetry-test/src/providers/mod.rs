@@ -18,19 +18,17 @@ pub(crate) use tracer::TestScopedTracerProvider;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::io::Write;
-use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
-use apollo_opentelemetry_stdout::__private::{OutputFormat, StdoutLogExporter, StdoutSpanExporter};
+use apollo_opentelemetry_stdout::__private::{
+    OutputFormat, SharedWriter, StdoutLogExporter, StdoutSpanExporter,
+};
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
-
-/// A writer that can be shared across threads.
-pub(crate) type SharedWriter = Arc<Mutex<dyn Write + Send>>;
 
 /// Options for creating test providers.
 #[derive(Default)]

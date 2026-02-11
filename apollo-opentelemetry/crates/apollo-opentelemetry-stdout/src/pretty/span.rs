@@ -47,9 +47,7 @@ pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData, use_color: bool
     let info_str = info_parts.join(", ");
 
     let line = format!("{time_str} {tag} {info_str}{attrs_str}");
-    if let Ok(mut guard) = writer.lock() {
-        let _ = writeln!(guard, "{line}");
-    }
+    writer.write_line(&line);
 
     // Print events
     for event in span.events.iter() {
@@ -68,8 +66,6 @@ pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData, use_color: bool
             let event_attrs = event_attrs.trim_start_matches(", ");
             format!("  • {event_name}, {event_attrs}")
         };
-        if let Ok(mut guard) = writer.lock() {
-            let _ = writeln!(guard, "{line}");
-        }
+        writer.write_line(&line);
     }
 }

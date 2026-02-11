@@ -67,9 +67,7 @@ pub(crate) fn print_log_record(
 
     let info_str = parts.join(", ");
     let line = format!("{time_str} {level_str} {info_str}{attrs_str}");
-    if let Ok(mut guard) = writer.lock() {
-        let _ = writeln!(guard, "{line}");
-    }
+    writer.write_line(&line);
 }
 
 fn format_log_attributes(attrs: &[(Key, String)], use_color: bool) -> String {

@@ -141,7 +141,7 @@ mod tests {
 
     fn create_buffer_exporter(format: OutputFormat) -> (StdoutSpanExporter, Arc<Mutex<Vec<u8>>>) {
         let buffer: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
-        let writer: SharedWriter = Arc::new(Mutex::new(BufferWriter(buffer.clone())));
+        let writer = SharedWriter::custom(BufferWriter(buffer.clone()));
         let exporter = StdoutSpanExporter::with_writer(format, writer, false);
         (exporter, buffer)
     }
