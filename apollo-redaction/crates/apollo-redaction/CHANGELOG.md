@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.0.3]
 
-### 💥 Breaking Changes
+### Fixes
 
 #### prevent value leakage in deserialization error messages ([#223](https://github.com/apollographql/apollo-platform-rs/pull/223)) by @BrynCooke
 
