@@ -41,8 +41,9 @@ chrono = { version = "0.4", features = ["serde"] }
 
 # Terminal output
 colored = "3"
+cliclack = "0.3"
 
-# Interactive prompts
+# Interactive prompts (legacy, migrating to cliclack)
 dialoguer = { version = "0.12", default-features = false, features = ["fuzzy-select"] }
 
 # Path utilities

@@ -8,10 +8,10 @@ use crate::services::{Context, GitOps};
 use crate::support::interactive;
 use crate::workspace::Workspace;
 use clap::Args;
-use colored::Colorize;
-use miette::{Result, bail};
+use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use semver::Version;
+use std::io::IsTerminal;
 
 /// Information parsed from a release branch name
 #[derive(Debug, Clone)]
@@ -103,7 +103,21 @@ pub(crate) struct StartCmd {
 
 impl StartCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        // Use interactive UI only if running in a terminal
+        if std::io::stdin().is_terminal() {
+            self.run_interactive(ctx)
+        } else {
+            self.run_non_interactive(ctx)
+        }
+    }
+
+    /// Interactive release flow with beautiful CLI UI
+    fn run_interactive(&self, ctx: &Context) -> Result<()> {
+        use cliclack::{intro, log, multiselect, outro, outro_cancel, spinner};
+
         let workspace_root = ctx.workspace_root();
+
+        // Get crate name (from arg or interactive selection)
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
             None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
@@ -112,28 +126,190 @@ impl StartCmd {
             },
         };
 
+        // Show intro banner
+        intro(format!("Release: {}", crate_name)).into_diagnostic()?;
+
         if self.dry_run {
-            println!("{}", "[dry-run] Branch will not be pushed".yellow());
-            println!();
+            log::warning("[dry-run] No changes will be made").into_diagnostic()?;
         }
 
-        // Fetch latest from origin to ensure we have up-to-date refs
-        println!("Fetching latest from origin...");
+        // Fetch latest from origin with spinner
+        let sp = spinner();
+        sp.start("Fetching latest from origin...");
         ctx.git.fetch()?;
+        sp.stop("Fetched latest refs");
 
-        // Load workspace
+        // Load workspace with spinner
+        let sp = spinner();
+        sp.start("Loading workspace...");
         let workspace = Workspace::load_with_context(ctx)?;
+        let crate_count = workspace.crates.len();
+        sp.stop(format!("Found {} crates", crate_count));
 
         // Check for related crates (e.g., derive macros) with changes
         let related = interactive::find_related_crates_with_changes(&workspace, &crate_name);
-        let additional = interactive::prompt_include_related_crates(&related)?;
+
+        // Multi-select for related crates (if any)
+        let additional: Vec<String> = if related.is_empty() {
+            vec![]
+        } else {
+            let mut ms = multiselect(format!(
+                "Include related crates? ({} found with changes)",
+                related.len()
+            ));
+
+            // Collect names for initial values
+            let initial: Vec<String> = related.iter().map(|rc| rc.name.clone()).collect();
+
+            for rc in &related {
+                let commit_summary = if rc.commits.len() == 1 {
+                    format!("1 commit: {}", rc.commits[0])
+                } else {
+                    format!("{} commits", rc.commits.len())
+                };
+                ms = ms.item(rc.name.clone(), &rc.name, commit_summary);
+            }
+
+            ms.initial_values(initial)
+                .required(false)
+                .interact()
+                .into_diagnostic()?
+        };
 
         // Create release plan with any additional crates the user confirmed
+        let sp = spinner();
+        sp.start("Analyzing changes...");
         let plan = if additional.is_empty() {
             create_release_plan(&workspace, &crate_name)?
         } else {
             create_release_plan_with_additions(&workspace, &crate_name, &additional)?
         };
+
+        // Validate that the crate has changes
+        if !plan.primary_has_changes {
+            sp.stop("No changes found");
+            outro_cancel(format!(
+                "Crate '{}' has no changes since last release ({})",
+                crate_name,
+                plan.primary_last_tag.as_ref().unwrap()
+            )).into_diagnostic()?;
+            return Ok(());
+        }
+
+        let commit_count: usize = plan.releases.iter().map(|r| {
+            workspace.get_crate(&r.name).map(|c| c.commits_since_tag.len()).unwrap_or(0)
+        }).sum();
+        sp.stop(format!("Found {} commits across {} crates", commit_count, plan.releases.len()));
+
+        let mut plan = plan;
+
+        // Override version if specified
+        if let Some(version_str) = &self.version {
+            let version = Version::parse(version_str)
+                .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
+            plan.override_primary_version(version);
+        }
+
+        // Display release plan
+        log::info("Release Plan").into_diagnostic()?;
+        self.print_plan_table(&plan);
+
+        // Prompt for version changes (only if not already specified via CLI)
+        if self.version.is_none() {
+            let overrides = interactive::prompt_release_versions(&plan.release_versions())?;
+            if !overrides.is_empty() {
+                for ovr in overrides {
+                    plan.override_crate_version(&ovr.crate_name, ovr.new_version);
+                }
+                // Show updated plan
+                log::info("Updated Release Plan").into_diagnostic()?;
+                self.print_plan_table(&plan);
+            }
+        }
+
+        // Check if release branch already exists
+        let release_branch = plan.branch_name();
+        if ctx.git.remote_branch_exists(&release_branch)? {
+            outro_cancel(format!("Release branch '{}' already exists", release_branch)).into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Parse release info for display
+        let info = ReleaseBranchInfo::parse(&release_branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
+
+        // Confirm before triggering
+        let proceed = if self.dry_run {
+            true // Skip confirmation in dry-run
+        } else {
+            cliclack::confirm("Proceed with release?")
+                .initial_value(true)
+                .interact()
+                .into_diagnostic()?
+        };
+
+        if !proceed {
+            outro_cancel("Release cancelled").into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Build releases list with crate@version pairs
+        let releases_list: Vec<String> = plan
+            .releases
+            .iter()
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect();
+        let releases_str = releases_list.join(",");
+
+        // Trigger workflow
+        if self.dry_run {
+            log::warning(format!(
+                "[dry-run] Would trigger workflow:\n   Branch: {}\n   Source: {}\n   Releases: {}",
+                release_branch, self.git_ref, releases_str
+            )).into_diagnostic()?;
+        } else {
+            let sp = spinner();
+            sp.start("Triggering workflow...");
+            ctx.github.workflow_run(
+                "release-branch-update.yml",
+                &[("releases", &releases_str), ("ref", &self.git_ref)],
+            )?;
+            sp.stop("Workflow triggered");
+        }
+
+        // Show next steps
+        log::step(format!("Branch: {}", release_branch)).into_diagnostic()?;
+        log::step(format!("Final:  {}", info.final_branch_name())).into_diagnostic()?;
+
+        let next_steps = format!(
+            "Next steps:\n\
+             │\n\
+             │  1. Wait for CI to create branches and PR\n\
+             │  2. Review and approve the PR\n\
+             │  3. Cherry-pick fixes if needed: git cherry-pick <commit> && git push\n\
+             │  4. Create RC: apollo-build-tools release rc {}\n\
+             │  5. Merge PR when ready to publish",
+            release_branch
+        );
+
+        outro(next_steps).into_diagnostic()?;
+
+        Ok(())
+    }
+
+    /// Non-interactive release flow for CI/scripts
+    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+        let crate_name = self.crate_name.as_ref()
+            .ok_or_else(|| miette::miette!("Crate name required in non-interactive mode"))?;
+
+        // Fetch latest from origin
+        ctx.git.fetch()?;
+
+        // Load workspace
+        let workspace = Workspace::load_with_context(ctx)?;
+
+        // Create release plan (no interactive prompts for related crates)
+        let plan = create_release_plan(&workspace, crate_name)?;
 
         // Validate that the crate has changes
         if !plan.primary_has_changes {
@@ -153,38 +329,10 @@ impl StartCmd {
             plan.override_primary_version(version);
         }
 
-        // Print the release plan
-        plan.print();
-        println!();
-
-        // Prompt for version changes (only if not already specified via CLI)
-        if self.version.is_none() {
-            let overrides = interactive::prompt_release_versions(&plan.release_versions())?;
-            if !overrides.is_empty() {
-                for ovr in overrides {
-                    plan.override_crate_version(&ovr.crate_name, ovr.new_version);
-                }
-                // Show updated plan
-                println!();
-                plan.print();
-                println!();
-            }
-        }
-
-        // Check if release branch already exists (after potential version changes)
+        // Check if release branch already exists
         let release_branch = plan.branch_name();
         if ctx.git.remote_branch_exists(&release_branch)? {
             bail!("Release branch '{}' already exists.", release_branch);
-        }
-
-        // Parse release info for display
-        let info = ReleaseBranchInfo::parse(&release_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
-
-        // Confirm before triggering (skip if dry-run since no changes will be made)
-        if !self.dry_run && !interactive::confirm("Proceed with release?")? {
-            println!("{}", "Release cancelled.".yellow());
-            return Ok(());
         }
 
         // Build releases list with crate@version pairs
@@ -195,70 +343,51 @@ impl StartCmd {
             .collect();
         let releases_str = releases_list.join(",");
 
-        println!("{}", "Triggering release workflow:".bold());
-        println!("  Branch: {}", release_branch.cyan());
-        println!("  Source: {}", self.git_ref.cyan());
-        println!("  Releases: {}", releases_str.cyan());
-
         if self.dry_run {
-            println!(
-                "{}",
-                "[dry-run] Would trigger workflow with above parameters.".yellow()
-            );
+            println!("[dry-run] Would trigger workflow:");
+            println!("  Branch: {}", release_branch);
+            println!("  Source: {}", self.git_ref);
+            println!("  Releases: {}", releases_str);
         } else {
             ctx.github.workflow_run(
                 "release-branch-update.yml",
                 &[("releases", &releases_str), ("ref", &self.git_ref)],
             )?;
-            println!("  {}", "✓ Workflow triggered".green());
-        }
-
-        println!();
-        println!("CI will now automatically:");
-        println!(
-            "  1. Create {} (release branch from {})",
-            release_branch.cyan(),
-            self.git_ref.cyan()
-        );
-        println!(
-            "  2. Create {} (final branch)",
-            info.final_branch_name().cyan()
-        );
-        println!("  3. Open a PR from final → release branch");
-        println!();
-        println!("Next steps:");
-        println!("  1. Wait for CI to create the branches and PR");
-        println!(
-            "  2. To create an RC, run: {} release rc {}",
-            "apollo-build-tools".cyan(),
-            release_branch.cyan()
-        );
-        println!(
-            "  3. If fixes needed, cherry-pick onto {} and push",
-            release_branch
-        );
-        println!(
-            "  4. Optionally curate the changelog on {}",
-            info.final_branch_name()
-        );
-        println!("  5. When ready, merge the final PR to trigger publish");
-
-        // Print re-pin actions if any
-        if !plan.repin_only.is_empty() {
-            println!();
-            println!(
-                "{}",
-                "Note: After publish, these crates will be re-pinned:".yellow()
-            );
-            for repin in &plan.repin_only {
-                println!(
-                    "  {} → {} pinned to {}",
-                    repin.crate_name, repin.dependency, repin.new_tag
-                );
-            }
+            println!("Workflow triggered for {}", release_branch);
         }
 
         Ok(())
+    }
+
+    /// Print release plan as a formatted table
+    fn print_plan_table(&self, plan: &crate::release_plan::ReleasePlan) {
+        println!();
+        println!("   #  Crate                         Version            Bump");
+        println!("  ─── ───────────────────────────── ────────────────── ────────");
+
+        for (i, release) in plan.releases.iter().enumerate() {
+            let bump_str = match release.actual_bump() {
+                crate::commits::BumpLevel::Major => "major",
+                crate::commits::BumpLevel::Minor => "minor",
+                crate::commits::BumpLevel::Patch => "patch",
+                crate::commits::BumpLevel::None => "none",
+            };
+            let is_primary = release.name == plan.primary_crate;
+            let marker = if is_primary { " ◀" } else { "" };
+
+            println!(
+                "  {:>2}  {:<29} {:>7} → {:<7}  {}{}",
+                i + 1,
+                release.name,
+                release.current_version,
+                release.new_version,
+                bump_str,
+                marker
+            );
+        }
+        println!();
+        println!("   Branch: {}", plan.branch_name());
+        println!();
     }
 }
 

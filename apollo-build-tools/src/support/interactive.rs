@@ -164,6 +164,7 @@ pub(crate) fn select_release_branch(ctx: &Context) -> Result<Option<String>> {
 ///
 /// Returns `true` if the user confirms, `false` if they decline.
 /// Returns `true` automatically if not running in an interactive terminal (for CI/scripts).
+#[allow(dead_code)]
 pub(crate) fn confirm(prompt: &str) -> Result<bool> {
     if !is_interactive() {
         return Ok(true);
