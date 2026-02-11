@@ -40,7 +40,7 @@ mod pretty_metric;
 /// Internal module for sibling crates. Not part of the public API.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::format::OutputFormat;
+    pub use crate::format::{OutputFormat, should_use_color_stderr, should_use_color_stdout};
     pub use crate::writer::SharedWriter;
 
     #[cfg(feature = "traces")]

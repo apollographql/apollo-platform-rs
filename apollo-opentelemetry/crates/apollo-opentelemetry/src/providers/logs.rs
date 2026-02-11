@@ -121,8 +121,10 @@ fn add_simple_log_processor(
         }
         #[cfg(feature = "stdout")]
         LogExporter::Console(config) => {
-            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::new(
-                config.output_format(),
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
             );
             Ok(builder.with_simple_exporter(exporter))
         }
@@ -258,8 +260,10 @@ fn add_batch_log_processor(
         }
         #[cfg(feature = "stdout")]
         LogExporter::Console(config) => {
-            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::new(
-                config.output_format(),
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
             );
             Ok(builder.with_batch_exporter(exporter))
         }
@@ -459,8 +463,10 @@ fn add_rate_limited_log_processor(
         }
         #[cfg(feature = "stdout")]
         LogExporter::Console(exporter_config) => {
-            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::new(
-                exporter_config.output_format(),
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
+                exporter_config.format.into(),
+                exporter_config.target.into(),
+                exporter_config.use_color(),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)

@@ -8,7 +8,7 @@ use opentelemetry_sdk::metrics::Temporality;
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
 
-use crate::format::{OutputFormat, ResolvedFormat, should_use_color};
+use crate::format::{OutputFormat, ResolvedFormat, should_use_color_stdout};
 use crate::writer::{SharedWriter, stdout_writer, write_line};
 
 /// An exporter that writes metrics to stdout.
@@ -37,7 +37,7 @@ impl StdoutMetricExporter {
     pub fn new(format: OutputFormat) -> Self {
         Self {
             format: format.resolve(),
-            use_color: should_use_color(),
+            use_color: should_use_color_stdout(),
             writer: stdout_writer(),
             is_shutdown: AtomicBool::new(false),
             temporality: Temporality::Cumulative,

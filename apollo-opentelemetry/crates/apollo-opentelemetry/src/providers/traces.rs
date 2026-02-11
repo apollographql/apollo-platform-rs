@@ -148,8 +148,10 @@ fn add_simple_span_processor(
         }),
         #[cfg(feature = "stdout")]
         SpanExporter::Console(config) => {
-            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::new(
-                config.output_format(),
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
             );
             Ok(builder.with_simple_exporter(exporter))
         }
@@ -290,8 +292,10 @@ fn add_batch_span_processor(
         }),
         #[cfg(feature = "stdout")]
         SpanExporter::Console(config) => {
-            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::new(
-                config.output_format(),
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
             );
             Ok(builder.with_batch_exporter(exporter))
         }
@@ -496,8 +500,10 @@ fn add_rate_limited_span_processor(
         }),
         #[cfg(feature = "stdout")]
         SpanExporter::Console(exporter_config) => {
-            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::new(
-                exporter_config.output_format(),
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
+                exporter_config.format.into(),
+                exporter_config.target.into(),
+                exporter_config.use_color(),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)

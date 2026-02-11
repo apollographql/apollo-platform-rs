@@ -19,7 +19,7 @@ mod new_relic;
 mod otlp;
 
 #[cfg(feature = "stdout")]
-pub(crate) use console::ConsoleExporterConfig;
+pub(crate) use console::{ConsoleExporterConfig, ConsoleTarget, OutputFormat};
 #[cfg(feature = "datadog")]
 pub(crate) use datadog::DatadogNativeExporterConfig;
 #[cfg(feature = "datadog-otlp")]

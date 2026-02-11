@@ -6,12 +6,14 @@ use std::sync::{Arc, Mutex};
 
 /// A thread-safe writer that can be shared across threads.
 ///
-/// This enum avoids double-locking for stdout (which already has internal
+/// This enum avoids double-locking for stdout/stderr (which already have internal
 /// locking) while still supporting custom writers that need mutex protection.
 #[derive(Clone)]
 pub enum SharedWriter {
     /// Write to stdout using its built-in locking.
     Stdout,
+    /// Write to stderr using its built-in locking.
+    Stderr,
     /// Write to a custom writer protected by a mutex.
     Custom(Arc<Mutex<dyn Write + Send>>),
 }
@@ -20,6 +22,7 @@ impl fmt::Debug for SharedWriter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Stdout => f.write_str("SharedWriter::Stdout"),
+            Self::Stderr => f.write_str("SharedWriter::Stderr"),
             Self::Custom(_) => f.write_str("SharedWriter::Custom(..)"),
         }
     }
@@ -38,6 +41,9 @@ impl SharedWriter {
                 // Stdout locks internally per-write, no explicit lock needed
                 let _ = writeln!(io::stdout(), "{line}");
             }
+            Self::Stderr => {
+                let _ = writeln!(io::stderr(), "{line}");
+            }
             Self::Custom(writer) => {
                 if let Ok(mut guard) = writer.lock() {
                     let _ = writeln!(guard, "{line}");
@@ -51,6 +57,9 @@ impl SharedWriter {
         match self {
             Self::Stdout => {
                 let _ = io::stdout().write_fmt(args);
+            }
+            Self::Stderr => {
+                let _ = io::stderr().write_fmt(args);
             }
             Self::Custom(writer) => {
                 if let Ok(mut guard) = writer.lock() {

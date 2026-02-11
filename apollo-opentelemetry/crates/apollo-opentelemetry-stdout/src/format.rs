@@ -3,7 +3,7 @@
 use std::io::IsTerminal;
 
 /// Output format for stdout exporters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(PartialEq, Eq, Default, Debug)]
 pub enum OutputFormat {
     /// Detect format based on terminal: pretty if TTY, JSON otherwise.
     #[default]
@@ -42,13 +42,22 @@ pub enum ResolvedFormat {
     Json,
 }
 
-/// Check if ANSI color output should be used.
+/// Check if ANSI color output should be used for stdout.
 ///
 /// Returns false if:
 /// - `NO_COLOR` environment variable is set (to any value)
 /// - stdout is not a terminal
-pub fn should_use_color() -> bool {
+pub fn should_use_color_stdout() -> bool {
     std::env::var("NO_COLOR").is_err() && std::io::stdout().is_terminal()
+}
+
+/// Check if ANSI color output should be used for stderr.
+///
+/// Returns false if:
+/// - `NO_COLOR` environment variable is set (to any value)
+/// - stderr is not a terminal
+pub fn should_use_color_stderr() -> bool {
+    std::env::var("NO_COLOR").is_err() && std::io::stderr().is_terminal()
 }
 
 #[cfg(test)]

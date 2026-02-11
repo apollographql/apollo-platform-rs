@@ -251,38 +251,27 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Console exporter configuration for debugging purposes.",
       "properties": {
         "format": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ConsoleFormat"
-            },
-            {
-              "type": "null"
-            }
-          ],
+          "$ref": "#/$defs/OutputFormat",
           "description": "Output format."
         },
-        "pretty_print": {
-          "default": null,
-          "description": "Whether to pretty-print the output.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+        "target": {
+          "$ref": "#/$defs/ConsoleTarget",
+          "description": "Output target (stdout or stderr). Defaults to stdout."
         }
       },
       "type": "object"
     },
-    "ConsoleFormat": {
-      "description": "Console output format.",
+    "ConsoleTarget": {
+      "description": "Console output target.",
       "oneOf": [
         {
-          "const": "json",
-          "description": "JSON format.",
+          "const": "stdout",
+          "description": "Write to stdout.",
           "type": "string"
         },
         {
-          "const": "text",
-          "description": "Human-readable text format.",
+          "const": "stderr",
+          "description": "Write to stderr.",
           "type": "string"
         }
       ]
@@ -1258,6 +1247,25 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         }
       },
       "type": "object"
+    },
+    "OutputFormat": {
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Detect format based on terminal: pretty if TTY, JSON otherwise.",
+          "type": "string"
+        },
+        {
+          "const": "pretty",
+          "description": "Human-readable colored output.",
+          "type": "string"
+        },
+        {
+          "const": "json",
+          "description": "OTLP-compliant JSON (one object per line).",
+          "type": "string"
+        }
+      ]
     },
     "ParentBasedSamplerConfig": {
       "additionalProperties": false,
