@@ -4,16 +4,9 @@
 //! for details.
 
 use opentelemetry_sdk::Resource;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp",
-    feature = "stdout"
-))]
-use opentelemetry_sdk::trace::BatchSpanProcessor;
-use opentelemetry_sdk::trace::{SdkTracerProvider, SpanLimits, TracerProviderBuilder};
+use opentelemetry_sdk::trace::{
+    BatchSpanProcessor, SdkTracerProvider, SpanLimits, TracerProviderBuilder,
+};
 
 use crate::InitError;
 use crate::config::BatchProcessorConfig;
@@ -31,14 +24,6 @@ use crate::error::ExporterKind;
     feature = "datadog-otlp"
 ))]
 use crate::exporters::instrumented::InstrumentedSpanExporter;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp",
-    feature = "stdout"
-))]
 use crate::processors::trace::RateLimitedSpanProcessor;
 
 /// Build a TracerProvider from configuration.
@@ -146,7 +131,7 @@ fn add_simple_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        #[cfg(feature = "stdout")]
+
         SpanExporter::Console(config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
                 config.format.into(),
@@ -290,7 +275,7 @@ fn add_batch_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        #[cfg(feature = "stdout")]
+
         SpanExporter::Console(config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
                 config.format.into(),
@@ -498,7 +483,7 @@ fn add_rate_limited_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        #[cfg(feature = "stdout")]
+
         SpanExporter::Console(exporter_config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
                 exporter_config.format.into(),

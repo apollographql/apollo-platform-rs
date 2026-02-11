@@ -80,7 +80,6 @@ impl OpenTelemetryConfig {
     ///
     /// Use this when configuration for your application fails to parse and you need to output the
     /// configuration parse errors.
-    #[cfg(feature = "stdout")]
     pub fn logs_to_stderr() -> Self {
         use exporters::{ConsoleExporterConfig, ConsoleTarget, OutputFormat};
         use logs::{LogRecordLimitsConfig, SimpleLogRecordProcessorConfig};

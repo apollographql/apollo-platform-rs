@@ -3,7 +3,6 @@
 //! This module provides first-class enum variants for exporters rather than
 //! using OTel's `distribution` extension block.
 
-#[cfg(feature = "stdout")]
 mod console;
 #[cfg(feature = "datadog")]
 mod datadog;
@@ -18,7 +17,6 @@ mod new_relic;
 #[cfg(feature = "otlp")]
 mod otlp;
 
-#[cfg(feature = "stdout")]
 pub(crate) use console::{ConsoleExporterConfig, ConsoleTarget, OutputFormat};
 #[cfg(feature = "datadog")]
 pub(crate) use datadog::DatadogNativeExporterConfig;
@@ -71,7 +69,6 @@ pub(crate) enum SpanExporter {
     #[cfg(feature = "grafana-cloud")]
     GrafanaCloud(GrafanaCloudHttpExporterConfig),
     /// Console exporter for debugging.
-    #[cfg(feature = "stdout")]
     Console(ConsoleExporterConfig),
 }
 
@@ -106,7 +103,6 @@ pub(crate) enum MetricExporter {
     #[cfg(feature = "grafana-cloud")]
     GrafanaCloud(GrafanaCloudHttpExporterConfig),
     /// Console exporter for debugging.
-    #[cfg(feature = "stdout")]
     Console(ConsoleExporterConfig),
 }
 
@@ -141,6 +137,5 @@ pub(crate) enum LogExporter {
     #[cfg(feature = "grafana-cloud")]
     GrafanaCloud(GrafanaCloudHttpExporterConfig),
     /// Console exporter for debugging.
-    #[cfg(feature = "stdout")]
     Console(ConsoleExporterConfig),
 }

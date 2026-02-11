@@ -20,9 +20,6 @@ datadog-otlp = ["otlp"]
 # Datadog agent exporter (uses native Datadog protocol)
 datadog = []
 
-# Stdout exporter for debugging (console output)
-stdout = ["apollo-opentelemetry-stdout"]
-
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
 apollo-errors = { workspace = true }
@@ -34,7 +31,7 @@ miette = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true, optional = true }
-apollo-opentelemetry-stdout = { workspace = true, optional = true }
+apollo-opentelemetry-stdout = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }

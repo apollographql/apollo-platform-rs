@@ -3,27 +3,10 @@
 //! See the [OpenTelemetry Metrics SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/)
 //! for details.
 
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp",
-    feature = "stdout"
-))]
 use std::time::Duration;
 
 use opentelemetry_sdk::Resource;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp",
-    feature = "stdout"
-))]
-use opentelemetry_sdk::metrics::PeriodicReader;
-use opentelemetry_sdk::metrics::{MeterProviderBuilder, SdkMeterProvider};
+use opentelemetry_sdk::metrics::{MeterProviderBuilder, PeriodicReader, SdkMeterProvider};
 
 use crate::InitError;
 use crate::config::{MetricExporter, MetricReader, OpenTelemetryConfig};
@@ -64,14 +47,6 @@ fn add_periodic_reader(
     exporter_config: &MetricExporter,
     #[allow(unused_variables)] interval_ms: u64,
 ) -> Result<MeterProviderBuilder, InitError> {
-    #[cfg(any(
-        feature = "otlp",
-        feature = "honeycomb",
-        feature = "new-relic",
-        feature = "grafana-cloud",
-        feature = "datadog-otlp",
-        feature = "stdout"
-    ))]
     let interval = Duration::from_millis(interval_ms);
 
     match exporter_config {
@@ -147,7 +122,7 @@ fn add_periodic_reader(
                 .build();
             Ok(builder.with_reader(reader))
         }
-        #[cfg(feature = "stdout")]
+
         MetricExporter::Console(config) => {
             let exporter =
                 apollo_opentelemetry_stdout::__private::StdoutMetricExporter::with_writer(

@@ -4,16 +4,7 @@
 //! for details.
 
 use opentelemetry_sdk::Resource;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp",
-    feature = "stdout"
-))]
-use opentelemetry_sdk::logs::BatchLogProcessor;
-use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
+use opentelemetry_sdk::logs::{BatchLogProcessor, LoggerProviderBuilder, SdkLoggerProvider};
 
 use crate::InitError;
 use crate::config::logs::{BatchLogRecordProcessorConfig, RateLimitedLogRecordProcessorConfig};
@@ -30,14 +21,6 @@ use crate::error::ExporterKind;
     feature = "datadog-otlp"
 ))]
 use crate::exporters::instrumented::InstrumentedLogExporter;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp",
-    feature = "stdout"
-))]
 use crate::processors::logs::RateLimitedLogProcessor;
 
 /// Build a LoggerProvider from configuration.
@@ -119,7 +102,7 @@ fn add_simple_log_processor(
             let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
-        #[cfg(feature = "stdout")]
+
         LogExporter::Console(config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
                 config.format.into(),
@@ -258,7 +241,7 @@ fn add_batch_log_processor(
                 .build();
             Ok(builder.with_log_processor(batch_processor))
         }
-        #[cfg(feature = "stdout")]
+
         LogExporter::Console(config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
                 config.format.into(),
@@ -461,7 +444,7 @@ fn add_rate_limited_log_processor(
             );
             Ok(builder.with_log_processor(rate_limited))
         }
-        #[cfg(feature = "stdout")]
+
         LogExporter::Console(exporter_config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
                 exporter_config.format.into(),

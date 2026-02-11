@@ -14,7 +14,6 @@ pub(crate) struct ConsoleExporterConfig {
 
 impl ConsoleExporterConfig {
     /// Check if ANSI color should be used, based on the target.
-    #[cfg(feature = "stdout")]
     pub(crate) fn use_color(&self) -> bool {
         use apollo_opentelemetry_stdout::__private::{
             should_use_color_stderr, should_use_color_stdout,
@@ -49,7 +48,6 @@ pub(crate) enum ConsoleTarget {
     Stderr,
 }
 
-#[cfg(feature = "stdout")]
 impl From<OutputFormat> for apollo_opentelemetry_stdout::__private::OutputFormat {
     fn from(format: OutputFormat) -> Self {
         match format {
@@ -60,7 +58,6 @@ impl From<OutputFormat> for apollo_opentelemetry_stdout::__private::OutputFormat
     }
 }
 
-#[cfg(feature = "stdout")]
 impl From<ConsoleTarget> for apollo_opentelemetry_stdout::__private::SharedWriter {
     fn from(target: ConsoleTarget) -> Self {
         match target {
@@ -70,7 +67,7 @@ impl From<ConsoleTarget> for apollo_opentelemetry_stdout::__private::SharedWrite
     }
 }
 
-#[cfg(all(test, feature = "stdout"))]
+#[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
 
