@@ -62,12 +62,13 @@
 mod config;
 mod error;
 mod exporters;
+mod processors;
 mod providers;
 mod telemetry;
 mod to_value;
 
 pub use config::OpenTelemetryConfig;
-pub use error::InitError;
+pub use error::{InitError, RateLimitProcessorConfigError};
 pub use telemetry::{Telemetry, TelemetryBuilder};
 pub use to_value::ToValue;
 mod macros;

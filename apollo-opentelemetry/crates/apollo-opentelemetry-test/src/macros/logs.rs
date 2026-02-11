@@ -20,14 +20,52 @@ pub fn level_to_severity(level: log::Level) -> opentelemetry::logs::Severity {
     }
 }
 
-/// Finds a log matching the message and optional severity.
+/// How to match log message bodies.
+#[derive(Debug, Clone, Copy)]
+pub enum MessageMatch<'a> {
+    /// Match the exact message.
+    Exact(&'a str),
+    /// Match if the message contains the substring.
+    Contains(&'a str),
+}
+
+impl MessageMatch<'_> {
+    /// Check if this matcher matches the given body.
+    pub fn matches(&self, body: &str) -> bool {
+        match self {
+            MessageMatch::Exact(expected) => body == *expected,
+            MessageMatch::Contains(substring) => body.contains(substring),
+        }
+    }
+
+    /// Get the pattern for error messages.
+    pub fn pattern(&self) -> &str {
+        match self {
+            MessageMatch::Exact(s) | MessageMatch::Contains(s) => s,
+        }
+    }
+
+    /// Get description for error messages.
+    pub fn description(&self) -> &'static str {
+        match self {
+            MessageMatch::Exact(_) => "message",
+            MessageMatch::Contains(_) => "message containing",
+        }
+    }
+}
+
+/// Finds a log matching the message pattern and optional severity.
 pub fn find_log<'a>(
     logs: &'a [LogDataWithResource],
-    msg: &str,
+    msg: MessageMatch<'_>,
     severity: Option<Severity>,
 ) -> Option<&'a LogDataWithResource> {
     logs.iter().find(|l| {
-        let body_matches = l.record.body().map(expect_string_body) == Some(msg);
+        let body_matches = l
+            .record
+            .body()
+            .map(expect_string_body)
+            .is_some_and(|body| msg.matches(body));
         let severity_matches = severity
             .map(|s| l.record.severity_number() == Some(s))
             .unwrap_or(true);
@@ -71,12 +109,12 @@ fn collect_log_attr_mismatches(
     mismatches
 }
 
-/// Asserts a log exists with the given message, optional severity, and attributes.
+/// Asserts a log exists matching the pattern, optional severity, and attributes.
 ///
 /// Panics with detailed mismatch info if the log is found but attributes don't match.
 pub fn assert_log_with_attrs(
     logs: &[LogDataWithResource],
-    msg: &str,
+    msg: MessageMatch<'_>,
     severity: Option<Severity>,
     level_for_error: Option<&dyn Debug>,
     attrs: &[ExpectedAttr<'_>],
@@ -93,14 +131,16 @@ pub fn assert_log_with_attrs(
         if !mismatches.is_empty() {
             match level_for_error {
                 Some(level) => panic!(
-                    "log {:?} with level {:?} found but attribute mismatch:\n{}",
-                    msg,
+                    "log {} {:?} with level {:?} found but attribute mismatch:\n{}",
+                    msg.description(),
+                    msg.pattern(),
                     level,
                     mismatches.join("\n")
                 ),
                 None => panic!(
-                    "log {:?} found but attribute mismatch:\n{}",
-                    msg,
+                    "log {} {:?} found but attribute mismatch:\n{}",
+                    msg.description(),
+                    msg.pattern(),
                     mismatches.join("\n")
                 ),
             }
@@ -115,17 +155,22 @@ pub fn assert_log_with_attrs(
 
     match level_for_error {
         Some(level) => panic!(
-            "expected log message {:?} with level {:?} not found in {:?}",
-            msg, level, available
+            "expected log {} {:?} with level {:?} not found in {:?}",
+            msg.description(),
+            msg.pattern(),
+            level,
+            available
         ),
         None => panic!(
-            "expected log message {:?} not found in {:?}",
-            msg, available
+            "expected log {} {:?} not found in {:?}",
+            msg.description(),
+            msg.pattern(),
+            available
         ),
     }
 }
 
-/// Asserts that a log with the given message exists in the context.
+/// Asserts that a log with the given exact message exists in the context.
 ///
 /// # Example
 ///
@@ -146,22 +191,68 @@ pub fn assert_log_with_attrs(
 #[macro_export]
 macro_rules! assert_log {
     ($ctx:expr, $msg:expr) => {{
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, None, None, &[]);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), None, None, &[]);
     }};
     ($ctx:expr, $msg:expr, level = $level:expr) => {{
         let severity = $crate::private::level_to_severity($level);
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, Some(severity), Some(&$level), &[]);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), Some(severity), Some(&$level), &[]);
     }};
     ($ctx:expr, $msg:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, None, None, attrs);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), None, None, attrs);
     }};
     ($ctx:expr, $msg:expr, level = $level:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let severity = $crate::private::level_to_severity($level);
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $msg, Some(severity), Some(&$level), attrs);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), Some(severity), Some(&$level), attrs);
+    }};
+}
+
+/// Asserts that a log containing the given substring exists in the context.
+///
+/// # Example
+///
+/// ```
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_log_contains};
+/// use log::info;
+///
+/// let ctx = TelemetryContext::new();
+///
+/// info!(user_id = 123; "hello world");
+///
+/// // Assert by substring
+/// assert_log_contains!(ctx, "hello");
+///
+/// // Assert by substring and level
+/// assert_log_contains!(ctx, "hello", level = log::Level::Info);
+///
+/// // Assert by substring and attributes
+/// assert_log_contains!(ctx, "hello", "user_id" = 123i64);
+///
+/// // Assert by substring, level, and attributes
+/// assert_log_contains!(ctx, "hello", level = log::Level::Info, "user_id" = 123i64);
+/// ```
+#[macro_export]
+macro_rules! assert_log_contains {
+    ($ctx:expr, $msg:expr) => {{
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), None, None, &[]);
+    }};
+    ($ctx:expr, $msg:expr, level = $level:expr) => {{
+        let severity = $crate::private::level_to_severity($level);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), Some(severity), Some(&$level), &[]);
+    }};
+    ($ctx:expr, $msg:expr, $($key:literal = $value:expr),+ $(,)?) => {{
+        use $crate::private::{ExpectedAttr, AttributeMatcher};
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), None, None, attrs);
+    }};
+    ($ctx:expr, $msg:expr, level = $level:expr, $($key:literal = $value:expr),+ $(,)?) => {{
+        use $crate::private::{ExpectedAttr, AttributeMatcher};
+        let severity = $crate::private::level_to_severity($level);
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), Some(severity), Some(&$level), attrs);
     }};
 }
 

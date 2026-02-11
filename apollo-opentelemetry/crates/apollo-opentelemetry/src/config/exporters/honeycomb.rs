@@ -4,7 +4,7 @@
 //! for details.
 
 use apollo_configuration::configuration;
-use apollo_configuration::types::HeaderValue;
+use apollo_configuration::types::{HeaderValue, Url};
 use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
@@ -23,7 +23,7 @@ pub(crate) struct HoneycombHttpExporterConfig {
     /// - US: `https://api.honeycomb.io`
     /// - EU: `https://api.eu1.honeycomb.io`
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Dataset name (required for Honeycomb Classic).
     pub(crate) dataset: Option<HeaderValue>,
@@ -53,7 +53,7 @@ pub(crate) struct HoneycombGrpcExporterConfig {
     /// - US: `https://api.honeycomb.io:443`
     /// - EU: `https://api.eu1.honeycomb.io:443`
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Dataset name (required for Honeycomb Classic).
     pub(crate) dataset: Option<HeaderValue>,

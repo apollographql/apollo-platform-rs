@@ -7,7 +7,7 @@
 //! for details.
 
 use apollo_configuration::configuration;
-use apollo_configuration::types::{HeaderValue, MetadataValue};
+use apollo_configuration::types::{HeaderValue, MetadataValue, Url};
 use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
@@ -32,7 +32,7 @@ pub(crate) struct DatadogHttpExporterConfig {
     /// - AP1: `https://trace-otlp.intake.ap1.datadoghq.com/api/v0.2/traces`
     /// - GOV: `https://trace-otlp.intake.ddog-gov.com/api/v0.2/traces`
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,
@@ -65,7 +65,7 @@ pub(crate) struct DatadogGrpcExporterConfig {
     /// - AP1: `https://trace-otlp.intake.ap1.datadoghq.com:4317`
     /// - GOV: `https://trace-otlp.intake.ddog-gov.com:4317`
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,

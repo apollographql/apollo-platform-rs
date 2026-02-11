@@ -4,6 +4,7 @@
 //! for details.
 
 use apollo_configuration::configuration;
+use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 
 use super::otlp::{Compression, TlsConfig};
@@ -28,7 +29,7 @@ pub(crate) struct GrafanaCloudHttpExporterConfig {
     ///
     /// Common zones: `prod-us-central-0`, `prod-eu-west-0`, `prod-ap-southeast-0`
     #[config(required)]
-    pub(crate) endpoint: String,
+    pub(crate) endpoint: Url,
 
     /// Compression algorithm.
     pub(crate) compression: Compression,
@@ -93,7 +94,7 @@ mod tests {
 
         let gc = get_grafana_config(&config);
         assert_eq!(
-            gc.endpoint,
+            gc.endpoint.as_str(),
             "https://otlp-gateway-prod-us-central-0.grafana.net/otlp"
         );
     }

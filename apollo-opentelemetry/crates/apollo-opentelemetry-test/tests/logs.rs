@@ -1,6 +1,8 @@
 //! Tests for log capture and assertion macros.
 
-use apollo_opentelemetry_test::{TelemetryContext, assert_log, assert_logs_snapshot};
+use apollo_opentelemetry_test::{
+    TelemetryContext, assert_log, assert_log_contains, assert_logs_snapshot,
+};
 use log::info;
 
 // --- Basic capture tests ---
@@ -60,6 +62,48 @@ fn test_assert_log_by_level_and_attributes() {
         "http request",
         level = log::Level::Info,
         "method" = "GET"
+    );
+}
+
+// --- assert_log_contains! tests ---
+
+#[test]
+fn test_assert_log_contains_by_message() {
+    let ctx = TelemetryContext::new();
+    info!("hello world");
+    assert_log_contains!(ctx, "hello");
+    assert_log_contains!(ctx, "world");
+}
+
+#[test]
+fn test_assert_log_contains_by_level() {
+    use log::warn;
+
+    let ctx = TelemetryContext::new();
+    info!("info message here");
+    warn!("warning message here");
+
+    assert_log_contains!(ctx, "info", level = log::Level::Info);
+    assert_log_contains!(ctx, "warning", level = log::Level::Warn);
+}
+
+#[test]
+fn test_assert_log_contains_by_attributes() {
+    let ctx = TelemetryContext::new();
+    info!(user_id = 456; "user performed action");
+    assert_log_contains!(ctx, "performed", "user_id" = 456i64);
+}
+
+#[test]
+fn test_assert_log_contains_by_level_and_attributes() {
+    let ctx = TelemetryContext::new();
+    info!(method = "POST", path = "/api/users"; "http request received");
+    assert_log_contains!(
+        ctx,
+        "request",
+        level = log::Level::Info,
+        "method" = "POST",
+        "path" = "/api/users",
     );
 }
 

@@ -4,9 +4,13 @@ mod attribute_limits;
 pub(crate) mod exporters;
 pub(crate) mod logs;
 pub(crate) mod metrics;
+pub(crate) mod processor;
 mod propagator;
 mod resource;
 pub(crate) mod traces;
+
+pub(crate) use processor::BatchProcessorConfig;
+pub(crate) use processor::RateLimitedProcessorConfig;
 
 use attribute_limits::AttributeLimitsConfig;
 pub(crate) use exporters::LogExporter;

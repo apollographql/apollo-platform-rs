@@ -5,7 +5,9 @@ use std::fmt;
 use apollo_errors::Error;
 use miette::Diagnostic;
 
-/// Exporter type for consistent error reporting.
+pub use crate::config::processor::RateLimitProcessorConfigError;
+
+/// Exporter type for consistent error reporting and metrics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ExporterKind {
     OtlpHttp,
@@ -21,21 +23,27 @@ pub enum ExporterKind {
     Console,
 }
 
+impl ExporterKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ExporterKind::OtlpHttp => "otlp_http",
+            ExporterKind::OtlpGrpc => "otlp_grpc",
+            ExporterKind::DatadogNative => "datadog_native",
+            ExporterKind::DatadogHttp => "datadog_http",
+            ExporterKind::DatadogGrpc => "datadog_grpc",
+            ExporterKind::NewRelicHttp => "new_relic_http",
+            ExporterKind::NewRelicGrpc => "new_relic_grpc",
+            ExporterKind::HoneycombHttp => "honeycomb_http",
+            ExporterKind::HoneycombGrpc => "honeycomb_grpc",
+            ExporterKind::GrafanaCloudHttp => "grafana_cloud_http",
+            ExporterKind::Console => "console",
+        }
+    }
+}
+
 impl fmt::Display for ExporterKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ExporterKind::OtlpHttp => write!(f, "otlp_http"),
-            ExporterKind::OtlpGrpc => write!(f, "otlp_grpc"),
-            ExporterKind::DatadogNative => write!(f, "datadog_native"),
-            ExporterKind::DatadogHttp => write!(f, "datadog_http"),
-            ExporterKind::DatadogGrpc => write!(f, "datadog_grpc"),
-            ExporterKind::NewRelicHttp => write!(f, "new_relic_http"),
-            ExporterKind::NewRelicGrpc => write!(f, "new_relic_grpc"),
-            ExporterKind::HoneycombHttp => write!(f, "honeycomb_http"),
-            ExporterKind::HoneycombGrpc => write!(f, "honeycomb_grpc"),
-            ExporterKind::GrafanaCloudHttp => write!(f, "grafana_cloud_http"),
-            ExporterKind::Console => write!(f, "console"),
-        }
+        f.write_str(self.as_str())
     }
 }
 
@@ -71,6 +79,11 @@ pub enum InitError {
         #[extension]
         reason: String,
     },
+
+    /// Rate-limited processor configuration is invalid.
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    RateLimitProcessorConfig(#[from] RateLimitProcessorConfigError),
 }
 
 #[cfg(test)]

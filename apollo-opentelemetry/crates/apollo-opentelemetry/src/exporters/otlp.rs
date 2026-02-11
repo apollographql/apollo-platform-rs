@@ -61,17 +61,18 @@ where
     T: opentelemetry_otlp::WithHttpConfig + opentelemetry_otlp::WithExportConfig,
 {
     // Set endpoint - use the base endpoint from config, the signal path is added by the builder
-    let endpoint = if config.endpoint.ends_with("/v1/traces")
-        || config.endpoint.ends_with("/v1/logs")
-        || config.endpoint.ends_with("/v1/metrics")
+    let path = config.endpoint.path();
+    let endpoint = if path.ends_with("/v1/traces")
+        || path.ends_with("/v1/logs")
+        || path.ends_with("/v1/metrics")
     {
-        config.endpoint.clone()
+        config.endpoint.as_str().to_string()
     } else {
         // Append the signal-specific path from the default endpoint
-        let path = default_endpoint
+        let signal_path = default_endpoint
             .strip_prefix("http://localhost:4318")
             .unwrap_or("");
-        format!("{}{}", config.endpoint, path)
+        format!("{}{}", config.endpoint, signal_path)
     };
     builder = builder.with_endpoint(endpoint);
 
@@ -90,7 +91,7 @@ where
     T: opentelemetry_otlp::WithTonicConfig + opentelemetry_otlp::WithExportConfig,
 {
     // Set endpoint
-    builder = builder.with_endpoint(&config.endpoint);
+    builder = builder.with_endpoint(config.endpoint.as_str());
 
     // Set metadata
     let metadata = build_grpc_metadata(&config.headers);

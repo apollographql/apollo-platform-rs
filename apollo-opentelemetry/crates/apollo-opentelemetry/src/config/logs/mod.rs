@@ -5,8 +5,10 @@
 
 mod processor;
 
+pub(crate) use processor::BatchLogRecordProcessorConfig;
 pub(crate) use processor::LogRecordLimitsConfig;
 pub(crate) use processor::LogRecordProcessor;
+pub(crate) use processor::RateLimitedLogRecordProcessorConfig;
 
 use apollo_configuration::configuration;
 
