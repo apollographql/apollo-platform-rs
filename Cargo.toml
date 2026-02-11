@@ -143,7 +143,7 @@ apollo-configuration = { path = "apollo-configuration/crates/apollo-configuratio
 
 # Internal crates - layers
 apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
-apollo-qos = { path = "apollo-qos/crates/apollo-qos" }
+apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.1.0", registry = "apollographql-apollo-platform"}
 
 # Internal crates - apollo-redaction
 apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.0.3", registry = "apollographql-apollo-platform"}
