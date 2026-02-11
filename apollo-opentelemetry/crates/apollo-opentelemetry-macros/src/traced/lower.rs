@@ -52,24 +52,36 @@ fn extract_param_attributes(
     syn::punctuated::Punctuated<FnArg, syn::Token![,]>,
     Vec<ParamAttribute>,
 )> {
-    let mut attributes = Vec::new();
-    let mut cleaned_inputs = syn::punctuated::Punctuated::new();
-
-    for arg in inputs {
-        match arg {
-            FnArg::Typed(mut pat_type) => {
-                if let Some(attr) = extract_attr_annotation(&mut pat_type)? {
-                    attributes.push(attr);
+    let (cleaned, attrs, errors) = inputs.into_iter().fold(
+        (syn::punctuated::Punctuated::new(), Vec::new(), Vec::new()),
+        |(mut cleaned, mut attrs, mut errors), arg| {
+            match arg {
+                FnArg::Typed(mut pat_type) => {
+                    match extract_attr_annotation(&mut pat_type) {
+                        Ok(attr) => attrs.extend(attr),
+                        Err(e) => errors.push(e),
+                    }
+                    cleaned.push(FnArg::Typed(pat_type));
                 }
-                cleaned_inputs.push(FnArg::Typed(pat_type));
+                FnArg::Receiver(receiver) => {
+                    cleaned.push(FnArg::Receiver(receiver));
+                }
             }
-            FnArg::Receiver(receiver) => {
-                cleaned_inputs.push(FnArg::Receiver(receiver));
-            }
-        }
-    }
+            (cleaned, attrs, errors)
+        },
+    );
 
-    Ok((cleaned_inputs, attributes))
+    match combine_errors(errors) {
+        Some(e) => Err(e),
+        None => Ok((cleaned, attrs)),
+    }
+}
+
+fn combine_errors(errors: Vec<syn::Error>) -> Option<syn::Error> {
+    errors.into_iter().reduce(|mut acc, e| {
+        acc.combine(e);
+        acc
+    })
 }
 
 /// Extracts an `#[attr]` or `#[attr("key")]` annotation from a typed parameter.
@@ -197,5 +209,17 @@ mod tests {
 
         assert_eq!(ir.span_config.param_attributes.len(), 1);
         assert_eq!(ir.span_config.param_attributes[0].key, "custom.key");
+    }
+
+    #[test]
+    fn multiple_errors_are_reported() {
+        let Err(err) = lower_fn(syn::parse_quote! {
+            fn process(#[attr(123)] a: i32, #[attr = "x"] b: i32) {}
+        }) else {
+            panic!("expected errors");
+        };
+
+        let errors: Vec<_> = err.into_iter().collect();
+        assert_eq!(errors.len(), 2, "expected 2 errors, got: {errors:?}");
     }
 }
