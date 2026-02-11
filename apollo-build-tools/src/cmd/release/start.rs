@@ -143,15 +143,24 @@ impl StartCmd {
             plan.override_primary_version(version);
         }
 
-        // Check if release branch already exists
-        let release_branch = plan.branch_name();
-        if ctx.git.remote_branch_exists(&release_branch)? {
-            bail!("Release branch '{}' already exists.", release_branch);
-        }
-
         // Print the release plan
         plan.print();
         println!();
+
+        // Prompt for version change (only if not already specified via CLI and interactive)
+        if self.version.is_none()
+            && let Some(new_version) = interactive::prompt_version(&plan.primary_version)?
+        {
+            plan.override_primary_version(new_version);
+            // Recompute branch name after version change
+            let release_branch = plan.branch_name();
+            if ctx.git.remote_branch_exists(&release_branch)? {
+                bail!("Release branch '{}' already exists.", release_branch);
+            }
+        }
+
+        // Re-get branch name in case it changed
+        let release_branch = plan.branch_name();
 
         // Parse release info for display
         let info = ReleaseBranchInfo::parse(&release_branch)

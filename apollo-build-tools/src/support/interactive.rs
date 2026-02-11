@@ -4,8 +4,9 @@
 
 use crate::services::{Context, FileOps};
 use crate::workspace::Workspace;
-use dialoguer::{Confirm, FuzzySelect};
+use dialoguer::{Confirm, FuzzySelect, Input};
 use miette::{Result, bail};
+use semver::Version;
 use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::path::Path;
@@ -175,4 +176,34 @@ pub(crate) fn confirm(prompt: &str) -> Result<bool> {
         .map_err(|e| miette::miette!("Confirmation cancelled: {}", e))?;
 
     Ok(confirmed)
+}
+
+/// Prompt the user to confirm or change the release version
+///
+/// Shows the calculated version and allows the user to enter a different one.
+/// Returns `None` if not running in an interactive terminal (uses calculated version).
+/// Returns `Some(version)` if the user enters a different version.
+pub(crate) fn prompt_version(calculated_version: &Version) -> Result<Option<Version>> {
+    if !is_interactive() {
+        return Ok(None);
+    }
+
+    let input: String = Input::new()
+        .with_prompt("Version")
+        .default(calculated_version.to_string())
+        .interact_text()
+        .map_err(|e| miette::miette!("Input cancelled: {}", e))?;
+
+    let input = input.trim();
+
+    // If they kept the default, no override needed
+    if input == calculated_version.to_string() {
+        return Ok(None);
+    }
+
+    // Parse the new version
+    let version = Version::parse(input)
+        .map_err(|e| miette::miette!("Invalid version '{}': {}", input, e))?;
+
+    Ok(Some(version))
 }
