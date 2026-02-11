@@ -61,6 +61,42 @@ pub struct OpenTelemetryConfig {
     pub(crate) logger_provider: LoggerProviderConfig,
 }
 
+impl OpenTelemetryConfig {
+    /// Creates a configuration that only exports logs to stdout using a simple processor.
+    ///
+    /// This is useful for development, debugging, or CLI tools that want human-readable
+    /// log output without any traces or metrics.
+    ///
+    /// Equivalent to:
+    /// ```yaml
+    /// logger_provider:
+    ///   processors:
+    ///     - simple:
+    ///         exporter:
+    ///           console: {}
+    /// ```
+    #[cfg(feature = "stdout")]
+    pub fn logs_to_stdout() -> Self {
+        use exporters::ConsoleExporterConfig;
+        use logs::{LogRecordLimitsConfig, SimpleLogRecordProcessorConfig};
+
+        Self {
+            logger_provider: LoggerProviderConfig {
+                processors: vec![LogRecordProcessor::Simple(
+                    SimpleLogRecordProcessorConfig {
+                        exporter: LogExporter::Console(ConsoleExporterConfig {
+                            format: None,
+                            pretty_print: None,
+                        }),
+                    },
+                )],
+                limits: LogRecordLimitsConfig::default(),
+            },
+            ..Default::default()
+        }
+    }
+}
+
 /// Log level for SDK internal logging.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
@@ -156,5 +192,26 @@ mod tests {
         insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<
             OpenTelemetryConfig,
         >());
+    }
+
+    #[test]
+    #[cfg(feature = "stdout")]
+    fn logs_to_stdout_config() {
+        let config = OpenTelemetryConfig::logs_to_stdout();
+
+        // Should have one log processor
+        assert_eq!(config.logger_provider.processors.len(), 1);
+
+        // Should be a simple processor with console exporter
+        assert!(matches!(
+            &config.logger_provider.processors[0],
+            LogRecordProcessor::Simple(simple) if matches!(simple.exporter, LogExporter::Console(_))
+        ));
+
+        // Should have no trace processors
+        assert!(config.tracer_provider.processors.is_empty());
+
+        // Should have no metric readers
+        assert!(config.meter_provider.readers.is_empty());
     }
 }
