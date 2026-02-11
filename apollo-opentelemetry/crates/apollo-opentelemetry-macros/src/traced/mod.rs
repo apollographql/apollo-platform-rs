@@ -16,6 +16,6 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let args: TracedArgs = syn::parse2(attr)?;
     let func: ItemFn = syn::parse2(item)?;
 
-    let ir = lower(args, func);
+    let ir = lower(args, func)?;
     Ok(generate(&ir))
 }

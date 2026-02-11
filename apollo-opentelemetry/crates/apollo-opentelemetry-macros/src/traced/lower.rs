@@ -6,7 +6,7 @@ use super::ir::{ManualAttribute, ParamAttribute, SpanConfig, TracedFn};
 use super::parse::TracedArgs;
 
 /// Lowers the parsed AST to the intermediate representation.
-pub fn lower(args: TracedArgs, func: ItemFn) -> TracedFn {
+pub fn lower(args: TracedArgs, func: ItemFn) -> syn::Result<TracedFn> {
     let ItemFn {
         attrs,
         vis,
@@ -14,7 +14,7 @@ pub fn lower(args: TracedArgs, func: ItemFn) -> TracedFn {
         block,
     } = func;
 
-    let (inputs, param_attributes) = extract_param_attributes(sig.inputs);
+    let (inputs, param_attributes) = extract_param_attributes(sig.inputs)?;
     let manual_attributes = args
         .attributes
         .into_iter()
@@ -24,7 +24,7 @@ pub fn lower(args: TracedArgs, func: ItemFn) -> TracedFn {
         })
         .collect();
 
-    TracedFn {
+    Ok(TracedFn {
         attrs,
         vis,
         async_token: sig.asyncness,
@@ -40,7 +40,7 @@ pub fn lower(args: TracedArgs, func: ItemFn) -> TracedFn {
             param_attributes,
             manual_attributes,
         },
-    }
+    })
 }
 
 /// Extracts `#[attr]` and `#[attr("key")]` annotations from function parameters.
@@ -48,17 +48,17 @@ pub fn lower(args: TracedArgs, func: ItemFn) -> TracedFn {
 /// Returns the cleaned parameters (with #[attr] removed) and the extracted attributes.
 fn extract_param_attributes(
     inputs: syn::punctuated::Punctuated<FnArg, syn::Token![,]>,
-) -> (
+) -> syn::Result<(
     syn::punctuated::Punctuated<FnArg, syn::Token![,]>,
     Vec<ParamAttribute>,
-) {
+)> {
     let mut attributes = Vec::new();
     let mut cleaned_inputs = syn::punctuated::Punctuated::new();
 
     for arg in inputs {
         match arg {
             FnArg::Typed(mut pat_type) => {
-                if let Some(attr) = extract_attr_annotation(&mut pat_type) {
+                if let Some(attr) = extract_attr_annotation(&mut pat_type)? {
                     attributes.push(attr);
                 }
                 cleaned_inputs.push(FnArg::Typed(pat_type));
@@ -69,35 +69,133 @@ fn extract_param_attributes(
         }
     }
 
-    (cleaned_inputs, attributes)
+    Ok((cleaned_inputs, attributes))
 }
 
 /// Extracts an `#[attr]` or `#[attr("key")]` annotation from a typed parameter.
 ///
-/// If found, removes the annotation from the parameter and returns the ParamAttribute.
-fn extract_attr_annotation(pat_type: &mut PatType) -> Option<ParamAttribute> {
-    let (attr_index, custom_key) = pat_type.attrs.iter().enumerate().find_map(|(i, attr)| {
-        if let Meta::List(meta_list) = &attr.meta {
-            Some((
-                i,
-                meta_list
-                    .parse_args::<syn::LitStr>()
-                    .ok()
-                    .map(|lit| lit.value()),
-            ))
-        } else {
-            None
-        }
-    })?;
+/// Returns:
+/// - `Ok(Some(attr))` if `#[attr]` is found and valid
+/// - `Ok(None)` if no `#[attr]` annotation is present
+/// - `Err(...)` if `#[attr]` is present but malformed
+fn extract_attr_annotation(pat_type: &mut PatType) -> syn::Result<Option<ParamAttribute>> {
+    // Find the #[attr] or #[attr("key")] annotation
+    let attr_index = pat_type
+        .attrs
+        .iter()
+        .position(|attr| attr.path().is_ident("attr"));
 
-    pat_type.attrs.remove(attr_index);
-
-    let param_ident = match pat_type.pat.as_ref() {
-        Pat::Ident(pat_ident) => pat_ident.ident.clone(),
-        _ => return None,
+    let Some(attr_index) = attr_index else {
+        return Ok(None);
     };
 
-    let key = custom_key.unwrap_or_else(|| param_ident.to_string());
+    let attr = pat_type.attrs.remove(attr_index);
 
-    Some(ParamAttribute { key, param_ident })
+    // Parse the custom key if provided
+    let custom_key = match &attr.meta {
+        Meta::Path(_) => None,
+        Meta::List(meta_list) => Some(meta_list.parse_args::<syn::LitStr>().map_err(|_| {
+            syn::Error::new_spanned(
+                meta_list,
+                "expected string literal for attribute key, e.g., #[attr(\"custom.key\")]",
+            )
+        })?),
+        Meta::NameValue(nv) => {
+            return Err(syn::Error::new_spanned(
+                nv,
+                "expected #[attr] or #[attr(\"key\")], not #[attr = ...]",
+            ));
+        }
+    };
+
+    // Extract the parameter identifier
+    let param_ident = match pat_type.pat.as_ref() {
+        Pat::Ident(pat_ident) => pat_ident.ident.clone(),
+        other => {
+            return Err(syn::Error::new_spanned(
+                other,
+                "#[attr] can only be applied to simple identifier patterns, not destructuring patterns",
+            ));
+        }
+    };
+
+    let key = custom_key.map_or_else(|| param_ident.to_string(), |lit| lit.value());
+
+    Ok(Some(ParamAttribute { key, param_ident }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lower_fn(func: ItemFn) -> syn::Result<TracedFn> {
+        lower(TracedArgs::default(), func)
+    }
+
+    #[test]
+    fn attr_with_invalid_argument_type() {
+        let Err(err) = lower_fn(syn::parse_quote! {
+            fn process(#[attr(123)] user_id: i64) {}
+        }) else {
+            panic!("expected error for invalid attr argument");
+        };
+
+        assert!(
+            err.to_string()
+                .contains("expected string literal for attribute key"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn attr_with_name_value_syntax() {
+        let Err(err) = lower_fn(syn::parse_quote! {
+            fn process(#[attr = "key"] user_id: i64) {}
+        }) else {
+            panic!("expected error for attr = value syntax");
+        };
+
+        assert!(
+            err.to_string()
+                .contains("expected #[attr] or #[attr(\"key\")]"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn attr_on_destructuring_pattern() {
+        let Err(err) = lower_fn(syn::parse_quote! {
+            fn process(#[attr] (a, b): (i32, i32)) {}
+        }) else {
+            panic!("expected error for attr on destructuring pattern");
+        };
+
+        assert!(
+            err.to_string()
+                .contains("can only be applied to simple identifier patterns"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn attr_without_arguments() {
+        let ir = lower_fn(syn::parse_quote! {
+            fn process(#[attr] user_id: i64) {}
+        })
+        .unwrap();
+
+        assert_eq!(ir.span_config.param_attributes.len(), 1);
+        assert_eq!(ir.span_config.param_attributes[0].key, "user_id");
+    }
+
+    #[test]
+    fn attr_with_custom_key() {
+        let ir = lower_fn(syn::parse_quote! {
+            fn process(#[attr("custom.key")] user_id: i64) {}
+        })
+        .unwrap();
+
+        assert_eq!(ir.span_config.param_attributes.len(), 1);
+        assert_eq!(ir.span_config.param_attributes[0].key, "custom.key");
+    }
 }
