@@ -450,6 +450,7 @@ name = "apollo-opentelemetry-stdout"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "insta",
  "opentelemetry",
  "opentelemetry-proto",
  "opentelemetry_sdk",

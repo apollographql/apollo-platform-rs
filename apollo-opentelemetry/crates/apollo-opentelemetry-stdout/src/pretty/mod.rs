@@ -107,20 +107,21 @@ pub(crate) fn styled(text: &str, style: Style, use_color: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use insta::assert_snapshot;
 
     #[test]
     fn test_format_duration_microseconds() {
-        assert_eq!(format_duration(Duration::from_micros(500)), "500µs");
+        assert_snapshot!(format_duration(Duration::from_micros(500)), @"500µs");
     }
 
     #[test]
     fn test_format_duration_milliseconds() {
-        assert_eq!(format_duration(Duration::from_micros(1500)), "1.50ms");
+        assert_snapshot!(format_duration(Duration::from_micros(1500)), @"1.50ms");
     }
 
     #[test]
     fn test_format_duration_seconds() {
-        assert_eq!(format_duration(Duration::from_secs(2)), "2.00s");
+        assert_snapshot!(format_duration(Duration::from_secs(2)), @"2.00s");
     }
 
     #[test]
@@ -128,17 +129,17 @@ mod tests {
         let time = std::time::UNIX_EPOCH
             + Duration::from_secs(12 * 3600 + 34 * 60 + 56)
             + Duration::from_millis(789);
-        assert_eq!(format_system_time(time), "12:34:56.789");
+        assert_snapshot!(format_system_time(time), @"12:34:56.789");
     }
 
     #[test]
     fn test_format_key_values_empty() {
-        assert_eq!(format_key_values(&[], false), "");
+        assert_snapshot!(format_key_values(&[], false), @"");
     }
 
     #[test]
     fn test_format_key_values_single() {
         let attrs = vec![KeyValue::new("key", "value")];
-        assert_eq!(format_key_values(&attrs, false), ", key=value");
+        assert_snapshot!(format_key_values(&attrs, false), @", key=value");
     }
 }

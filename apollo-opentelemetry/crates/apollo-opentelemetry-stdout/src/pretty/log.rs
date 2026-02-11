@@ -94,3 +94,29 @@ fn format_log_attributes(attrs: &[(Key, String)], use_color: bool) -> String {
 
     format!(", {}", formatted.join(", "))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use insta::assert_snapshot;
+
+    #[test]
+    fn test_format_log_attributes_empty() {
+        assert_snapshot!(format_log_attributes(&[], false), @"");
+    }
+
+    #[test]
+    fn test_format_log_attributes_single() {
+        let attrs = vec![(Key::new("key"), "value".to_string())];
+        assert_snapshot!(format_log_attributes(&attrs, false), @", key=value");
+    }
+
+    #[test]
+    fn test_format_log_attributes_multiple() {
+        let attrs = vec![
+            (Key::new("a"), "1".to_string()),
+            (Key::new("b"), "2".to_string()),
+        ];
+        assert_snapshot!(format_log_attributes(&attrs, false), @", a=1, b=2");
+    }
+}

@@ -314,3 +314,69 @@ fn format_buckets(bounds: &[f64], counts: &[u64]) -> String {
 
     bucket_strs.join(" ")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use insta::assert_snapshot;
+
+    #[test]
+    fn test_format_histogram_summary_count_only() {
+        let result = format_histogram_summary(10u64, None::<f64>, None, None, &[], &[]);
+        assert_snapshot!(result, @"count=10");
+    }
+
+    #[test]
+    fn test_format_histogram_summary_with_sum() {
+        let result = format_histogram_summary(5u64, Some(100.5), None, None, &[], &[]);
+        assert_snapshot!(result, @"count=5, sum=100.5");
+    }
+
+    #[test]
+    fn test_format_histogram_summary_with_min_max() {
+        let result = format_histogram_summary(3u64, Some(30.0), Some(5.0), Some(15.0), &[], &[]);
+        assert_snapshot!(result, @"count=3, sum=30, min=5.000, max=15.000");
+    }
+
+    #[test]
+    fn test_format_histogram_summary_with_buckets() {
+        let bounds = vec![10.0, 50.0, 100.0];
+        let counts = vec![2, 5, 3, 1]; // 4 buckets: ≤10, ≤50, ≤100, +∞
+        let result =
+            format_histogram_summary(11u64, Some(500.0), Some(1.0), Some(200.0), &bounds, &counts);
+        assert_snapshot!(result, @"count=11, sum=500, min=1.000, max=200.000, buckets=[≤10.000:2 ≤50.000:5 ≤100.000:3 +∞:1]");
+    }
+
+    #[test]
+    fn test_format_buckets_empty() {
+        assert_snapshot!(format_buckets(&[], &[]), @"");
+    }
+
+    #[test]
+    fn test_format_buckets_all_zero() {
+        let bounds = vec![10.0, 50.0];
+        let counts = vec![0, 0, 0];
+        assert_snapshot!(format_buckets(&bounds, &counts), @"");
+    }
+
+    #[test]
+    fn test_format_buckets_single_bucket() {
+        let bounds = vec![10.0];
+        let counts = vec![5, 0]; // 5 in first bucket, 0 in overflow
+        assert_snapshot!(format_buckets(&bounds, &counts), @"≤10.000:5");
+    }
+
+    #[test]
+    fn test_format_buckets_overflow_bucket() {
+        let bounds = vec![10.0];
+        let counts = vec![0, 3]; // 0 in first bucket, 3 in overflow
+        assert_snapshot!(format_buckets(&bounds, &counts), @"+∞:3");
+    }
+
+    #[test]
+    fn test_format_buckets_multiple() {
+        let bounds = vec![10.0, 50.0, 100.0];
+        let counts = vec![2, 0, 5, 1]; // Skip empty buckets
+        assert_snapshot!(format_buckets(&bounds, &counts), @"≤10.000:2 ≤100.000:5 +∞:1");
+    }
+}
