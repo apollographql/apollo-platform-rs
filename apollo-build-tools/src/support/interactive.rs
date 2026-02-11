@@ -202,8 +202,86 @@ pub(crate) fn prompt_version(calculated_version: &Version) -> Result<Option<Vers
     }
 
     // Parse the new version
-    let version = Version::parse(input)
-        .map_err(|e| miette::miette!("Invalid version '{}': {}", input, e))?;
+    let version =
+        Version::parse(input).map_err(|e| miette::miette!("Invalid version '{}': {}", input, e))?;
 
     Ok(Some(version))
+}
+
+/// Information about a related crate that could be included in a release
+#[derive(Debug)]
+pub(crate) struct RelatedCrate {
+    /// Name of the related crate
+    pub name: String,
+    /// Number of unreleased commits
+    pub commits_since: usize,
+}
+
+/// Find related crates that have unreleased changes
+///
+/// Looks for crates following common naming patterns:
+/// - `{primary}-derive`
+/// - `{primary}-macros`
+/// - `{primary}-proc-macro`
+///
+/// Returns crates that exist in the workspace and have changes since their last release.
+pub(crate) fn find_related_crates_with_changes(
+    workspace: &Workspace,
+    primary_crate: &str,
+) -> Vec<RelatedCrate> {
+    let suffixes = ["-derive", "-macros", "-proc-macro"];
+
+    let mut related = Vec::new();
+
+    for suffix in suffixes {
+        let candidate = format!("{primary_crate}{suffix}");
+        if let Some(crate_info) = workspace.get_crate(&candidate)
+            && (crate_info.has_changes() || crate_info.last_tag.is_none())
+        {
+            related.push(RelatedCrate {
+                name: candidate,
+                commits_since: crate_info.commits_since_tag.len(),
+            });
+        }
+    }
+
+    related
+}
+
+/// Prompt the user to include related crates in the release
+///
+/// For each related crate with changes, asks the user if they want to include it.
+/// Returns the list of crate names the user confirmed.
+/// Returns empty vec if not interactive.
+pub(crate) fn prompt_include_related_crates(related: &[RelatedCrate]) -> Result<Vec<String>> {
+    if !is_interactive() || related.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let mut included = Vec::new();
+
+    for crate_info in related {
+        let commits_text = if crate_info.commits_since == 1 {
+            "1 unreleased commit".to_string()
+        } else {
+            format!("{} unreleased commits", crate_info.commits_since)
+        };
+
+        let prompt = format!(
+            "{} has {}. Include in release?",
+            crate_info.name, commits_text
+        );
+
+        let confirmed = Confirm::new()
+            .with_prompt(&prompt)
+            .default(true)
+            .interact()
+            .map_err(|e| miette::miette!("Confirmation cancelled: {}", e))?;
+
+        if confirmed {
+            included.push(crate_info.name.clone());
+        }
+    }
+
+    Ok(included)
 }

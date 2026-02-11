@@ -1,7 +1,7 @@
 //! Generate release plan
 
 use crate::cmd::publish_external::build_version;
-use crate::release_plan::create_release_plan;
+use crate::release_plan::{create_release_plan, create_release_plan_with_additions};
 use crate::services::{Context, FakeFileOps};
 use crate::support::interactive;
 use crate::version::{
@@ -46,7 +46,17 @@ impl PlanCmd {
         };
 
         let workspace = Workspace::load_with_context(ctx)?;
-        let release_plan = create_release_plan(&workspace, &crate_name)?;
+
+        // Check for related crates (e.g., derive macros) with changes
+        let related = interactive::find_related_crates_with_changes(&workspace, &crate_name);
+        let additional = interactive::prompt_include_related_crates(&related)?;
+
+        // Create release plan with any additional crates the user confirmed
+        let release_plan = if additional.is_empty() {
+            create_release_plan(&workspace, &crate_name)?
+        } else {
+            create_release_plan_with_additions(&workspace, &crate_name, &additional)?
+        };
 
         // Validate that the crate has changes
         if !release_plan.primary_has_changes {

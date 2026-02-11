@@ -28,7 +28,7 @@ struct ReleaseConfigFile {
 /// Loaded from `.release.toml` with CLI overrides:
 /// - `--publish-strategy`: crates-io or registry
 /// - `--registry-name`: Registry name for publishing
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct ReleaseConfig {
     publish: ResolvedPublish,
 }

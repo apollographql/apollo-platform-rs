@@ -15,7 +15,7 @@ use std::collections::HashSet;
 /// Create a release plan for the given crate
 ///
 /// The algorithm:
-/// 1. Start with the primary crate
+/// 1. Start with the primary crate (and any additional crates specified)
 /// 2. Include any unpinned dependencies (transitively)
 /// 3. Sort in topological order (dependencies before dependents)
 /// 4. Calculate version bumps for each crate
@@ -23,9 +23,24 @@ use std::collections::HashSet;
 ///
 /// The returned plan includes `primary_has_changes` which callers can check
 /// to decide whether to proceed or fail.
+///
+/// Use `additional_crates` to include extra crates in the release (e.g., when
+/// the user confirms including a derive macro crate interactively).
 pub(crate) fn create_release_plan(
     workspace: &Workspace,
     primary_crate: &str,
+) -> Result<ReleasePlan> {
+    create_release_plan_with_additions(workspace, primary_crate, &[])
+}
+
+/// Create a release plan with additional crates to include
+///
+/// Same as `create_release_plan`, but also includes the specified additional
+/// crates (e.g., derive macros that the user confirmed to release together).
+pub(crate) fn create_release_plan_with_additions(
+    workspace: &Workspace,
+    primary_crate: &str,
+    additional_crates: &[String],
 ) -> Result<ReleasePlan> {
     // Verify the crate exists
     let primary_info = workspace
@@ -36,7 +51,7 @@ pub(crate) fn create_release_plan(
     let primary_last_tag = primary_info.last_tag.clone();
 
     // Build the release set
-    let release_set = build_release_set(workspace, primary_crate)?;
+    let release_set = build_release_set(workspace, primary_crate, additional_crates)?;
 
     // Validate: binaries cannot have unpinned dependencies
     for name in &release_set {
@@ -104,21 +119,35 @@ pub(crate) fn create_release_plan(
 
 /// Build the set of crates that need to be released
 ///
-/// Only includes:
+/// Includes:
 /// 1. The primary crate
-/// 2. Unpinned dependencies of the primary crate (transitively)
+/// 2. Additional crates explicitly requested (e.g., user-confirmed derive macros)
+/// 3. Unpinned dependencies of all above (transitively)
 ///
 /// Dependents (crates that depend on the primary) are NOT included,
 /// even if they have unpinned deps. They will be handled via re-pin actions.
-fn build_release_set(workspace: &Workspace, primary_crate: &str) -> Result<HashSet<String>> {
+fn build_release_set(
+    workspace: &Workspace,
+    primary_crate: &str,
+    additional_crates: &[String],
+) -> Result<HashSet<String>> {
     let mut release_set = HashSet::new();
 
     // Add primary crate
     release_set.insert(primary_crate.to_string());
 
-    // Include unpinned dependencies of the primary crate (transitively)
+    // Include additional crates (already confirmed by user)
+    for crate_name in additional_crates {
+        release_set.insert(crate_name.clone());
+    }
+
+    // Include unpinned dependencies of all crates in the release set (transitively)
     // This handles the case where we need to release deps first
-    add_unpinned_dependencies(workspace, primary_crate, &mut release_set);
+    // Clone the set to avoid borrow issues while iterating
+    let initial_set: Vec<String> = release_set.iter().cloned().collect();
+    for crate_name in initial_set {
+        add_unpinned_dependencies(workspace, &crate_name, &mut release_set);
+    }
 
     Ok(release_set)
 }
@@ -816,7 +845,7 @@ mod tests {
 
     #[test]
     fn test_stale_pinned_dependency_detected() {
-        use crate::workspace::fixtures::{feat, CrateBuilder};
+        use crate::workspace::fixtures::{CrateBuilder, feat};
 
         // Create workspace: crate-a has pinned dep on crate-b, but crate-b has unreleased changes
         let workspace = Workspace::from_crates(
@@ -866,5 +895,41 @@ mod tests {
 
         // Should NOT detect stale dependency (crate-b has no unreleased changes)
         assert!(plan.stale_deps.is_empty());
+    }
+
+    #[test]
+    fn test_additional_crates_included_in_release() {
+        use crate::workspace::fixtures::{CrateBuilder, feat};
+
+        // Create workspace: main-crate has pinned dep on main-crate-derive
+        // Both have changes
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("main-crate")
+                    .pinned_dep("main-crate-derive", "main-crate-derive@0.1.0")
+                    .commit(feat("add feature"))
+                    .build(),
+                CrateBuilder::new("main-crate-derive")
+                    .proc_macro()
+                    .commit(feat("improve derive macro"))
+                    .build(),
+            ],
+        );
+
+        // Without additional crates - only main-crate releases
+        let plan = create_release_plan(&workspace, "main-crate").unwrap();
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "main-crate");
+
+        // With additional crates - both release
+        let additional = vec!["main-crate-derive".to_string()];
+        let plan =
+            create_release_plan_with_additions(&workspace, "main-crate", &additional).unwrap();
+
+        assert_eq!(plan.releases.len(), 2);
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"main-crate"));
+        assert!(names.contains(&"main-crate-derive"));
     }
 }

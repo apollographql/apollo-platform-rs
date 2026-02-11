@@ -3,7 +3,7 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
-use crate::release_plan::create_release_plan;
+use crate::release_plan::{create_release_plan, create_release_plan_with_additions};
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
 use crate::workspace::Workspace;
@@ -121,9 +121,19 @@ impl StartCmd {
         println!("Fetching latest from origin...");
         ctx.git.fetch()?;
 
-        // Load workspace from current state to determine version info
+        // Load workspace
         let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan(&workspace, &crate_name)?;
+
+        // Check for related crates (e.g., derive macros) with changes
+        let related = interactive::find_related_crates_with_changes(&workspace, &crate_name);
+        let additional = interactive::prompt_include_related_crates(&related)?;
+
+        // Create release plan with any additional crates the user confirmed
+        let plan = if additional.is_empty() {
+            create_release_plan(&workspace, &crate_name)?
+        } else {
+            create_release_plan_with_additions(&workspace, &crate_name, &additional)?
+        };
 
         // Validate that the crate has changes
         if !plan.primary_has_changes {
