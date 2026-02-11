@@ -76,24 +76,19 @@ fn extract_param_attributes(
 ///
 /// If found, removes the annotation from the parameter and returns the ParamAttribute.
 fn extract_attr_annotation(pat_type: &mut PatType) -> Option<ParamAttribute> {
-    let mut attr_index = None;
-    let mut custom_key = None;
-
-    for (i, attr) in pat_type.attrs.iter().enumerate() {
-        if attr.path().is_ident("attr") {
-            attr_index = Some(i);
-
-            // Check for custom key: #[attr("custom.key")]
-            if let Meta::List(meta_list) = &attr.meta
-                && let Ok(lit) = meta_list.parse_args::<syn::LitStr>()
-            {
-                custom_key = Some(lit.value());
-            }
-            break;
+    let (attr_index, custom_key) = pat_type.attrs.iter().enumerate().find_map(|(i, attr)| {
+        if let Meta::List(meta_list) = &attr.meta {
+            Some((
+                i,
+                meta_list
+                    .parse_args::<syn::LitStr>()
+                    .ok()
+                    .map(|lit| lit.value()),
+            ))
+        } else {
+            None
         }
-    }
-
-    let attr_index = attr_index?;
+    })?;
 
     pat_type.attrs.remove(attr_index);
 
