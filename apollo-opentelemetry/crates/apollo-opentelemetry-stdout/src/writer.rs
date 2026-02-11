@@ -77,3 +77,99 @@ pub(crate) fn stdout_writer() -> SharedWriter {
 pub(crate) fn write_line(writer: &SharedWriter, line: &str) {
     writer.write_line(line);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    struct TestBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for TestBuffer {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_debug_stdout() {
+        let writer = SharedWriter::Stdout;
+        assert_eq!(format!("{:?}", writer), "SharedWriter::Stdout");
+    }
+
+    #[test]
+    fn test_debug_stderr() {
+        let writer = SharedWriter::Stderr;
+        assert_eq!(format!("{:?}", writer), "SharedWriter::Stderr");
+    }
+
+    #[test]
+    fn test_debug_custom() {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = SharedWriter::custom(TestBuffer(buffer));
+        assert_eq!(format!("{:?}", writer), "SharedWriter::Custom(..)");
+    }
+
+    #[test]
+    fn test_write_line_custom() {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        writer.write_line("hello");
+        let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+        assert_eq!(output, "hello\n");
+    }
+
+    #[test]
+    fn test_write_fmt_custom() {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        writer.write_fmt(format_args!("value: {}", 42));
+        let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+        assert_eq!(output, "value: 42");
+    }
+
+    #[test]
+    fn test_write_line_stdout() {
+        // Just verify it doesn't panic - output goes to actual stdout
+        let writer = SharedWriter::Stdout;
+        writer.write_line("test stdout");
+    }
+
+    #[test]
+    fn test_write_line_stderr() {
+        // Just verify it doesn't panic - output goes to actual stderr
+        let writer = SharedWriter::Stderr;
+        writer.write_line("test stderr");
+    }
+
+    #[test]
+    fn test_write_fmt_stdout() {
+        let writer = SharedWriter::Stdout;
+        writer.write_fmt(format_args!("fmt stdout"));
+    }
+
+    #[test]
+    fn test_write_fmt_stderr() {
+        let writer = SharedWriter::Stderr;
+        writer.write_fmt(format_args!("fmt stderr"));
+    }
+
+    #[test]
+    fn test_stdout_writer_helper() {
+        let writer = stdout_writer();
+        assert!(matches!(writer, SharedWriter::Stdout));
+    }
+
+    #[test]
+    fn test_write_line_helper() {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        write_line(&writer, "via helper");
+        let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+        assert_eq!(output, "via helper\n");
+    }
+}

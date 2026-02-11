@@ -35,8 +35,7 @@ mod tests {
                   readers:
                     - periodic:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318/v1/metrics
+                          console: {}
                         interval: 60000
             "},
             &Default::default(),

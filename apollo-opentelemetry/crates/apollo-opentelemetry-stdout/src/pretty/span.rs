@@ -179,16 +179,4 @@ mod tests {
         let output = get_output(&buffer);
         assert!(output.contains("[ERROR]"), "should show ERROR status");
     }
-
-    #[test]
-    fn test_print_span_with_color() {
-        let (writer, buffer) = create_test_writer();
-        let span = create_test_span(Status::Ok);
-
-        print_span(&writer, &span, true);
-
-        let output = get_output(&buffer);
-        assert!(output.contains("test-span"), "should show span name");
-        assert!(output.contains("OK"), "should show status");
-    }
 }

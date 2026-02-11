@@ -145,6 +145,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(feature = "otlp")]
     #[test]
     fn build_meter_provider_with_otlp_http() {
         let config: OpenTelemetryConfig = parse_yaml(
@@ -178,8 +179,7 @@ mod tests {
                   readers:
                     - periodic:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
                         interval: 60000
             "},
             &Default::default(),
@@ -199,8 +199,7 @@ mod tests {
                   readers:
                     - pull:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )

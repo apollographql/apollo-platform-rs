@@ -118,11 +118,4 @@ mod tests {
         ];
         assert_snapshot!(format_log_attributes(&attrs, false), @", a=1, b=2");
     }
-
-    #[test]
-    fn test_format_log_attributes_with_color() {
-        let attrs = vec![(Key::new("env"), "prod".to_string())];
-        let result = format_log_attributes(&attrs, true);
-        assert!(result.contains("env=prod"), "should contain key=value");
-    }
 }

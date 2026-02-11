@@ -523,8 +523,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -586,8 +585,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )

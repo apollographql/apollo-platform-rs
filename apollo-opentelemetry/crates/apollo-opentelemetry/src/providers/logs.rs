@@ -472,6 +472,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(feature = "otlp")]
     #[test]
     fn build_logger_provider_with_otlp_http() {
         let config: OpenTelemetryConfig = parse_yaml(
@@ -504,8 +505,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -524,8 +524,7 @@ mod tests {
                   processors:
                     - simple:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -545,8 +544,7 @@ mod tests {
                     - rate_limited:
                         max_rate: 100
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -569,8 +567,7 @@ mod tests {
                         max_export_batch_size: 2500
                         max_queue_size: 1024
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -581,6 +578,7 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    #[cfg(feature = "otlp")]
     #[tokio::test]
     async fn build_logger_provider_with_rate_limited_otlp_grpc() {
         let config: OpenTelemetryConfig = parse_yaml(

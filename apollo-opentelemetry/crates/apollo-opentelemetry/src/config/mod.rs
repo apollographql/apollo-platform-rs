@@ -160,8 +160,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318/v1/traces
+                          console: {}
                   sampler: always_on
                   limits:
                     attribute_count_limit: 128
@@ -170,15 +169,13 @@ mod tests {
                   readers:
                     - periodic:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318/v1/metrics
+                          console: {}
 
                 logger_provider:
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318/v1/logs
+                          console: {}
             "},
             &Default::default(),
         )

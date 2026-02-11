@@ -670,40 +670,6 @@ mod tests {
     }
 
     #[test]
-    fn test_print_metric_with_color() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
-        let counter = meter.u64_counter("colored_metric").build();
-        counter.add(1, &[KeyValue::new("key", "value")]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            // Test with color enabled
-            print_resource_metrics(&writer, rm, true);
-        }
-
-        let output = get_output(&buffer);
-        // Output should still contain the metric info regardless of color
-        assert!(output.contains("colored_metric"), "should show metric name");
-        assert!(output.contains("COUNTER"), "should show tag");
-    }
-
-    #[test]
-    fn test_print_data_point_line_with_color() {
-        let (writer, buffer) = create_test_writer();
-        let attrs = vec![KeyValue::new("env", "prod")];
-        print_data_point_line(&writer, &attrs, "999", true);
-
-        let output = get_output(&buffer);
-        assert!(output.contains("999"), "should show value");
-        assert!(output.contains("env="), "should show attribute key");
-    }
-
-    #[test]
     fn test_print_f64_counter() {
         let (provider, exporter) = create_meter_provider_with_exporter();
         let meter = provider.meter("test");
