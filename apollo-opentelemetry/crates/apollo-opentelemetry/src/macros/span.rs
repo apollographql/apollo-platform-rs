@@ -355,33 +355,92 @@ macro_rules! __attr_to_option {
     };
 }
 
-/// Sets an attribute on the current span if the value is `Some`.
+/// Sets attributes on the current span.
 ///
-/// This is an internal macro used by `#[traced]` for return value attributes.
-/// The attribute is only set if `ToValue::to_value()` returns `Some`.
+/// Use this macro to add attributes to the current span from within a function
+/// instrumented with `#[traced]` or within a `span!` block.
 ///
-/// # Usage
+/// Attributes with `None` values are skipped (not added to the span).
 ///
-/// ```ignore
-/// // Within a span context:
-/// __set_current_span_attr!("http.status", some_option_value);
-/// __set_current_span_attr!("user.name", (|| obj.field()?.name())());
+/// # Syntax
+///
+/// ```text
+/// span_attr!("key" = value)
+/// span_attr!("key1" = value1, "key2" = value2)
 /// ```
-#[doc(hidden)]
+///
+/// # Examples
+///
+/// ```
+/// use apollo_opentelemetry::{span, span_attr};
+///
+/// fn process(count: i64) {
+///     span!("process", {
+///         span_attr!("result.count" = count, "result.status" = "success");
+///     });
+/// }
+/// ```
 #[macro_export]
-macro_rules! __set_current_span_attr {
-    ($key:literal, $value:expr) => {{
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::Context;
-        #[allow(unused_imports)]
-        use $crate::__private::opentelemetry::trace::{Span as _, TraceContextExt as _};
-        #[allow(unused_imports)]
-        use $crate::ToValue;
-        if let Some(__attr_val) = ToValue::to_value(&$value) {
-            Context::current().span().set_attribute(
-                $crate::__private::opentelemetry::KeyValue::new($key, __attr_val),
-            );
-        }
+macro_rules! span_attr {
+    ($($key:literal = $value:expr),+ $(,)?) => {{
+        use $crate::__private::opentelemetry::trace::{TraceContextExt as _};
+        $(
+            if let Some(__attr_val) = $crate::ToValue::to_value(&$value) {
+                $crate::__private::opentelemetry::Context::current().span().set_attribute(
+                    $crate::__private::opentelemetry::KeyValue::new($key, __attr_val),
+                );
+            }
+        )+
+    }};
+}
+
+/// Sets the current span status to error with a formatted message.
+///
+/// Use this to mark the current span as failed with a descriptive error message.
+///
+/// Note: execution will continue after this macro has been called.
+///
+/// # Examples
+///
+/// ```
+/// use apollo_opentelemetry::{span, span_err};
+///
+/// fn process(id: u64) {
+///     span!("process", {
+///         span_err!("failed to process id {}", id);
+///     });
+/// }
+/// ```
+#[macro_export]
+macro_rules! span_err {
+    ($($arg:tt)*) => {{
+        use $crate::__private::opentelemetry::trace::{Status, TraceContextExt as _};
+        $crate::__private::opentelemetry::Context::current().span().set_status(Status::error(format!($($arg)*)));
+    }};
+}
+
+/// Sets the current span status to ok.
+///
+/// Use this to explicitly mark the current span as successful.
+///
+/// # Examples
+///
+/// ```
+/// use apollo_opentelemetry::{span, span_ok};
+///
+/// fn process() {
+///     span!("process", {
+///         span_ok!();
+///     });
+/// }
+/// ```
+#[macro_export]
+macro_rules! span_ok {
+    () => {{
+        use $crate::__private::opentelemetry::trace::{Status, TraceContextExt as _};
+        $crate::__private::opentelemetry::Context::current()
+            .span()
+            .set_status(Status::Ok);
     }};
 }
 
@@ -799,15 +858,13 @@ mod tests {
         "#);
     }
 
-    // ============ __set_current_span_attr! tests ============
+    // ============ span_attr! tests ============
 
     #[test]
-    fn test_set_current_span_attr_some() {
-        use crate::__set_current_span_attr;
-
+    fn test_span_attr_single() {
         let ctx = TelemetryContext::new();
         span!("with-post-attr", {
-            __set_current_span_attr!("post.attr", Some(123i64));
+            span_attr!("post.attr" = 123i64);
         });
         assert_spans_snapshot!(ctx, @r#"
         - name: with-post-attr
@@ -819,12 +876,26 @@ mod tests {
     }
 
     #[test]
-    fn test_set_current_span_attr_none() {
-        use crate::__set_current_span_attr;
+    fn test_span_attr_multiple() {
+        let ctx = TelemetryContext::new();
+        span!("with-multi-attr", {
+            span_attr!("key1" = "value1", "key2" = 42i64);
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-multi-attr
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            key1: value1
+            key2: "42"
+        "#);
+    }
 
+    #[test]
+    fn test_span_attr_none_skipped() {
         let ctx = TelemetryContext::new();
         span!("with-skipped-attr", {
-            __set_current_span_attr!("skipped", None::<i64>);
+            span_attr!("skipped" = None::<i64>);
         });
         assert_spans_snapshot!(ctx, @r#"
         - name: with-skipped-attr
@@ -834,19 +905,83 @@ mod tests {
     }
 
     #[test]
-    fn test_set_current_span_attr_direct_value() {
-        use crate::__set_current_span_attr;
-
+    fn test_span_attr_mixed_some_none() {
         let ctx = TelemetryContext::new();
-        span!("with-direct-attr", {
-            __set_current_span_attr!("direct", "value");
+        let present: Option<&str> = Some("hello");
+        let absent: Option<i64> = None;
+        span!("mixed-attr", {
+            span_attr!("present" = present, "absent" = absent, "direct" = "value");
         });
         assert_spans_snapshot!(ctx, @r#"
-        - name: with-direct-attr
+        - name: mixed-attr
           span_kind: Internal
           is_sampled: true
           attributes:
             direct: value
+            present: hello
+        "#);
+    }
+
+    #[test]
+    fn test_span_attr_trailing_comma() {
+        let ctx = TelemetryContext::new();
+        span!("trailing-comma", {
+            span_attr!("key" = "value",);
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: trailing-comma
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            key: value
+        "#);
+    }
+
+    // ============ span_err! tests ============
+
+    #[test]
+    fn test_span_err_simple() {
+        let ctx = TelemetryContext::new();
+        span!("with-error", {
+            span_err!("something went wrong");
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-error
+          span_kind: Internal
+          is_sampled: true
+          status: "Error { description: \"something went wrong\" }"
+        "#);
+    }
+
+    #[test]
+    fn test_span_err_formatted() {
+        let ctx = TelemetryContext::new();
+        let id = 42;
+        let reason = "not found";
+        span!("with-formatted-error", {
+            span_err!("failed to process id {}: {}", id, reason);
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-formatted-error
+          span_kind: Internal
+          is_sampled: true
+          status: "Error { description: \"failed to process id 42: not found\" }"
+        "#);
+    }
+
+    // ============ span_ok! tests ============
+
+    #[test]
+    fn test_span_ok() {
+        let ctx = TelemetryContext::new();
+        span!("with-ok", {
+            span_ok!();
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-ok
+          span_kind: Internal
+          is_sampled: true
+          status: Ok
         "#);
     }
 }
