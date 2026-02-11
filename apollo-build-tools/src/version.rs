@@ -224,10 +224,21 @@ pub(crate) fn update_workspace_dependency_version(
     })
 }
 
-/// Calculate the next version based on current version and bump level
+/// Calculate the next version based on current version and bump level.
+///
+/// For pre-1.0.0 versions, follows the semver convention where breaking changes
+/// bump the minor version (not major), since major version zero is for initial
+/// development where "anything may change at any time."
 pub(crate) fn bump_version(current: &Version, level: BumpLevel) -> Version {
     match level {
-        BumpLevel::Major => Version::new(current.major + 1, 0, 0),
+        BumpLevel::Major => {
+            if current.major == 0 {
+                // Pre-1.0.0: breaking changes bump minor version
+                Version::new(0, current.minor + 1, 0)
+            } else {
+                Version::new(current.major + 1, 0, 0)
+            }
+        }
         BumpLevel::Minor => Version::new(current.major, current.minor + 1, 0),
         BumpLevel::Patch => Version::new(current.major, current.minor, current.patch + 1),
         BumpLevel::None => current.clone(),
@@ -322,6 +333,13 @@ something = "1.0"
     fn test_bump_major() {
         let v = Version::new(1, 2, 3);
         assert_eq!(bump_version(&v, BumpLevel::Major), Version::new(2, 0, 0));
+    }
+
+    #[test]
+    fn test_bump_major_pre_1_0_bumps_minor() {
+        // Pre-1.0.0: breaking changes bump minor, not major
+        let v = Version::new(0, 2, 1);
+        assert_eq!(bump_version(&v, BumpLevel::Major), Version::new(0, 3, 0));
     }
 
     #[test]
