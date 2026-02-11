@@ -102,10 +102,11 @@ pub(crate) struct SimpleSpanProcessorConfig {
 ///
 /// [OTel SDK semantic conventions]: https://github.com/open-telemetry/semantic-conventions/blob/main/docs/otel/sdk-metrics.md
 ///
-/// # Defaults
+/// # Configuration
 ///
-/// Most users only need to set `max_rate`. Batch parameters are auto-tuned:
-/// - `max_export_batch_size` is computed to achieve `max_rate` with the default schedule delay
+/// Batch parameters use SDK defaults. If `max_rate` exceeds the batch processor's
+/// throughput (`max_export_batch_size / schedule_delay`), validation will fail with
+/// suggestions for how to adjust the configuration.
 #[configuration(validate = validate_rate_limited_processor)]
 pub(crate) struct RateLimitedSpanProcessorConfig {
     #[config(required)]
