@@ -6,7 +6,14 @@ license.workspace = true
 description = "OpenTelemetry configuration types for Apollo platform"
 
 [features]
-default = []
+default = [
+    "otlp",
+    "honeycomb",
+    "new-relic",
+    "grafana-cloud",
+    "datadog-otlp",
+    "datadog",
+]
 otlp = ["opentelemetry-otlp", "dep:tonic"]
 http = ["dep:http"]
 grpc = ["dep:tonic"]
