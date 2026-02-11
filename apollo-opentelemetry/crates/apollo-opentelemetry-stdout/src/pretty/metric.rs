@@ -12,7 +12,6 @@ use owo_colors::{OwoColorize, Style};
 use crate::pretty::{dimmed, format_key_values, format_system_time, styled};
 use crate::writer::SharedWriter;
 
-/// Print resource metrics in pretty format.
 pub(crate) fn print_resource_metrics(
     writer: &SharedWriter,
     metrics: &ResourceMetrics,

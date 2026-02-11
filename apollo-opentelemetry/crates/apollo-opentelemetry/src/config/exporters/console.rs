@@ -2,7 +2,6 @@
 
 use apollo_configuration::configuration;
 
-/// Console exporter configuration for debugging purposes.
 #[configuration]
 pub(crate) struct ConsoleExporterConfig {
     /// Output format.

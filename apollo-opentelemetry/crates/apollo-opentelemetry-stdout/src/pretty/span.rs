@@ -8,7 +8,6 @@ use owo_colors::{OwoColorize, Style};
 use super::{dimmed, format_duration, format_key_values, format_system_time, styled};
 use crate::writer::SharedWriter;
 
-/// Print a span in pretty format.
 pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData, use_color: bool) {
     let duration = span
         .end_time

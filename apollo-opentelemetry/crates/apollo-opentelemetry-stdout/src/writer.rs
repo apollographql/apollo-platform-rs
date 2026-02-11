@@ -70,12 +70,10 @@ impl SharedWriter {
     }
 }
 
-/// Create a shared writer for stdout.
 pub(crate) fn stdout_writer() -> SharedWriter {
     SharedWriter::Stdout
 }
 
-/// Write a line to the shared writer.
 pub(crate) fn write_line(writer: &SharedWriter, line: &str) {
     writer.write_line(line);
 }

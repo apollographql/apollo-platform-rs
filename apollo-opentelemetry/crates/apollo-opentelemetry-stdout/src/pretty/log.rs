@@ -10,7 +10,6 @@ use owo_colors::Style;
 use crate::pretty::{dimmed, format_any_value, format_system_time, styled};
 use crate::writer::SharedWriter;
 
-/// Print a log record in pretty format.
 pub(crate) fn print_log_record(
     writer: &SharedWriter,
     record: &SdkLogRecord,
