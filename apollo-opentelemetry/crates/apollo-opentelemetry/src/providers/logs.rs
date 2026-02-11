@@ -248,7 +248,10 @@ fn add_batch_log_processor(
                 config.target.into(),
                 config.use_color(),
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
         }
     }
 }

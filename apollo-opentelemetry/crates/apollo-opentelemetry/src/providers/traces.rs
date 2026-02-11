@@ -282,7 +282,10 @@ fn add_batch_span_processor(
                 config.target.into(),
                 config.use_color(),
             );
-            Ok(builder.with_batch_exporter(exporter))
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
         }
     }
 }
