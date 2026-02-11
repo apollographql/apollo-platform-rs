@@ -8,52 +8,26 @@ use quote::quote;
 use super::ir::{ManualAttribute, ParamAttribute, TracedFn};
 
 pub fn generate(ir: &TracedFn) -> TokenStream {
-    if ir.is_async {
-        generate_async(ir)
-    } else {
-        generate_sync(ir)
-    }
-}
-
-fn generate_sync(ir: &TracedFn) -> TokenStream {
     let attrs = &ir.attrs;
     let vis = &ir.vis;
+    let async_token = &ir.async_token;
     let name = &ir.name;
     let generics = &ir.generics;
     let inputs = &ir.inputs;
     let output = &ir.output;
     let where_clause = &generics.where_clause;
 
-    let span_call = build_span_call(ir, false);
+    let span_call = build_span_call(ir);
 
     quote! {
         #(#attrs)*
-        #vis fn #name #generics (#inputs) #output #where_clause {
+        #vis #async_token fn #name #generics (#inputs) #output #where_clause {
             #span_call
         }
     }
 }
 
-fn generate_async(ir: &TracedFn) -> TokenStream {
-    let attrs = &ir.attrs;
-    let vis = &ir.vis;
-    let name = &ir.name;
-    let generics = &ir.generics;
-    let inputs = &ir.inputs;
-    let output = &ir.output;
-    let where_clause = &generics.where_clause;
-
-    let span_call = build_span_call(ir, true);
-
-    quote! {
-        #(#attrs)*
-        #vis async fn #name #generics (#inputs) #output #where_clause {
-            #span_call
-        }
-    }
-}
-
-fn build_span_call(ir: &TracedFn, is_async: bool) -> TokenStream {
+fn build_span_call(ir: &TracedFn) -> TokenStream {
     let span_name = match &ir.span_config.name {
         Some(name) => quote! { #name },
         None => {
@@ -65,6 +39,7 @@ fn build_span_call(ir: &TracedFn, is_async: bool) -> TokenStream {
     let body = &ir.body;
     let kind = &ir.span_config.kind;
     let tracer = &ir.span_config.tracer;
+    let async_token = &ir.async_token;
 
     let attr_pairs = build_attr_pairs(
         &ir.span_config.param_attributes,
@@ -87,14 +62,10 @@ fn build_span_call(ir: &TracedFn, is_async: bool) -> TokenStream {
         quote! { #(#attr_pairs),*, }
     };
 
-    if is_async {
-        quote! {
-            ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens async #body).await
-        }
-    } else {
-        quote! {
-            ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens #body)
-        }
+    let await_token = async_token.map(|_| quote! { .await });
+
+    quote! {
+        ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens #async_token #body)#await_token
     }
 }
 

@@ -27,9 +27,9 @@ pub fn lower(args: TracedArgs, func: ItemFn) -> TracedFn {
     TracedFn {
         attrs,
         vis,
-        is_async: sig.asyncness.is_some(),
-        name: sig.ident.clone(),
-        generics: sig.generics.clone(),
+        async_token: sig.asyncness,
+        name: sig.ident,
+        generics: sig.generics,
         inputs,
         output: sig.output,
         body: *block,

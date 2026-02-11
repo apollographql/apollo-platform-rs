@@ -11,8 +11,8 @@ pub struct TracedFn {
     pub attrs: Vec<syn::Attribute>,
     /// Function visibility (e.g., `pub`, `pub(crate)`).
     pub vis: Visibility,
-    /// Whether the function is async.
-    pub is_async: bool,
+    /// `async` token, if present.
+    pub async_token: Option<syn::Token![async]>,
     /// Function name.
     pub name: Ident,
     /// Generic parameters.
