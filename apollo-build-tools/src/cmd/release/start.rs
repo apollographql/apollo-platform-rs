@@ -208,12 +208,19 @@ impl StartCmd {
         println!("{}", "Release branch created!".green().bold());
         println!();
 
-        // If there are additional crates, trigger the workflow with them
-        // Otherwise, the push trigger will handle it
+        // If there are additional crates, trigger the workflow with full releases list
+        // Otherwise, the push trigger will handle it (with just the primary crate)
         if !additional.is_empty() && !self.dry_run {
-            println!("{}", "Triggering CI with additional crates:".bold());
-            let include_list = additional.join(",");
-            println!("  {}", include_list.cyan());
+            // Build releases list with crate@version pairs
+            let releases_list: Vec<String> = plan
+                .releases
+                .iter()
+                .map(|r| format!("{}@{}", r.name, r.new_version))
+                .collect();
+            let releases_str = releases_list.join(",");
+
+            println!("{}", "Triggering CI with releases:".bold());
+            println!("  {}", releases_str.cyan());
 
             let status = std::process::Command::new("gh")
                 .args([
@@ -221,9 +228,7 @@ impl StartCmd {
                     "run",
                     "release-branch-update.yml",
                     "-f",
-                    &format!("branch={}", release_branch),
-                    "-f",
-                    &format!("include={}", include_list),
+                    &format!("releases={}", releases_str),
                 ])
                 .status();
 

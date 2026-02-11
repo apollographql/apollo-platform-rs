@@ -15,13 +15,9 @@ on:
       - '!main'
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Release branch name (e.g., release/apollo-errors@0.3.0)'
+      releases:
+        description: 'Crates to release (comma-separated crate@version, first is primary, e.g., apollo-errors@0.3.0,apollo-errors-derive@0.3.0)'
         required: true
-        type: string
-      include:
-        description: 'Additional crates to include (comma-separated, e.g., apollo-errors-derive)'
-        required: false
         type: string
 
 env:
@@ -44,19 +40,27 @@ jobs:
       pull-requests: write  # Create PRs
 
     steps:
-      - name: Determine branch name
-        id: branch
+      - name: Determine release info
+        id: release
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "name=${{ inputs.branch }}" >> $GITHUB_OUTPUT
+            # Parse first crate@version to derive branch name
+            FIRST_RELEASE=$(echo "${{ inputs.releases }}" | cut -d',' -f1 | xargs)
+            BRANCH="release/${FIRST_RELEASE}"
+            echo "branch=$BRANCH" >> $GITHUB_OUTPUT
+            echo "releases=${{ inputs.releases }}" >> $GITHUB_OUTPUT
           else
-            echo "name=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+            # Push trigger: derive releases from branch name
+            echo "branch=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+            # Extract crate@version from branch name (release/crate@version -> crate@version)
+            RELEASE=$(echo "${{ github.ref_name }}" | sed 's|^release/||')
+            echo "releases=$RELEASE" >> $GITHUB_OUTPUT
           fi
 
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.branch.outputs.name }}
+          ref: ${{ steps.release.outputs.branch }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -74,20 +78,7 @@ jobs:
         env:
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: apollo-build-tools release publish-external-deps "${{ steps.branch.outputs.name }}"
-
-      - name: Build include flags
-        id: include
-        run: |
-          INCLUDE_FLAGS=""
-          if [ -n "${{ inputs.include }}" ]; then
-            # Convert comma-separated list to --include flags
-            IFS=',' read -ra CRATES <<< "${{ inputs.include }}"
-            for crate in "${CRATES[@]}"; do
-              INCLUDE_FLAGS="$INCLUDE_FLAGS --include $(echo $crate | xargs)"
-            done
-          fi
-          echo "flags=$INCLUDE_FLAGS" >> $GITHUB_OUTPUT
+        run: apollo-build-tools release publish-external-deps "${{ steps.release.outputs.branch }}"
 
       - name: Update final branch and create PR
         env:
@@ -95,4 +86,4 @@ jobs:
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
-        run: apollo-build-tools release update "${{ steps.branch.outputs.name }}" ${{ steps.include.outputs.flags }} --create-pr
+        run: apollo-build-tools release update --releases "${{ steps.release.outputs.releases }}" --create-pr
