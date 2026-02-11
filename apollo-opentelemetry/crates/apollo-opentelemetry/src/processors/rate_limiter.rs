@@ -11,7 +11,8 @@
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use governor::clock::DefaultClock;
+use governor::clock::{Clock, DefaultClock};
+use governor::middleware::NoOpMiddleware;
 use governor::state::{InMemoryState, NotKeyed};
 use governor::{Quota, RateLimiter as GovernorRateLimiter};
 use log::warn;
@@ -25,8 +26,8 @@ use crate::error::ExporterKind;
 /// Wraps `governor` and increments a counter following the OTel SDK spec:
 /// - Successful processing: no `error.type` attribute
 /// - Failed processing: `error.type=rate_limited`
-pub(crate) struct RateLimiter {
-    limiter: GovernorRateLimiter<NotKeyed, InMemoryState, DefaultClock>,
+pub(crate) struct RateLimiter<C: Clock = DefaultClock> {
+    limiter: GovernorRateLimiter<NotKeyed, InMemoryState, C, NoOpMiddleware<C::Instant>>,
     max_rate: u32,
     counter: Counter<u64>,
     /// Attributes for successful processing (no error.type)
@@ -39,13 +40,32 @@ pub(crate) struct RateLimiter {
     exporter: ExporterKind,
 }
 
-impl RateLimiter {
+impl RateLimiter<DefaultClock> {
     /// `attributes` are the base attributes; `error.type` is added for drops per OTel spec.
     pub(crate) fn new(
         max_rate: u32,
         counter: Counter<u64>,
         attributes: Vec<KeyValue>,
         exporter: ExporterKind,
+    ) -> Self {
+        Self::with_clock(
+            max_rate,
+            counter,
+            attributes,
+            exporter,
+            DefaultClock::default(),
+        )
+    }
+}
+
+impl<C: Clock> RateLimiter<C> {
+    /// Create a rate limiter with a custom clock.
+    pub(crate) fn with_clock(
+        max_rate: u32,
+        counter: Counter<u64>,
+        attributes: Vec<KeyValue>,
+        exporter: ExporterKind,
+        clock: C,
     ) -> Self {
         let quota = Quota::per_second(NonZeroU32::new(max_rate).unwrap_or(NonZeroU32::MIN));
 
@@ -57,7 +77,7 @@ impl RateLimiter {
         dropped_attributes.push(KeyValue::new("error.type", "rate_limited"));
 
         Self {
-            limiter: GovernorRateLimiter::direct(quota),
+            limiter: GovernorRateLimiter::direct_with_clock(quota, clock),
             max_rate,
             counter,
             success_attributes,
@@ -96,7 +116,9 @@ impl RateLimiter {
 mod tests {
     use super::*;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
+    use governor::clock::FakeRelativeClock;
     use opentelemetry::global;
+    use std::time::Duration;
 
     fn create_test_limiter(max_rate: u32) -> RateLimiter {
         let meter = global::meter_provider().meter("test");
@@ -108,6 +130,21 @@ mod tests {
             KeyValue::new("otel.component.name", "rate_limited_span_processor/test"),
         ];
         RateLimiter::new(max_rate, counter, attributes, ExporterKind::OtlpHttp)
+    }
+
+    fn create_test_limiter_with_clock(
+        max_rate: u32,
+        clock: FakeRelativeClock,
+    ) -> RateLimiter<FakeRelativeClock> {
+        let meter = global::meter_provider().meter("test");
+        let counter = meter
+            .u64_counter("otel.sdk.processor.test.processed")
+            .build();
+        let attributes = vec![
+            KeyValue::new("otel.component.type", "rate_limited_span_processor"),
+            KeyValue::new("otel.component.name", "rate_limited_span_processor/test"),
+        ];
+        RateLimiter::with_clock(max_rate, counter, attributes, ExporterKind::OtlpHttp, clock)
     }
 
     #[test]
@@ -154,6 +191,50 @@ mod tests {
             "otel.component.type" = "rate_limited_span_processor",
             "otel.component.name" = "rate_limited_span_processor/test",
             "error.type" = "rate_limited"
+        );
+    }
+
+    #[test]
+    fn test_rate_limiter_recovers_over_time() {
+        let _ctx = TelemetryContext::new();
+        let clock = FakeRelativeClock::default();
+        let limiter = create_test_limiter_with_clock(5, clock.clone());
+
+        // Use up all 5 tokens
+        for i in 0..5 {
+            assert!(limiter.check(), "request {} should succeed", i);
+        }
+
+        // Next request should be rate limited
+        assert!(!limiter.check(), "should be rate limited after burst");
+
+        // Advance time by 1 second - should replenish all 5 tokens
+        clock.advance(Duration::from_secs(1));
+
+        // Should now be able to make 5 more requests
+        for i in 0..5 {
+            assert!(
+                limiter.check(),
+                "request {} should succeed after recovery",
+                i
+            );
+        }
+
+        // And again hit the limit
+        assert!(
+            !limiter.check(),
+            "should be rate limited after second burst"
+        );
+
+        // Advance time by 200ms - should replenish 1 token (5 per second = 1 per 200ms)
+        clock.advance(Duration::from_millis(200));
+        assert!(
+            limiter.check(),
+            "should accept 1 request after partial recovery"
+        );
+        assert!(
+            !limiter.check(),
+            "should be rate limited after using recovered token"
         );
     }
 }
