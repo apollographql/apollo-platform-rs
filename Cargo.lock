@@ -377,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "apollo-errors-derive",
  "apollo-redaction",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors-derive"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "http",
  "insta",
