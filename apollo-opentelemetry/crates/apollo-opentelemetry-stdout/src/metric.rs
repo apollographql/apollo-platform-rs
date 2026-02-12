@@ -9,6 +9,7 @@ use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
 
 use crate::format::{OutputFormat, ResolvedFormat, should_use_color_stdout};
+use crate::pretty::metric::print_resource_metrics;
 use crate::writer::{SharedWriter, stdout_writer, write_line};
 
 /// An exporter that writes metrics to stdout.
@@ -64,7 +65,6 @@ impl StdoutMetricExporter {
     }
 
     fn export_pretty(&self, metrics: &ResourceMetrics) {
-        use crate::pretty_metric::print_resource_metrics;
         print_resource_metrics(&self.writer, metrics, self.use_color);
     }
 

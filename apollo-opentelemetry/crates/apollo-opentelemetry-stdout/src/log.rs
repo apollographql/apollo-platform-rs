@@ -6,6 +6,7 @@ use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogBatch, LogExporter};
 
 use crate::format::{OutputFormat, ResolvedFormat, should_use_color_stdout};
+use crate::pretty::log::print_log_record;
 use crate::writer::{SharedWriter, stdout_writer, write_line};
 
 /// An exporter that writes log records to stdout.
@@ -51,8 +52,6 @@ impl StdoutLogExporter {
     }
 
     fn export_pretty(&self, batch: LogBatch<'_>) {
-        use crate::pretty_log::print_log_record;
-
         for (record, scope) in batch.iter() {
             print_log_record(&self.writer, record, scope, self.use_color);
         }

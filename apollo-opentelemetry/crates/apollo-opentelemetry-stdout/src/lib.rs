@@ -29,15 +29,9 @@ mod span;
 
 #[cfg(feature = "logs")]
 mod log;
-#[cfg(feature = "logs")]
-#[path = "pretty/log.rs"]
-mod pretty_log;
 
 #[cfg(feature = "metrics")]
 mod metric;
-#[cfg(feature = "metrics")]
-#[path = "pretty/metric.rs"]
-mod pretty_metric;
 
 /// Internal module for sibling crates. Not part of the public API.
 #[doc(hidden)]

@@ -1,5 +1,7 @@
 //! Pretty formatting utilities for telemetry output.
 
+pub mod log;
+pub mod metric;
 pub mod span;
 
 use std::time::{Duration, SystemTime};
