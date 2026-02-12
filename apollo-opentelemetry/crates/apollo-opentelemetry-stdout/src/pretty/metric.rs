@@ -63,7 +63,7 @@ fn print_metric(writer: &SharedWriter, metric: &Metric, scope_name: &str, use_co
     let info_str = info_parts.join(", ");
 
     let line = format!("{time_str} {kind_str} {info_str}");
-    writer.write_line(&line);
+    writer.print_line(&line);
 
     // Print each data point with its attributes and value
     print_data_points(writer, metric, use_color);
@@ -297,7 +297,7 @@ fn print_data_point_line(
         format!("  • {value_str}{attrs_str}")
     };
 
-    writer.write_line(&line);
+    writer.print_line(&line);
 }
 
 fn format_histogram_summary<T: std::fmt::Display>(

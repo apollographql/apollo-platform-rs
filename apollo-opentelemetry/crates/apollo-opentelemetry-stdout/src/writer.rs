@@ -34,19 +34,27 @@ impl SharedWriter {
         Self::Custom(Arc::new(Mutex::new(writer)))
     }
 
-    /// Write a line to this writer, handling errors gracefully.
-    pub fn write_line(&self, line: &str) {
+    /// Print a line to this writer, this will panic if this fails.
+    ///
+    /// It is appropriate for this to panic as to fail to write out a line and then continue risks
+    /// continuing a process where the logs are not being written or are malformed.
+    pub fn print_line(&self, line: &str) {
         match self {
             Self::Stdout => {
-                // Stdout locks internally per-write, no explicit lock needed
-                let _ = writeln!(io::stdout(), "{line}");
+                if let Err(e) = writeln!(io::stdout(), "{line}") {
+                    panic!("failed to write to out: {}", e);
+                }
             }
             Self::Stderr => {
-                let _ = writeln!(io::stderr(), "{line}");
+                if let Err(e) = writeln!(io::stderr(), "{line}") {
+                    panic!("failed to write to stderr: {}", e);
+                }
             }
             Self::Custom(writer) => {
-                if let Ok(mut guard) = writer.lock() {
-                    let _ = writeln!(guard, "{line}");
+                if let Ok(mut guard) = writer.lock()
+                    && let Err(e) = writeln!(guard, "{line}")
+                {
+                    panic!("failed to write to custom writer: {}", e);
                 }
             }
         }
@@ -83,7 +91,7 @@ mod tests {
     #[test]
     fn test_write_line_custom() {
         let (writer, buffer) = create_test_writer();
-        writer.write_line("hello");
+        writer.print_line("hello");
         let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
         assert_eq!(output, "hello\n");
     }
@@ -92,14 +100,14 @@ mod tests {
     fn test_write_line_stdout() {
         // Just verify it doesn't panic - output goes to actual stdout
         let writer = SharedWriter::Stdout;
-        writer.write_line("test stdout");
+        writer.print_line("test stdout");
     }
 
     #[test]
     fn test_write_line_stderr() {
         // Just verify it doesn't panic - output goes to actual stderr
         let writer = SharedWriter::Stderr;
-        writer.write_line("test stderr");
+        writer.print_line("test stderr");
     }
 
     #[test]

@@ -74,7 +74,7 @@ impl StdoutMetricExporter {
         let request: ExportMetricsServiceRequest = metrics.into();
 
         if let Ok(json) = serde_json::to_string(&request) {
-            self.writer.write_line(&json);
+            self.writer.print_line(&json);
         }
     }
 }

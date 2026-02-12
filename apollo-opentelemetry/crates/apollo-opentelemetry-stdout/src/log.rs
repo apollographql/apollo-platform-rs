@@ -66,7 +66,7 @@ impl StdoutLogExporter {
         let request = ExportLogsServiceRequest { resource_logs };
 
         if let Ok(json) = serde_json::to_string(&request) {
-            self.writer.write_line(&json);
+            self.writer.print_line(&json);
         }
     }
 }
