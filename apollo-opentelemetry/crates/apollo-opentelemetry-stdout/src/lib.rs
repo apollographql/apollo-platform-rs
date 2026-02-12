@@ -1,6 +1,5 @@
 //! Stdout support for the `apollo-opentelemetry` crate.
 //! See `apollo-opentelemetry` crate for documentation.
-#![doc(hidden)]
 #![forbid(unsafe_code)]
 
 //! Stdout exporters for OpenTelemetry.
@@ -34,7 +33,6 @@ mod log;
 mod metric;
 
 /// Internal module for sibling crates. Not part of the public API.
-#[doc(hidden)]
 pub mod __private {
     pub use crate::format::{OutputFormat, should_use_color_stderr, should_use_color_stdout};
     pub use crate::writer::SharedWriter;
