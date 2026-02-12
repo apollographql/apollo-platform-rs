@@ -61,6 +61,12 @@ pub struct OpenTelemetryConfig {
     pub(crate) logger_provider: LoggerProviderConfig,
 }
 
+impl AsRef<OpenTelemetryConfig> for OpenTelemetryConfig {
+    fn as_ref(&self) -> &OpenTelemetryConfig {
+        self
+    }
+}
+
 /// Log level for SDK internal logging.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]

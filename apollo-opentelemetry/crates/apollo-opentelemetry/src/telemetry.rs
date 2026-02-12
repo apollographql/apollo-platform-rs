@@ -527,8 +527,8 @@ impl Telemetry {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn builder(config: OpenTelemetryConfig) -> TelemetryBuilder {
-        TelemetryBuilder::new(config)
+    pub fn builder(config: impl AsRef<OpenTelemetryConfig>) -> TelemetryBuilder {
+        TelemetryBuilder::new(config.as_ref().clone())
     }
 
     /// Create telemetry with full integration from configuration.
@@ -571,8 +571,8 @@ impl Telemetry {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn new(config: OpenTelemetryConfig) -> Result<Self, InitError> {
-        Self::builder(config)
+    pub fn new(config: impl AsRef<OpenTelemetryConfig>) -> Result<Self, InitError> {
+        Self::builder(config.as_ref().clone())
             .with_log_bridge()
             .with_tracing_bridge()
             .with_global_meter_provider()
