@@ -147,10 +147,17 @@ jobs:
           apollo-build-tools release github-release
           apollo-build-tools release reconcile
 
+  # Publish documentation after release
+  publish-docs:
+    name: Publish Docs
+    needs: [create-releases]
+    uses: ./.github/workflows/docs.yml
+    secrets: inherit
+
   # Notify Slack after successful release
   notify-slack:
     name: Notify Slack
-    needs: [create-releases]
+    needs: [publish-docs]
     runs-on: rust-8c
     steps:
       - name: Checkout repository
