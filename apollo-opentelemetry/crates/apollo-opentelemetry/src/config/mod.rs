@@ -61,44 +61,6 @@ pub struct OpenTelemetryConfig {
     pub(crate) logger_provider: LoggerProviderConfig,
 }
 
-impl OpenTelemetryConfig {
-    /// Creates a configuration that only exports logs to stderr using a simple processor.
-    ///
-    /// This is useful as a fallback when config parsing fails, or for CLI tools that
-    /// want human-readable log output to stderr without any traces or metrics.
-    ///
-    /// Equivalent to:
-    /// ```yaml
-    /// logger_provider:
-    ///   processors:
-    ///     - simple:
-    ///         exporter:
-    ///           console:
-    ///             format: auto
-    ///             target: stderr
-    /// ```
-    ///
-    /// Use this when configuration for your application fails to parse and you need to output the
-    /// configuration parse errors.
-    pub fn logs_to_stderr() -> Self {
-        use exporters::{ConsoleExporterConfig, ConsoleTarget, OutputFormat};
-        use logs::{LogRecordLimitsConfig, SimpleLogRecordProcessorConfig};
-
-        Self {
-            logger_provider: LoggerProviderConfig {
-                processors: vec![LogRecordProcessor::Simple(SimpleLogRecordProcessorConfig {
-                    exporter: LogExporter::Console(ConsoleExporterConfig {
-                        format: OutputFormat::Auto,
-                        target: ConsoleTarget::Stderr,
-                    }),
-                })],
-                limits: LogRecordLimitsConfig::default(),
-            },
-            ..Default::default()
-        }
-    }
-}
-
 /// Log level for SDK internal logging.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]

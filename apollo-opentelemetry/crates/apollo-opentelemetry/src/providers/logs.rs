@@ -21,7 +21,6 @@ use crate::error::ExporterKind;
     feature = "datadog-otlp"
 ))]
 use crate::exporters::instrumented::InstrumentedLogExporter;
-use crate::exporters::instrumented::InstrumentedSpanExporter;
 use crate::processors::logs::RateLimitedLogProcessor;
 
 /// Build a LoggerProvider from configuration.

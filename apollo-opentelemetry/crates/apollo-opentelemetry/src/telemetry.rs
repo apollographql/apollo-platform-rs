@@ -163,7 +163,7 @@ impl TelemetryBuilder {
     /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::logs_to_stderr())
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
     ///     .with_log_bridge()
     ///     .build()?;
     ///
