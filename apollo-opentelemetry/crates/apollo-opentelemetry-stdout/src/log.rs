@@ -7,7 +7,7 @@ use opentelemetry_sdk::logs::{LogBatch, LogExporter};
 
 use crate::format::{OutputFormat, ResolvedFormat, should_use_color_stdout};
 use crate::pretty::log::print_log_record;
-use crate::writer::{SharedWriter, stdout_writer, write_line};
+use crate::writer::{SharedWriter, stdout_writer};
 
 /// An exporter that writes log records to stdout.
 ///
@@ -66,7 +66,7 @@ impl StdoutLogExporter {
         let request = ExportLogsServiceRequest { resource_logs };
 
         if let Ok(json) = serde_json::to_string(&request) {
-            write_line(&self.writer, &json);
+            self.writer.write_line(&json);
         }
     }
 }

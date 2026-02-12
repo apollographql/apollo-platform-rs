@@ -10,7 +10,7 @@ use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
 
 use crate::format::{OutputFormat, ResolvedFormat, should_use_color_stdout};
 use crate::pretty::metric::print_resource_metrics;
-use crate::writer::{SharedWriter, stdout_writer, write_line};
+use crate::writer::{SharedWriter, stdout_writer};
 
 /// An exporter that writes metrics to stdout.
 ///
@@ -74,7 +74,7 @@ impl StdoutMetricExporter {
         let request: ExportMetricsServiceRequest = metrics.into();
 
         if let Ok(json) = serde_json::to_string(&request) {
-            write_line(&self.writer, &json);
+            self.writer.write_line(&json);
         }
     }
 }

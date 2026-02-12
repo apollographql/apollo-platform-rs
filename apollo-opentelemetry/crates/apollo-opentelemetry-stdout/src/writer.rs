@@ -57,10 +57,6 @@ pub(crate) fn stdout_writer() -> SharedWriter {
     SharedWriter::Stdout
 }
 
-pub(crate) fn write_line(writer: &SharedWriter, line: &str) {
-    writer.write_line(line);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,13 +106,5 @@ mod tests {
     fn test_stdout_writer_helper() {
         let writer = stdout_writer();
         assert!(matches!(writer, SharedWriter::Stdout));
-    }
-
-    #[test]
-    fn test_write_line_helper() {
-        let (writer, buffer) = create_test_writer();
-        write_line(&writer, "via helper");
-        let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
-        assert_eq!(output, "via helper\n");
     }
 }

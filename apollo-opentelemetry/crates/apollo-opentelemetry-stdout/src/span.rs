@@ -7,7 +7,7 @@ use opentelemetry_sdk::trace::{SpanData, SpanExporter};
 
 use crate::format::{OutputFormat, ResolvedFormat, should_use_color_stdout};
 use crate::pretty::span::print_span;
-use crate::writer::{SharedWriter, stdout_writer, write_line};
+use crate::writer::{SharedWriter, stdout_writer};
 
 /// An exporter that writes spans to stdout.
 ///
@@ -66,7 +66,7 @@ impl StdoutSpanExporter {
         let request = ExportTraceServiceRequest { resource_spans };
 
         if let Ok(json) = serde_json::to_string(&request) {
-            write_line(&self.writer, &json);
+            self.writer.write_line(&json);
         }
     }
 }
