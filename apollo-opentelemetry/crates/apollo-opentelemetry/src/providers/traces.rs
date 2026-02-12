@@ -156,7 +156,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -169,7 +169,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -182,7 +182,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -195,7 +195,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -208,7 +208,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -221,7 +221,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -235,7 +235,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -249,7 +249,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -263,7 +263,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -304,7 +304,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -324,7 +324,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -344,7 +344,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -364,7 +364,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -384,7 +384,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -404,7 +404,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -425,7 +425,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -446,7 +446,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -467,7 +467,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -493,12 +493,18 @@ fn add_rate_limited_span_processor(
                 exporter_config.target.into(),
                 exporter_config.use_color(),
             );
+            let exporter = InstrumentedSpanExporter::new(exporter, ExporterKind::DatadogGrpc, None);
+            let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            // Console exporter doesn't use InstrumentedSpanExporter, so use 0 as instance_id
-            let rate_limited =
-                RateLimitedSpanProcessor::new(batch_processor, max_rate, ExporterKind::Console, 0);
+
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::Console,
+                instance_id,
+            );
             Ok(builder.with_span_processor(rate_limited))
         }
     }

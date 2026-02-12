@@ -40,7 +40,7 @@ impl ExporterMetrics {
     fn new_with_instance(
         signal: &'static str,
         exporter: ExporterKind,
-        endpoint: &Url,
+        endpoint: Option<&Url>,
         instance_id: u64,
     ) -> Self {
         let meter = global::meter("apollo-opentelemetry");
@@ -71,11 +71,13 @@ impl ExporterMetrics {
 
         // Extract server.address and server.port from validated URL
         // For unix:// sockets, these will be None (which is correct per OTel spec)
-        if let Some(host) = endpoint.host_str() {
-            base_attributes.push(KeyValue::new("server.address", host.to_string()));
-        }
-        if let Some(port) = endpoint.port_or_known_default() {
-            base_attributes.push(KeyValue::new("server.port", i64::from(port)));
+        if let Some(endpoint) = endpoint {
+            if let Some(host) = endpoint.host_str() {
+                base_attributes.push(KeyValue::new("server.address", host.to_string()));
+            }
+            if let Some(port) = endpoint.port_or_known_default() {
+                base_attributes.push(KeyValue::new("server.port", i64::from(port)));
+            }
         }
 
         // For failures, add error.type per OTel spec
@@ -169,7 +171,7 @@ impl<E: Debug> Debug for InstrumentedSpanExporter<E> {
 
 impl<E> InstrumentedSpanExporter<E> {
     /// Create a new instrumented span exporter.
-    pub fn new(inner: E, exporter: ExporterKind, endpoint: &Url) -> Self {
+    pub fn new(inner: E, exporter: ExporterKind, endpoint: Option<&Url>) -> Self {
         let instance_id = EXPORTER_INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed);
         Self {
             inner,
@@ -255,7 +257,7 @@ impl<E: Debug> Debug for InstrumentedLogExporter<E> {
 
 impl<E> InstrumentedLogExporter<E> {
     /// Create a new instrumented log exporter.
-    pub fn new(inner: E, exporter: ExporterKind, endpoint: &Url) -> Self {
+    pub fn new(inner: E, exporter: ExporterKind, endpoint: Option<&Url>) -> Self {
         let instance_id = EXPORTER_INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed);
         Self {
             inner,
@@ -408,7 +410,7 @@ mod tests {
     async fn instrumented_span_exporter_tracks_successful_exports() {
         let mock = MockSpanExporter::default();
         let exporter =
-            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let batch = vec![create_test_span_data(), create_test_span_data()];
         let result = exporter.export(batch).await;
@@ -425,7 +427,7 @@ mod tests {
             ..Default::default()
         };
         let exporter =
-            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let batch = vec![create_test_span_data()];
         let result = exporter.export(batch).await;
@@ -440,7 +442,7 @@ mod tests {
         let ctx = TelemetryContext::new();
         let mock = MockSpanExporter::default();
         let exporter =
-            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let batch = vec![create_test_span_data(), create_test_span_data()];
         let result = exporter.export(batch).await;
@@ -466,7 +468,7 @@ mod tests {
             ..Default::default()
         };
         let exporter =
-            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let batch = vec![create_test_span_data()];
         let result = exporter.export(batch).await;
@@ -491,7 +493,8 @@ mod tests {
 
         let ctx = TelemetryContext::new();
         let mock = MockLogExporter::default();
-        let exporter = InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+        let exporter =
+            InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         // Create a log record via logger provider
         let provider = SdkLoggerProvider::builder().build();
@@ -525,7 +528,8 @@ mod tests {
             should_fail: true,
             ..Default::default()
         };
-        let exporter = InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+        let exporter =
+            InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         // Create a log record via logger provider
         let provider = SdkLoggerProvider::builder().build();
@@ -565,9 +569,9 @@ mod tests {
         let mock1 = MockSpanExporter::default();
         let mock2 = MockSpanExporter::default();
         let exporter1 =
-            InstrumentedSpanExporter::new(mock1, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock1, ExporterKind::OtlpHttp, Some(&test_endpoint()));
         let exporter2 =
-            InstrumentedSpanExporter::new(mock2, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock2, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         // Each exporter should get a unique instance ID
         assert_ne!(exporter1.instance_id(), exporter2.instance_id());
@@ -578,9 +582,9 @@ mod tests {
         let mock1 = MockLogExporter::default();
         let mock2 = MockLogExporter::default();
         let exporter1 =
-            InstrumentedLogExporter::new(mock1, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedLogExporter::new(mock1, ExporterKind::OtlpHttp, Some(&test_endpoint()));
         let exporter2 =
-            InstrumentedLogExporter::new(mock2, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedLogExporter::new(mock2, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         // Each exporter should get a unique instance ID
         assert_ne!(exporter1.instance_id(), exporter2.instance_id());
@@ -590,7 +594,7 @@ mod tests {
     fn instrumented_span_exporter_debug_format() {
         let mock = MockSpanExporter::default();
         let exporter =
-            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let debug_str = format!("{:?}", exporter);
         assert!(debug_str.contains("InstrumentedSpanExporter"));
@@ -601,7 +605,8 @@ mod tests {
     #[test]
     fn instrumented_log_exporter_debug_format() {
         let mock = MockLogExporter::default();
-        let exporter = InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+        let exporter =
+            InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let debug_str = format!("{:?}", exporter);
         assert!(debug_str.contains("InstrumentedLogExporter"));
@@ -613,7 +618,7 @@ mod tests {
     fn instrumented_span_exporter_shutdown_delegates_to_inner() {
         let mock = MockSpanExporter::default();
         let mut exporter =
-            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let result = exporter.shutdown_with_timeout(std::time::Duration::from_secs(5));
         assert!(result.is_ok());
@@ -622,7 +627,8 @@ mod tests {
     #[test]
     fn instrumented_log_exporter_shutdown_delegates_to_inner() {
         let mock = MockLogExporter::default();
-        let exporter = InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+        let exporter =
+            InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let result = exporter.shutdown_with_timeout(std::time::Duration::from_secs(5));
         assert!(result.is_ok());
@@ -632,7 +638,7 @@ mod tests {
     fn instrumented_span_exporter_set_resource_delegates_to_inner() {
         let mock = MockSpanExporter::default();
         let mut exporter =
-            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let resource = Resource::builder().build();
         exporter.set_resource(&resource);
@@ -643,7 +649,7 @@ mod tests {
     fn instrumented_log_exporter_set_resource_delegates_to_inner() {
         let mock = MockLogExporter::default();
         let mut exporter =
-            InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, &test_endpoint());
+            InstrumentedLogExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let resource = Resource::builder().build();
         exporter.set_resource(&resource);

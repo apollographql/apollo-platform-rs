@@ -127,7 +127,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -140,7 +140,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -153,7 +153,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -166,7 +166,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -179,7 +179,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -192,7 +192,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -206,7 +206,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -220,7 +220,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -234,7 +234,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -270,7 +270,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -290,7 +290,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -310,7 +310,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -330,7 +330,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -350,7 +350,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -370,7 +370,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -391,7 +391,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -412,7 +412,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -433,7 +433,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
