@@ -27,11 +27,14 @@
 //! ```
 
 use opentelemetry::global;
+use opentelemetry_appender_log::OpenTelemetryLogBridge;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::{Instrument, MeterProviderBuilder, SdkMeterProvider, Stream};
 use opentelemetry_sdk::trace::{
     SdkTracerProvider, SpanExporter, SpanProcessor, TracerProviderBuilder,
 };
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
 use crate::{InitError, providers};
@@ -61,6 +64,8 @@ pub struct TelemetryBuilder {
     config: OpenTelemetryConfig,
     set_global_tracer: bool,
     set_global_meter: bool,
+    enable_log_bridge: bool,
+    enable_tracing_bridge: bool,
     tracer_builder: Option<TracerProviderBuilder>,
     meter_builder: Option<MeterProviderBuilder>,
     logger_builder: Option<LoggerProviderBuilder>,
@@ -75,6 +80,8 @@ impl TelemetryBuilder {
             config,
             set_global_tracer: true,
             set_global_meter: true,
+            enable_log_bridge: false,
+            enable_tracing_bridge: false,
             tracer_builder: None,
             meter_builder: None,
             logger_builder: None,
@@ -136,6 +143,65 @@ impl TelemetryBuilder {
     /// ```
     pub fn with_global_meter_provider(mut self) -> Self {
         self.set_global_meter = true;
+        self
+    }
+
+    /// Enable the log bridge to route `log` crate macros to OpenTelemetry.
+    ///
+    /// When enabled, calls to `log::info!()`, `log::error!()`, etc. will be
+    /// exported as OpenTelemetry log records through the configured logger provider.
+    ///
+    /// The bridge respects the `RUST_LOG` environment variable for filtering.
+    /// If `RUST_LOG` is not set, defaults to `info` level.
+    ///
+    /// **Note**: This sets the global logger, so it can only be called once per process.
+    /// Calling `build()` will fail if another logger is already installed.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::logs_to_stderr())
+    ///     .with_log_bridge()
+    ///     .build()?;
+    ///
+    /// // Now log macros are routed to OpenTelemetry
+    /// log::info!("This goes to OpenTelemetry");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_log_bridge(mut self) -> Self {
+        self.enable_log_bridge = true;
+        self
+    }
+
+    /// Enable the tracing bridge to route `tracing` crate spans and events to OpenTelemetry.
+    ///
+    /// When enabled, `tracing::info!()`, `tracing::span!()`, etc. will be exported
+    /// as OpenTelemetry log records and traces through the configured providers.
+    ///
+    /// The bridge respects the `RUST_LOG` environment variable for filtering.
+    /// If `RUST_LOG` is not set, defaults to `info` level.
+    ///
+    /// **Note**: This sets the global tracing subscriber, so it can only be called once
+    /// per process. Calling `build()` will fail if another subscriber is already installed.
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    ///
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::logs_to_stderr())
+    ///     .with_tracing_bridge()
+    ///     .build()?;
+    ///
+    /// // Now tracing macros are routed to OpenTelemetry
+    /// tracing::info!("This goes to OpenTelemetry");
+    /// ```
+    pub fn with_tracing_bridge(mut self) -> Self {
+        self.enable_tracing_bridge = true;
         self
     }
 
@@ -338,12 +404,72 @@ impl TelemetryBuilder {
             global::set_meter_provider(meter_provider.clone());
         }
 
+        // Set up log bridge if requested
+        if self.enable_log_bridge {
+            setup_log_bridge(&logger_provider)?;
+        }
+
+        // Set up tracing bridge if requested
+        if self.enable_tracing_bridge {
+            setup_tracing_bridge(&logger_provider)?;
+        }
+
         Ok(Telemetry {
             tracer_provider: Some(tracer_provider),
             meter_provider: Some(meter_provider),
             logger_provider: Some(logger_provider),
         })
     }
+}
+
+/// Set up the log crate bridge to route logs to OpenTelemetry.
+fn setup_log_bridge(logger_provider: &SdkLoggerProvider) -> Result<(), InitError> {
+    let otel_log_bridge = OpenTelemetryLogBridge::new(logger_provider);
+
+    // Build filter from RUST_LOG, defaulting to info level
+    let mut builder = env_filter::Builder::new();
+    builder.filter_level(log::LevelFilter::Info);
+    // Filter out OTel internal logs to prevent infinite recursion
+    builder.filter_module("opentelemetry", log::LevelFilter::Off);
+    builder.filter_module("opentelemetry_sdk", log::LevelFilter::Off);
+    if let Ok(rust_log) = std::env::var("RUST_LOG") {
+        builder.parse(&rust_log);
+    }
+    let filter = builder.build();
+    let max_level = filter.filter();
+
+    let logger = env_filter::FilteredLog::new(otel_log_bridge, filter);
+    log::set_logger(Box::leak(Box::new(logger))).map_err(|e| InitError::Bridge {
+        bridge: "log".to_string(),
+        reason: e.to_string(),
+    })?;
+    log::set_max_level(max_level);
+
+    Ok(())
+}
+
+/// Set up the tracing crate bridge to route events to OpenTelemetry logs.
+fn setup_tracing_bridge(logger_provider: &SdkLoggerProvider) -> Result<(), InitError> {
+    let otel_layer =
+        opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(logger_provider);
+
+    // Build filter from RUST_LOG, defaulting to info level
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))
+        // Filter out OTel internal logs to prevent infinite recursion
+        .add_directive("opentelemetry=off".parse().unwrap())
+        .add_directive("opentelemetry_sdk=off".parse().unwrap());
+
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(otel_layer)
+        .try_init()
+        .map_err(|e| InitError::Bridge {
+            bridge: "tracing".to_string(),
+            reason: e.to_string(),
+        })?;
+
+    Ok(())
 }
 
 /// Unified telemetry management for traces, metrics, and logs.

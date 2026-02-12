@@ -79,7 +79,7 @@ opentelemetry-appender-tracing = "0.31.1"
 opentelemetry-datadog = { version = "0.19", features = ["agent-sampling"] }
 tracing = "0.1"
 tracing-opentelemetry = "0.32.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "env-filter", "std"] }
 
 # Logging
 log = "0.4.29"
