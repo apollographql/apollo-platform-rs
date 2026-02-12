@@ -21,6 +21,7 @@ use crate::error::ExporterKind;
     feature = "datadog-otlp"
 ))]
 use crate::exporters::instrumented::InstrumentedLogExporter;
+use crate::exporters::instrumented::InstrumentedSpanExporter;
 use crate::processors::logs::RateLimitedLogProcessor;
 
 /// Build a LoggerProvider from configuration.
@@ -454,12 +455,17 @@ fn add_rate_limited_log_processor(
                 exporter_config.target.into(),
                 exporter_config.use_color(),
             );
+            let exporter = InstrumentedLogExporter::new(exporter, ExporterKind::Console, None);
+            let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            // Console exporter doesn't use InstrumentedLogExporter, so use 0 as instance_id
-            let rate_limited =
-                RateLimitedLogProcessor::new(batch_processor, max_rate, ExporterKind::Console, 0);
+            let rate_limited = RateLimitedLogProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::Console,
+                instance_id,
+            );
             Ok(builder.with_log_processor(rate_limited))
         }
     }

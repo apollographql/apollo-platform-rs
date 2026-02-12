@@ -493,7 +493,7 @@ fn add_rate_limited_span_processor(
                 exporter_config.target.into(),
                 exporter_config.use_color(),
             );
-            let exporter = InstrumentedSpanExporter::new(exporter, ExporterKind::DatadogGrpc, None);
+            let exporter = InstrumentedSpanExporter::new(exporter, ExporterKind::Console, None);
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
