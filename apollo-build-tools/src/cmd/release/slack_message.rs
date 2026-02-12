@@ -25,6 +25,10 @@ pub(crate) struct SlackMessageCmd {
     /// GitHub repository URL (e.g., `https://github.com/apollographql/apollo-platform-rs`)
     #[arg(long, env = "GITHUB_REPOSITORY_URL")]
     pub repo_url: Option<String>,
+
+    /// Documentation URL (e.g., `https://apollographql.github.io/apollo-platform-rs`)
+    #[arg(long, env = "DOCS_URL")]
+    pub docs_url: Option<String>,
 }
 
 impl SlackMessageCmd {
@@ -86,8 +90,23 @@ impl SlackMessageCmd {
             })
             .unwrap_or_else(|| workspace.repository.clone());
 
+        // Get docs URL (derive from repo URL if not specified)
+        let docs_url = self.docs_url.clone().or_else(|| {
+            // Try to derive from GitHub repo: org/repo -> org.github.io/repo
+            if repo_url.contains("github.com") {
+                let parts: Vec<&str> = repo_url.trim_end_matches('/').split('/').collect();
+                if parts.len() >= 2 {
+                    let org = parts[parts.len() - 2];
+                    let repo = parts[parts.len() - 1];
+                    return Some(format!("https://{}.github.io/{}", org, repo));
+                }
+            }
+            None
+        });
+
         // Build the message
-        let message = self.format_message(ctx, &workspace, &releases, &repo_url);
+        let message =
+            self.format_message(ctx, &workspace, &releases, &repo_url, docs_url.as_deref());
 
         // Output just the message (for CI to capture)
         println!("{}", message);
@@ -101,13 +120,13 @@ impl SlackMessageCmd {
         workspace: &Workspace,
         releases: &[&crate::release_plan::CrateRelease],
         repo_url: &str,
+        docs_url: Option<&str>,
     ) -> String {
         let mut lines = Vec::new();
 
         for release in releases {
             let tag = tag_name(&release.name, &release.new_version);
-            let release_url =
-                format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
+            let release_url = format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
 
             // Header for this release
             lines.push(format!(
@@ -116,10 +135,23 @@ impl SlackMessageCmd {
             ));
 
             // Get and format changelog
-            let changelog = self.get_changelog(ctx, workspace, &release.name, &release.new_version.to_string());
+            let changelog = self.get_changelog(
+                ctx,
+                workspace,
+                &release.name,
+                &release.new_version.to_string(),
+            );
             if !changelog.is_empty() {
                 let slack_changelog = markdown_to_slack(&changelog);
                 lines.push(slack_changelog);
+            }
+
+            // Add docs link if available
+            if let Some(base_url) = docs_url {
+                // Crate names use underscores in docs URLs
+                let crate_docs_name = release.name.replace('-', "_");
+                let docs_link = format!("{}/{}/", base_url, crate_docs_name);
+                lines.push(format!("📚 <{}|Documentation>", docs_link));
             }
 
             lines.push(String::new()); // Blank line between releases
@@ -204,9 +236,7 @@ fn convert_inline_formatting(text: &str) -> String {
 
     // Convert markdown links [text](url) to Slack links <url|text>
     let link_re = regex::Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").unwrap();
-    result = link_re
-        .replace_all(&result, "<$2|$1>")
-        .to_string();
+    result = link_re.replace_all(&result, "<$2|$1>").to_string();
 
     // Convert **bold** to *bold* (Slack uses single asterisks)
     let bold_re = regex::Regex::new(r"\*\*([^*]+)\*\*").unwrap();
