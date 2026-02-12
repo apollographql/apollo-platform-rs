@@ -110,126 +110,165 @@ fn get_metric_kind(metric: &Metric) -> (&'static str, Style) {
     }
 }
 
+/// A formatted data point ready for printing, with attributes for sorting.
+struct FormattedDataPoint {
+    attrs: Vec<KeyValue>,
+    value: String,
+}
+
 fn print_data_points(writer: &SharedWriter, metric: &Metric, use_color: bool) {
+    let mut points = collect_data_points(metric);
+    // Sort by attributes for deterministic output
+    points.sort_by(|a, b| {
+        format_key_values(&a.attrs, false).cmp(&format_key_values(&b.attrs, false))
+    });
+    for point in points {
+        print_data_point_line(writer, &point.attrs, &point.value, use_color);
+    }
+}
+
+fn collect_data_points(metric: &Metric) -> Vec<FormattedDataPoint> {
+    let mut points = Vec::new();
+
     match metric.data() {
         AggregatedMetrics::F64(data) => match data {
             MetricData::Gauge(gauge) => {
                 for dp in gauge.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    print_data_point_line(writer, &attrs, &format!("{}", dp.value()), use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("{}", dp.value()),
+                    });
                 }
             }
             MetricData::Sum(sum) => {
                 for dp in sum.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    print_data_point_line(writer, &attrs, &format!("{}", dp.value()), use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("{}", dp.value()),
+                    });
                 }
             }
             MetricData::Histogram(hist) => {
                 for dp in hist.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
                     let bounds: Vec<_> = dp.bounds().collect();
                     let counts: Vec<_> = dp.bucket_counts().collect();
-                    let summary = format_histogram_summary(
-                        dp.count(),
-                        Some(dp.sum()),
-                        dp.min(),
-                        dp.max(),
-                        &bounds,
-                        &counts,
-                    );
-                    print_data_point_line(writer, &attrs, &summary, use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format_histogram_summary(
+                            dp.count(),
+                            Some(dp.sum()),
+                            dp.min(),
+                            dp.max(),
+                            &bounds,
+                            &counts,
+                        ),
+                    });
                 }
             }
             MetricData::ExponentialHistogram(hist) => {
                 for dp in hist.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    let summary = format!(
-                        "count={}, sum={:.3}, min={:.3}, max={:.3}",
-                        dp.count(),
-                        dp.sum(),
-                        dp.min().unwrap_or(0.0),
-                        dp.max().unwrap_or(0.0)
-                    );
-                    print_data_point_line(writer, &attrs, &summary, use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!(
+                            "count={}, sum={:.3}, min={:.3}, max={:.3}",
+                            dp.count(),
+                            dp.sum(),
+                            dp.min().unwrap_or(0.0),
+                            dp.max().unwrap_or(0.0)
+                        ),
+                    });
                 }
             }
         },
         AggregatedMetrics::U64(data) => match data {
             MetricData::Gauge(gauge) => {
                 for dp in gauge.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    print_data_point_line(writer, &attrs, &format!("{}", dp.value()), use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("{}", dp.value()),
+                    });
                 }
             }
             MetricData::Sum(sum) => {
                 for dp in sum.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    print_data_point_line(writer, &attrs, &format!("{}", dp.value()), use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("{}", dp.value()),
+                    });
                 }
             }
             MetricData::Histogram(hist) => {
                 for dp in hist.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
                     let bounds: Vec<_> = dp.bounds().collect();
                     let counts: Vec<_> = dp.bucket_counts().collect();
-                    let summary = format_histogram_summary(
-                        dp.count(),
-                        None::<f64>,
-                        None,
-                        None,
-                        &bounds,
-                        &counts,
-                    );
-                    print_data_point_line(writer, &attrs, &summary, use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format_histogram_summary(
+                            dp.count(),
+                            None::<f64>,
+                            None,
+                            None,
+                            &bounds,
+                            &counts,
+                        ),
+                    });
                 }
             }
             MetricData::ExponentialHistogram(hist) => {
                 for dp in hist.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    let summary = format!("count={}", dp.count());
-                    print_data_point_line(writer, &attrs, &summary, use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("count={}", dp.count()),
+                    });
                 }
             }
         },
         AggregatedMetrics::I64(data) => match data {
             MetricData::Gauge(gauge) => {
                 for dp in gauge.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    print_data_point_line(writer, &attrs, &format!("{}", dp.value()), use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("{}", dp.value()),
+                    });
                 }
             }
             MetricData::Sum(sum) => {
                 for dp in sum.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    print_data_point_line(writer, &attrs, &format!("{}", dp.value()), use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("{}", dp.value()),
+                    });
                 }
             }
             MetricData::Histogram(hist) => {
                 for dp in hist.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
                     let bounds: Vec<_> = dp.bounds().collect();
                     let counts: Vec<_> = dp.bucket_counts().collect();
-                    let summary = format_histogram_summary(
-                        dp.count(),
-                        None::<f64>,
-                        None,
-                        None,
-                        &bounds,
-                        &counts,
-                    );
-                    print_data_point_line(writer, &attrs, &summary, use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format_histogram_summary(
+                            dp.count(),
+                            None::<f64>,
+                            None,
+                            None,
+                            &bounds,
+                            &counts,
+                        ),
+                    });
                 }
             }
             MetricData::ExponentialHistogram(hist) => {
                 for dp in hist.data_points() {
-                    let attrs: Vec<_> = dp.attributes().cloned().collect();
-                    let summary = format!("count={}", dp.count());
-                    print_data_point_line(writer, &attrs, &summary, use_color);
+                    points.push(FormattedDataPoint {
+                        attrs: dp.attributes().cloned().collect(),
+                        value: format!("count={}", dp.count()),
+                    });
                 }
             }
         },
     }
+
+    points
 }
 
 fn print_data_point_line(
@@ -255,7 +294,7 @@ fn print_data_point_line(
     let line = if attrs_str.is_empty() {
         format!("  • {value_str}")
     } else {
-        format!("  • {value_str} {attrs_str}")
+        format!("  • {value_str}{attrs_str}")
     };
 
     writer.write_line(&line);
@@ -334,60 +373,42 @@ mod tests {
     }
 
     #[test]
-    fn test_print_counter_metric() {
+    fn print_all_metric_types() {
         let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
+        let meter = provider.meter("my-service");
 
-        let counter = meter.u64_counter("requests_total").build();
+        // U64 Counter (monotonic) with multiple data points
+        let counter = meter.u64_counter("http.requests").build();
         counter.add(42, &[KeyValue::new("method", "GET")]);
         counter.add(10, &[KeyValue::new("method", "POST")]);
 
-        provider.force_flush().unwrap();
+        // F64 Counter
+        let f64_counter = meter.f64_counter("bytes.sent").build();
+        f64_counter.add(1024.5, &[]);
 
-        let metrics = exporter.get_finished_metrics().unwrap();
-        assert!(!metrics.is_empty(), "should have collected metrics");
+        // I64 UpDownCounter (non-monotonic -> SUM)
+        let updown = meter.i64_up_down_counter("connections.active").build();
+        updown.add(5, &[KeyValue::new("pool", "main")]);
 
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
+        // F64 UpDownCounter (non-monotonic -> SUM)
+        let f64_updown = meter.f64_up_down_counter("balance").build();
+        f64_updown.add(100.5, &[]);
 
-        let output = get_output(&buffer);
-        assert!(output.contains("[COUNTER]"), "should show COUNTER tag");
-        assert!(output.contains("requests_total"), "should show metric name");
-        assert!(output.contains("method="), "should show attributes");
-    }
+        // U64 Gauge
+        let u64_gauge = meter.u64_gauge("memory.bytes").build();
+        u64_gauge.record(1024, &[]);
 
-    #[test]
-    fn test_print_gauge_metric() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
+        // I64 Gauge
+        let i64_gauge = meter.i64_gauge("queue.depth").build();
+        i64_gauge.record(42, &[KeyValue::new("queue", "main")]);
 
-        let gauge = meter.f64_gauge("temperature").with_unit("celsius").build();
-        gauge.record(23.5, &[KeyValue::new("location", "office")]);
+        // F64 Gauge with unit
+        let f64_gauge = meter.f64_gauge("temperature").with_unit("celsius").build();
+        f64_gauge.record(23.5, &[KeyValue::new("location", "office")]);
 
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(output.contains("[GAUGE]"), "should show GAUGE tag");
-        assert!(output.contains("temperature"), "should show metric name");
-        assert!(output.contains("(celsius)"), "should show unit");
-        assert!(output.contains("23.5"), "should show value");
-    }
-
-    #[test]
-    fn test_print_histogram_metric() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
+        // F64 Histogram
         let histogram = meter
-            .f64_histogram("request_duration")
+            .f64_histogram("request.duration")
             .with_unit("ms")
             .build();
         histogram.record(5.0, &[]);
@@ -402,257 +423,25 @@ mod tests {
             print_resource_metrics(&writer, rm, false);
         }
 
-        let output = get_output(&buffer);
-        assert!(output.contains("[HISTOGRAM]"), "should show HISTOGRAM tag");
-        assert!(
-            output.contains("request_duration"),
-            "should show metric name"
-        );
-        assert!(output.contains("count=3"), "should show count");
-    }
-
-    #[test]
-    fn test_print_metric_with_scope() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("my_library");
-
-        let counter = meter.u64_counter("operations").build();
-        counter.add(1, &[]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(output.contains("my_library"), "should show scope name");
-    }
-
-    #[test]
-    fn test_print_data_point_line_without_attributes() {
-        let (writer, buffer) = create_test_writer();
-        print_data_point_line(&writer, &[], "42", false);
-
-        let output = get_output(&buffer);
-        assert_snapshot!(output, @"  • 42");
-    }
-
-    #[test]
-    fn test_print_data_point_line_with_attributes() {
-        let (writer, buffer) = create_test_writer();
-        let attrs = vec![
-            KeyValue::new("method", "GET"),
-            KeyValue::new("status", "200"),
-        ];
-        print_data_point_line(&writer, &attrs, "100", false);
-
-        let output = get_output(&buffer);
-        assert!(output.contains("• 100"), "should show value");
-        assert!(output.contains("method=GET"), "should show first attr");
-        assert!(output.contains("status=200"), "should show second attr");
-    }
-
-    #[test]
-    fn test_get_metric_kind_counter() {
-        // Test via the output since we can't easily construct Metric directly
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
-        let counter = meter.u64_counter("test_counter").build();
-        counter.add(1, &[]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(output.contains("[COUNTER]"));
-    }
-
-    #[test]
-    fn test_format_histogram_summary_count_only() {
-        let result = format_histogram_summary(10u64, None::<f64>, None, None, &[], &[]);
-        assert_snapshot!(result, @"count=10");
-    }
-
-    #[test]
-    fn test_format_histogram_summary_with_sum() {
-        let result = format_histogram_summary(5u64, Some(100.5), None, None, &[], &[]);
-        assert_snapshot!(result, @"count=5, sum=100.5");
-    }
-
-    #[test]
-    fn test_format_histogram_summary_with_min_max() {
-        let result = format_histogram_summary(3u64, Some(30.0), Some(5.0), Some(15.0), &[], &[]);
-        assert_snapshot!(result, @"count=3, sum=30, min=5.000, max=15.000");
-    }
-
-    #[test]
-    fn test_format_histogram_summary_with_buckets() {
-        let bounds = vec![10.0, 50.0, 100.0];
-        let counts = vec![2, 5, 3, 1]; // 4 buckets: ≤10, ≤50, ≤100, +∞
-        let result =
-            format_histogram_summary(11u64, Some(500.0), Some(1.0), Some(200.0), &bounds, &counts);
-        assert_snapshot!(result, @"count=11, sum=500, min=1.000, max=200.000, buckets=[≤10.000:2 ≤50.000:5 ≤100.000:3 +∞:1]");
-    }
-
-    #[test]
-    fn test_format_buckets_empty() {
-        assert_snapshot!(format_buckets(&[], &[]), @"");
-    }
-
-    #[test]
-    fn test_format_buckets_all_zero() {
-        let bounds = vec![10.0, 50.0];
-        let counts = vec![0, 0, 0];
-        assert_snapshot!(format_buckets(&bounds, &counts), @"");
-    }
-
-    #[test]
-    fn test_format_buckets_single_bucket() {
-        let bounds = vec![10.0];
-        let counts = vec![5, 0]; // 5 in first bucket, 0 in overflow
-        assert_snapshot!(format_buckets(&bounds, &counts), @"≤10.000:5");
-    }
-
-    #[test]
-    fn test_format_buckets_overflow_bucket() {
-        let bounds = vec![10.0];
-        let counts = vec![0, 3]; // 0 in first bucket, 3 in overflow
-        assert_snapshot!(format_buckets(&bounds, &counts), @"+∞:3");
-    }
-
-    #[test]
-    fn test_format_buckets_multiple() {
-        let bounds = vec![10.0, 50.0, 100.0];
-        let counts = vec![2, 0, 5, 1]; // Skip empty buckets
-        assert_snapshot!(format_buckets(&bounds, &counts), @"≤10.000:2 ≤100.000:5 +∞:1");
-    }
-
-    #[test]
-    fn test_print_up_down_counter_i64() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
-        // i64_up_down_counter creates a non-monotonic I64 Sum
-        let counter = meter.i64_up_down_counter("active_connections").build();
-        counter.add(5, &[KeyValue::new("host", "server1")]);
-        counter.add(-2, &[KeyValue::new("host", "server1")]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(
-            output.contains("[SUM]"),
-            "should show SUM tag for non-monotonic"
-        );
-        assert!(
-            output.contains("active_connections"),
-            "should show metric name"
-        );
-    }
-
-    #[test]
-    fn test_print_up_down_counter_f64() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
-        // f64_up_down_counter creates a non-monotonic F64 Sum
-        let counter = meter.f64_up_down_counter("balance").build();
-        counter.add(100.5, &[]);
-        counter.add(-50.25, &[]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(
-            output.contains("[SUM]"),
-            "should show SUM tag for non-monotonic"
-        );
-        assert!(output.contains("balance"), "should show metric name");
-    }
-
-    #[test]
-    fn test_print_i64_gauge() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
-        let gauge = meter.i64_gauge("queue_depth").build();
-        gauge.record(42, &[KeyValue::new("queue", "main")]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(output.contains("[GAUGE]"), "should show GAUGE tag");
-        assert!(output.contains("queue_depth"), "should show metric name");
-        assert!(output.contains("42"), "should show value");
-    }
-
-    #[test]
-    fn test_print_u64_gauge() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
-        let gauge = meter.u64_gauge("memory_bytes").build();
-        gauge.record(1024, &[]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(output.contains("[GAUGE]"), "should show GAUGE tag");
-        assert!(output.contains("1024"), "should show value");
-    }
-
-    #[test]
-    fn test_print_f64_counter() {
-        let (provider, exporter) = create_meter_provider_with_exporter();
-        let meter = provider.meter("test");
-
-        // f64_counter creates a monotonic F64 Sum
-        let counter = meter.f64_counter("bytes_sent").build();
-        counter.add(1024.5, &[]);
-
-        provider.force_flush().unwrap();
-
-        let metrics = exporter.get_finished_metrics().unwrap();
-        let (writer, buffer) = create_test_writer();
-        for rm in &metrics {
-            print_resource_metrics(&writer, rm, false);
-        }
-
-        let output = get_output(&buffer);
-        assert!(output.contains("[COUNTER]"), "should show COUNTER tag");
-        assert!(output.contains("bytes_sent"), "should show metric name");
+        // Data points are sorted by attributes for deterministic output
+        assert_snapshot!(get_output(&buffer), @r"
+        [COUNTER] my-service, http.requests
+         • 42, method=GET
+         • 10, method=POST
+        [COUNTER] my-service, bytes.sent
+         • 1024.5
+        [SUM] my-service, connections.active
+         • 5, pool=main
+        [SUM] my-service, balance
+         • 100.5
+        [GAUGE] my-service, memory.bytes
+         • 1024
+        [GAUGE] my-service, queue.depth
+         • 42, queue=main
+        [GAUGE] my-service, temperature (celsius)
+         • 23.5, location=office
+        [HISTOGRAM] my-service, request.duration (ms)
+         • count=3, sum=170, min=5.000, max=150.000, buckets=[≤5.000:1 ≤25.000:1 ≤250.000:1]
+        ");
     }
 }

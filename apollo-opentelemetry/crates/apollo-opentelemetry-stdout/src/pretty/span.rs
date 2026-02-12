@@ -73,6 +73,7 @@ pub(crate) fn print_span(writer: &SharedWriter, span: &SpanData, use_color: bool
 mod tests {
     use super::*;
     use crate::test_utils::{create_test_writer, get_output};
+    use insta::assert_snapshot;
     use opentelemetry::InstrumentationScope;
     use opentelemetry::KeyValue;
     use opentelemetry::trace::{SpanContext, SpanId, SpanKind, TraceFlags, TraceId, TraceState};
@@ -90,58 +91,120 @@ mod tests {
         )
     }
 
-    fn create_test_span(status: Status) -> SpanData {
-        SpanData {
+    #[test]
+    fn print_span_with_all_statuses() {
+        let (writer, buffer) = create_test_writer();
+
+        // OK status
+        let span = SpanData {
+            span_context: create_span_context(),
+            parent_span_id: SpanId::INVALID,
+            parent_span_is_remote: false,
+            span_kind: SpanKind::Server,
+            name: Cow::Borrowed("http.request"),
+            start_time: SystemTime::UNIX_EPOCH,
+            end_time: SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(100),
+            attributes: vec![
+                KeyValue::new("http.method", "GET"),
+                KeyValue::new("http.status_code", 200),
+            ],
+            dropped_attributes_count: 0,
+            events: SpanEvents::default(),
+            links: SpanLinks::default(),
+            status: Status::Ok,
+            instrumentation_scope: InstrumentationScope::builder("my-service").build(),
+        };
+        print_span(&writer, &span, false);
+
+        // UNSET status
+        let span = SpanData {
             span_context: create_span_context(),
             parent_span_id: SpanId::INVALID,
             parent_span_is_remote: false,
             span_kind: SpanKind::Internal,
-            name: Cow::Borrowed("test-span"),
+            name: Cow::Borrowed("internal.process"),
             start_time: SystemTime::UNIX_EPOCH,
-            end_time: SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(100),
-            attributes: vec![KeyValue::new("key", "value")],
+            end_time: SystemTime::UNIX_EPOCH + std::time::Duration::from_micros(500),
+            attributes: vec![],
             dropped_attributes_count: 0,
             events: SpanEvents::default(),
             links: SpanLinks::default(),
-            status,
-            instrumentation_scope: InstrumentationScope::builder("test-scope").build(),
-        }
+            status: Status::Unset,
+            instrumentation_scope: InstrumentationScope::builder("").build(),
+        };
+        print_span(&writer, &span, false);
+
+        // ERROR status
+        let span = SpanData {
+            span_context: create_span_context(),
+            parent_span_id: SpanId::INVALID,
+            parent_span_is_remote: false,
+            span_kind: SpanKind::Client,
+            name: Cow::Borrowed("db.query"),
+            start_time: SystemTime::UNIX_EPOCH,
+            end_time: SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2),
+            attributes: vec![KeyValue::new("db.system", "postgresql")],
+            dropped_attributes_count: 0,
+            events: SpanEvents::default(),
+            links: SpanLinks::default(),
+            status: Status::Error {
+                description: Cow::Borrowed("connection timeout"),
+            },
+            instrumentation_scope: InstrumentationScope::builder("db-client").build(),
+        };
+        print_span(&writer, &span, false);
+
+        assert_snapshot!(get_output(&buffer), @r"
+         [OK] my-service, http.request, Server, 100.00ms, http.method=GET, http.status_code=200
+         [UNSET] internal.process, Internal, 500µs
+         [ERROR] db-client, db.query, Client, 2.00s, db.system=postgresql
+        ");
     }
 
     #[test]
-    fn test_print_span_status_ok() {
+    fn print_span_with_events() {
         let (writer, buffer) = create_test_writer();
-        let span = create_test_span(Status::Ok);
 
+        let mut events = SpanEvents::default();
+        events.events.push(opentelemetry::trace::Event::new(
+            "exception",
+            SystemTime::UNIX_EPOCH,
+            vec![
+                KeyValue::new("exception.type", "RuntimeError"),
+                KeyValue::new("exception.message", "null pointer"),
+            ],
+            0,
+        ));
+        events.events.push(opentelemetry::trace::Event::new(
+            "retry",
+            SystemTime::UNIX_EPOCH,
+            vec![],
+            0,
+        ));
+
+        let span = SpanData {
+            span_context: create_span_context(),
+            parent_span_id: SpanId::INVALID,
+            parent_span_is_remote: false,
+            span_kind: SpanKind::Internal,
+            name: Cow::Borrowed("process"),
+            start_time: SystemTime::UNIX_EPOCH,
+            end_time: SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(50),
+            attributes: vec![],
+            dropped_attributes_count: 0,
+            events,
+            links: SpanLinks::default(),
+            status: Status::Error {
+                description: Cow::Borrowed("failed"),
+            },
+            instrumentation_scope: InstrumentationScope::builder("").build(),
+        };
         print_span(&writer, &span, false);
 
-        let output = get_output(&buffer);
-        assert!(output.contains("[OK]"), "should show OK status");
-        assert!(output.contains("test-span"), "should show span name");
-        assert!(output.contains("test-scope"), "should show scope name");
-    }
-
-    #[test]
-    fn test_print_span_status_unset() {
-        let (writer, buffer) = create_test_writer();
-        let span = create_test_span(Status::Unset);
-
-        print_span(&writer, &span, false);
-
-        let output = get_output(&buffer);
-        assert!(output.contains("[UNSET]"), "should show UNSET status");
-    }
-
-    #[test]
-    fn test_print_span_status_error() {
-        let (writer, buffer) = create_test_writer();
-        let span = create_test_span(Status::Error {
-            description: Cow::Borrowed("something went wrong"),
-        });
-
-        print_span(&writer, &span, false);
-
-        let output = get_output(&buffer);
-        assert!(output.contains("[ERROR]"), "should show ERROR status");
+        assert_snapshot!(get_output(&buffer), @r"
+         [ERROR] process, Internal, 50.00ms
+          • exception, exception.type=RuntimeError, exception.message=null pointer
+          • retry
+        ");
     }
 }

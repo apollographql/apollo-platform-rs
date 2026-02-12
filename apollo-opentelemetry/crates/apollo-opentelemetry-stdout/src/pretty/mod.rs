@@ -110,36 +110,39 @@ mod tests {
     use insta::assert_snapshot;
 
     #[test]
-    fn test_format_duration_microseconds() {
-        assert_snapshot!(format_duration(Duration::from_micros(500)), @"500µs");
+    fn format_duration() {
+        // Microseconds
+        assert_snapshot!(super::format_duration(Duration::from_micros(500)), @"500µs");
+
+        // Milliseconds
+        assert_snapshot!(super::format_duration(Duration::from_micros(1500)), @"1.50ms");
+
+        // Seconds
+        assert_snapshot!(super::format_duration(Duration::from_secs(2)), @"2.00s");
     }
 
     #[test]
-    fn test_format_duration_milliseconds() {
-        assert_snapshot!(format_duration(Duration::from_micros(1500)), @"1.50ms");
-    }
-
-    #[test]
-    fn test_format_duration_seconds() {
-        assert_snapshot!(format_duration(Duration::from_secs(2)), @"2.00s");
-    }
-
-    #[test]
-    fn test_format_system_time() {
+    fn format_system_time() {
         let time = std::time::UNIX_EPOCH
             + Duration::from_secs(12 * 3600 + 34 * 60 + 56)
             + Duration::from_millis(789);
-        assert_snapshot!(format_system_time(time), @"12:34:56.789");
+        assert_snapshot!(super::format_system_time(time), @"12:34:56.789");
     }
 
     #[test]
-    fn test_format_key_values_empty() {
-        assert_snapshot!(format_key_values(&[], false), @"");
-    }
+    fn format_key_values() {
+        // Empty
+        assert_snapshot!(super::format_key_values(&[], false), @"");
 
-    #[test]
-    fn test_format_key_values_single() {
+        // Single
         let attrs = vec![KeyValue::new("key", "value")];
-        assert_snapshot!(format_key_values(&attrs, false), @", key=value");
+        assert_snapshot!(super::format_key_values(&attrs, false), @", key=value");
+
+        // Multiple
+        let attrs = vec![
+            KeyValue::new("http.method", "GET"),
+            KeyValue::new("http.status", 200),
+        ];
+        assert_snapshot!(super::format_key_values(&attrs, false), @", http.method=GET, http.status=200");
     }
 }
