@@ -81,19 +81,7 @@ pub(crate) fn write_line(writer: &SharedWriter, line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
-
-    struct TestBuffer(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for TestBuffer {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
+    use crate::test_utils::create_test_writer;
 
     #[test]
     fn test_debug_stdout() {
@@ -109,15 +97,13 @@ mod tests {
 
     #[test]
     fn test_debug_custom() {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let writer = SharedWriter::custom(TestBuffer(buffer));
+        let (writer, _) = create_test_writer();
         assert_eq!(format!("{:?}", writer), "SharedWriter::Custom(..)");
     }
 
     #[test]
     fn test_write_line_custom() {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        let (writer, buffer) = create_test_writer();
         writer.write_line("hello");
         let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
         assert_eq!(output, "hello\n");
@@ -125,8 +111,7 @@ mod tests {
 
     #[test]
     fn test_write_fmt_custom() {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        let (writer, buffer) = create_test_writer();
         writer.write_fmt(format_args!("value: {}", 42));
         let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
         assert_eq!(output, "value: 42");
@@ -166,8 +151,7 @@ mod tests {
 
     #[test]
     fn test_write_line_helper() {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let writer = SharedWriter::custom(TestBuffer(buffer.clone()));
+        let (writer, buffer) = create_test_writer();
         write_line(&writer, "via helper");
         let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
         assert_eq!(output, "via helper\n");

@@ -111,6 +111,7 @@ mod tests {
     use opentelemetry_sdk::trace::SpanData;
 
     use super::*;
+    use crate::test_utils::create_test_writer;
 
     fn create_test_span() -> SpanData {
         let trace_id = TraceId::from_hex("00000000000000000000000000000001").unwrap();
@@ -140,23 +141,9 @@ mod tests {
     }
 
     fn create_buffer_exporter(format: OutputFormat) -> (StdoutSpanExporter, Arc<Mutex<Vec<u8>>>) {
-        let buffer: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
-        let writer = SharedWriter::custom(BufferWriter(buffer.clone()));
+        let (writer, buffer) = create_test_writer();
         let exporter = StdoutSpanExporter::with_writer(format, writer, false);
         (exporter, buffer)
-    }
-
-    struct BufferWriter(Arc<Mutex<Vec<u8>>>);
-
-    impl std::io::Write for BufferWriter {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
     }
 
     #[tokio::test]
