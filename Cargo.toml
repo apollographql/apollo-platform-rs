@@ -150,6 +150,6 @@ apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version
 
 # Internal crates - apollo-opentelemetry
 apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" }
-apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" }
+apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" , version = "0.1.1", registry = "apollographql-apollo-platform"}
 apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" }
 apollo-configuration-macros = { path = "apollo-configuration/crates/apollo-configuration-macros", version = "0.1.0", registry = "apollographql-apollo-platform"}
