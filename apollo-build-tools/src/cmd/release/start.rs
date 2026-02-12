@@ -101,6 +101,10 @@ pub(crate) struct StartCmd {
     /// Dry-run mode: create local branch but skip push
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Force release even if there are no changes since the last release
+    #[arg(long)]
+    pub force: bool,
 }
 
 impl StartCmd {
@@ -187,16 +191,25 @@ impl StartCmd {
             create_release_plan_with_additions(&workspace, &crate_name, &additional)?
         };
 
-        // Validate that the crate has changes
+        // Validate that the crate has changes (unless --force is used)
         if !plan.primary_has_changes {
             sp.stop("No changes found");
-            outro_cancel(format!(
-                "Crate '{}' has no changes since last release ({})",
-                crate_name,
-                plan.primary_last_tag.as_ref().unwrap()
-            ))
-            .into_diagnostic()?;
-            return Ok(());
+            if self.force {
+                log::warning(format!(
+                    "Crate '{}' has no changes since last release ({}), but --force was specified",
+                    crate_name,
+                    plan.primary_last_tag.as_ref().unwrap()
+                ))
+                .into_diagnostic()?;
+            } else {
+                outro_cancel(format!(
+                    "Crate '{}' has no changes since last release ({}). Use --force to release anyway.",
+                    crate_name,
+                    plan.primary_last_tag.as_ref().unwrap()
+                ))
+                .into_diagnostic()?;
+                return Ok(());
+            }
         }
 
         let commit_count: usize = plan
@@ -420,10 +433,10 @@ impl StartCmd {
         // Create release plan (no interactive prompts for related crates)
         let plan = create_release_plan(&workspace, crate_name)?;
 
-        // Validate that the crate has changes
-        if !plan.primary_has_changes {
+        // Validate that the crate has changes (unless --force is used)
+        if !plan.primary_has_changes && !self.force {
             bail!(
-                "Crate '{}' has no changes since last release ({})",
+                "Crate '{}' has no changes since last release ({}). Use --force to release anyway.",
                 crate_name,
                 plan.primary_last_tag.as_ref().unwrap()
             );
