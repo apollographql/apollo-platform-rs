@@ -88,6 +88,7 @@ impl TestProviders {
                     StdoutLogExporter::with_writer(OutputFormat::Pretty, writer, options.use_color);
                 SdkLoggerProvider::builder()
                     .with_simple_exporter(stdout_exporter)
+                    .with_simple_exporter(log_exporter.clone())
                     .build()
             }
             None => SdkLoggerProvider::builder()
