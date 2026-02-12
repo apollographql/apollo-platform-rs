@@ -1,7 +1,8 @@
-//! Generate Slack notification message for a release
+//! Generate and post Slack notification messages for a release
 //!
-//! This command generates a beautifully formatted Slack message announcing
+//! This command generates beautifully formatted Slack messages announcing
 //! a release, including all crates, versions, changelogs, and links.
+//! It can either print the messages or post them directly to Slack.
 
 use crate::cmd::info::extract_version_section;
 use crate::cmd::release::start::ReleaseBranchInfo;
@@ -10,12 +11,12 @@ use crate::services::Context;
 use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{Result, bail};
+use miette::{IntoDiagnostic, Result, bail};
 
-/// Generate a Slack notification message for a release (CI only)
+/// Generate and optionally post Slack notification messages for a release
 ///
-/// Outputs a formatted message suitable for posting to Slack.
-/// Used by CI after GitHub releases are created.
+/// By default, posts messages directly to Slack using the SLACK_WEBHOOK_URL
+/// environment variable. Use --dry-run to print messages without posting.
 #[derive(Args)]
 pub(crate) struct SlackMessageCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
@@ -29,6 +30,14 @@ pub(crate) struct SlackMessageCmd {
     /// Documentation URL (e.g., `https://apollographql.github.io/apollo-platform-rs`)
     #[arg(long, env = "DOCS_URL")]
     pub docs_url: Option<String>,
+
+    /// Slack webhook URL for posting messages
+    #[arg(long, env = "SLACK_WEBHOOK_URL")]
+    pub webhook_url: Option<String>,
+
+    /// Print messages without posting to Slack
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 impl SlackMessageCmd {
@@ -104,62 +113,104 @@ impl SlackMessageCmd {
             None
         });
 
-        // Build the message
-        let message =
-            self.format_message(ctx, &workspace, &releases, &repo_url, docs_url.as_deref());
+        // Build messages for each release
+        let messages =
+            self.format_messages(ctx, &workspace, &releases, &repo_url, docs_url.as_deref());
 
-        // Output just the message (for CI to capture)
-        println!("{}", message);
+        if self.dry_run {
+            // Print messages without posting
+            for (i, message) in messages.iter().enumerate() {
+                if i > 0 {
+                    println!("\n---\n");
+                }
+                println!("{}", message);
+            }
+        } else {
+            // Post to Slack
+            let webhook_url = self
+                .webhook_url
+                .as_ref()
+                .ok_or_else(|| miette::miette!("SLACK_WEBHOOK_URL environment variable not set"))?;
+
+            for message in &messages {
+                self.post_to_slack(webhook_url, message)?;
+                println!("Posted: {}", message.lines().next().unwrap_or("(empty)"));
+            }
+        }
 
         Ok(())
     }
 
-    fn format_message(
+    fn post_to_slack(&self, webhook_url: &str, message: &str) -> Result<()> {
+        let payload = serde_json::json!({ "text": message });
+
+        let response = ureq::post(webhook_url)
+            .header("Content-Type", "application/json")
+            .send_json(&payload)
+            .into_diagnostic()?;
+
+        if response.status() != 200 {
+            bail!(
+                "Slack webhook returned status {}: {}",
+                response.status(),
+                response.into_body().read_to_string().into_diagnostic()?
+            );
+        }
+
+        Ok(())
+    }
+
+    fn format_messages(
         &self,
         ctx: &Context,
         workspace: &Workspace,
         releases: &[&crate::release_plan::CrateRelease],
         repo_url: &str,
         docs_url: Option<&str>,
+    ) -> Vec<String> {
+        releases
+            .iter()
+            .map(|release| self.format_single_message(ctx, workspace, release, repo_url, docs_url))
+            .collect()
+    }
+
+    fn format_single_message(
+        &self,
+        ctx: &Context,
+        workspace: &Workspace,
+        release: &crate::release_plan::CrateRelease,
+        repo_url: &str,
+        docs_url: Option<&str>,
     ) -> String {
         let mut lines = Vec::new();
 
-        for release in releases {
-            let tag = tag_name(&release.name, &release.new_version);
-            let release_url = format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
+        let tag = tag_name(&release.name, &release.new_version);
+        let release_url = format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
 
-            // Header for this release
-            lines.push(format!(
-                "🚀 *<{}|{} v{}>*",
-                release_url, release.name, release.new_version
-            ));
+        // Header for this release
+        lines.push(format!(
+            "*<{}|{} v{}>*",
+            release_url, release.name, release.new_version
+        ));
 
-            // Get and format changelog
-            let changelog = self.get_changelog(
-                ctx,
-                workspace,
-                &release.name,
-                &release.new_version.to_string(),
-            );
-            if !changelog.is_empty() {
-                let slack_changelog = markdown_to_slack(&changelog);
-                lines.push(slack_changelog);
-            }
-
-            // Add docs link if available
-            if let Some(base_url) = docs_url {
-                // Crate names use underscores in docs URLs
-                let crate_docs_name = release.name.replace('-', "_");
-                let docs_link = format!("{}/{}/", base_url, crate_docs_name);
-                lines.push(format!("📚 <{}|Documentation>", docs_link));
-            }
-
-            lines.push(String::new()); // Blank line between releases
+        // Get and format changelog
+        let changelog = self.get_changelog(
+            ctx,
+            workspace,
+            &release.name,
+            &release.new_version.to_string(),
+        );
+        if !changelog.is_empty() {
+            let slack_changelog = markdown_to_slack(&changelog);
+            lines.push(slack_changelog);
         }
 
-        // Remove trailing blank line
-        if lines.last().is_some_and(|l| l.is_empty()) {
-            lines.pop();
+        // Add docs link if available
+        if let Some(base_url) = docs_url {
+            // Crate names use underscores in docs URLs
+            let crate_docs_name = release.name.replace('-', "_");
+            let docs_link = format!("{}/{}/", base_url, crate_docs_name);
+            lines.push(format!("📚 <{}|Documentation>", docs_link));
         }
 
         lines.join("\n")
@@ -216,7 +267,10 @@ fn convert_line(line: &str) -> String {
         return String::new();
     }
 
-    // Convert ### headers to bold
+    // Convert ### and #### headers to bold
+    if let Some(header) = line.strip_prefix("#### ") {
+        return format!("*{}*", header);
+    }
     if let Some(header) = line.strip_prefix("### ") {
         return format!("*{}*", header);
     }
@@ -258,6 +312,14 @@ mod tests {
         let slack = markdown_to_slack(md);
         assert!(slack.contains("*Added*"));
         assert!(slack.contains("• New feature"));
+    }
+
+    #[test]
+    fn test_markdown_to_slack_h4_headers() {
+        let md = "#### Initial release\n\nSome description";
+        let slack = markdown_to_slack(md);
+        assert!(slack.contains("*Initial release*"));
+        assert!(!slack.contains("####"));
     }
 
     #[test]
