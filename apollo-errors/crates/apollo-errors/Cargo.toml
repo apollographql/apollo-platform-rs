@@ -3,11 +3,11 @@ name = "apollo-errors"
 edition.workspace = true
 license.workspace = true
 description = "Structured error handling with automatic format conversion"
-version = "0.2.2"
+version = "0.3.0"
 
 [dependencies]
-apollo-errors-derive = { path = "../apollo-errors-derive", version = "0.1.2", registry = "apollographql-apollo-platform"}
-apollo-redaction = { path = "../../../apollo-redaction/crates/apollo-redaction", version = "0.0.2", optional = true }
+apollo-errors-derive = { workspace = true }
+apollo-redaction = { optional = true , workspace = true }
 http = { workspace = true }
 linkme = { workspace = true }
 miette = { workspace = true }
@@ -25,7 +25,7 @@ pin-project-lite = { version = "0.2", optional = true }
 simple-mermaid = { version = "0.2.0", optional = true }
 
 [dev-dependencies]
-apollo-redaction = { workspace = true, version = "0.0.2" }
+apollo-redaction = { workspace = true }
 insta = { workspace = true }
 tokio = { version = "1.0", features = ["rt", "macros"] }
 http-body = "1.0"

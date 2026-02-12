@@ -146,3 +146,39 @@ jobs:
         run: |
           apollo-build-tools release github-release
           apollo-build-tools release reconcile
+
+  # Publish documentation after release
+  publish-docs:
+    name: Publish Docs
+    needs: [create-releases]
+    uses: ./.github/workflows/docs.yml
+    secrets: inherit
+
+  # Notify Slack after successful release
+  notify-slack:
+    name: Notify Slack
+    needs: [publish-docs]
+    runs-on: rust-8c
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Fetch main for diff
+        run: git fetch origin main --tags
+
+      - name: Send Slack notification
+        env:
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          apollo-build-tools release slack-message | \
+            jq -Rs '{text: .}' | \
+            curl -X POST -H 'Content-type: application/json' -d @- "$SLACK_WEBHOOK_URL"

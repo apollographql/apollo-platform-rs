@@ -1,13 +1,13 @@
 [package]
 name = "apollo-cors"
-version = "0.0.1"
+version = "0.0.2"
 edition.workspace = true
 license.workspace = true
 description = "Cross-Origin Resource Sharing (CORS) for Apollo platform"
 
 [dependencies]
-apollo-configuration = { path = "../../../apollo-configuration/crates/apollo-configuration" , version = "0.0.1", registry = "apollographql-apollo-platform"}
-apollo-errors = { path = "../../../apollo-errors/crates/apollo-errors", version = "0.2.2", registry = "apollographql-apollo-platform"}
+apollo-configuration = { workspace = true }
+apollo-errors = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
 tower = { workspace = true }

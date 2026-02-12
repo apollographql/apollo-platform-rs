@@ -493,16 +493,4 @@ impl GitOps for RealGitOps {
         }
         Ok(())
     }
-
-    fn push_ref_as_branch(&self, git_ref: &str, branch_name: &str, dry_run: bool) -> Result<()> {
-        let refspec = format!("{}:refs/heads/{}", git_ref, branch_name);
-        if dry_run {
-            println!("  {} git push origin {}", "[dry-run]".yellow(), refspec);
-            return Ok(());
-        }
-        self.run_check(
-            &["push", "origin", &refspec],
-            &format!("Failed to push {} as branch '{}'", git_ref, branch_name),
-        )
-    }
 }

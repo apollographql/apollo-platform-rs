@@ -5,6 +5,32 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0]
+
+### ✨ Features
+
+#### add gRPC metadata types for configuration ([#241](https://github.com/apollographql/apollo-platform-rs/pull/241)) by @BrynCooke
+
+Adds `MetadataKey` and `MetadataValue` types that wrap tonic's gRPC metadata
+types with serde and JSON schema support.
+
+Available behind the `grpc` feature flag (enabled by default).
+
+#### add newtypes for common configuration types ([#222](https://github.com/apollographql/apollo-platform-rs/pull/222)) by @BrynCooke
+
+Introduces the `apollo_configuration::types` module, providing wrappers for several common types:
+
+- `Duration` - wraps `std::time::Duration` with a human-readable duration format (e.g., "30s", "5m", "1h30m")
+- `Url` - wraps `url::Url`
+- `Regex` - wraps `regex::Regex`
+- `HeaderName`, `HeaderValue`, `Method`, `Uri` - wrap `http` types
+- `IpAddr`, `Ipv4Addr`, `Ipv6Addr` - wrap `std` IP address types
+- `SocketAddr`, `SocketAddrV4`, `SocketAddrV6` - wrap `std` socket address types
+
+And adds support for `apollo_redaction::Redacted<T>` and `HashMap<K, V>` as configuration values.
+
+
+
 ## [0.0.1]
 
 ### ✨ Features

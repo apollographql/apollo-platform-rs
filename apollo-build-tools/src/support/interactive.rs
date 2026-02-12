@@ -2,11 +2,10 @@
 //!
 //! Provides utilities for interactive crate selection when running in a TTY.
 
-use crate::services::{Context, FileOps};
+use crate::services::FileOps;
 use crate::workspace::Workspace;
-use dialoguer::{Confirm, FuzzySelect};
+use dialoguer::FuzzySelect;
 use miette::{Result, bail};
-use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::path::Path;
 
@@ -113,66 +112,47 @@ pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Resu
     }
 }
 
-/// Prompt the user to select a release branch
+/// Information about a related crate that could be included in a release
+#[derive(Debug)]
+pub(crate) struct RelatedCrate {
+    /// Name of the related crate
+    pub name: String,
+    /// Unreleased commit messages (first line only)
+    pub commits: Vec<String>,
+}
+
+/// Find related crates that have unreleased changes
 ///
-/// Lists all release branches (release/*-v*) from both local and remote,
-/// excluding -rc and -final derivative branches.
-/// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_release_branch(ctx: &Context) -> Result<Option<String>> {
-    if !is_interactive() {
-        return Ok(None);
-    }
+/// Looks for crates following common naming patterns:
+/// - `{primary}-derive`
+/// - `{primary}-macros`
+/// - `{primary}-proc-macro`
+///
+/// Returns crates that exist in the workspace and have changes since their last release.
+pub(crate) fn find_related_crates_with_changes(
+    workspace: &Workspace,
+    primary_crate: &str,
+) -> Vec<RelatedCrate> {
+    let suffixes = ["-derive", "-macros", "-proc-macro"];
 
-    // Fetch latest remote refs
-    let _ = ctx.git.fetch();
+    let mut related = Vec::new();
 
-    // Collect release branches from both local and remote
-    let local_branches = ctx.git.branches("release/*")?;
-    let remote_branches = ctx.git.remote_branches("release/*")?;
-
-    // Combine and dedupe, filtering out -rc and -final branches
-    let mut branches: HashSet<String> = HashSet::new();
-    for branch in local_branches.into_iter().chain(remote_branches) {
-        // Only include main release branches (not -rc or -final)
-        if !branch.ends_with("-rc") && !branch.ends_with("-final") {
-            branches.insert(branch);
+    for suffix in suffixes {
+        let candidate = format!("{primary_crate}{suffix}");
+        if let Some(crate_info) = workspace.get_crate(&candidate)
+            && (crate_info.has_changes() || crate_info.last_tag.is_none())
+        {
+            let commits: Vec<String> = crate_info
+                .commits_since_tag
+                .iter()
+                .map(|c| c.message.clone())
+                .collect();
+            related.push(RelatedCrate {
+                name: candidate,
+                commits,
+            });
         }
     }
 
-    if branches.is_empty() {
-        bail!("No release branches found. Create one with: release prepare <CRATE>");
-    }
-
-    let mut branches: Vec<_> = branches.into_iter().collect();
-    branches.sort();
-
-    let selection = FuzzySelect::new()
-        .with_prompt("Select a release branch to abort")
-        .items(&branches)
-        .default(0)
-        .interact_opt()
-        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
-
-    match selection {
-        Some(idx) => Ok(Some(branches[idx].clone())),
-        None => Ok(None),
-    }
-}
-
-/// Prompt the user for confirmation before proceeding
-///
-/// Returns `true` if the user confirms, `false` if they decline.
-/// Returns `true` automatically if not running in an interactive terminal (for CI/scripts).
-pub(crate) fn confirm(prompt: &str) -> Result<bool> {
-    if !is_interactive() {
-        return Ok(true);
-    }
-
-    let confirmed = Confirm::new()
-        .with_prompt(prompt)
-        .default(false)
-        .interact()
-        .map_err(|e| miette::miette!("Confirmation cancelled: {}", e))?;
-
-    Ok(confirmed)
+    related
 }

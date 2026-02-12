@@ -381,11 +381,4 @@ impl GitOps for FakeGitOps {
         self.remote_branches.borrow_mut().remove(name);
         Ok(())
     }
-
-    fn push_ref_as_branch(&self, _git_ref: &str, branch_name: &str, _dry_run: bool) -> Result<()> {
-        self.remote_branches
-            .borrow_mut()
-            .insert(branch_name.to_string());
-        Ok(())
-    }
 }

@@ -9,13 +9,16 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
-use crate::version::{make_rc_version, update_cargo_toml_version, update_dependency_versions};
+use crate::version::{
+    make_rc_version, normalize_internal_dependencies, update_cargo_toml_version,
+    update_workspace_dependency_version,
+};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
 use semver::Version;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Create RC branch with version updates (CI only)
 ///
@@ -119,6 +122,8 @@ impl RcCreateCmd {
             .iter()
             .map(|r| (r.name.clone(), make_rc_version(&r.new_version, rc_number)))
             .collect();
+        let internal_crates: HashSet<String> = version_map.keys().cloned().collect();
+        let workspace_toml = workspace_root.join("Cargo.toml");
 
         // Update versions to -rc.N
         println!("{}", "Updating versions...".bold());
@@ -132,13 +137,19 @@ impl RcCreateCmd {
             println!("  {} -> {}", release.name, rc_version);
             update_cargo_toml_version(&cargo_toml, &rc_version, &*ctx.fs)?;
 
-            // Update internal dependency versions to match RC versions
-            update_dependency_versions(
-                &cargo_toml,
-                &version_map,
+            // Update version in workspace dependencies (for crates using workspace = true)
+            // This will create the entry if it doesn't exist
+            update_workspace_dependency_version(
+                &workspace_toml,
+                &release.name,
+                &crate_info.path.to_string_lossy(),
+                &rc_version,
                 Some(config.publish()),
                 &*ctx.fs,
             )?;
+
+            // Normalize internal deps to workspace = true
+            normalize_internal_dependencies(&cargo_toml, &internal_crates, &*ctx.fs)?;
 
             // Roll up changelog
             let crate_path = workspace_root.join(&crate_info.path);

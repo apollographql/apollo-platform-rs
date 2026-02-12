@@ -23,6 +23,8 @@ pub struct FakeGithubOps {
     created_prs_with_options: RefCell<Vec<(String, String, String, bool)>>,
     /// Edited PR titles (pr_number, new_title)
     edited_pr_titles: RefCell<Vec<(u32, String)>>,
+    /// Edited PR bodies (pr_number, new_body)
+    edited_pr_bodies: RefCell<Vec<(u32, String)>>,
     /// Created releases (tag, title, notes)
     created_releases: RefCell<Vec<(String, String, String)>>,
     /// Triggered workflows (workflow, inputs)
@@ -148,6 +150,13 @@ impl GithubOps for FakeGithubOps {
         self.edited_pr_titles
             .borrow_mut()
             .push((pr_number, title.to_string()));
+        Ok(())
+    }
+
+    fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()> {
+        self.edited_pr_bodies
+            .borrow_mut()
+            .push((pr_number, body.to_string()));
         Ok(())
     }
 

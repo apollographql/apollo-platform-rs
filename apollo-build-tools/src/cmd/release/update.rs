@@ -7,19 +7,20 @@
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::publish_external::build_version;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan;
+use crate::release_plan::create_release_plan_with_additions;
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
 use crate::version::{
-    update_cargo_toml_version, update_dependency_versions, update_git_deps_to_registry,
+    normalize_internal_dependencies, update_cargo_toml_version, update_git_deps_to_registry,
+    update_workspace_dependency_version,
 };
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::Command;
 
 /// Update final branch from current release branch state
@@ -29,8 +30,10 @@ use std::process::Command;
 /// (preserving changelog curation).
 #[derive(Args)]
 pub(crate) struct UpdateCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
-    pub branch: String,
+    /// Crates to release (comma-separated crate@version, first is primary)
+    /// Example: apollo-errors@0.3.0,apollo-errors-derive@0.3.0
+    #[arg(long, value_name = "RELEASES")]
+    pub releases: String,
 
     /// Dry-run mode: show what would happen without making changes
     #[arg(long)]
@@ -41,13 +44,51 @@ pub(crate) struct UpdateCmd {
     pub create_pr: bool,
 }
 
+/// Parsed release entry (crate name and version)
+#[derive(Debug, Clone)]
+struct ReleaseEntry {
+    name: String,
+    version: Version,
+}
+
 impl UpdateCmd {
+    /// Parse the releases string into a list of ReleaseEntry
+    fn parse_releases(&self) -> Result<Vec<ReleaseEntry>> {
+        let mut entries = Vec::new();
+        for part in self.releases.split(',') {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            let (name, version_str) = part.rsplit_once('@').ok_or_else(|| {
+                miette::miette!("Invalid release format '{}': expected crate@version", part)
+            })?;
+            let version = Version::parse(version_str).map_err(|e| {
+                miette::miette!("Invalid version '{}' in '{}': {}", version_str, part, e)
+            })?;
+            entries.push(ReleaseEntry {
+                name: name.to_string(),
+                version,
+            });
+        }
+        if entries.is_empty() {
+            bail!("No releases specified");
+        }
+        Ok(entries)
+    }
+
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        let info = ReleaseBranchInfo::parse(&self.branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
+        // Parse releases from input
+        let releases = self.parse_releases()?;
+        let primary = &releases[0];
+
+        // Derive branch name from primary crate
+        let branch_name = format!("release/{}@{}", primary.name, primary.version);
+        let info = ReleaseBranchInfo::parse(&branch_name)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
 
         // Check if release is already complete (tag exists)
-        let release_tag = format!("{}@{}", info.primary_crate, info.version);
+        let release_tag = format!("{}@{}", primary.name, primary.version);
         if ctx.git.tag_exists(&release_tag)? {
             println!(
                 "{}",
@@ -63,7 +104,7 @@ impl UpdateCmd {
         // Check if the final PR has been merged by looking for the release commit in the release branch.
         // The release commit has message "release: <crate> v<version>" and is created on the final branch.
         // If it exists in the release branch, the final PR was merged.
-        let release_commit_pattern = format!("release: {} v{}", info.primary_crate, info.version);
+        let release_commit_pattern = format!("release: {} v{}", primary.name, primary.version);
         if ctx.git.has_commit_matching(&release_commit_pattern)? {
             println!(
                 "{}",
@@ -85,22 +126,24 @@ impl UpdateCmd {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
-        println!("Updating final branch for: {}", info.branch_name.cyan());
+        println!("Updating final branch for: {}", branch_name.cyan());
         println!();
 
         // Store the current branch to return to it later
         let original_branch = ctx.git.current_branch()?;
 
         // Ensure we're on the release branch
-        ctx.git.checkout(&info.branch_name)?;
+        ctx.git.checkout(&branch_name)?;
 
         // Load workspace and get release plan
-        // This is called during an ongoing release where the branch already exists,
-        // so we don't check primary_has_changes
         let workspace = Workspace::load_with_context(ctx)?;
-        let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
-        // Use the version from the branch name (set by release start --version)
-        plan.override_primary_version(info.version.clone());
+        let additional: Vec<String> = releases.iter().skip(1).map(|r| r.name.clone()).collect();
+        let mut plan = create_release_plan_with_additions(&workspace, &primary.name, &additional)?;
+
+        // Override versions with those specified in the releases input
+        for entry in &releases {
+            plan.override_crate_version(&entry.name, entry.version.clone());
+        }
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
@@ -109,14 +152,14 @@ impl UpdateCmd {
 
         // Create or update the PR if requested
         if self.create_pr {
-            self.create_or_update_pr(ctx, &info)?;
+            self.create_or_update_pr(ctx, &info, &plan)?;
         }
 
         // Return to original branch
-        if original_branch != info.branch_name {
+        if original_branch != branch_name {
             ctx.git.checkout(&original_branch)?;
         } else {
-            ctx.git.checkout(&info.branch_name)?;
+            ctx.git.checkout(&branch_name)?;
         }
 
         println!();
@@ -126,21 +169,39 @@ impl UpdateCmd {
     }
 
     /// Create or update the final PR
-    fn create_or_update_pr(&self, ctx: &Context, info: &ReleaseBranchInfo) -> Result<()> {
+    fn create_or_update_pr(
+        &self,
+        ctx: &Context,
+        info: &ReleaseBranchInfo,
+        plan: &crate::release_plan::ReleasePlan,
+    ) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         let final_branch = info.final_branch_name();
 
         println!();
         println!("{}", "Managing final PR:".bold());
 
+        // Generate the PR body
+        let pr_body = self.generate_pr_body(info, plan);
+        let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
+
         // Check if PR already exists
         if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)? {
             println!(
-                "  PR #{} already exists for {} → {}",
+                "  PR #{} exists for {} → {}",
                 pr_number.to_string().cyan(),
                 final_branch,
                 info.branch_name
             );
+
+            if self.dry_run {
+                println!("  {} Would update PR body", "[dry-run]".yellow());
+            } else {
+                // Update the PR body with latest release plan
+                println!("  Updating PR body...");
+                ctx.github.pr_edit_body(pr_number, &pr_body)?;
+            }
+
             println!("  {}", "✓".green());
             return Ok(());
         }
@@ -157,23 +218,6 @@ impl UpdateCmd {
 
         // Create the PR
         println!("  Creating PR: {} → {}", final_branch, info.branch_name);
-
-        let pr_body = format!(
-            r#"## Summary
-Final release for {} v{}
-
-This PR contains the final version bumps and curated changelog.
-
-**After merging this PR, run `release finish` to trigger the publish workflow.**
-
-The Release Publish workflow will:
-- Create git tags for all crates
-- Create GitHub releases with changelogs
-- Publish to crates.io (if configured)"#,
-            info.primary_crate, info.version
-        );
-
-        let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
 
         let pr_url = ctx
             .github
@@ -201,6 +245,60 @@ The Release Publish workflow will:
         println!("  {}", "✓".green());
 
         Ok(())
+    }
+
+    /// Generate the PR body with release plan details
+    fn generate_pr_body(
+        &self,
+        info: &ReleaseBranchInfo,
+        plan: &crate::release_plan::ReleasePlan,
+    ) -> String {
+        // Build releases section (parseable by CI via RELEASES markers)
+        let release_lines: Vec<String> = plan
+            .releases
+            .iter()
+            .map(|r| {
+                let bump_desc = match r.actual_bump() {
+                    crate::commits::BumpLevel::Major => "major",
+                    crate::commits::BumpLevel::Minor => "minor",
+                    crate::commits::BumpLevel::Patch => "patch",
+                    crate::commits::BumpLevel::None => "no change",
+                };
+                format!(
+                    "- `{}@{}` ({} → {}, {})",
+                    r.name, r.new_version, r.current_version, r.new_version, bump_desc
+                )
+            })
+            .collect();
+
+        format!(
+            r#"## Summary
+
+Final release for **{}** v{}
+
+This PR contains the final version bumps and curated changelog.
+
+## Releases
+
+<!-- RELEASES_START -->
+{}
+<!-- RELEASES_END -->
+
+## Instructions
+
+**After merging this PR, run `release finish` to trigger the publish workflow.**
+
+The Release Publish workflow will:
+- Create git tags for all crates
+- Create GitHub releases with changelogs
+- Publish to crates.io (if configured)
+
+---
+*This PR was created by `apollo-build-tools release update`*"#,
+            info.primary_crate,
+            info.version,
+            release_lines.join("\n")
+        )
     }
 
     /// Update the final branch by merging the release branch into it
@@ -277,7 +375,11 @@ The Release Publish workflow will:
                 })
                 .collect();
 
-            // Update versions to final, update path dependencies, and roll up changelogs
+            // Build set of internal crates being released for normalization
+            let internal_crates: HashSet<String> = version_map.keys().cloned().collect();
+            let workspace_toml = workspace_root.join("Cargo.toml");
+
+            // Update versions to final, normalize dependencies, and roll up changelogs
             let rollup = ChangelogRollup::new(ctx);
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
@@ -286,13 +388,19 @@ The Release Publish workflow will:
                 // Update crate version
                 update_cargo_toml_version(&cargo_toml, &release.new_version, &*ctx.fs)?;
 
-                // Update path dependencies with version and registry
-                update_dependency_versions(
-                    &cargo_toml,
-                    &version_map,
+                // Update version in workspace dependencies (centralized version management)
+                // This will create the entry if it doesn't exist
+                update_workspace_dependency_version(
+                    &workspace_toml,
+                    &release.name,
+                    &crate_info.path.to_string_lossy(),
+                    &release.new_version,
                     Some(config.publish()),
                     &*ctx.fs,
                 )?;
+
+                // Normalize internal deps to workspace = true (removes version/path overrides)
+                normalize_internal_dependencies(&cargo_toml, &internal_crates, &*ctx.fs)?;
 
                 // Update external git dependencies to registry versions
                 if !external_versions.is_empty()
@@ -316,18 +424,13 @@ The Release Publish workflow will:
                 )?;
             }
 
-            // Re-pin dependencies in crates that aren't being released
+            // Normalize dependencies in crates that aren't being released
             for repin in &plan.repin_only {
                 if let Some(crate_info) = workspace.get_crate(&repin.crate_name) {
                     let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
-                    // Update path dependencies with version and registry
-                    update_dependency_versions(
-                        &cargo_toml,
-                        &version_map,
-                        Some(config.publish()),
-                        &*ctx.fs,
-                    )?;
+                    // Normalize internal deps to workspace = true
+                    normalize_internal_dependencies(&cargo_toml, &internal_crates, &*ctx.fs)?;
                 }
             }
 
@@ -421,12 +524,12 @@ mod tests {
     }
 
     #[test]
-    fn test_update_invalid_branch_name() {
+    fn test_update_invalid_releases_format() {
         let git = FakeGitOps::new();
         let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = UpdateCmd {
-            branch: "not-a-release-branch".to_string(),
+            releases: "invalid-format".to_string(),
             dry_run: false,
             create_pr: false,
         };
@@ -437,7 +540,7 @@ mod tests {
             result
                 .unwrap_err()
                 .to_string()
-                .contains("Invalid release branch")
+                .contains("expected crate@version")
         );
     }
 
@@ -447,7 +550,7 @@ mod tests {
         let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = UpdateCmd {
-            branch: "release/my-crate@1.0.0".to_string(),
+            releases: "my-crate@1.0.0".to_string(),
             dry_run: false,
             create_pr: false,
         };
@@ -467,7 +570,7 @@ mod tests {
         let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = UpdateCmd {
-            branch: "release/my-crate@1.0.0".to_string(),
+            releases: "my-crate@1.0.0".to_string(),
             dry_run: false,
             create_pr: false,
         };
@@ -475,5 +578,33 @@ mod tests {
         // Should succeed early since release commit exists (final PR was merged)
         let result = cmd.run(&ctx);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_parse_releases_single() {
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+        let releases = cmd.parse_releases().unwrap();
+        assert_eq!(releases.len(), 1);
+        assert_eq!(releases[0].name, "my-crate");
+        assert_eq!(releases[0].version.to_string(), "1.0.0");
+    }
+
+    #[test]
+    fn test_parse_releases_multiple() {
+        let cmd = UpdateCmd {
+            releases: "apollo-errors@0.3.0,apollo-errors-derive@0.3.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+        let releases = cmd.parse_releases().unwrap();
+        assert_eq!(releases.len(), 2);
+        assert_eq!(releases[0].name, "apollo-errors");
+        assert_eq!(releases[0].version.to_string(), "0.3.0");
+        assert_eq!(releases[1].name, "apollo-errors-derive");
+        assert_eq!(releases[1].version.to_string(), "0.3.0");
     }
 }

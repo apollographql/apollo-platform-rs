@@ -10,6 +10,7 @@ mod rc;
 mod rc_create;
 mod rc_tag;
 mod reconcile;
+mod slack_message;
 mod start;
 mod tag;
 mod update;
@@ -28,6 +29,7 @@ use publish_external_deps::PublishExternalDepsCmd;
 use rc_create::RcCreateCmd;
 use rc_tag::RcTagCmd;
 use reconcile::ReconcileCmd;
+use slack_message::SlackMessageCmd;
 use tag::TagCmd;
 use update::UpdateCmd;
 
@@ -68,6 +70,9 @@ pub(crate) enum ReleaseCommands {
     /// Create GitHub releases for tagged crates (CI only)
     #[command(hide = true)]
     GithubRelease(GithubReleaseCmd),
+    /// Generate Slack notification message for a release (CI only)
+    #[command(hide = true)]
+    SlackMessage(SlackMessageCmd),
     /// Create reconciliation PR to merge release branch into main (CI only)
     #[command(hide = true)]
     Reconcile(ReconcileCmd),
@@ -88,6 +93,7 @@ impl ReleaseCommands {
             Self::Tag(cmd) => cmd.run(ctx),
             Self::CargoPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
+            Self::SlackMessage(cmd) => cmd.run(ctx),
             Self::Reconcile(cmd) => cmd.run(ctx),
         }
     }

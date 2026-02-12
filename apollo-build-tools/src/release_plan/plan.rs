@@ -3,7 +3,10 @@
 //! This module implements the core algorithm for determining which crates
 //! need to be released together based on the pinned dependency model.
 
-use super::types::{CrateRelease, DependencyPin, ReleasePlan, ReleaseReason, RepinAction};
+use super::types::{
+    CrateRelease, DependencyPin, ReleasePlan, ReleaseReason, RepinAction, StaleDependency,
+    UnpublishedDependency,
+};
 use crate::commits::BumpLevel;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
@@ -13,7 +16,7 @@ use std::collections::HashSet;
 /// Create a release plan for the given crate
 ///
 /// The algorithm:
-/// 1. Start with the primary crate
+/// 1. Start with the primary crate (and any additional crates specified)
 /// 2. Include any unpinned dependencies (transitively)
 /// 3. Sort in topological order (dependencies before dependents)
 /// 4. Calculate version bumps for each crate
@@ -21,9 +24,24 @@ use std::collections::HashSet;
 ///
 /// The returned plan includes `primary_has_changes` which callers can check
 /// to decide whether to proceed or fail.
+///
+/// Use `additional_crates` to include extra crates in the release (e.g., when
+/// the user confirms including a derive macro crate interactively).
 pub(crate) fn create_release_plan(
     workspace: &Workspace,
     primary_crate: &str,
+) -> Result<ReleasePlan> {
+    create_release_plan_with_additions(workspace, primary_crate, &[])
+}
+
+/// Create a release plan with additional crates to include
+///
+/// Same as `create_release_plan`, but also includes the specified additional
+/// crates (e.g., derive macros that the user confirmed to release together).
+pub(crate) fn create_release_plan_with_additions(
+    workspace: &Workspace,
+    primary_crate: &str,
+    additional_crates: &[String],
 ) -> Result<ReleasePlan> {
     // Verify the crate exists
     let primary_info = workspace
@@ -34,7 +52,7 @@ pub(crate) fn create_release_plan(
     let primary_last_tag = primary_info.last_tag.clone();
 
     // Build the release set
-    let release_set = build_release_set(workspace, primary_crate)?;
+    let release_set = build_release_set(workspace, primary_crate, additional_crates)?;
 
     // Validate: binaries cannot have unpinned dependencies
     for name in &release_set {
@@ -81,6 +99,12 @@ pub(crate) fn create_release_plan(
     // Find dependencies that will be pinned to already-published versions
     let dependency_pins = find_dependency_pins(workspace, &releases);
 
+    // Find pinned dependencies with unreleased changes
+    let stale_deps = find_stale_deps(workspace, &releases);
+
+    // Find unpinned dependencies that have never been published (blocking issue)
+    let unpublished_deps = find_unpublished_deps(workspace, &releases);
+
     // Collect external git dependencies from all crates in the release set
     let external_deps = collect_external_git_deps(workspace, &release_set);
 
@@ -90,6 +114,8 @@ pub(crate) fn create_release_plan(
         releases,
         repin_only,
         dependency_pins,
+        stale_deps,
+        unpublished_deps,
         external_deps,
         primary_has_changes,
         primary_last_tag,
@@ -98,21 +124,35 @@ pub(crate) fn create_release_plan(
 
 /// Build the set of crates that need to be released
 ///
-/// Only includes:
+/// Includes:
 /// 1. The primary crate
-/// 2. Unpinned dependencies of the primary crate (transitively)
+/// 2. Additional crates explicitly requested (e.g., user-confirmed derive macros)
+/// 3. Unpinned dependencies of all above (transitively)
 ///
 /// Dependents (crates that depend on the primary) are NOT included,
 /// even if they have unpinned deps. They will be handled via re-pin actions.
-fn build_release_set(workspace: &Workspace, primary_crate: &str) -> Result<HashSet<String>> {
+fn build_release_set(
+    workspace: &Workspace,
+    primary_crate: &str,
+    additional_crates: &[String],
+) -> Result<HashSet<String>> {
     let mut release_set = HashSet::new();
 
     // Add primary crate
     release_set.insert(primary_crate.to_string());
 
-    // Include unpinned dependencies of the primary crate (transitively)
+    // Include additional crates (already confirmed by user)
+    for crate_name in additional_crates {
+        release_set.insert(crate_name.clone());
+    }
+
+    // Include unpinned dependencies of all crates in the release set (transitively)
     // This handles the case where we need to release deps first
-    add_unpinned_dependencies(workspace, primary_crate, &mut release_set);
+    // Clone the set to avoid borrow issues while iterating
+    let initial_set: Vec<String> = release_set.iter().cloned().collect();
+    for crate_name in initial_set {
+        add_unpinned_dependencies(workspace, &crate_name, &mut release_set);
+    }
 
     Ok(release_set)
 }
@@ -161,7 +201,15 @@ fn create_crate_release(
 
     // Determine release reason and bump type
     let (reason, bump_type) = if crate_info.is_first_release() {
-        (ReleaseReason::FirstRelease, BumpLevel::None)
+        // Include commits even for first release
+        let commits: Vec<_> = crate_info
+            .commits_since_tag
+            .iter()
+            .filter(|c| c.bump_type > BumpLevel::None)
+            .cloned()
+            .collect();
+        let bump = crate_info.calculate_bump();
+        (ReleaseReason::FirstRelease { commits }, bump)
     } else if crate_info.has_changes() {
         // Filter out commits with BumpLevel::None (reconcile, release, merge)
         let commits: Vec<_> = crate_info
@@ -207,7 +255,11 @@ fn create_crate_release(
     })
 }
 
-/// Find crates that need dependencies re-pinned but aren't being released
+/// Find crates that need dependencies updated but aren't being released
+///
+/// This includes crates with ANY dependency (pinned or unpinned) to a crate
+/// being released. Even pinned dependencies need their version numbers updated
+/// when the target crate gets a new release.
 fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<RepinAction> {
     let releasing: HashSet<_> = releases.iter().map(|r| r.name.as_str()).collect();
 
@@ -219,11 +271,9 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
             continue;
         }
 
-        // Check for unpinned deps to released crates
-        for (dep_name, state) in &crate_info.internal_deps {
-            if state.is_unpinned()
-                && let Some(release) = releases.iter().find(|r| &r.name == dep_name)
-            {
+        // Check for ANY deps to released crates (pinned or unpinned)
+        for dep_name in crate_info.internal_deps.keys() {
+            if let Some(release) = releases.iter().find(|r| &r.name == dep_name) {
                 actions.push(RepinAction {
                     crate_name: crate_name.clone(),
                     dependency: dep_name.clone(),
@@ -274,6 +324,85 @@ fn find_dependency_pins(workspace: &Workspace, releases: &[CrateRelease]) -> Vec
     pins.sort_by(|a, b| (&a.crate_name, &a.dependency).cmp(&(&b.crate_name, &b.dependency)));
 
     pins
+}
+
+/// Find pinned dependencies that have unreleased changes
+///
+/// These are pinned deps where the dependency crate has commits since the pinned tag.
+/// This warns users that they might want to release the dependency first if they
+/// depend on functionality added after the pinned version.
+fn find_stale_deps(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<StaleDependency> {
+    let releasing: HashSet<_> = releases.iter().map(|r| r.name.as_str()).collect();
+
+    let mut stale = Vec::new();
+
+    for release in releases {
+        if let Some(crate_info) = workspace.get_crate(&release.name) {
+            for (dep_name, state) in &crate_info.internal_deps {
+                // Only check pinned deps that aren't being released
+                if let crate::workspace::DependencyState::Pinned { tag } = state
+                    && !releasing.contains(dep_name.as_str())
+                    && let Some(dep_info) = workspace.get_crate(dep_name)
+                    && dep_info.has_changes()
+                {
+                    stale.push(StaleDependency {
+                        crate_name: release.name.clone(),
+                        dependency: dep_name.clone(),
+                        pinned_tag: tag.clone(),
+                        commits_since: dep_info.commits_since_tag.len(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Sort for deterministic output
+    stale.sort_by(|a, b| (&a.crate_name, &a.dependency).cmp(&(&b.crate_name, &b.dependency)));
+
+    stale
+}
+
+/// Find dependencies that have never been published
+///
+/// These are internal deps (pinned or unpinned) that:
+/// - Are NOT being released (not in the release set)
+/// - Have NEVER been published (no last_tag)
+///
+/// For unpinned deps, this is rare because `add_unpinned_dependencies` includes
+/// deps with no last_tag in the release set. However, pinned deps to unpublished
+/// crates won't be auto-included and need to be flagged.
+///
+/// This is a blocking issue: the release cannot proceed because the dependency
+/// doesn't exist in the registry.
+fn find_unpublished_deps(
+    workspace: &Workspace,
+    releases: &[CrateRelease],
+) -> Vec<UnpublishedDependency> {
+    let releasing: HashSet<_> = releases.iter().map(|r| r.name.as_str()).collect();
+
+    let mut unpublished = Vec::new();
+
+    for release in releases {
+        if let Some(crate_info) = workspace.get_crate(&release.name) {
+            for dep_name in crate_info.internal_deps.keys() {
+                // Check any internal dep that isn't being released
+                if !releasing.contains(dep_name.as_str())
+                    && let Some(dep_info) = workspace.get_crate(dep_name)
+                    && dep_info.last_tag.is_none()
+                {
+                    unpublished.push(UnpublishedDependency {
+                        crate_name: release.name.clone(),
+                        dependency: dep_name.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Sort for deterministic output
+    unpublished.sort_by(|a, b| (&a.crate_name, &a.dependency).cmp(&(&b.crate_name, &b.dependency)));
+
+    unpublished
 }
 
 /// Collect external git dependencies from all crates in the release set
@@ -440,7 +569,7 @@ pub(crate) fn create_release_plan_from_git(
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", name))?;
 
         let reason = if name == primary_crate {
-            ReleaseReason::FirstRelease // Simplified - actual reason not needed for publish
+            ReleaseReason::FirstRelease { commits: vec![] } // Simplified - actual reason not needed for publish
         } else {
             ReleaseReason::UnpinnedDependency {
                 dependency: primary_crate.to_string(),
@@ -468,6 +597,8 @@ pub(crate) fn create_release_plan_from_git(
         releases,
         repin_only: vec![],
         dependency_pins,
+        stale_deps: vec![], // Not relevant for git-based plans (already on release branch)
+        unpublished_deps: vec![], // Not relevant for git-based plans (already validated)
         external_deps,
         // When creating from git diff, we already know changes exist (version was bumped)
         primary_has_changes: true,
@@ -513,19 +644,23 @@ mod tests {
         assert_eq!(plan.releases[0].new_version, Version::new(0, 1, 0));
         assert!(matches!(
             plan.releases[0].reason,
-            ReleaseReason::FirstRelease
+            ReleaseReason::FirstRelease { .. }
         ));
     }
 
     #[test]
-    fn test_pinned_dep_not_included() {
+    fn test_pinned_dep_not_included_in_release() {
         let workspace = fixtures::two_crates_pinned();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Only crate-a releases, crate-b is pinned so not included
+        // Only crate-a releases, crate-b is pinned so not included in releases
         assert_eq!(plan.releases.len(), 1);
         assert_eq!(plan.releases[0].name, "crate-a");
-        assert!(plan.repin_only.is_empty());
+
+        // But crate-b still needs its dependency version updated
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
+        assert_eq!(plan.repin_only[0].dependency, "crate-a");
     }
 
     #[test]
@@ -600,7 +735,8 @@ mod tests {
         let plan = create_release_plan(&workspace, "my-crate").unwrap();
 
         assert_eq!(plan.releases[0].bump_type, BumpLevel::Major);
-        assert_eq!(plan.releases[0].new_version, Version::new(1, 0, 0));
+        // Pre-1.0 versions: breaking changes bump minor (0.1.0 -> 0.2.0)
+        assert_eq!(plan.releases[0].new_version, Version::new(0, 2, 0));
     }
 
     #[test]
@@ -763,5 +899,216 @@ mod tests {
         let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
         assert!(names.contains(&"main-crate"));
         assert!(names.contains(&"proc-macro"));
+    }
+
+    #[test]
+    fn test_stale_pinned_dependency_detected() {
+        use crate::workspace::fixtures::{CrateBuilder, feat};
+
+        // Create workspace: crate-a has pinned dep on crate-b, but crate-b has unreleased changes
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a")
+                    .pinned_dep("crate-b", "crate-b@0.1.0")
+                    .commit(feat("add feature"))
+                    .build(),
+                CrateBuilder::new("crate-b")
+                    .commit(feat("new feature in b")) // Unreleased changes
+                    .build(),
+            ],
+        );
+
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // crate-a releases
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+
+        // Should detect stale dependency
+        assert_eq!(plan.stale_deps.len(), 1);
+        assert_eq!(plan.stale_deps[0].crate_name, "crate-a");
+        assert_eq!(plan.stale_deps[0].dependency, "crate-b");
+        assert_eq!(plan.stale_deps[0].pinned_tag, "crate-b@0.1.0");
+        assert_eq!(plan.stale_deps[0].commits_since, 1);
+    }
+
+    #[test]
+    fn test_pinned_dependency_no_changes_not_stale() {
+        use crate::workspace::fixtures::CrateBuilder;
+
+        // Create workspace: crate-a has pinned dep on crate-b, but crate-b has no changes
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a")
+                    .pinned_dep("crate-b", "crate-b@0.1.0")
+                    .no_last_tag() // First release
+                    .build(),
+                CrateBuilder::new("crate-b").build(), // No changes since last tag
+            ],
+        );
+
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Should NOT detect stale dependency (crate-b has no unreleased changes)
+        assert!(plan.stale_deps.is_empty());
+    }
+
+    #[test]
+    fn test_additional_crates_included_in_release() {
+        use crate::workspace::fixtures::{CrateBuilder, feat};
+
+        // Create workspace: main-crate has pinned dep on main-crate-derive
+        // Both have changes
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("main-crate")
+                    .pinned_dep("main-crate-derive", "main-crate-derive@0.1.0")
+                    .commit(feat("add feature"))
+                    .build(),
+                CrateBuilder::new("main-crate-derive")
+                    .proc_macro()
+                    .commit(feat("improve derive macro"))
+                    .build(),
+            ],
+        );
+
+        // Without additional crates - only main-crate releases
+        let plan = create_release_plan(&workspace, "main-crate").unwrap();
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "main-crate");
+
+        // With additional crates - both release
+        let additional = vec!["main-crate-derive".to_string()];
+        let plan =
+            create_release_plan_with_additions(&workspace, "main-crate", &additional).unwrap();
+
+        assert_eq!(plan.releases.len(), 2);
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"main-crate"));
+        assert!(names.contains(&"main-crate-derive"));
+    }
+
+    #[test]
+    fn test_unpublished_pinned_dependency_detected() {
+        use crate::workspace::fixtures::{CrateBuilder, feat};
+
+        // Create workspace: crate-a has PINNED dep on crate-b, but crate-b has never been published
+        // (pinned to a tag that doesn't correspond to a published release)
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a")
+                    .pinned_dep("crate-b", "crate-b@0.1.0") // Pinned, so not auto-included
+                    .commit(feat("add feature"))
+                    .no_last_tag() // First release
+                    .build(),
+                CrateBuilder::new("crate-b")
+                    .no_last_tag() // Never published - this is the problem!
+                    .build(),
+            ],
+        );
+
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only crate-a releases (crate-b is pinned, not auto-included)
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+
+        // Should detect unpublished dependency
+        assert_eq!(plan.unpublished_deps.len(), 1);
+        assert_eq!(plan.unpublished_deps[0].crate_name, "crate-a");
+        assert_eq!(plan.unpublished_deps[0].dependency, "crate-b");
+    }
+
+    #[test]
+    fn test_unpublished_unpinned_dependency_auto_included() {
+        use crate::workspace::fixtures::{CrateBuilder, feat};
+
+        // Create workspace: crate-a has UNPINNED dep on crate-b, crate-b never published
+        // With unpinned deps to unpublished crates, they get auto-included in the release
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a")
+                    .unpinned_dep("crate-b")
+                    .commit(feat("add feature"))
+                    .no_last_tag()
+                    .build(),
+                CrateBuilder::new("crate-b")
+                    .no_last_tag() // Never published - but will be auto-included
+                    .build(),
+            ],
+        );
+
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Both crates should be released (crate-b auto-included because no last_tag)
+        assert_eq!(plan.releases.len(), 2);
+
+        // Should NOT detect unpublished dependency since crate-b is being released
+        assert!(plan.unpublished_deps.is_empty());
+    }
+
+    #[test]
+    fn test_published_pinned_dependency_not_flagged() {
+        use crate::workspace::fixtures::{CrateBuilder, feat};
+
+        // Create workspace: crate-a has pinned dep on crate-b, crate-b was published
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a")
+                    .pinned_dep("crate-b", "crate-b@0.1.0")
+                    .commit(feat("add feature"))
+                    .no_last_tag()
+                    .build(),
+                CrateBuilder::new("crate-b")
+                    // Has a last_tag (was published before)
+                    .build(),
+            ],
+        );
+
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
+
+        // Should NOT detect unpublished dependency since crate-b was published
+        assert!(plan.unpublished_deps.is_empty());
+    }
+
+    #[test]
+    fn test_published_unpinned_dependency_not_flagged() {
+        use crate::workspace::fixtures::{CrateBuilder, feat};
+
+        // Create workspace: crate-a has unpinned dep on crate-b, crate-b was previously published
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a")
+                    .unpinned_dep("crate-b")
+                    .commit(feat("add feature"))
+                    .no_last_tag()
+                    .build(),
+                CrateBuilder::new("crate-b")
+                    // Has a last_tag (was published before), no changes since
+                    .build(),
+            ],
+        );
+
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
+
+        // Should NOT detect unpublished dependency since crate-b was published
+        assert!(plan.unpublished_deps.is_empty());
+
+        // crate-b should show up in dependency_pins instead
+        assert_eq!(plan.dependency_pins.len(), 1);
+        assert_eq!(plan.dependency_pins[0].dependency, "crate-b");
     }
 }

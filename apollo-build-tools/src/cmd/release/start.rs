@@ -3,15 +3,17 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
-use crate::release_plan::create_release_plan;
+use crate::commits::BumpLevel;
+use crate::release_plan::{create_release_plan, create_release_plan_with_additions};
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
+use crate::version::bump_version;
 use crate::workspace::Workspace;
 use clap::Args;
-use colored::Colorize;
-use miette::{Result, bail};
+use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use semver::Version;
+use std::io::IsTerminal;
 
 /// Information parsed from a release branch name
 #[derive(Debug, Clone)]
@@ -99,11 +101,29 @@ pub(crate) struct StartCmd {
     /// Dry-run mode: create local branch but skip push
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Force release even if there are no changes since the last release
+    #[arg(long)]
+    pub force: bool,
 }
 
 impl StartCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        // Use interactive UI only if running in a terminal
+        if std::io::stdin().is_terminal() {
+            self.run_interactive(ctx)
+        } else {
+            self.run_non_interactive(ctx)
+        }
+    }
+
+    /// Interactive release flow with beautiful CLI UI
+    fn run_interactive(&self, ctx: &Context) -> Result<()> {
+        use cliclack::{intro, log, multiselect, outro, outro_cancel, spinner};
+
         let workspace_root = ctx.workspace_root();
+
+        // Get crate name (from arg or interactive selection)
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
             None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
@@ -112,25 +132,328 @@ impl StartCmd {
             },
         };
 
+        // Show intro banner
+        intro(format!("Release: {}", crate_name)).into_diagnostic()?;
+
         if self.dry_run {
-            println!("{}", "[dry-run] Branch will not be pushed".yellow());
-            println!();
+            log::warning("[dry-run] No changes will be made").into_diagnostic()?;
         }
 
-        // Fetch latest from origin to ensure we have up-to-date refs
-        println!("Fetching latest from origin...");
+        // Fetch latest from origin with spinner
+        let sp = spinner();
+        sp.start("Fetching latest from origin...");
+        ctx.git.fetch()?;
+        sp.stop("Fetched latest refs");
+
+        // Load workspace with spinner
+        let sp = spinner();
+        sp.start("Loading workspace...");
+        let workspace = Workspace::load_with_context(ctx)?;
+        let crate_count = workspace.crates.len();
+        sp.stop(format!("Found {} crates", crate_count));
+
+        // Check for related crates (e.g., derive macros) with changes
+        let related = interactive::find_related_crates_with_changes(&workspace, &crate_name);
+
+        // Multi-select for related crates (if any)
+        let additional: Vec<String> = if related.is_empty() {
+            vec![]
+        } else {
+            let mut ms = multiselect(format!(
+                "Include related crates? ({} found with changes)",
+                related.len()
+            ));
+
+            // Collect names for initial values
+            let initial: Vec<String> = related.iter().map(|rc| rc.name.clone()).collect();
+
+            for rc in &related {
+                let commit_summary = if rc.commits.len() == 1 {
+                    format!("1 commit: {}", rc.commits[0])
+                } else {
+                    format!("{} commits", rc.commits.len())
+                };
+                ms = ms.item(rc.name.clone(), &rc.name, commit_summary);
+            }
+
+            ms.initial_values(initial)
+                .required(false)
+                .interact()
+                .into_diagnostic()?
+        };
+
+        // Create release plan with any additional crates the user confirmed
+        let sp = spinner();
+        sp.start("Analyzing changes...");
+        let plan = if additional.is_empty() {
+            create_release_plan(&workspace, &crate_name)?
+        } else {
+            create_release_plan_with_additions(&workspace, &crate_name, &additional)?
+        };
+
+        // Validate that the crate has changes (unless --force is used)
+        if !plan.primary_has_changes {
+            sp.stop("No changes found");
+            if self.force {
+                log::warning(format!(
+                    "Crate '{}' has no changes since last release ({}), but --force was specified",
+                    crate_name,
+                    plan.primary_last_tag.as_ref().unwrap()
+                ))
+                .into_diagnostic()?;
+            } else {
+                outro_cancel(format!(
+                    "Crate '{}' has no changes since last release ({}). Use --force to release anyway.",
+                    crate_name,
+                    plan.primary_last_tag.as_ref().unwrap()
+                ))
+                .into_diagnostic()?;
+                return Ok(());
+            }
+        }
+
+        let commit_count: usize = plan
+            .releases
+            .iter()
+            .map(|r| {
+                workspace
+                    .get_crate(&r.name)
+                    .map(|c| c.commits_since_tag.len())
+                    .unwrap_or(0)
+            })
+            .sum();
+        sp.stop(format!(
+            "Found {} commits across {} crates",
+            commit_count,
+            plan.releases.len()
+        ));
+
+        // Show commits for each crate
+        for release in &plan.releases {
+            if let Some(crate_info) = workspace.get_crate(&release.name) {
+                let commits: Vec<_> = crate_info
+                    .commits_since_tag
+                    .iter()
+                    .filter(|c| c.bump_type > BumpLevel::None)
+                    .collect();
+                if !commits.is_empty() {
+                    println!();
+                    println!("   {}:", release.name);
+                    for commit in commits {
+                        println!("      • {}", commit.message);
+                    }
+                }
+            }
+        }
+        println!();
+
+        // Check for unpublished dependencies (blocking issue)
+        if plan.has_unpublished_deps() {
+            log::error("Cannot proceed: unpublished dependencies detected").into_diagnostic()?;
+            println!();
+            for dep in &plan.unpublished_deps {
+                println!(
+                    "   {} depends on {} (never published)",
+                    dep.crate_name, dep.dependency
+                );
+            }
+            println!();
+            let unique_deps: std::collections::HashSet<_> = plan
+                .unpublished_deps
+                .iter()
+                .map(|d| &d.dependency)
+                .collect();
+            let dep_list: Vec<_> = unique_deps.into_iter().collect();
+            outro_cancel(format!(
+                "Release the following crate(s) first: {}",
+                dep_list.into_iter().cloned().collect::<Vec<_>>().join(", ")
+            ))
+            .into_diagnostic()?;
+            return Ok(());
+        }
+
+        let mut plan = plan;
+
+        // Override version if specified
+        if let Some(version_str) = &self.version {
+            let version = Version::parse(version_str)
+                .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
+            plan.override_primary_version(version);
+        }
+
+        // Prompt for version bump for each crate (only if not already specified via CLI)
+        if self.version.is_none() {
+            // Collect version overrides for each crate
+            let release_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
+
+            for crate_name in &release_names {
+                let release = plan
+                    .releases
+                    .iter()
+                    .find(|r| &r.name == crate_name)
+                    .expect("crate should be in releases");
+                let suggested_bump = release.actual_bump();
+                let current_version = release.current_version.clone();
+                let is_primary = crate_name == &plan.primary_crate;
+
+                // Build options with version previews
+                let bump_options: Vec<(BumpLevel, String, String)> =
+                    [BumpLevel::Patch, BumpLevel::Minor, BumpLevel::Major]
+                        .into_iter()
+                        .map(|level| {
+                            let new_ver = bump_version(&current_version, level);
+                            let label = match level {
+                                BumpLevel::Major => "Major",
+                                BumpLevel::Minor => "Minor",
+                                BumpLevel::Patch => "Patch",
+                                BumpLevel::None => "None",
+                            };
+                            let hint = format!("{} → {}", current_version, new_ver);
+                            (level, label.to_string(), hint)
+                        })
+                        .collect();
+
+                let prompt = if is_primary {
+                    format!("{} (primary)", crate_name)
+                } else {
+                    crate_name.clone()
+                };
+
+                let mut selector = cliclack::select(prompt);
+
+                for (level, label, hint) in &bump_options {
+                    selector = selector.item(*level, label, hint);
+                }
+
+                let selected_bump: BumpLevel = selector
+                    .initial_value(suggested_bump)
+                    .interact()
+                    .into_diagnostic()?;
+
+                // Apply if different from calculated
+                if selected_bump != suggested_bump {
+                    let new_version = bump_version(&current_version, selected_bump);
+                    plan.override_crate_version(crate_name, new_version);
+                }
+            }
+        }
+
+        // Check if release branch already exists
+        let release_branch = plan.branch_name();
+        if ctx.git.remote_branch_exists(&release_branch)? {
+            outro_cancel(format!(
+                "Release branch '{}' already exists",
+                release_branch
+            ))
+            .into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Parse release info for display
+        let info = ReleaseBranchInfo::parse(&release_branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
+
+        // Display final release plan
+        log::info("Final Release Plan").into_diagnostic()?;
+        self.print_plan_table(&plan);
+
+        // Confirm before triggering
+        let proceed = if self.dry_run {
+            true // Skip confirmation in dry-run
+        } else {
+            cliclack::confirm("Proceed with release?")
+                .initial_value(true)
+                .interact()
+                .into_diagnostic()?
+        };
+
+        if !proceed {
+            outro_cancel("Release cancelled").into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Build releases list with crate@version pairs
+        let releases_list: Vec<String> = plan
+            .releases
+            .iter()
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect();
+        let releases_str = releases_list.join(",");
+
+        // Trigger workflow
+        if self.dry_run {
+            log::warning(format!(
+                "[dry-run] Would trigger workflow:\n   Branch: {}\n   Source: {}\n   Releases: {}",
+                release_branch, self.git_ref, releases_str
+            ))
+            .into_diagnostic()?;
+        } else {
+            let sp = spinner();
+            sp.start("Triggering workflow...");
+            ctx.github.workflow_run(
+                "release-branch-update.yml",
+                &[("releases", &releases_str), ("ref", &self.git_ref)],
+            )?;
+            sp.stop("Workflow triggered");
+        }
+
+        // Show next steps
+        log::step(format!("Branch: {}", release_branch)).into_diagnostic()?;
+        log::step(format!("Final:  {}", info.final_branch_name())).into_diagnostic()?;
+
+        let next_steps = format!(
+            "Next steps:\n\
+             │\n\
+             │  1. Wait for CI to create branches and PR\n\
+             │  2. Review and approve the PR\n\
+             │  3. Cherry-pick fixes if needed: git cherry-pick <commit> && git push\n\
+             │  4. Create RC: apollo-build-tools release rc {}\n\
+             │  5. Merge PR when ready to publish",
+            release_branch
+        );
+
+        outro(next_steps).into_diagnostic()?;
+
+        Ok(())
+    }
+
+    /// Non-interactive release flow for CI/scripts
+    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+        let crate_name = self
+            .crate_name
+            .as_ref()
+            .ok_or_else(|| miette::miette!("Crate name required in non-interactive mode"))?;
+
+        // Fetch latest from origin
         ctx.git.fetch()?;
 
-        // Load workspace from current state to determine version info
+        // Load workspace
         let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan(&workspace, &crate_name)?;
 
-        // Validate that the crate has changes
-        if !plan.primary_has_changes {
+        // Create release plan (no interactive prompts for related crates)
+        let plan = create_release_plan(&workspace, crate_name)?;
+
+        // Validate that the crate has changes (unless --force is used)
+        if !plan.primary_has_changes && !self.force {
             bail!(
-                "Crate '{}' has no changes since last release ({})",
+                "Crate '{}' has no changes since last release ({}). Use --force to release anyway.",
                 crate_name,
                 plan.primary_last_tag.as_ref().unwrap()
+            );
+        }
+
+        // Check for unpublished dependencies (blocking issue)
+        if plan.has_unpublished_deps() {
+            let unique_deps: std::collections::HashSet<_> = plan
+                .unpublished_deps
+                .iter()
+                .map(|d| &d.dependency)
+                .collect();
+            let dep_list: Vec<_> = unique_deps.into_iter().cloned().collect();
+            bail!(
+                "Cannot proceed: {} depends on unpublished crate(s): {}. Release them first.",
+                crate_name,
+                dep_list.join(", ")
             );
         }
 
@@ -149,94 +472,73 @@ impl StartCmd {
             bail!("Release branch '{}' already exists.", release_branch);
         }
 
-        // Print the release plan
-        plan.print();
-        println!();
-
-        // Parse release info for display
-        let info = ReleaseBranchInfo::parse(&release_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
-
-        // Resolve the ref to push - use origin/<ref> for branch names to ensure we push remote state
-        // but don't prefix commit hashes (40 hex chars) or already-qualified refs
-        let source_ref = if self.git_ref.starts_with("origin/")
-            || self.git_ref.contains('/')
-            || is_commit_hash(&self.git_ref)
-        {
-            self.git_ref.clone()
-        } else {
-            format!("origin/{}", self.git_ref)
-        };
-
-        // Confirm before pushing (skip if dry-run since no changes will be made)
-        if !self.dry_run && !interactive::confirm("Proceed with release?")? {
-            println!("{}", "Release cancelled.".yellow());
-            return Ok(());
-        }
-
-        // Push the ref directly to origin as the release branch (no local modifications)
-        println!("{}", "Creating release branch:".bold());
-        println!("  {} (from {})", release_branch.cyan(), source_ref.cyan());
-        ctx.git
-            .push_ref_as_branch(&source_ref, &release_branch, self.dry_run)?;
-
-        println!();
-        println!("{}", "Release branch created!".green().bold());
-        println!();
+        // Build releases list with crate@version pairs
+        let releases_list: Vec<String> = plan
+            .releases
+            .iter()
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect();
+        let releases_str = releases_list.join(",");
 
         if self.dry_run {
-            println!(
-                "{}",
-                "Run without --dry-run to push and trigger CI.".yellow()
-            );
+            println!("[dry-run] Would trigger workflow:");
+            println!("  Branch: {}", release_branch);
+            println!("  Source: {}", self.git_ref);
+            println!("  Releases: {}", releases_str);
         } else {
-            println!("CI will now automatically:");
-            println!(
-                "  1. Create {} (final branch)",
-                info.final_branch_name().cyan()
-            );
-            println!("  2. Open a PR from final → release branch");
-            println!();
-            println!("Next steps:");
-            println!("  1. Wait for CI to create the final branch and PR");
-            println!(
-                "  2. To create an RC, run: {} release rc {}",
-                "apollo-build-tools".cyan(),
-                release_branch.cyan()
-            );
-            println!(
-                "  3. If fixes needed, cherry-pick onto {} and push",
-                release_branch
-            );
-            println!(
-                "  4. Optionally curate the changelog on {}",
-                info.final_branch_name()
-            );
-            println!("  5. When ready, merge the final PR to trigger publish");
-        }
-
-        // Print re-pin actions if any
-        if !plan.repin_only.is_empty() {
-            println!();
-            println!(
-                "{}",
-                "Note: After publish, these crates will be re-pinned:".yellow()
-            );
-            for repin in &plan.repin_only {
-                println!(
-                    "  {} → {} pinned to {}",
-                    repin.crate_name, repin.dependency, repin.new_tag
-                );
-            }
+            ctx.github.workflow_run(
+                "release-branch-update.yml",
+                &[("releases", &releases_str), ("ref", &self.git_ref)],
+            )?;
+            println!("Workflow triggered for {}", release_branch);
         }
 
         Ok(())
     }
-}
 
-/// Check if a string looks like a git commit hash (40 hex characters)
-fn is_commit_hash(s: &str) -> bool {
-    s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
+    /// Print release plan as a formatted table with commits
+    fn print_plan_table(&self, plan: &crate::release_plan::ReleasePlan) {
+        use crate::release_plan::ReleaseReason;
+
+        println!();
+
+        for release in &plan.releases {
+            let bump_str = match release.actual_bump() {
+                BumpLevel::Major => "major",
+                BumpLevel::Minor => "minor",
+                BumpLevel::Patch => "patch",
+                BumpLevel::None => "none",
+            };
+            let is_primary = release.name == plan.primary_crate;
+            let marker = if is_primary { " ◀" } else { "" };
+
+            // Crate header with version info
+            println!(
+                "   {} {} → {} ({}){}",
+                release.name, release.current_version, release.new_version, bump_str, marker
+            );
+
+            // Show commits or reason
+            match &release.reason {
+                ReleaseReason::HasChanges { commits } | ReleaseReason::FirstRelease { commits } => {
+                    if commits.is_empty() {
+                        println!("      • initial release");
+                    } else {
+                        for commit in commits {
+                            println!("      • {}", commit.message);
+                        }
+                    }
+                }
+                ReleaseReason::UnpinnedDependency { dependency } => {
+                    println!("      • dependency update: {}", dependency);
+                }
+            }
+            println!();
+        }
+
+        println!("   Branch: {}", plan.branch_name());
+        println!();
+    }
 }
 
 #[cfg(test)]
@@ -333,36 +635,5 @@ mod tests {
 
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 2);
-    }
-
-    #[test]
-    fn test_is_commit_hash_valid() {
-        assert!(is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcd"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_uppercase() {
-        assert!(is_commit_hash("A1B2C3D4E5F6789012345678901234567890ABCD"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_too_short() {
-        assert!(!is_commit_hash("abc123"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_too_long() {
-        assert!(!is_commit_hash("a1b2c3d4e5f6789012345678901234567890abcde"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_invalid_chars() {
-        assert!(!is_commit_hash("g1b2c3d4e5f6789012345678901234567890abcd"));
-    }
-
-    #[test]
-    fn test_is_commit_hash_not_a_hash() {
-        assert!(!is_commit_hash("main"));
-        assert!(!is_commit_hash("origin/main"));
     }
 }

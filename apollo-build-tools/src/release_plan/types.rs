@@ -26,6 +26,23 @@ impl CrateRelease {
     pub(crate) fn tag(&self) -> String {
         format!("{}@{}", self.name, self.new_version)
     }
+
+    /// Get the actual version component that changed (by comparing versions)
+    ///
+    /// This differs from `bump_type` for pre-1.0 breaking changes:
+    /// - `bump_type` is `Major` (semantic: breaking change)
+    /// - `actual_bump()` returns `Minor` (what actually changed: 0.1.0 -> 0.2.0)
+    pub(crate) fn actual_bump(&self) -> BumpLevel {
+        if self.new_version.major > self.current_version.major {
+            BumpLevel::Major
+        } else if self.new_version.minor > self.current_version.minor {
+            BumpLevel::Minor
+        } else if self.new_version.patch > self.current_version.patch {
+            BumpLevel::Patch
+        } else {
+            BumpLevel::None
+        }
+    }
 }
 
 /// Reason why a crate is being released
@@ -42,7 +59,10 @@ pub(crate) enum ReleaseReason {
         dependency: String,
     },
     /// First release (no previous tag)
-    FirstRelease,
+    FirstRelease {
+        /// Commits included in this first release
+        commits: Vec<Commit>,
+    },
 }
 
 impl ReleaseReason {
@@ -73,7 +93,13 @@ impl ReleaseReason {
             ReleaseReason::UnpinnedDependency { dependency } => {
                 format!("dependency update ({})", dependency)
             }
-            ReleaseReason::FirstRelease => "initial release".to_string(),
+            ReleaseReason::FirstRelease { commits } => {
+                if commits.is_empty() {
+                    "initial release".to_string()
+                } else {
+                    format!("initial release ({} commits)", commits.len())
+                }
+            }
         }
     }
 }
@@ -100,6 +126,34 @@ pub(crate) struct DependencyPin {
     pub version: semver::Version,
 }
 
+/// A pinned dependency that has unreleased changes
+///
+/// This warns the user that they might want to release the dependency first,
+/// especially if the releasing crate depends on the new (unreleased) functionality.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct StaleDependency {
+    /// Crate that has the pinned dependency
+    pub crate_name: String,
+    /// Name of the dependency with unreleased changes
+    pub dependency: String,
+    /// Tag the dependency is currently pinned to
+    pub pinned_tag: String,
+    /// Number of commits since the pinned tag
+    pub commits_since: usize,
+}
+
+/// An unpinned dependency that has never been published
+///
+/// This is a blocking issue: the release cannot proceed because the dependency
+/// doesn't exist in the registry. The user must release the dependency first.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct UnpublishedDependency {
+    /// Crate that has the unpublished dependency
+    pub crate_name: String,
+    /// Name of the dependency that hasn't been published
+    pub dependency: String,
+}
+
 /// A complete release plan
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReleasePlan {
@@ -113,6 +167,10 @@ pub(crate) struct ReleasePlan {
     pub repin_only: Vec<RepinAction>,
     /// Dependencies that will be pinned to their already-published versions
     pub dependency_pins: Vec<DependencyPin>,
+    /// Pinned dependencies with unreleased changes (potential issues)
+    pub stale_deps: Vec<StaleDependency>,
+    /// Unpinned dependencies that have never been published (blocking issue)
+    pub unpublished_deps: Vec<UnpublishedDependency>,
     /// External git dependencies that must be published first
     pub external_deps: Vec<ExternalGitDep>,
     /// Whether the primary crate has changes since last release
@@ -129,6 +187,14 @@ impl ReleasePlan {
         format!("release/{}@{}", self.primary_crate, self.primary_version)
     }
 
+    /// Check if the release has unpublished dependencies
+    ///
+    /// Returns true if any crate being released depends on an internal crate
+    /// that has never been published. This is a blocking issue.
+    pub(crate) fn has_unpublished_deps(&self) -> bool {
+        !self.unpublished_deps.is_empty()
+    }
+
     /// Override the primary version and update all release versions accordingly
     ///
     /// This recalculates versions for all crates based on the new primary version.
@@ -143,7 +209,7 @@ impl ReleasePlan {
             } else {
                 match &release.reason {
                     // For first releases, use the same version as primary
-                    ReleaseReason::FirstRelease => {
+                    ReleaseReason::FirstRelease { .. } => {
                         release.new_version = new_version.clone();
                     }
                     // For dependency-only releases, use the same version as primary
@@ -164,10 +230,59 @@ impl ReleasePlan {
         }
     }
 
+    /// Override a specific crate's version
+    ///
+    /// Updates the version for the named crate and adjusts related fields.
+    pub(crate) fn override_crate_version(&mut self, crate_name: &str, new_version: Version) {
+        // Update primary version if this is the primary crate
+        if crate_name == self.primary_crate {
+            self.primary_version = new_version.clone();
+        }
+
+        // Update the release entry
+        for release in &mut self.releases {
+            if release.name == crate_name {
+                release.new_version = new_version.clone();
+                break;
+            }
+        }
+
+        // Update repin actions for this crate
+        for repin in &mut self.repin_only {
+            if repin.dependency == crate_name {
+                repin.new_tag = format!("{}@{}", crate_name, new_version);
+            }
+        }
+    }
+
     /// Print a human-readable representation of the release plan
     pub(crate) fn print(&self) {
         println!("{}", "Release Plan".bold().underline());
         println!();
+
+        // Print unpublished dependencies (blocking issue)
+        if !self.unpublished_deps.is_empty() {
+            println!(
+                "{}",
+                "❌ Unpublished Dependencies (must release first):"
+                    .red()
+                    .bold()
+            );
+            println!();
+            for dep in &self.unpublished_deps {
+                println!(
+                    "  {} depends on {} (never published)",
+                    dep.crate_name.dimmed(),
+                    dep.dependency.red().bold()
+                );
+            }
+            println!();
+            println!(
+                "{}",
+                "Release the dependencies listed above before proceeding.".dimmed()
+            );
+            println!();
+        }
 
         // Print external dependencies that must be published first
         if !self.external_deps.is_empty() {
@@ -200,6 +315,33 @@ impl ReleasePlan {
             println!();
         }
 
+        // Print stale dependencies warning
+        if !self.stale_deps.is_empty() {
+            println!(
+                "{}",
+                "⚠️  Pinned Dependencies with Unreleased Changes:"
+                    .yellow()
+                    .bold()
+            );
+            println!();
+            for stale in &self.stale_deps {
+                println!(
+                    "  {} → {} pinned to {} ({} commit(s) since)",
+                    stale.crate_name.dimmed(),
+                    stale.dependency.cyan(),
+                    stale.pinned_tag.yellow(),
+                    stale.commits_since
+                );
+            }
+            println!();
+            println!(
+                "{}",
+                "Consider releasing these dependencies first if you need their new changes."
+                    .dimmed()
+            );
+            println!();
+        }
+
         if self.releases.is_empty() {
             println!("No releases needed.");
             return;
@@ -213,7 +355,9 @@ impl ReleasePlan {
                 release.new_version.to_string().green()
             );
 
-            let bump_str = match release.bump_type {
+            // Show the actual version component that changed (not the semantic bump_type)
+            // For pre-1.0 breaking changes, bump_type is Major but actual bump is Minor
+            let bump_str = match release.actual_bump() {
                 BumpLevel::Major => "major".red(),
                 BumpLevel::Minor => "minor".yellow(),
                 BumpLevel::Patch => "patch".blue(),
@@ -300,9 +444,47 @@ mod tests {
             current_version: Version::new(0, 1, 0),
             new_version: Version::new(0, 2, 0),
             bump_type: BumpLevel::Minor,
-            reason: ReleaseReason::FirstRelease,
+            reason: ReleaseReason::FirstRelease { commits: vec![] },
         };
         assert_eq!(release.tag(), "apollo-errors@0.2.0");
+    }
+
+    #[test]
+    fn test_actual_bump_major() {
+        let release = CrateRelease {
+            name: "test".to_string(),
+            current_version: Version::new(1, 0, 0),
+            new_version: Version::new(2, 0, 0),
+            bump_type: BumpLevel::Major,
+            reason: ReleaseReason::FirstRelease { commits: vec![] },
+        };
+        assert_eq!(release.actual_bump(), BumpLevel::Major);
+    }
+
+    #[test]
+    fn test_actual_bump_minor() {
+        let release = CrateRelease {
+            name: "test".to_string(),
+            current_version: Version::new(1, 0, 0),
+            new_version: Version::new(1, 1, 0),
+            bump_type: BumpLevel::Minor,
+            reason: ReleaseReason::FirstRelease { commits: vec![] },
+        };
+        assert_eq!(release.actual_bump(), BumpLevel::Minor);
+    }
+
+    #[test]
+    fn test_actual_bump_pre_1_0_breaking_change() {
+        // Pre-1.0 breaking change: bump_type is Major but actual bump is Minor
+        let release = CrateRelease {
+            name: "test".to_string(),
+            current_version: Version::new(0, 1, 0),
+            new_version: Version::new(0, 2, 0),
+            bump_type: BumpLevel::Major, // Semantic: breaking change
+            reason: ReleaseReason::FirstRelease { commits: vec![] },
+        };
+        // Actual version component changed is minor (0.1 -> 0.2)
+        assert_eq!(release.actual_bump(), BumpLevel::Minor);
     }
 
     #[test]
@@ -313,6 +495,8 @@ mod tests {
             releases: vec![],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -323,7 +507,7 @@ mod tests {
 
     #[test]
     fn test_release_reason_description() {
-        let first = ReleaseReason::FirstRelease;
+        let first = ReleaseReason::FirstRelease { commits: vec![] };
         assert_eq!(first.description(), "initial release");
 
         let dep = ReleaseReason::UnpinnedDependency {
@@ -343,7 +527,7 @@ mod tests {
                     current_version: Version::new(0, 0, 0),
                     new_version: Version::new(0, 0, 0),
                     bump_type: BumpLevel::None,
-                    reason: ReleaseReason::FirstRelease,
+                    reason: ReleaseReason::FirstRelease { commits: vec![] },
                 },
                 CrateRelease {
                     name: "dep-b".to_string(),
@@ -359,11 +543,13 @@ mod tests {
                     current_version: Version::new(0, 0, 0),
                     new_version: Version::new(0, 0, 0),
                     bump_type: BumpLevel::None,
-                    reason: ReleaseReason::FirstRelease,
+                    reason: ReleaseReason::FirstRelease { commits: vec![] },
                 },
             ],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -403,11 +589,13 @@ mod tests {
                     current_version: Version::new(0, 0, 0),
                     new_version: Version::new(0, 0, 0),
                     bump_type: BumpLevel::None,
-                    reason: ReleaseReason::FirstRelease,
+                    reason: ReleaseReason::FirstRelease { commits: vec![] },
                 },
             ],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -441,7 +629,7 @@ mod tests {
                 current_version: Version::new(0, 0, 0),
                 new_version: Version::new(0, 0, 0),
                 bump_type: BumpLevel::None,
-                reason: ReleaseReason::FirstRelease,
+                reason: ReleaseReason::FirstRelease { commits: vec![] },
             }],
             repin_only: vec![
                 RepinAction {
@@ -456,6 +644,8 @@ mod tests {
                 },
             ],
             dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -535,6 +725,8 @@ mod tests {
             releases: vec![],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -564,7 +756,7 @@ mod tests {
                     current_version: Version::new(0, 9, 0),
                     new_version: Version::new(1, 0, 0),
                     bump_type: BumpLevel::Major,
-                    reason: ReleaseReason::FirstRelease,
+                    reason: ReleaseReason::FirstRelease { commits: vec![] },
                 },
             ],
             repin_only: vec![RepinAction {
@@ -573,6 +765,8 @@ mod tests {
                 new_tag: "primary@1.0.0".to_string(),
             }],
             dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
@@ -593,21 +787,21 @@ mod tests {
                     current_version: Version::new(0, 9, 0),
                     new_version: Version::new(1, 0, 0),
                     bump_type: BumpLevel::Major,
-                    reason: ReleaseReason::FirstRelease,
+                    reason: ReleaseReason::FirstRelease { commits: vec![] },
                 },
                 CrateRelease {
                     name: "minor-bump".to_string(),
                     current_version: Version::new(1, 0, 0),
                     new_version: Version::new(1, 1, 0),
                     bump_type: BumpLevel::Minor,
-                    reason: ReleaseReason::FirstRelease,
+                    reason: ReleaseReason::FirstRelease { commits: vec![] },
                 },
                 CrateRelease {
                     name: "patch-bump".to_string(),
                     current_version: Version::new(1, 1, 0),
                     new_version: Version::new(1, 1, 1),
                     bump_type: BumpLevel::Patch,
-                    reason: ReleaseReason::FirstRelease,
+                    reason: ReleaseReason::FirstRelease { commits: vec![] },
                 },
                 CrateRelease {
                     name: "primary".to_string(),
@@ -621,6 +815,8 @@ mod tests {
             ],
             repin_only: vec![],
             dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,

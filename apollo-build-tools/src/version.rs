@@ -2,7 +2,7 @@ use crate::commits::BumpLevel;
 use crate::services::FileOps;
 use miette::{IntoDiagnostic, Result};
 use semver::{Prerelease, Version};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// Resolved publish configuration with associated data
@@ -66,38 +66,47 @@ pub(crate) fn update_cargo_toml_version(
     })
 }
 
-/// Update dependency versions in a Cargo.toml file
+/// Normalize internal dependencies to use workspace inheritance
 ///
-/// This is needed when releasing multiple crates together - if crate A depends on crate B,
-/// and both are being released, we need to update A's dependency on B to:
-/// - Add the exact version being released
-/// - Add the registry (for private registry publishing)
+/// This is called during release to gradually migrate dependencies to the ideal state:
+/// - Convert `path = "..."` dependencies to `workspace = true`
+/// - Remove local `version` overrides (version is defined in workspace root)
+/// - Remove local `registry` overrides (registry is defined in workspace root)
+/// - Preserve other attributes like `optional`, `features`, `default-features`
 ///
-/// The path is kept for local development. When cargo publish runs, it uses
-/// the version and registry fields to reference the published dependency.
-pub(crate) fn update_dependency_versions(
+/// The workspace root should be updated first via `update_workspace_dependency_version()`
+/// to ensure the version is defined there.
+///
+/// Over time, this normalizes all internal dependencies to:
+/// ```toml
+/// my-dep = { workspace = true }
+/// # or with attributes:
+/// my-dep = { workspace = true, optional = true }
+/// ```
+pub(crate) fn normalize_internal_dependencies(
     cargo_toml_path: &Path,
-    version_map: &HashMap<String, Version>,
-    publish: Option<&ResolvedPublish>,
+    internal_crates: &HashSet<String>,
     fs: &dyn FileOps,
 ) -> Result<()> {
     with_cargo_toml(cargo_toml_path, fs, |doc| {
         for_each_dep_table(doc, |deps| {
-            for (dep_name, new_version) in version_map {
-                if let Some(dep) = deps.get_mut(dep_name)
+            for crate_name in internal_crates {
+                if let Some(dep) = deps.get_mut(crate_name)
                     && let Some(table) = dep.as_table_like_mut()
-                    && table.contains_key("path")
+                    && (table.contains_key("path") || table.contains_key("workspace"))
                 {
-                    // Always add version
+                    // Convert to workspace dependency
+                    table.remove("path");
                     table.insert(
-                        "version",
-                        toml_edit::Item::Value(clean_value(&new_version.to_string())),
+                        "workspace",
+                        toml_edit::Item::Value(toml_edit::Value::from(true)),
                     );
 
-                    // Add registry for private registry publishing
-                    if let Some(ResolvedPublish::Registry { name }) = publish {
-                        table.insert("registry", toml_edit::Item::Value(clean_value(name)));
-                    }
+                    // Remove version and registry (these come from workspace root)
+                    table.remove("version");
+                    table.remove("registry");
+
+                    // Keep: optional, features, default-features, package, etc.
                 }
             }
         });
@@ -157,10 +166,79 @@ pub(crate) fn update_git_deps_to_registry(
     })
 }
 
-/// Calculate the next version based on current version and bump level
+/// Update or create a workspace dependency in the root Cargo.toml
+///
+/// This is called when releasing a crate to update (or create) the entry
+/// in [workspace.dependencies]. Crates using `workspace = true` will inherit
+/// the version from here.
+///
+/// If the entry doesn't exist, it will be created with the given path and version.
+/// If it exists, only the version (and registry) will be updated.
+pub(crate) fn update_workspace_dependency_version(
+    workspace_toml: &Path,
+    crate_name: &str,
+    crate_path: &str,
+    new_version: &Version,
+    publish: Option<&ResolvedPublish>,
+    fs: &dyn FileOps,
+) -> Result<()> {
+    with_cargo_toml(workspace_toml, fs, |doc| {
+        // Ensure [workspace.dependencies] exists
+        if doc.get("workspace").is_none() {
+            doc["workspace"] = toml_edit::Item::Table(toml_edit::Table::new());
+        }
+        let workspace = doc["workspace"].as_table_mut().unwrap();
+        if workspace.get("dependencies").is_none() {
+            workspace["dependencies"] = toml_edit::Item::Table(toml_edit::Table::new());
+        }
+        let deps = workspace["dependencies"].as_table_mut().unwrap();
+
+        if let Some(dep) = deps.get_mut(crate_name)
+            && let Some(table) = dep.as_table_like_mut()
+        {
+            // Entry exists - update version
+            table.insert(
+                "version",
+                toml_edit::Item::Value(clean_value(&new_version.to_string())),
+            );
+
+            // Add registry for private registry publishing
+            if let Some(ResolvedPublish::Registry { name }) = publish {
+                table.insert("registry", toml_edit::Item::Value(clean_value(name)));
+            }
+        } else {
+            // Entry doesn't exist - create it
+            let mut table = toml_edit::InlineTable::new();
+            table.insert("path", clean_value(crate_path));
+            table.insert("version", clean_value(&new_version.to_string()));
+
+            if let Some(ResolvedPublish::Registry { name }) = publish {
+                table.insert("registry", clean_value(name));
+            }
+
+            deps.insert(
+                crate_name,
+                toml_edit::Item::Value(toml_edit::Value::InlineTable(table)),
+            );
+        }
+    })
+}
+
+/// Calculate the next version based on current version and bump level.
+///
+/// For pre-1.0.0 versions, follows the semver convention where breaking changes
+/// bump the minor version (not major), since major version zero is for initial
+/// development where "anything may change at any time."
 pub(crate) fn bump_version(current: &Version, level: BumpLevel) -> Version {
     match level {
-        BumpLevel::Major => Version::new(current.major + 1, 0, 0),
+        BumpLevel::Major => {
+            if current.major == 0 {
+                // Pre-1.0.0: breaking changes bump minor version
+                Version::new(0, current.minor + 1, 0)
+            } else {
+                Version::new(current.major + 1, 0, 0)
+            }
+        }
         BumpLevel::Minor => Version::new(current.major, current.minor + 1, 0),
         BumpLevel::Patch => Version::new(current.major, current.minor, current.patch + 1),
         BumpLevel::None => current.clone(),
@@ -258,6 +336,13 @@ something = "1.0"
     }
 
     #[test]
+    fn test_bump_major_pre_1_0_bumps_minor() {
+        // Pre-1.0.0: breaking changes bump minor, not major
+        let v = Version::new(0, 2, 1);
+        assert_eq!(bump_version(&v, BumpLevel::Major), Version::new(0, 3, 0));
+    }
+
+    #[test]
     fn test_tag_name() {
         let v = Version::new(1, 2, 3);
         assert_eq!(tag_name("apollo-cache", &v), "apollo-cache@1.2.3");
@@ -274,7 +359,7 @@ something = "1.0"
     }
 
     #[test]
-    fn test_update_dependency_versions_no_trailing_space() {
+    fn test_normalize_converts_path_to_workspace() {
         let fs = FakeFileOps::with_files([(
             "/workspace/Cargo.toml",
             r#"[package]
@@ -282,85 +367,38 @@ name = "test-crate"
 version = "0.1.0"
 
 [dependencies]
-apollo-errors-core = {path = "../apollo-errors-core", version = "0.1.0"}
-apollo-errors-derive = {path = "../apollo-errors-derive", version = "0.1.0"}
-external-crate = "1.0"
-"#,
-        )]);
-
-        let mut version_map = HashMap::new();
-        version_map.insert(
-            "apollo-errors-core".to_string(),
-            Version::parse("0.1.0-rc.1").unwrap(),
-        );
-        version_map.insert(
-            "apollo-errors-derive".to_string(),
-            Version::parse("0.1.0-rc.1").unwrap(),
-        );
-
-        update_dependency_versions(&cargo_toml_path(), &version_map, None, &fs).unwrap();
-
-        let result = fs.get(&cargo_toml_path()).unwrap();
-
-        // Verify no trailing space before closing brace
-        assert!(
-            result.contains(r#"version = "0.1.0-rc.1"}"#),
-            "Should not have trailing space before closing brace. Got:\n{}",
-            result
-        );
-        assert!(
-            !result.contains(r#"version = "0.1.0-rc.1" }"#),
-            "Should not have trailing space before closing brace. Got:\n{}",
-            result
-        );
-    }
-
-    #[test]
-    fn test_update_dependency_versions_with_registry() {
-        let fs = FakeFileOps::with_files([(
-            "/workspace/Cargo.toml",
-            r#"[package]
-name = "test-crate"
-version = "0.1.0"
-
-[dependencies]
+apollo-errors-core = { path = "../apollo-errors-core", version = "0.2.0" }
 apollo-errors-derive = { path = "../apollo-errors-derive" }
 external-crate = "1.0"
 "#,
         )]);
 
-        let mut version_map = HashMap::new();
-        version_map.insert(
-            "apollo-errors-derive".to_string(),
-            Version::parse("0.1.2").unwrap(),
-        );
+        let internal_crates: HashSet<String> = ["apollo-errors-core", "apollo-errors-derive"]
+            .into_iter()
+            .map(String::from)
+            .collect();
 
-        let publish = ResolvedPublish::Registry {
-            name: "my-registry".to_string(),
-        };
-
-        update_dependency_versions(&cargo_toml_path(), &version_map, Some(&publish), &fs).unwrap();
+        normalize_internal_dependencies(&cargo_toml_path(), &internal_crates, &fs).unwrap();
 
         let result = fs.get(&cargo_toml_path()).unwrap();
 
-        // Verify version is added
+        // Verify path is removed and workspace = true is added
         assert!(
-            result.contains(r#"version = "0.1.2""#),
-            "Version should be present. Got:\n{}",
+            !result.contains("path ="),
+            "Path should be removed. Got:\n{}",
+            result
+        );
+        assert_eq!(
+            result.matches("workspace = true").count(),
+            2,
+            "Both deps should have workspace = true. Got:\n{}",
             result
         );
 
-        // Verify registry is added
+        // Verify dependency version is removed (package version 0.1.0 should remain)
         assert!(
-            result.contains(r#"registry = "my-registry""#),
-            "Registry should be present. Got:\n{}",
-            result
-        );
-
-        // Verify path is still present
-        assert!(
-            result.contains("path"),
-            "Path should still be present. Got:\n{}",
+            !result.contains(r#"version = "0.2.0""#),
+            "Dependency version should be removed. Got:\n{}",
             result
         );
 
@@ -368,6 +406,252 @@ external-crate = "1.0"
         assert!(
             result.contains(r#"external-crate = "1.0""#),
             "External crate should be untouched. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_normalize_removes_version_from_workspace_dep() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+apollo-redaction = { workspace = true, version = "0.0.2", optional = true }
+external-crate = "1.0"
+
+[dev-dependencies]
+apollo-redaction = { workspace = true, version = "0.0.2" }
+"#,
+        )]);
+
+        let internal_crates: HashSet<String> =
+            ["apollo-redaction"].into_iter().map(String::from).collect();
+
+        normalize_internal_dependencies(&cargo_toml_path(), &internal_crates, &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Verify version is removed from both deps
+        assert!(
+            !result.contains(r#"version = "0.0.2""#),
+            "Version should be removed. Got:\n{}",
+            result
+        );
+
+        // Verify workspace = true is preserved
+        assert_eq!(
+            result.matches("workspace = true").count(),
+            2,
+            "Both deps should still have workspace = true. Got:\n{}",
+            result
+        );
+
+        // Verify optional is preserved
+        assert!(
+            result.contains("optional = true"),
+            "Optional should be preserved. Got:\n{}",
+            result
+        );
+
+        // Verify external crate is untouched
+        assert!(
+            result.contains(r#"external-crate = "1.0""#),
+            "External crate should be untouched. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_normalize_preserves_attributes() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+my-crate = { path = "../my-crate", version = "0.2.0", optional = true, default-features = false, features = ["foo"] }
+"#,
+        )]);
+
+        let internal_crates: HashSet<String> = ["my-crate"].into_iter().map(String::from).collect();
+
+        normalize_internal_dependencies(&cargo_toml_path(), &internal_crates, &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Verify workspace = true is added, path/version removed
+        assert!(
+            result.contains("workspace = true"),
+            "Should have workspace = true. Got:\n{}",
+            result
+        );
+        assert!(
+            !result.contains("path ="),
+            "Path should be removed. Got:\n{}",
+            result
+        );
+        assert!(
+            !result.contains(r#"version = "0.2.0""#),
+            "Dependency version should be removed. Got:\n{}",
+            result
+        );
+
+        // Verify attributes are preserved
+        assert!(
+            result.contains("optional = true"),
+            "Optional should be preserved. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains("default-features = false"),
+            "default-features should be preserved. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"features = ["foo"]"#),
+            "Features should be preserved. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_normalize_ignores_external_deps() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+internal-crate = { path = "../internal-crate", version = "0.1.0" }
+external-crate = { version = "1.0", features = ["foo"] }
+serde = "1.0"
+"#,
+        )]);
+
+        // Only internal-crate is in the set
+        let internal_crates: HashSet<String> =
+            ["internal-crate"].into_iter().map(String::from).collect();
+
+        normalize_internal_dependencies(&cargo_toml_path(), &internal_crates, &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Internal crate should be normalized
+        assert!(
+            result.contains("internal-crate = { workspace = true }"),
+            "Internal crate should be normalized. Got:\n{}",
+            result
+        );
+
+        // External crates should be unchanged
+        assert!(
+            result.contains(r#"external-crate = { version = "1.0", features = ["foo"] }"#),
+            "External crate with table should be unchanged. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"serde = "1.0""#),
+            "External crate with string should be unchanged. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_normalize_handles_all_dep_sections() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+my-lib = { path = "../my-lib", version = "0.2.0" }
+
+[dev-dependencies]
+my-test-utils = { path = "../my-test-utils", version = "0.3.0" }
+
+[build-dependencies]
+my-build-tool = { path = "../my-build-tool", version = "0.4.0" }
+"#,
+        )]);
+
+        let internal_crates: HashSet<String> = ["my-lib", "my-test-utils", "my-build-tool"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        normalize_internal_dependencies(&cargo_toml_path(), &internal_crates, &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // All sections should be normalized
+        assert_eq!(
+            result.matches("workspace = true").count(),
+            3,
+            "All three deps should have workspace = true. Got:\n{}",
+            result
+        );
+        assert!(
+            !result.contains("path ="),
+            "No path should remain. Got:\n{}",
+            result
+        );
+        // Check that dependency versions are removed (use distinct versions to avoid matching package version)
+        assert!(
+            !result.contains(r#"version = "0.2.0""#)
+                && !result.contains(r#"version = "0.3.0""#)
+                && !result.contains(r#"version = "0.4.0""#),
+            "Dependency versions should be removed. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_workspace_dependency_preserves_existing_attributes() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.dependencies]
+my-crate = { path = "crates/my-crate", default-features = false, features = ["std"] }
+"#,
+        )]);
+
+        update_workspace_dependency_version(
+            &cargo_toml_path(),
+            "my-crate",
+            "crates/my-crate",
+            &Version::new(1, 0, 0),
+            None,
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        // Version should be added
+        assert!(
+            result.contains(r#"version = "1.0.0""#),
+            "Version should be added. Got:\n{}",
+            result
+        );
+
+        // Existing attributes should be preserved
+        assert!(
+            result.contains("default-features = false"),
+            "default-features should be preserved. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"features = ["std"]"#),
+            "features should be preserved. Got:\n{}",
             result
         );
     }
@@ -546,48 +830,199 @@ saphyr_parser = { git = "https://github.com/saphyr-rs/saphyr", rev = "001b7092",
     }
 
     #[test]
-    fn test_update_dependency_versions_crates_io_no_registry() {
+    fn test_update_workspace_dependency_version() {
         let fs = FakeFileOps::with_files([(
             "/workspace/Cargo.toml",
-            r#"[package]
-name = "test-crate"
-version = "0.1.0"
+            r#"[workspace]
+resolver = "2"
+members = ["crates/*"]
 
-[dependencies]
-apollo-errors-derive = { path = "../apollo-errors-derive" }
+[workspace.dependencies]
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }
 "#,
         )]);
 
-        let mut version_map = HashMap::new();
-        version_map.insert(
-            "apollo-errors-derive".to_string(),
-            Version::parse("0.1.2").unwrap(),
-        );
-
-        let publish = ResolvedPublish::CratesIo;
-
-        update_dependency_versions(&cargo_toml_path(), &version_map, Some(&publish), &fs).unwrap();
+        update_workspace_dependency_version(
+            &cargo_toml_path(),
+            "apollo-redaction",
+            "apollo-redaction/crates/apollo-redaction",
+            &Version::new(0, 0, 3),
+            None,
+            &fs,
+        )
+        .unwrap();
 
         let result = fs.get(&cargo_toml_path()).unwrap();
-
-        // Verify version is added
         assert!(
-            result.contains(r#"version = "0.1.2""#),
-            "Version should be present. Got:\n{}",
+            result.contains(r#"version = "0.0.3""#),
+            "Version should be added. Got:\n{}",
             result
         );
-
-        // Verify registry is NOT added for crates.io
         assert!(
-            !result.contains("registry"),
-            "Registry should NOT be present for crates.io. Got:\n{}",
-            result
-        );
-
-        // Verify path is still present
-        assert!(
-            result.contains("path"),
+            result.contains("path ="),
             "Path should still be present. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_workspace_dependency_version_with_registry() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.dependencies]
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }
+"#,
+        )]);
+
+        let publish = ResolvedPublish::Registry {
+            name: "my-registry".to_string(),
+        };
+
+        update_workspace_dependency_version(
+            &cargo_toml_path(),
+            "apollo-redaction",
+            "apollo-redaction/crates/apollo-redaction",
+            &Version::new(0, 0, 3),
+            Some(&publish),
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+        assert!(
+            result.contains(r#"version = "0.0.3""#),
+            "Version should be added. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"registry = "my-registry""#),
+            "Registry should be added. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_workspace_dependency_version_updates_existing() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.dependencies]
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction", version = "0.0.2" }
+"#,
+        )]);
+
+        update_workspace_dependency_version(
+            &cargo_toml_path(),
+            "apollo-redaction",
+            "apollo-redaction/crates/apollo-redaction",
+            &Version::new(0, 0, 3),
+            None,
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+        assert!(
+            result.contains(r#"version = "0.0.3""#),
+            "Version should be updated. Got:\n{}",
+            result
+        );
+        assert!(
+            !result.contains(r#"version = "0.0.2""#),
+            "Old version should be replaced. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_workspace_dependency_version_creates_missing_entry() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.dependencies]
+other-crate = { path = "other-crate" }
+"#,
+        )]);
+
+        // Should create entry when crate doesn't exist in workspace deps
+        update_workspace_dependency_version(
+            &cargo_toml_path(),
+            "apollo-redaction",
+            "apollo-redaction/crates/apollo-redaction",
+            &Version::new(0, 0, 3),
+            None,
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+        // Should have the new entry
+        assert!(
+            result.contains("apollo-redaction"),
+            "Should add new crate entry. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"version = "0.0.3""#),
+            "Should have version. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"path = "apollo-redaction/crates/apollo-redaction""#),
+            "Should have path. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_workspace_dependency_version_creates_missing_entry_with_registry() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[workspace]
+resolver = "2"
+members = ["crates/*"]
+"#,
+        )]);
+
+        let publish = ResolvedPublish::Registry {
+            name: "my-registry".to_string(),
+        };
+
+        // Should create [workspace.dependencies] section and entry
+        update_workspace_dependency_version(
+            &cargo_toml_path(),
+            "apollo-redaction",
+            "apollo-redaction/crates/apollo-redaction",
+            &Version::new(0, 0, 3),
+            Some(&publish),
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+        assert!(
+            result.contains("[workspace.dependencies]"),
+            "Should create dependencies section. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains("apollo-redaction"),
+            "Should add new crate entry. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains(r#"registry = "my-registry""#),
+            "Should have registry. Got:\n{}",
             result
         );
     }

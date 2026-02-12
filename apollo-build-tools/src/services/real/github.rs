@@ -295,6 +295,21 @@ impl GithubOps for RealGithubOps {
         Ok(())
     }
 
+    fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()> {
+        let output = Command::new("gh")
+            .args(["pr", "edit", &pr_number.to_string(), "--body", body])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!("Failed to edit PR body: {}", stderr);
+        }
+
+        Ok(())
+    }
+
     fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
         let output = Command::new("gh")
             .args([
