@@ -51,23 +51,6 @@ impl SharedWriter {
             }
         }
     }
-
-    /// Write formatted content to this writer, handling errors gracefully.
-    pub fn write_fmt(&self, args: fmt::Arguments<'_>) {
-        match self {
-            Self::Stdout => {
-                let _ = io::stdout().write_fmt(args);
-            }
-            Self::Stderr => {
-                let _ = io::stderr().write_fmt(args);
-            }
-            Self::Custom(writer) => {
-                if let Ok(mut guard) = writer.lock() {
-                    let _ = guard.write_fmt(args);
-                }
-            }
-        }
-    }
 }
 
 pub(crate) fn stdout_writer() -> SharedWriter {
@@ -110,14 +93,6 @@ mod tests {
     }
 
     #[test]
-    fn test_write_fmt_custom() {
-        let (writer, buffer) = create_test_writer();
-        writer.write_fmt(format_args!("value: {}", 42));
-        let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
-        assert_eq!(output, "value: 42");
-    }
-
-    #[test]
     fn test_write_line_stdout() {
         // Just verify it doesn't panic - output goes to actual stdout
         let writer = SharedWriter::Stdout;
@@ -129,18 +104,6 @@ mod tests {
         // Just verify it doesn't panic - output goes to actual stderr
         let writer = SharedWriter::Stderr;
         writer.write_line("test stderr");
-    }
-
-    #[test]
-    fn test_write_fmt_stdout() {
-        let writer = SharedWriter::Stdout;
-        writer.write_fmt(format_args!("fmt stdout"));
-    }
-
-    #[test]
-    fn test_write_fmt_stderr() {
-        let writer = SharedWriter::Stderr;
-        writer.write_fmt(format_args!("fmt stderr"));
     }
 
     #[test]
