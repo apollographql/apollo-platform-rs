@@ -118,6 +118,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      slack_message: ${{ steps.slack-message.outputs.message }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -146,3 +148,26 @@ jobs:
         run: |
           apollo-build-tools release github-release
           apollo-build-tools release reconcile
+
+      - name: Generate Slack message
+        id: slack-message
+        env:
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          MESSAGE=$(apollo-build-tools release slack-message)
+          echo "message<<EOF" >> $GITHUB_OUTPUT
+          echo "$MESSAGE" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+  # Send Slack notification after successful release
+  notify-slack:
+    name: Notify Slack
+    needs: [create-releases]
+    if: success()
+    uses: ./.github/workflows/slack-notify.yml
+    with:
+      text: ${{ needs.create-releases.outputs.slack_message }}
+      run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
