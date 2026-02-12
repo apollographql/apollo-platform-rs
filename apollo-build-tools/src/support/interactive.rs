@@ -2,12 +2,10 @@
 //!
 //! Provides utilities for interactive crate selection when running in a TTY.
 
-use crate::services::{Context, FileOps};
+use crate::services::FileOps;
 use crate::workspace::Workspace;
-use dialoguer::{Confirm, FuzzySelect, Input};
+use dialoguer::FuzzySelect;
 use miette::{Result, bail};
-use semver::Version;
-use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::path::Path;
 
@@ -114,159 +112,6 @@ pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Resu
     }
 }
 
-/// Prompt the user to select a release branch
-///
-/// Lists all release branches (release/*-v*) from both local and remote,
-/// excluding -rc and -final derivative branches.
-/// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_release_branch(ctx: &Context) -> Result<Option<String>> {
-    if !is_interactive() {
-        return Ok(None);
-    }
-
-    // Fetch latest remote refs
-    let _ = ctx.git.fetch();
-
-    // Collect release branches from both local and remote
-    let local_branches = ctx.git.branches("release/*")?;
-    let remote_branches = ctx.git.remote_branches("release/*")?;
-
-    // Combine and dedupe, filtering out -rc and -final branches
-    let mut branches: HashSet<String> = HashSet::new();
-    for branch in local_branches.into_iter().chain(remote_branches) {
-        // Only include main release branches (not -rc or -final)
-        if !branch.ends_with("-rc") && !branch.ends_with("-final") {
-            branches.insert(branch);
-        }
-    }
-
-    if branches.is_empty() {
-        bail!("No release branches found. Create one with: release prepare <CRATE>");
-    }
-
-    let mut branches: Vec<_> = branches.into_iter().collect();
-    branches.sort();
-
-    let selection = FuzzySelect::new()
-        .with_prompt("Select a release branch to abort")
-        .items(&branches)
-        .default(0)
-        .interact_opt()
-        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
-
-    match selection {
-        Some(idx) => Ok(Some(branches[idx].clone())),
-        None => Ok(None),
-    }
-}
-
-/// Prompt the user for confirmation before proceeding
-///
-/// Returns `true` if the user confirms, `false` if they decline.
-/// Returns `true` automatically if not running in an interactive terminal (for CI/scripts).
-#[allow(dead_code)]
-pub(crate) fn confirm(prompt: &str) -> Result<bool> {
-    if !is_interactive() {
-        return Ok(true);
-    }
-
-    let confirmed = Confirm::new()
-        .with_prompt(prompt)
-        .default(false)
-        .interact()
-        .map_err(|e| miette::miette!("Confirmation cancelled: {}", e))?;
-
-    Ok(confirmed)
-}
-
-/// Prompt the user to confirm or change the release version
-///
-/// Shows the calculated version and allows the user to enter a different one.
-/// Returns `None` if not running in an interactive terminal (uses calculated version).
-/// Returns `Some(version)` if the user enters a different version.
-pub(crate) fn prompt_version(calculated_version: &Version) -> Result<Option<Version>> {
-    if !is_interactive() {
-        return Ok(None);
-    }
-
-    let input: String = Input::new()
-        .with_prompt("Version")
-        .default(calculated_version.to_string())
-        .interact_text()
-        .map_err(|e| miette::miette!("Input cancelled: {}", e))?;
-
-    let input = input.trim();
-
-    // If they kept the default, no override needed
-    if input == calculated_version.to_string() {
-        return Ok(None);
-    }
-
-    // Parse the new version
-    let version =
-        Version::parse(input).map_err(|e| miette::miette!("Invalid version '{}': {}", input, e))?;
-
-    Ok(Some(version))
-}
-
-/// Version override for a crate
-#[derive(Debug, Clone)]
-pub(crate) struct VersionOverride {
-    pub crate_name: String,
-    pub new_version: Version,
-}
-
-/// Prompt for versions for all crates in a release
-///
-/// Shows each crate with its calculated version and allows the user to change it.
-/// Returns a list of version overrides for crates where the user changed the version.
-/// Returns empty vec if not interactive or no changes made.
-pub(crate) fn prompt_release_versions(
-    releases: &[(String, Version)],
-) -> Result<Vec<VersionOverride>> {
-    if !is_interactive() || releases.is_empty() {
-        return Ok(vec![]);
-    }
-
-    // If only one crate, use simpler prompt
-    if releases.len() == 1 {
-        let (name, version) = &releases[0];
-        if let Some(new_version) = prompt_version(version)? {
-            return Ok(vec![VersionOverride {
-                crate_name: name.clone(),
-                new_version,
-            }]);
-        }
-        return Ok(vec![]);
-    }
-
-    // Multiple crates - prompt for each
-    let mut overrides = Vec::new();
-
-    for (name, calculated_version) in releases {
-        let prompt = format!("{} version", name);
-        let input: String = Input::new()
-            .with_prompt(&prompt)
-            .default(calculated_version.to_string())
-            .interact_text()
-            .map_err(|e| miette::miette!("Input cancelled: {}", e))?;
-
-        let input = input.trim();
-
-        // If changed, add override
-        if input != calculated_version.to_string() {
-            let version = Version::parse(input)
-                .map_err(|e| miette::miette!("Invalid version '{}': {}", input, e))?;
-            overrides.push(VersionOverride {
-                crate_name: name.clone(),
-                new_version: version,
-            });
-        }
-    }
-
-    Ok(overrides)
-}
-
 /// Information about a related crate that could be included in a release
 #[derive(Debug)]
 pub(crate) struct RelatedCrate {
@@ -310,53 +155,4 @@ pub(crate) fn find_related_crates_with_changes(
     }
 
     related
-}
-
-/// Prompt the user to include related crates in the release
-///
-/// For each related crate with changes, shows the commits and asks the user
-/// if they want to include it.
-/// Returns the list of crate names the user confirmed.
-/// Returns empty vec if not interactive.
-pub(crate) fn prompt_include_related_crates(related: &[RelatedCrate]) -> Result<Vec<String>> {
-    use colored::Colorize;
-
-    if !is_interactive() || related.is_empty() {
-        return Ok(vec![]);
-    }
-
-    let mut included = Vec::new();
-
-    for crate_info in related {
-        let commit_count = crate_info.commits.len();
-        let commits_text = if commit_count == 1 {
-            "1 unreleased commit".to_string()
-        } else {
-            format!("{} unreleased commits", commit_count)
-        };
-
-        // Show the crate name and commit count
-        println!();
-        println!("{} has {}:", crate_info.name.cyan().bold(), commits_text);
-
-        // Show each commit (indented)
-        for commit in &crate_info.commits {
-            println!("  • {}", commit);
-        }
-        println!();
-
-        let prompt = format!("Include {} in release?", crate_info.name);
-
-        let confirmed = Confirm::new()
-            .with_prompt(&prompt)
-            .default(true)
-            .interact()
-            .map_err(|e| miette::miette!("Confirmation cancelled: {}", e))?;
-
-        if confirmed {
-            included.push(crate_info.name.clone());
-        }
-    }
-
-    Ok(included)
 }

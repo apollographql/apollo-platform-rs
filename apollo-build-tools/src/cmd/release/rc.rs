@@ -6,8 +6,7 @@
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use clap::Args;
-use colored::Colorize;
-use miette::{Result, bail};
+use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
 
@@ -29,9 +28,19 @@ pub(crate) struct RcCmd {
 
 impl RcCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        if std::io::stdin().is_terminal() {
+            self.run_interactive(ctx)
+        } else {
+            self.run_non_interactive(ctx)
+        }
+    }
+
+    fn run_interactive(&self, ctx: &Context) -> Result<()> {
+        use cliclack::{intro, log, outro, outro_cancel, spinner};
+
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match select_release_for_rc(ctx)? {
+            None => match self.select_release_for_rc(ctx)? {
                 Some(b) => b,
                 None => bail!("No branch specified. Usage: release rc <BRANCH>"),
             },
@@ -43,15 +52,80 @@ impl RcCmd {
         let info = ReleaseBranchInfo::parse(&base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
 
+        intro(format!("Create RC: {}", info.branch_name)).into_diagnostic()?;
+
         if self.dry_run {
-            println!(
-                "{}",
-                "[dry-run] Preview mode - workflow will not be triggered".yellow()
-            );
-            println!();
+            log::warning("[dry-run] No changes will be made").into_diagnostic()?;
         }
 
         // Verify release branch exists
+        let sp = spinner();
+        sp.start("Checking release branch...");
+        ctx.git.fetch()?;
+
+        if !ctx.git.remote_branch_exists(&info.branch_name)? {
+            sp.stop("Branch not found");
+            outro_cancel(format!(
+                "Release branch '{}' does not exist. Run `release start` first.",
+                info.branch_name
+            ))
+            .into_diagnostic()?;
+            return Ok(());
+        }
+
+        let rc_number = info.next_rc_number(&*ctx.git)?;
+        sp.stop(format!("Found branch, this will be RC.{}", rc_number));
+
+        if self.dry_run {
+            log::info(format!(
+                "[dry-run] Would trigger release-rc workflow for {}",
+                info.branch_name
+            ))
+            .into_diagnostic()?;
+            outro("Dry run complete").into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Trigger workflow
+        let sp = spinner();
+        sp.start("Triggering workflow...");
+        ctx.github
+            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
+        sp.stop("Workflow triggered");
+
+        let actions_url = ctx
+            .github
+            .repo_url()?
+            .map(|url| format!("{}/actions", url))
+            .unwrap_or_else(|| "https://github.com/<owner>/<repo>/actions".to_string());
+
+        let next_steps = format!(
+            "The workflow will:\n\
+             │\n\
+             │  1. Create RC branch with -rc.{} versions\n\
+             │  2. Run CI on the RC branch\n\
+             │  3. If CI passes, create and push RC tags\n\
+             │\n\
+             │  Monitor: {}",
+            rc_number, actions_url
+        );
+
+        outro(next_steps).into_diagnostic()?;
+
+        Ok(())
+    }
+
+    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+        let branch = self
+            .branch
+            .as_ref()
+            .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
+
+        let base_branch = branch.strip_suffix("-rc").unwrap_or(branch).to_string();
+
+        let info = ReleaseBranchInfo::parse(&base_branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
+
         ctx.git.fetch()?;
         if !ctx.git.remote_branch_exists(&info.branch_name)? {
             bail!(
@@ -62,104 +136,74 @@ impl RcCmd {
         }
 
         let rc_number = info.next_rc_number(&*ctx.git)?;
-
-        println!("Creating RC.{} for: {}", rc_number, info.branch_name.cyan());
-        println!();
+        println!("Creating RC.{} for: {}", rc_number, info.branch_name);
 
         if self.dry_run {
             println!(
-                "{} Would trigger release-rc workflow for {}",
-                "[dry-run]".yellow(),
-                info.branch_name.cyan()
+                "[dry-run] Would trigger release-rc workflow for {}",
+                info.branch_name
             );
             return Ok(());
         }
 
-        println!("Triggering release-rc workflow...");
         ctx.github
             .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
-
-        println!();
-        println!("{}", "RC workflow triggered!".green().bold());
-        println!();
-        println!("The workflow will:");
-        println!("  1. Create RC branch with -rc.{} versions", rc_number);
-        println!("  2. Run CI on the RC branch");
-        println!("  3. If CI passes, create and push RC tags");
-        println!();
-        let actions_url = ctx
-            .github
-            .repo_url()?
-            .map(|url| format!("{}/actions", url))
-            .unwrap_or_else(|| "https://github.com/<owner>/<repo>/actions".to_string());
-        println!("Monitor progress at: {}", actions_url.cyan());
+        println!("RC workflow triggered!");
 
         Ok(())
     }
-}
 
-/// Select a release branch for RC creation with status info
-fn select_release_for_rc(ctx: &Context) -> Result<Option<String>> {
-    if !std::io::stdin().is_terminal() {
-        return Ok(None);
-    }
+    /// Select a release branch for RC creation with status info
+    fn select_release_for_rc(&self, ctx: &Context) -> Result<Option<String>> {
+        use cliclack::spinner;
 
-    // Fetch latest remote refs including tags
-    let _ = ctx.git.fetch();
+        let sp = spinner();
+        sp.start("Fetching release branches...");
 
-    // Collect release branches from both local and remote
-    let local_branches = ctx.git.branches("release/*")?;
-    let remote_branches = ctx.git.remote_branches("release/*")?;
+        let _ = ctx.git.fetch();
 
-    // Combine and dedupe, filtering out -rc and -final branches
-    let mut branches: HashSet<String> = HashSet::new();
-    for branch in local_branches.into_iter().chain(remote_branches) {
-        if !branch.ends_with("-rc") && !branch.ends_with("-final") {
-            branches.insert(branch);
-        }
-    }
+        let local_branches = ctx.git.branches("release/*")?;
+        let remote_branches = ctx.git.remote_branches("release/*")?;
 
-    if branches.is_empty() {
-        bail!("No release branches found. Create one with: release start <CRATE>");
-    }
-
-    // Get RC count for each release
-    let mut release_info: Vec<(String, u32)> = Vec::new();
-
-    for branch in &branches {
-        if let Some(info) = ReleaseBranchInfo::parse(branch) {
-            // next_rc_number returns the NEXT number, so current count is N-1
-            let next_rc = info.next_rc_number(&*ctx.git).unwrap_or(1);
-            let existing_rc_count = next_rc.saturating_sub(1);
-            release_info.push((branch.clone(), existing_rc_count));
-        }
-    }
-
-    // Sort by branch name
-    release_info.sort_by(|a, b| a.0.cmp(&b.0));
-
-    // Build display items with RC count
-    let items: Vec<String> = release_info
-        .iter()
-        .map(|(branch, rc_count)| {
-            if *rc_count > 0 {
-                format!("{} (rc.{} exists)", branch, rc_count)
-            } else {
-                format!("{} (no RC yet)", branch)
+        let mut branches: HashSet<String> = HashSet::new();
+        for branch in local_branches.into_iter().chain(remote_branches) {
+            if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+                branches.insert(branch);
             }
-        })
-        .collect();
+        }
 
-    let selection = dialoguer::FuzzySelect::new()
-        .with_prompt("Select a release to create RC")
-        .items(&items)
-        .default(0)
-        .interact_opt()
-        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
+        if branches.is_empty() {
+            sp.stop("No release branches found");
+            bail!("No release branches found. Create one with: release start <CRATE>");
+        }
 
-    match selection {
-        Some(idx) => Ok(Some(release_info[idx].0.clone())),
-        None => Ok(None),
+        // Get RC count for each release
+        let mut release_info: Vec<(String, u32)> = Vec::new();
+        for branch in &branches {
+            if let Some(info) = ReleaseBranchInfo::parse(branch) {
+                let next_rc = info.next_rc_number(&*ctx.git).unwrap_or(1);
+                let existing_rc_count = next_rc.saturating_sub(1);
+                release_info.push((branch.clone(), existing_rc_count));
+            }
+        }
+
+        release_info.sort_by(|a, b| a.0.cmp(&b.0));
+        sp.stop(format!("Found {} release branches", release_info.len()));
+
+        // Build select options
+        let mut selector = cliclack::select("Select a release to create RC");
+
+        for (branch, rc_count) in &release_info {
+            let hint = if *rc_count > 0 {
+                format!("RC.{} exists", rc_count)
+            } else {
+                "no RC yet".to_string()
+            };
+            selector = selector.item(branch.clone(), branch, hint);
+        }
+
+        let selected: String = selector.interact().into_diagnostic()?;
+        Ok(Some(selected))
     }
 }
 
@@ -191,7 +235,7 @@ mod tests {
             dry_run: false,
         };
 
-        let result = cmd.run(&ctx);
+        let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_err());
         assert!(
             result
@@ -211,7 +255,7 @@ mod tests {
             dry_run: false,
         };
 
-        let result = cmd.run(&ctx);
+        let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("does not exist"));
     }
@@ -226,8 +270,7 @@ mod tests {
             dry_run: true,
         };
 
-        // Should succeed in dry-run mode without triggering workflow
-        let result = cmd.run(&ctx);
+        let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_ok());
     }
 
@@ -245,7 +288,6 @@ mod tests {
 
     #[test]
     fn test_rc_cmd_normalizes_rc_suffix() {
-        // If user passes the RC branch name, strip the suffix
         let branch = "release/apollo-errors@0.2.0-rc";
         let base_branch = branch.strip_suffix("-rc").unwrap_or(branch);
         assert_eq!(base_branch, "release/apollo-errors@0.2.0");

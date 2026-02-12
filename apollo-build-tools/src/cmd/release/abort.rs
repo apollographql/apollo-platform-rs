@@ -5,10 +5,10 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
-use crate::support::interactive;
 use clap::Args;
-use colored::Colorize;
-use miette::{Result, bail};
+use miette::{IntoDiagnostic, Result, bail};
+use std::collections::HashSet;
+use std::io::IsTerminal;
 
 /// Abort an in-progress release by deleting all associated branches
 #[derive(Args)]
@@ -23,9 +23,19 @@ pub(crate) struct AbortCmd {
 
 impl AbortCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        if std::io::stdin().is_terminal() {
+            self.run_interactive(ctx)
+        } else {
+            self.run_non_interactive(ctx)
+        }
+    }
+
+    fn run_interactive(&self, ctx: &Context) -> Result<()> {
+        use cliclack::{confirm, intro, log, outro, outro_cancel, spinner};
+
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match interactive::select_release_branch(ctx)? {
+            None => match self.select_release_branch(ctx)? {
                 Some(b) => b,
                 None => bail!("No branch specified. Usage: release abort <BRANCH>"),
             },
@@ -34,31 +44,129 @@ impl AbortCmd {
         let info = ReleaseBranchInfo::parse(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        if self.dry_run {
-            println!(
-                "{}",
-                "[dry-run] Preview mode - no changes will be made".yellow()
-            );
-            println!();
-        }
+        intro(format!("Abort Release: {}", info.branch_name)).into_diagnostic()?;
 
-        println!("Aborting release: {}", info.branch_name.cyan());
-        println!();
+        if self.dry_run {
+            log::warning("[dry-run] No changes will be made").into_diagnostic()?;
+        }
 
         let rc_branch = info.rc_branch_name();
         let final_branch = info.final_branch_name();
 
-        // Collect branches to delete
+        // Check current branch
+        let current = ctx.git.current_branch()?;
+        if current == info.branch_name || current == rc_branch || current == final_branch {
+            let default_branch = if ctx.git.branch_exists("main")? {
+                "main"
+            } else if ctx.git.branch_exists("master")? {
+                "master"
+            } else {
+                outro_cancel(format!(
+                    "Currently on release branch '{}'. Please checkout a different branch first.",
+                    current
+                ))
+                .into_diagnostic()?;
+                return Ok(());
+            };
+
+            if !self.dry_run {
+                let sp = spinner();
+                sp.start(format!("Switching to {}...", default_branch));
+                ctx.git.checkout(default_branch)?;
+                sp.stop(format!("Switched to {}", default_branch));
+            }
+        }
+
+        // Collect branches to delete with their status
         let branches_to_delete = vec![
             (&info.branch_name, "main release branch"),
             (&rc_branch, "RC branch"),
             (&final_branch, "final branch"),
         ];
 
-        // Check current branch - we can't delete the branch we're on
+        log::info("Branches to delete:").into_diagnostic()?;
+
+        for (branch, description) in &branches_to_delete {
+            let local_exists = ctx.git.branch_exists(branch)?;
+            let remote_exists = ctx.git.remote_branch_exists(branch)?;
+
+            if !local_exists && !remote_exists {
+                println!("   {} ({}) - not found", branch, description);
+            } else {
+                let location = match (local_exists, remote_exists) {
+                    (true, true) => "local + remote",
+                    (true, false) => "local only",
+                    (false, true) => "remote only",
+                    _ => "",
+                };
+                println!("   {} ({}) - {}", branch, description, location);
+            }
+        }
+        println!();
+
+        if self.dry_run {
+            outro("Dry run complete - no branches were deleted").into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Confirm deletion
+        let proceed = confirm("Delete these branches?")
+            .initial_value(false)
+            .interact()
+            .into_diagnostic()?;
+
+        if !proceed {
+            outro_cancel("Abort cancelled").into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Delete branches
+        let sp = spinner();
+        sp.start("Deleting branches...");
+
+        let mut deleted = 0;
+        for (branch, _description) in &branches_to_delete {
+            let local_exists = ctx.git.branch_exists(branch)?;
+            let remote_exists = ctx.git.remote_branch_exists(branch)?;
+
+            if local_exists {
+                let _ = ctx.git.delete_branch(branch);
+            }
+
+            if remote_exists {
+                if ctx.git.delete_remote_branch(branch, false).is_ok() {
+                    deleted += 1;
+                }
+            } else if local_exists {
+                deleted += 1;
+            }
+        }
+
+        sp.stop(format!("Deleted {} branches", deleted));
+
+        outro("Release aborted. Any open PRs have been automatically closed by GitHub.")
+            .into_diagnostic()?;
+
+        Ok(())
+    }
+
+    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+        let branch = self
+            .branch
+            .as_ref()
+            .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
+
+        let info = ReleaseBranchInfo::parse(branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
+
+        println!("Aborting release: {}", info.branch_name);
+
+        let rc_branch = info.rc_branch_name();
+        let final_branch = info.final_branch_name();
+
+        // Check current branch
         let current = ctx.git.current_branch()?;
         if current == info.branch_name || current == rc_branch || current == final_branch {
-            // Switch to main or master first
             let default_branch = if ctx.git.branch_exists("main")? {
                 "main"
             } else if ctx.git.branch_exists("master")? {
@@ -71,68 +179,92 @@ impl AbortCmd {
             };
 
             if !self.dry_run {
-                println!("Switching to {} branch first...", default_branch);
                 ctx.git.checkout(default_branch)?;
             }
         }
 
-        println!("{}", "Deleting branches:".bold());
+        let branches_to_delete = vec![
+            (&info.branch_name, "main release branch"),
+            (&rc_branch, "RC branch"),
+            (&final_branch, "final branch"),
+        ];
 
         for (branch, description) in &branches_to_delete {
             let local_exists = ctx.git.branch_exists(branch)?;
             let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
             if !local_exists && !remote_exists {
-                println!(
-                    "  {} ({}) - {}",
-                    branch.dimmed(),
-                    description,
-                    "not found".dimmed()
-                );
+                println!("  {} ({}) - not found", branch, description);
                 continue;
             }
 
             if self.dry_run {
-                println!(
-                    "  {} Would delete {} ({})",
-                    "[dry-run]".yellow(),
-                    branch.cyan(),
-                    description
-                );
+                println!("[dry-run] Would delete {} ({})", branch, description);
             } else {
-                print!("  {} ({})... ", branch.cyan(), description);
+                print!("  {} ({})... ", branch, description);
 
-                // Delete local branch if it exists
-                if local_exists && let Err(e) = ctx.git.delete_branch(branch) {
-                    println!("{}", format!("local delete failed: {}", e).red());
+                if local_exists {
+                    let _ = ctx.git.delete_branch(branch);
                 }
 
-                // Delete remote branch if it exists
                 if remote_exists {
                     if let Err(e) = ctx.git.delete_remote_branch(branch, false) {
-                        println!("{}", format!("remote delete failed: {}", e).red());
+                        println!("failed: {}", e);
                     } else {
-                        println!("{}", "deleted".green());
+                        println!("deleted");
                     }
                 } else if local_exists {
-                    println!("{}", "deleted (local only)".green());
+                    println!("deleted (local only)");
                 }
             }
         }
 
-        println!();
-        if self.dry_run {
-            println!(
-                "{}",
-                "No changes made. Run without --dry-run to delete branches.".yellow()
-            );
-        } else {
-            println!("{}", "Release aborted successfully!".green().bold());
+        if !self.dry_run {
             println!();
-            println!("Any open PRs for these branches have been automatically closed by GitHub.");
+            println!("Release aborted!");
         }
 
         Ok(())
+    }
+
+    /// Select a release branch to abort
+    fn select_release_branch(&self, ctx: &Context) -> Result<Option<String>> {
+        use cliclack::spinner;
+
+        let sp = spinner();
+        sp.start("Fetching release branches...");
+
+        let _ = ctx.git.fetch();
+
+        let local_branches = ctx.git.branches("release/*")?;
+        let remote_branches = ctx.git.remote_branches("release/*")?;
+
+        let mut branches: HashSet<String> = HashSet::new();
+        for branch in local_branches.into_iter().chain(remote_branches) {
+            if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+                branches.insert(branch);
+            }
+        }
+
+        if branches.is_empty() {
+            sp.stop("No release branches found");
+            bail!("No release branches found.");
+        }
+
+        let mut branches: Vec<_> = branches.into_iter().collect();
+        branches.sort();
+
+        sp.stop(format!("Found {} release branches", branches.len()));
+
+        // Build select options
+        let mut selector = cliclack::select("Select a release to abort");
+
+        for branch in &branches {
+            selector = selector.item(branch.clone(), branch, "");
+        }
+
+        let selected: String = selector.interact().into_diagnostic()?;
+        Ok(Some(selected))
     }
 }
 
@@ -164,7 +296,7 @@ mod tests {
             dry_run: false,
         };
 
-        let result = cmd.run(&ctx);
+        let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_err());
         assert!(
             result
@@ -184,8 +316,7 @@ mod tests {
             dry_run: true,
         };
 
-        // Should succeed in dry-run mode even if branches don't exist
-        let result = cmd.run(&ctx);
+        let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_ok());
     }
 
@@ -201,8 +332,7 @@ mod tests {
             dry_run: true,
         };
 
-        // Should succeed in dry-run mode
-        let result = cmd.run(&ctx);
+        let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_ok());
     }
 
@@ -218,8 +348,7 @@ mod tests {
             dry_run: false,
         };
 
-        // Should switch to main and then delete the release branch
-        let result = cmd.run(&ctx);
+        let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_ok());
     }
 }

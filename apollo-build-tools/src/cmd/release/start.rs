@@ -3,9 +3,11 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the RC and final branches and open the PR.
 
+use crate::commits::BumpLevel;
 use crate::release_plan::{create_release_plan, create_release_plan_with_additions};
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
+use crate::version::bump_version;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -192,14 +194,70 @@ impl StartCmd {
                 "Crate '{}' has no changes since last release ({})",
                 crate_name,
                 plan.primary_last_tag.as_ref().unwrap()
-            )).into_diagnostic()?;
+            ))
+            .into_diagnostic()?;
             return Ok(());
         }
 
-        let commit_count: usize = plan.releases.iter().map(|r| {
-            workspace.get_crate(&r.name).map(|c| c.commits_since_tag.len()).unwrap_or(0)
-        }).sum();
-        sp.stop(format!("Found {} commits across {} crates", commit_count, plan.releases.len()));
+        let commit_count: usize = plan
+            .releases
+            .iter()
+            .map(|r| {
+                workspace
+                    .get_crate(&r.name)
+                    .map(|c| c.commits_since_tag.len())
+                    .unwrap_or(0)
+            })
+            .sum();
+        sp.stop(format!(
+            "Found {} commits across {} crates",
+            commit_count,
+            plan.releases.len()
+        ));
+
+        // Show commits for each crate
+        for release in &plan.releases {
+            if let Some(crate_info) = workspace.get_crate(&release.name) {
+                let commits: Vec<_> = crate_info
+                    .commits_since_tag
+                    .iter()
+                    .filter(|c| c.bump_type > BumpLevel::None)
+                    .collect();
+                if !commits.is_empty() {
+                    println!();
+                    println!("   {}:", release.name);
+                    for commit in commits {
+                        println!("      • {}", commit.message);
+                    }
+                }
+            }
+        }
+        println!();
+
+        // Check for unpublished dependencies (blocking issue)
+        if plan.has_unpublished_deps() {
+            log::error("Cannot proceed: unpublished dependencies detected").into_diagnostic()?;
+            println!();
+            for dep in &plan.unpublished_deps {
+                println!(
+                    "   {} depends on {} (never published)",
+                    dep.crate_name, dep.dependency
+                );
+            }
+            println!();
+            let unique_deps: std::collections::HashSet<_> = plan
+                .unpublished_deps
+                .iter()
+                .map(|d| &d.dependency)
+                .collect();
+            let dep_list: Vec<_> = unique_deps.into_iter().collect();
+            outro_cancel(format!(
+                "Release the following crate(s) first: {}",
+                dep_list.into_iter().cloned().collect::<Vec<_>>().join(", ")
+            ))
+            .into_diagnostic()?;
+            return Ok(());
+        }
 
         let mut plan = plan;
 
@@ -210,33 +268,81 @@ impl StartCmd {
             plan.override_primary_version(version);
         }
 
-        // Display release plan
-        log::info("Release Plan").into_diagnostic()?;
-        self.print_plan_table(&plan);
-
-        // Prompt for version changes (only if not already specified via CLI)
+        // Prompt for version bump for each crate (only if not already specified via CLI)
         if self.version.is_none() {
-            let overrides = interactive::prompt_release_versions(&plan.release_versions())?;
-            if !overrides.is_empty() {
-                for ovr in overrides {
-                    plan.override_crate_version(&ovr.crate_name, ovr.new_version);
+            // Collect version overrides for each crate
+            let release_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
+
+            for crate_name in &release_names {
+                let release = plan
+                    .releases
+                    .iter()
+                    .find(|r| &r.name == crate_name)
+                    .expect("crate should be in releases");
+                let suggested_bump = release.actual_bump();
+                let current_version = release.current_version.clone();
+                let is_primary = crate_name == &plan.primary_crate;
+
+                // Build options with version previews
+                let bump_options: Vec<(BumpLevel, String, String)> =
+                    [BumpLevel::Patch, BumpLevel::Minor, BumpLevel::Major]
+                        .into_iter()
+                        .map(|level| {
+                            let new_ver = bump_version(&current_version, level);
+                            let label = match level {
+                                BumpLevel::Major => "Major",
+                                BumpLevel::Minor => "Minor",
+                                BumpLevel::Patch => "Patch",
+                                BumpLevel::None => "None",
+                            };
+                            let hint = format!("{} → {}", current_version, new_ver);
+                            (level, label.to_string(), hint)
+                        })
+                        .collect();
+
+                let prompt = if is_primary {
+                    format!("{} (primary)", crate_name)
+                } else {
+                    crate_name.clone()
+                };
+
+                let mut selector = cliclack::select(prompt);
+
+                for (level, label, hint) in &bump_options {
+                    selector = selector.item(*level, label, hint);
                 }
-                // Show updated plan
-                log::info("Updated Release Plan").into_diagnostic()?;
-                self.print_plan_table(&plan);
+
+                let selected_bump: BumpLevel = selector
+                    .initial_value(suggested_bump)
+                    .interact()
+                    .into_diagnostic()?;
+
+                // Apply if different from calculated
+                if selected_bump != suggested_bump {
+                    let new_version = bump_version(&current_version, selected_bump);
+                    plan.override_crate_version(crate_name, new_version);
+                }
             }
         }
 
         // Check if release branch already exists
         let release_branch = plan.branch_name();
         if ctx.git.remote_branch_exists(&release_branch)? {
-            outro_cancel(format!("Release branch '{}' already exists", release_branch)).into_diagnostic()?;
+            outro_cancel(format!(
+                "Release branch '{}' already exists",
+                release_branch
+            ))
+            .into_diagnostic()?;
             return Ok(());
         }
 
         // Parse release info for display
         let info = ReleaseBranchInfo::parse(&release_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
+
+        // Display final release plan
+        log::info("Final Release Plan").into_diagnostic()?;
+        self.print_plan_table(&plan);
 
         // Confirm before triggering
         let proceed = if self.dry_run {
@@ -266,7 +372,8 @@ impl StartCmd {
             log::warning(format!(
                 "[dry-run] Would trigger workflow:\n   Branch: {}\n   Source: {}\n   Releases: {}",
                 release_branch, self.git_ref, releases_str
-            )).into_diagnostic()?;
+            ))
+            .into_diagnostic()?;
         } else {
             let sp = spinner();
             sp.start("Triggering workflow...");
@@ -299,7 +406,9 @@ impl StartCmd {
 
     /// Non-interactive release flow for CI/scripts
     fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
-        let crate_name = self.crate_name.as_ref()
+        let crate_name = self
+            .crate_name
+            .as_ref()
             .ok_or_else(|| miette::miette!("Crate name required in non-interactive mode"))?;
 
         // Fetch latest from origin
@@ -317,6 +426,21 @@ impl StartCmd {
                 "Crate '{}' has no changes since last release ({})",
                 crate_name,
                 plan.primary_last_tag.as_ref().unwrap()
+            );
+        }
+
+        // Check for unpublished dependencies (blocking issue)
+        if plan.has_unpublished_deps() {
+            let unique_deps: std::collections::HashSet<_> = plan
+                .unpublished_deps
+                .iter()
+                .map(|d| &d.dependency)
+                .collect();
+            let dep_list: Vec<_> = unique_deps.into_iter().cloned().collect();
+            bail!(
+                "Cannot proceed: {} depends on unpublished crate(s): {}. Release them first.",
+                crate_name,
+                dep_list.join(", ")
             );
         }
 
@@ -359,33 +483,46 @@ impl StartCmd {
         Ok(())
     }
 
-    /// Print release plan as a formatted table
+    /// Print release plan as a formatted table with commits
     fn print_plan_table(&self, plan: &crate::release_plan::ReleasePlan) {
-        println!();
-        println!("   #  Crate                         Version            Bump");
-        println!("  ─── ───────────────────────────── ────────────────── ────────");
+        use crate::release_plan::ReleaseReason;
 
-        for (i, release) in plan.releases.iter().enumerate() {
+        println!();
+
+        for release in &plan.releases {
             let bump_str = match release.actual_bump() {
-                crate::commits::BumpLevel::Major => "major",
-                crate::commits::BumpLevel::Minor => "minor",
-                crate::commits::BumpLevel::Patch => "patch",
-                crate::commits::BumpLevel::None => "none",
+                BumpLevel::Major => "major",
+                BumpLevel::Minor => "minor",
+                BumpLevel::Patch => "patch",
+                BumpLevel::None => "none",
             };
             let is_primary = release.name == plan.primary_crate;
             let marker = if is_primary { " ◀" } else { "" };
 
+            // Crate header with version info
             println!(
-                "  {:>2}  {:<29} {:>7} → {:<7}  {}{}",
-                i + 1,
-                release.name,
-                release.current_version,
-                release.new_version,
-                bump_str,
-                marker
+                "   {} {} → {} ({}){}",
+                release.name, release.current_version, release.new_version, bump_str, marker
             );
+
+            // Show commits or reason
+            match &release.reason {
+                ReleaseReason::HasChanges { commits } | ReleaseReason::FirstRelease { commits } => {
+                    if commits.is_empty() {
+                        println!("      • initial release");
+                    } else {
+                        for commit in commits {
+                            println!("      • {}", commit.message);
+                        }
+                    }
+                }
+                ReleaseReason::UnpinnedDependency { dependency } => {
+                    println!("      • dependency update: {}", dependency);
+                }
+            }
+            println!();
         }
-        println!();
+
         println!("   Branch: {}", plan.branch_name());
         println!();
     }
