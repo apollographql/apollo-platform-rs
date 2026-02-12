@@ -99,7 +99,7 @@ pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
     let max_throughput = config.max_throughput();
 
     if max_throughput >= config.max_rate() as f64 {
-        return; // Throughput is sufficient
+        return;
     }
 
     let max_throughput_int = max_throughput.floor() as u32;

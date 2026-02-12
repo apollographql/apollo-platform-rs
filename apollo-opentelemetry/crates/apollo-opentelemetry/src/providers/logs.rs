@@ -4,15 +4,7 @@
 //! for details.
 
 use opentelemetry_sdk::Resource;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
-use opentelemetry_sdk::logs::BatchLogProcessor;
-use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
+use opentelemetry_sdk::logs::{BatchLogProcessor, LoggerProviderBuilder, SdkLoggerProvider};
 
 use crate::InitError;
 use crate::config::logs::{BatchLogRecordProcessorConfig, RateLimitedLogRecordProcessorConfig};
@@ -29,13 +21,6 @@ use crate::error::ExporterKind;
     feature = "datadog-otlp"
 ))]
 use crate::exporters::instrumented::InstrumentedLogExporter;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use crate::processors::logs::RateLimitedLogProcessor;
 
 /// Build a LoggerProvider from configuration.
@@ -117,10 +102,15 @@ fn add_simple_log_processor(
             let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
-        LogExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for logs".to_string(),
-        }),
+
+        LogExporter::Console(config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
+            );
+            Ok(builder.with_simple_exporter(exporter))
+        }
     }
 }
 
@@ -137,7 +127,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -150,7 +140,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -163,7 +153,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -176,7 +166,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -189,7 +179,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -202,7 +192,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -216,7 +206,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -230,7 +220,7 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -244,17 +234,25 @@ fn add_batch_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
             Ok(builder.with_log_processor(batch_processor))
         }
-        LogExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for logs".to_string(),
-        }),
+
+        LogExporter::Console(config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
+            );
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_log_processor(batch_processor))
+        }
     }
 }
 
@@ -272,7 +270,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -292,7 +290,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -312,7 +310,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -332,7 +330,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -352,7 +350,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -372,7 +370,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -393,7 +391,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -414,7 +412,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -435,7 +433,7 @@ fn add_rate_limited_log_processor(
             let exporter = InstrumentedLogExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -449,10 +447,26 @@ fn add_rate_limited_log_processor(
             );
             Ok(builder.with_log_processor(rate_limited))
         }
-        LogExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for logs".to_string(),
-        }),
+
+        LogExporter::Console(exporter_config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutLogExporter::with_writer(
+                exporter_config.format.into(),
+                exporter_config.target.into(),
+                exporter_config.use_color(),
+            );
+            let exporter = InstrumentedLogExporter::new(exporter, ExporterKind::Console, None);
+            let instance_id = exporter.instance_id();
+            let batch_processor = BatchLogProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedLogProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::Console,
+                instance_id,
+            );
+            Ok(builder.with_log_processor(rate_limited))
+        }
     }
 }
 
@@ -463,6 +477,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(feature = "otlp")]
     #[test]
     fn build_logger_provider_with_otlp_http() {
         let config: OpenTelemetryConfig = parse_yaml(
@@ -495,8 +510,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -515,8 +529,29 @@ mod tests {
                   processors:
                     - simple:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkLoggerProvider::builder();
+        let result = build_logger_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_logger_provider_with_batch_processor_custom_settings() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - batch:
+                        schedule_delay: 1000
+                        max_export_batch_size: 2500
+                        max_queue_size: 1024
+                        exporter:
+                          console: {}
             "},
             &Default::default(),
         )
@@ -536,8 +571,7 @@ mod tests {
                     - rate_limited:
                         max_rate: 100
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -560,8 +594,7 @@ mod tests {
                         max_export_batch_size: 2500
                         max_queue_size: 1024
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -572,6 +605,7 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    #[cfg(feature = "otlp")]
     #[tokio::test]
     async fn build_logger_provider_with_rate_limited_otlp_grpc() {
         let config: OpenTelemetryConfig = parse_yaml(

@@ -27,11 +27,14 @@
 //! ```
 
 use opentelemetry::global;
+use opentelemetry_appender_log::OpenTelemetryLogBridge;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::{Instrument, MeterProviderBuilder, SdkMeterProvider, Stream};
 use opentelemetry_sdk::trace::{
     SdkTracerProvider, SpanExporter, SpanProcessor, TracerProviderBuilder,
 };
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
 use crate::{InitError, providers};
@@ -61,6 +64,8 @@ pub struct TelemetryBuilder {
     config: OpenTelemetryConfig,
     set_global_tracer: bool,
     set_global_meter: bool,
+    enable_log_bridge: bool,
+    enable_tracing_bridge: bool,
     tracer_builder: Option<TracerProviderBuilder>,
     meter_builder: Option<MeterProviderBuilder>,
     logger_builder: Option<LoggerProviderBuilder>,
@@ -75,6 +80,8 @@ impl TelemetryBuilder {
             config,
             set_global_tracer: true,
             set_global_meter: true,
+            enable_log_bridge: false,
+            enable_tracing_bridge: false,
             tracer_builder: None,
             meter_builder: None,
             logger_builder: None,
@@ -136,6 +143,65 @@ impl TelemetryBuilder {
     /// ```
     pub fn with_global_meter_provider(mut self) -> Self {
         self.set_global_meter = true;
+        self
+    }
+
+    /// Enable the log bridge to route `log` crate macros to OpenTelemetry.
+    ///
+    /// When enabled, calls to `log::info!()`, `log::error!()`, etc. will be
+    /// exported as OpenTelemetry log records through the configured logger provider.
+    ///
+    /// The bridge respects the `RUST_LOG` environment variable for filtering.
+    /// If `RUST_LOG` is not set, defaults to `info` level.
+    ///
+    /// **Note**: This sets the global logger, so it can only be called once per process.
+    /// Calling `build()` will fail if another logger is already installed.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
+    ///     .with_log_bridge()
+    ///     .build()?;
+    ///
+    /// // Now log macros are routed to OpenTelemetry
+    /// log::info!("This goes to OpenTelemetry");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_log_bridge(mut self) -> Self {
+        self.enable_log_bridge = true;
+        self
+    }
+
+    /// Enable the tracing bridge to route `tracing` crate spans and events to OpenTelemetry.
+    ///
+    /// When enabled, `tracing::info!()`, `tracing::span!()`, etc. will be exported
+    /// as OpenTelemetry log records and traces through the configured providers.
+    ///
+    /// The bridge respects the `RUST_LOG` environment variable for filtering.
+    /// If `RUST_LOG` is not set, defaults to `info` level.
+    ///
+    /// **Note**: This sets the global tracing subscriber, so it can only be called once
+    /// per process. Calling `build()` will fail if another subscriber is already installed.
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    ///
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::logs_to_stderr())
+    ///     .with_tracing_bridge()
+    ///     .build()?;
+    ///
+    /// // Now tracing macros are routed to OpenTelemetry
+    /// tracing::info!("This goes to OpenTelemetry");
+    /// ```
+    pub fn with_tracing_bridge(mut self) -> Self {
+        self.enable_tracing_bridge = true;
         self
     }
 
@@ -338,12 +404,72 @@ impl TelemetryBuilder {
             global::set_meter_provider(meter_provider.clone());
         }
 
+        // Set up log bridge if requested
+        if self.enable_log_bridge {
+            setup_log_bridge(&logger_provider)?;
+        }
+
+        // Set up tracing bridge if requested
+        if self.enable_tracing_bridge {
+            setup_tracing_bridge(&logger_provider)?;
+        }
+
         Ok(Telemetry {
             tracer_provider: Some(tracer_provider),
             meter_provider: Some(meter_provider),
             logger_provider: Some(logger_provider),
         })
     }
+}
+
+/// Set up the log crate bridge to route logs to OpenTelemetry.
+fn setup_log_bridge(logger_provider: &SdkLoggerProvider) -> Result<(), InitError> {
+    let otel_log_bridge = OpenTelemetryLogBridge::new(logger_provider);
+
+    // Build filter from RUST_LOG, defaulting to info level
+    let mut builder = env_filter::Builder::new();
+    builder.filter_level(log::LevelFilter::Info);
+    // Filter out OTel internal logs to prevent infinite recursion
+    builder.filter_module("opentelemetry", log::LevelFilter::Off);
+    builder.filter_module("opentelemetry_sdk", log::LevelFilter::Off);
+    if let Ok(rust_log) = std::env::var("RUST_LOG") {
+        builder.parse(&rust_log);
+    }
+    let filter = builder.build();
+    let max_level = filter.filter();
+
+    let logger = env_filter::FilteredLog::new(otel_log_bridge, filter);
+    log::set_logger(Box::leak(Box::new(logger))).map_err(|e| InitError::Bridge {
+        bridge: "log".to_string(),
+        reason: e.to_string(),
+    })?;
+    log::set_max_level(max_level);
+
+    Ok(())
+}
+
+/// Set up the tracing crate bridge to route events to OpenTelemetry logs.
+fn setup_tracing_bridge(logger_provider: &SdkLoggerProvider) -> Result<(), InitError> {
+    let otel_layer =
+        opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(logger_provider);
+
+    // Build filter from RUST_LOG, defaulting to info level
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))
+        // Filter out OTel internal logs to prevent infinite recursion
+        .add_directive("opentelemetry=off".parse().unwrap())
+        .add_directive("opentelemetry_sdk=off".parse().unwrap());
+
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(otel_layer)
+        .try_init()
+        .map_err(|e| InitError::Bridge {
+            bridge: "tracing".to_string(),
+            reason: e.to_string(),
+        })?;
+
+    Ok(())
 }
 
 /// Unified telemetry management for traces, metrics, and logs.
@@ -405,11 +531,31 @@ impl Telemetry {
         TelemetryBuilder::new(config)
     }
 
-    /// Create telemetry directly from configuration.
+    /// Create telemetry with full integration from configuration.
     ///
-    /// This is a convenience method equivalent to `Telemetry::builder(config).build()`.
-    /// Use [`Telemetry::builder()`] instead if you need to add custom exporters
-    /// or processors.
+    /// This method sets up OpenTelemetry with all integrations enabled:
+    /// - **Global tracer provider**: Enables `opentelemetry::global::tracer()` anywhere
+    /// - **Global meter provider**: Enables `opentelemetry::global::meter()` anywhere
+    /// - **Log bridge**: Routes `log::info!()` etc. to OpenTelemetry logs
+    /// - **Tracing bridge**: Routes `tracing::info!()` etc. to OpenTelemetry logs
+    ///
+    /// This is the recommended way to initialize telemetry for most applications,
+    /// as it provides seamless integration with the Rust logging ecosystem.
+    ///
+    /// # When to use `builder()` instead
+    ///
+    /// Use [`Telemetry::builder()`] if you need:
+    /// - Custom exporters or processors
+    /// - To disable specific bridges (e.g., if you have your own tracing subscriber)
+    /// - Fine-grained control over which integrations are enabled
+    ///
+    /// # Effects on your application
+    ///
+    /// - **Sets the global logger**: Only one logger can be set per process. This will
+    ///   fail if another logger (e.g., `env_logger`) is already installed.
+    /// - **Sets the global tracing subscriber**: Only one subscriber can be set per
+    ///   process. This will fail if another subscriber is already installed.
+    /// - **Filters apply**: Both bridges respect `RUST_LOG` for filtering (defaults to `info`).
     ///
     /// # Example
     ///
@@ -419,11 +565,19 @@ impl Telemetry {
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let config = OpenTelemetryConfig::default();
     /// let telemetry = Telemetry::new(config)?;
+    ///
+    /// // Now all logging goes through OpenTelemetry
+    /// log::info!("This becomes an OpenTelemetry log record");
     /// # Ok(())
     /// # }
     /// ```
     pub fn new(config: OpenTelemetryConfig) -> Result<Self, InitError> {
-        TelemetryBuilder::new(config).build()
+        Self::builder(config)
+            .with_log_bridge()
+            .with_tracing_bridge()
+            .with_global_meter_provider()
+            .with_global_tracer_provider()
+            .build()
     }
 
     /// Get a reference to the tracer provider, if tracing is enabled.
@@ -509,6 +663,7 @@ impl Drop for Telemetry {
 #[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
+    use opentelemetry::trace::TracerProvider;
     use opentelemetry_sdk::error::OTelSdkResult;
     use std::time::Duration;
 
@@ -523,8 +678,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -555,7 +709,7 @@ mod tests {
     #[test]
     fn shutdown_clears_providers() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
-        let mut telemetry = Telemetry::new(config).unwrap();
+        let mut telemetry = Telemetry::builder(config).build().unwrap();
 
         telemetry.shutdown();
 
@@ -567,7 +721,7 @@ mod tests {
     #[test]
     fn shutdown_is_idempotent() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
-        let mut telemetry = Telemetry::new(config).unwrap();
+        let mut telemetry = Telemetry::builder(config).build().unwrap();
 
         telemetry.shutdown();
         telemetry.shutdown(); // Should not panic
@@ -586,8 +740,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -750,5 +903,130 @@ mod tests {
             "Timer should have run during shutdown (got {} ticks)",
             final_count
         );
+    }
+
+    #[test]
+    fn builder_with_simple_span_exporter() {
+        use opentelemetry::trace::Tracer;
+        use opentelemetry_sdk::trace::InMemorySpanExporter;
+
+        let exporter = InMemorySpanExporter::default();
+        let exporter_clone = exporter.clone();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_simple_span_exporter(exporter)
+            .build()
+            .unwrap();
+
+        // Create a span
+        let tracer = telemetry.tracer_provider().unwrap().tracer("test");
+        let _span = tracer.start("test-span");
+        drop(_span);
+
+        // Simple exporter exports synchronously
+        let spans = exporter_clone.get_finished_spans().unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].name.as_ref(), "test-span");
+    }
+
+    #[test]
+    fn builder_with_batch_span_exporter() {
+        use opentelemetry::trace::Tracer;
+        use opentelemetry_sdk::trace::InMemorySpanExporter;
+
+        let exporter = InMemorySpanExporter::default();
+        let exporter_clone = exporter.clone();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let mut telemetry = Telemetry::builder(config)
+            .with_batch_span_exporter(exporter)
+            .build()
+            .unwrap();
+
+        // Create a span
+        let tracer = telemetry.tracer_provider().unwrap().tracer("test");
+        let _span = tracer.start("batch-test-span");
+        drop(_span);
+
+        // Force flush to export batched spans
+        telemetry.tracer_provider().unwrap().force_flush().unwrap();
+
+        let spans = exporter_clone.get_finished_spans().unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].name.as_ref(), "batch-test-span");
+
+        telemetry.shutdown();
+    }
+
+    #[test]
+    fn builder_with_span_processor() {
+        use opentelemetry::trace::Tracer;
+        use opentelemetry_sdk::trace::{InMemorySpanExporter, SimpleSpanProcessor};
+
+        let exporter = InMemorySpanExporter::default();
+        let exporter_clone = exporter.clone();
+        let processor = SimpleSpanProcessor::new(exporter);
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_span_processor(processor)
+            .build()
+            .unwrap();
+
+        // Create a span
+        let tracer = telemetry.tracer_provider().unwrap().tracer("test");
+        let _span = tracer.start("processor-test-span");
+        drop(_span);
+
+        let spans = exporter_clone.get_finished_spans().unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].name.as_ref(), "processor-test-span");
+    }
+
+    #[test]
+    fn builder_with_view() {
+        use opentelemetry::metrics::MeterProvider;
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_view(|_instrument: &Instrument| None)
+            .build()
+            .unwrap();
+
+        // Verify we can create instruments through the meter provider
+        let meter = telemetry.meter_provider().unwrap().meter("test");
+        let counter = meter.u64_counter("test_counter").build();
+        counter.add(1, &[]);
+    }
+
+    #[test]
+    fn builder_with_simple_log_exporter() {
+        use opentelemetry_sdk::logs::InMemoryLogExporter;
+
+        let exporter = InMemoryLogExporter::default();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_simple_log_exporter(exporter)
+            .build()
+            .unwrap();
+
+        assert!(telemetry.logger_provider().is_some());
+    }
+
+    #[test]
+    fn builder_with_batch_log_exporter() {
+        use opentelemetry_sdk::logs::InMemoryLogExporter;
+
+        let exporter = InMemoryLogExporter::default();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_batch_log_exporter(exporter)
+            .build()
+            .unwrap();
+
+        assert!(telemetry.logger_provider().is_some());
     }
 }

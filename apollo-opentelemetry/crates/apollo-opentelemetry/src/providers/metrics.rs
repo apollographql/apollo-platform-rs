@@ -3,29 +3,13 @@
 //! See the [OpenTelemetry Metrics SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/)
 //! for details.
 
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use std::time::Duration;
 
 use opentelemetry_sdk::Resource;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
-use opentelemetry_sdk::metrics::PeriodicReader;
-use opentelemetry_sdk::metrics::{MeterProviderBuilder, SdkMeterProvider};
+use opentelemetry_sdk::metrics::{MeterProviderBuilder, PeriodicReader, SdkMeterProvider};
 
 use crate::InitError;
 use crate::config::{MetricExporter, MetricReader, OpenTelemetryConfig};
-use crate::error::ExporterKind;
 
 /// Build a MeterProvider from configuration.
 pub(crate) fn build_meter_provider(
@@ -63,13 +47,6 @@ fn add_periodic_reader(
     exporter_config: &MetricExporter,
     #[allow(unused_variables)] interval_ms: u64,
 ) -> Result<MeterProviderBuilder, InitError> {
-    #[cfg(any(
-        feature = "otlp",
-        feature = "honeycomb",
-        feature = "new-relic",
-        feature = "grafana-cloud",
-        feature = "datadog-otlp"
-    ))]
     let interval = Duration::from_millis(interval_ms);
 
     match exporter_config {
@@ -145,10 +122,19 @@ fn add_periodic_reader(
                 .build();
             Ok(builder.with_reader(reader))
         }
-        MetricExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for metrics".to_string(),
-        }),
+
+        MetricExporter::Console(config) => {
+            let exporter =
+                apollo_opentelemetry_stdout::__private::StdoutMetricExporter::with_writer(
+                    config.format.into(),
+                    config.target.into(),
+                    config.use_color(),
+                );
+            let reader = PeriodicReader::builder(exporter)
+                .with_interval(interval)
+                .build();
+            Ok(builder.with_reader(reader))
+        }
     }
 }
 
@@ -159,6 +145,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(feature = "otlp")]
     #[test]
     fn build_meter_provider_with_otlp_http() {
         let config: OpenTelemetryConfig = parse_yaml(
@@ -192,8 +179,7 @@ mod tests {
                   readers:
                     - periodic:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
                         interval: 60000
             "},
             &Default::default(),
@@ -213,8 +199,7 @@ mod tests {
                   readers:
                     - pull:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )

@@ -79,7 +79,7 @@ opentelemetry-appender-tracing = "0.31.1"
 opentelemetry-datadog = { version = "0.19", features = ["agent-sampling"] }
 tracing = "0.1"
 tracing-opentelemetry = "0.32.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "env-filter", "std"] }
 
 # Logging
 log = "0.4.29"
@@ -150,5 +150,6 @@ apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version
 
 # Internal crates - apollo-opentelemetry
 apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" }
+apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" }
 apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" }
 apollo-configuration-macros = { path = "apollo-configuration/crates/apollo-configuration-macros", version = "0.1.0", registry = "apollographql-apollo-platform"}

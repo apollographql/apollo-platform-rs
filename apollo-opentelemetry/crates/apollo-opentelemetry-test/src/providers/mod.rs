@@ -10,12 +10,10 @@
 
 mod logger;
 mod meter;
-mod print;
 mod tracer;
 
 pub(crate) use logger::TestScopedLoggerProvider;
 pub(crate) use meter::TestScopedMeterProvider;
-pub(crate) use print::SharedWriter;
 pub(crate) use tracer::TestScopedTracerProvider;
 
 use std::cell::{Cell, RefCell};
@@ -23,14 +21,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
+use apollo_opentelemetry_stdout::__private::{
+    OutputFormat, SharedWriter, StdoutLogExporter, StdoutSpanExporter,
+};
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
-
-use crate::providers::logger::PrintingLogProcessor;
-use tracer::PrintingSpanProcessor;
 
 /// Options for creating test providers.
 #[derive(Default)]
@@ -59,13 +57,17 @@ impl TestProviders {
         // Create tracer provider with in-memory span exporter
         let span_exporter = InMemorySpanExporter::default();
         let tracer_provider = match options.output.clone() {
-            Some(writer) => SdkTracerProvider::builder()
-                .with_span_processor(PrintingSpanProcessor::new(
-                    span_exporter.clone(),
+            Some(writer) => {
+                let stdout_exporter = StdoutSpanExporter::with_writer(
+                    OutputFormat::Pretty,
                     writer,
                     options.use_color,
-                ))
-                .build(),
+                );
+                SdkTracerProvider::builder()
+                    .with_simple_exporter(stdout_exporter)
+                    .with_simple_exporter(span_exporter.clone())
+                    .build()
+            }
             None => SdkTracerProvider::builder()
                 .with_simple_exporter(span_exporter.clone())
                 .build(),
@@ -81,13 +83,14 @@ impl TestProviders {
         // Create logger provider with in-memory log exporter and optional printing
         let log_exporter = InMemoryLogExporter::default();
         let logger_provider = match options.output {
-            Some(writer) => SdkLoggerProvider::builder()
-                .with_log_processor(PrintingLogProcessor::new(
-                    log_exporter.clone(),
-                    writer,
-                    options.use_color,
-                ))
-                .build(),
+            Some(writer) => {
+                let stdout_exporter =
+                    StdoutLogExporter::with_writer(OutputFormat::Pretty, writer, options.use_color);
+                SdkLoggerProvider::builder()
+                    .with_simple_exporter(stdout_exporter)
+                    .with_simple_exporter(log_exporter.clone())
+                    .build()
+            }
             None => SdkLoggerProvider::builder()
                 .with_simple_exporter(log_exporter.clone())
                 .build(),

@@ -3,11 +3,12 @@
 use std::io::{self, IsTerminal, Write};
 use std::sync::{Arc, Mutex};
 
+use apollo_opentelemetry_stdout::__private::SharedWriter;
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::trace::SpanData;
 
-use crate::providers::{SharedWriter, TestProviderOptions, TestProviders, create_test_providers};
+use crate::providers::{TestProviderOptions, TestProviders, create_test_providers};
 
 /// A buffer for capturing telemetry output.
 ///
@@ -131,9 +132,8 @@ impl TelemetryContext {
     /// Panics if a `TelemetryContext` is already active on this thread.
     #[must_use]
     pub fn with_buffer<W: Write + Send + 'static>(writer: W) -> Self {
-        let shared_writer: SharedWriter = Arc::new(Mutex::new(writer));
         let providers = create_test_providers(TestProviderOptions {
-            output: Some(shared_writer),
+            output: Some(SharedWriter::custom(writer)),
             use_color: false,
         });
         Self { providers }
@@ -150,9 +150,8 @@ impl TelemetryContext {
     /// Panics if a `TelemetryContext` is already active on this thread.
     #[must_use]
     pub fn with_stdout() -> Self {
-        let shared_writer: SharedWriter = Arc::new(Mutex::new(io::stdout()));
         let providers = create_test_providers(TestProviderOptions {
-            output: Some(shared_writer),
+            output: Some(SharedWriter::Stdout),
             use_color: io::stdout().is_terminal(),
         });
         Self { providers }

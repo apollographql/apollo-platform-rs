@@ -4,15 +4,9 @@
 //! for details.
 
 use opentelemetry_sdk::Resource;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
-use opentelemetry_sdk::trace::BatchSpanProcessor;
-use opentelemetry_sdk::trace::{SdkTracerProvider, SpanLimits, TracerProviderBuilder};
+use opentelemetry_sdk::trace::{
+    BatchSpanProcessor, SdkTracerProvider, SpanLimits, TracerProviderBuilder,
+};
 
 use crate::InitError;
 use crate::config::BatchProcessorConfig;
@@ -30,13 +24,6 @@ use crate::error::ExporterKind;
     feature = "datadog-otlp"
 ))]
 use crate::exporters::instrumented::InstrumentedSpanExporter;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use crate::processors::trace::RateLimitedSpanProcessor;
 
 /// Build a TracerProvider from configuration.
@@ -144,10 +131,15 @@ fn add_simple_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        SpanExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for traces".to_string(),
-        }),
+
+        SpanExporter::Console(config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
+            );
+            Ok(builder.with_simple_exporter(exporter))
+        }
     }
 }
 
@@ -164,7 +156,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -177,7 +169,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -190,7 +182,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -203,7 +195,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -216,7 +208,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -229,7 +221,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -243,7 +235,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -257,7 +249,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -271,7 +263,7 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
@@ -283,10 +275,18 @@ fn add_batch_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        SpanExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for traces".to_string(),
-        }),
+
+        SpanExporter::Console(config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
+                config.format.into(),
+                config.target.into(),
+                config.use_color(),
+            );
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
+        }
     }
 }
 
@@ -304,7 +304,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -324,7 +324,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::OtlpGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -344,7 +344,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -364,7 +364,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::HoneycombGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -384,7 +384,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -404,7 +404,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::NewRelicGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -425,7 +425,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::GrafanaCloudHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -446,7 +446,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogHttp,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -467,7 +467,7 @@ fn add_rate_limited_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogGrpc,
-                &exporter_config.endpoint,
+                Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -486,10 +486,27 @@ fn add_rate_limited_span_processor(
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
-        SpanExporter::Console(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::Console,
-            reason: "Console exporter is not supported for traces".to_string(),
-        }),
+
+        SpanExporter::Console(exporter_config) => {
+            let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
+                exporter_config.format.into(),
+                exporter_config.target.into(),
+                exporter_config.use_color(),
+            );
+            let exporter = InstrumentedSpanExporter::new(exporter, ExporterKind::Console, None);
+            let instance_id = exporter.instance_id();
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::Console,
+                instance_id,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
     }
 }
 
@@ -547,6 +564,7 @@ mod tests {
         assert_eq!(limits.max_attributes_per_link, 128);
     }
 
+    #[cfg(feature = "otlp")]
     #[test]
     fn build_tracer_provider_with_otlp_http() {
         let config: OpenTelemetryConfig = parse_yaml(
@@ -579,8 +597,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -602,8 +619,48 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_tracer_provider_with_simple_processor() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          console: {}
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_tracer_provider_with_batch_processor_custom_settings() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        schedule_delay: 1000
+                        max_export_batch_size: 2500
+                        max_queue_size: 1024
+                        exporter:
+                          console: {}
             "},
             &Default::default(),
         )
@@ -623,8 +680,7 @@ mod tests {
                     - rate_limited:
                         max_rate: 100
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -647,8 +703,7 @@ mod tests {
                         max_export_batch_size: 2500
                         max_queue_size: 1024
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
+                          console: {}
             "},
             &Default::default(),
         )
@@ -659,6 +714,7 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    #[cfg(feature = "otlp")]
     #[tokio::test]
     async fn build_tracer_provider_with_rate_limited_otlp_grpc() {
         let config: OpenTelemetryConfig = parse_yaml(

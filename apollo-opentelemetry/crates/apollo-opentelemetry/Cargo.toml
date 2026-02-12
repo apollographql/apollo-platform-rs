@@ -33,16 +33,21 @@ apollo-errors = { workspace = true }
 apollo-opentelemetry-macros = { path = "../apollo-opentelemetry-macros" }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 base64 = { workspace = true }
+env_filter = "0.1"
 governor = {workspace = true}
 log = { workspace = true }
 miette = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
+opentelemetry-appender-log = { workspace = true }
+opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-otlp = { workspace = true, optional = true }
+apollo-opentelemetry-stdout = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 tonic = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true, optional = true }
 
@@ -52,4 +57,3 @@ apollo-opentelemetry-test = { workspace = true }
 apollo-errors = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
-tokio = { workspace = true }

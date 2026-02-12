@@ -10,6 +10,9 @@ description = "Test utilities for OpenTelemetry, including snapshot-based span a
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 
+# Stdout exporters for pretty printing
+apollo-opentelemetry-stdout = { workspace = true, features = ["traces", "logs"] }
+
 # Async runtime detection
 tokio = { workspace = true }
 futures = { workspace = true }

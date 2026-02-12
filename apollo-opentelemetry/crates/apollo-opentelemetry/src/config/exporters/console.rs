@@ -2,24 +2,68 @@
 
 use apollo_configuration::configuration;
 
-/// Console exporter configuration for debugging purposes.
 #[configuration]
 pub(crate) struct ConsoleExporterConfig {
     /// Output format.
-    pub(crate) format: Option<ConsoleFormat>,
+    pub(crate) format: OutputFormat,
 
-    /// Whether to pretty-print the output.
-    pub(crate) pretty_print: Option<bool>,
+    /// Output target (stdout or stderr). Defaults to stdout.
+    pub(crate) target: ConsoleTarget,
 }
 
-/// Console output format.
+impl ConsoleExporterConfig {
+    /// Check if ANSI color should be used, based on the target.
+    pub(crate) fn use_color(&self) -> bool {
+        use apollo_opentelemetry_stdout::__private::{
+            should_use_color_stderr, should_use_color_stdout,
+        };
+        match self.target {
+            ConsoleTarget::Stderr => should_use_color_stderr(),
+            ConsoleTarget::Stdout => should_use_color_stdout(),
+        }
+    }
+}
+
 #[configuration]
-#[derive(Copy, PartialEq, Eq)]
-pub(crate) enum ConsoleFormat {
-    /// JSON format.
+#[derive(Copy, PartialEq, Eq, Default)]
+pub enum OutputFormat {
+    /// Detect format based on terminal: pretty if TTY, JSON otherwise.
+    #[default]
+    Auto,
+    /// Human-readable colored output.
+    Pretty,
+    /// OTLP-compliant JSON (one object per line).
     Json,
-    /// Human-readable text format.
-    Text,
+}
+
+/// Console output target.
+#[configuration]
+#[derive(Copy, PartialEq, Eq, Default)]
+pub(crate) enum ConsoleTarget {
+    /// Write to stdout.
+    #[default]
+    Stdout,
+    /// Write to stderr.
+    Stderr,
+}
+
+impl From<OutputFormat> for apollo_opentelemetry_stdout::__private::OutputFormat {
+    fn from(format: OutputFormat) -> Self {
+        match format {
+            OutputFormat::Auto => Self::Auto,
+            OutputFormat::Json => Self::Json,
+            OutputFormat::Pretty => Self::Pretty,
+        }
+    }
+}
+
+impl From<ConsoleTarget> for apollo_opentelemetry_stdout::__private::SharedWriter {
+    fn from(target: ConsoleTarget) -> Self {
+        match target {
+            ConsoleTarget::Stderr => Self::Stderr,
+            ConsoleTarget::Stdout => Self::Stdout,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -37,7 +81,8 @@ mod tests {
                     - simple:
                         exporter:
                           console:
-                            pretty_print: true
+                            format: auto
+                            target: stderr
             "},
             &Default::default(),
         )
