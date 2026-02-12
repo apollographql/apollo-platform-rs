@@ -118,8 +118,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    outputs:
-      slack_message: ${{ steps.slack-message.outputs.message }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -149,25 +147,31 @@ jobs:
           apollo-build-tools release github-release
           apollo-build-tools release reconcile
 
-      - name: Generate Slack message
-        id: slack-message
-        env:
-          GITHUB_SERVER_URL: ${{ github.server_url }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          MESSAGE=$(apollo-build-tools release slack-message)
-          echo "message<<EOF" >> $GITHUB_OUTPUT
-          echo "$MESSAGE" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-
-  # Send Slack notification after successful release
+  # Notify Slack after successful release
   notify-slack:
     name: Notify Slack
     needs: [create-releases]
-    if: success()
-    uses: ./.github/workflows/slack-notify.yml
-    with:
-      text: ${{ needs.create-releases.outputs.slack_message }}
-      run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-    secrets:
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    runs-on: rust-8c
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Fetch main for diff
+        run: git fetch origin main --tags
+
+      - name: Send Slack notification
+        env:
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          apollo-build-tools release slack-message | \
+            jq -Rs '{text: .}' | \
+            curl -X POST -H 'Content-type: application/json' -d @- "$SLACK_WEBHOOK_URL"
