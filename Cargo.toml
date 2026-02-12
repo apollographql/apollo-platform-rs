@@ -142,7 +142,7 @@ apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" , ve
 apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.1.0", registry = "apollographql-apollo-platform"}
 
 # Internal crates - layers
-apollo-cors = { path = "apollo-cors/crates/apollo-cors" }
+apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.0.2", registry = "apollographql-apollo-platform"}
 apollo-qos = { path = "apollo-qos/crates/apollo-qos" }
 
 # Internal crates - apollo-redaction
