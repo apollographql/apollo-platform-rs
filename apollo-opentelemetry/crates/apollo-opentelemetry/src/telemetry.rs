@@ -635,6 +635,7 @@ impl Drop for Telemetry {
 #[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
+    use opentelemetry::trace::TracerProvider;
     use opentelemetry_sdk::error::OTelSdkResult;
     use std::time::Duration;
 
@@ -874,5 +875,130 @@ mod tests {
             "Timer should have run during shutdown (got {} ticks)",
             final_count
         );
+    }
+
+    #[test]
+    fn builder_with_simple_span_exporter() {
+        use opentelemetry::trace::Tracer;
+        use opentelemetry_sdk::trace::InMemorySpanExporter;
+
+        let exporter = InMemorySpanExporter::default();
+        let exporter_clone = exporter.clone();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_simple_span_exporter(exporter)
+            .build()
+            .unwrap();
+
+        // Create a span
+        let tracer = telemetry.tracer_provider().unwrap().tracer("test");
+        let _span = tracer.start("test-span");
+        drop(_span);
+
+        // Simple exporter exports synchronously
+        let spans = exporter_clone.get_finished_spans().unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].name.as_ref(), "test-span");
+    }
+
+    #[test]
+    fn builder_with_batch_span_exporter() {
+        use opentelemetry::trace::Tracer;
+        use opentelemetry_sdk::trace::InMemorySpanExporter;
+
+        let exporter = InMemorySpanExporter::default();
+        let exporter_clone = exporter.clone();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let mut telemetry = Telemetry::builder(config)
+            .with_batch_span_exporter(exporter)
+            .build()
+            .unwrap();
+
+        // Create a span
+        let tracer = telemetry.tracer_provider().unwrap().tracer("test");
+        let _span = tracer.start("batch-test-span");
+        drop(_span);
+
+        // Force flush to export batched spans
+        telemetry.tracer_provider().unwrap().force_flush().unwrap();
+
+        let spans = exporter_clone.get_finished_spans().unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].name.as_ref(), "batch-test-span");
+
+        telemetry.shutdown();
+    }
+
+    #[test]
+    fn builder_with_span_processor() {
+        use opentelemetry::trace::Tracer;
+        use opentelemetry_sdk::trace::{InMemorySpanExporter, SimpleSpanProcessor};
+
+        let exporter = InMemorySpanExporter::default();
+        let exporter_clone = exporter.clone();
+        let processor = SimpleSpanProcessor::new(exporter);
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_span_processor(processor)
+            .build()
+            .unwrap();
+
+        // Create a span
+        let tracer = telemetry.tracer_provider().unwrap().tracer("test");
+        let _span = tracer.start("processor-test-span");
+        drop(_span);
+
+        let spans = exporter_clone.get_finished_spans().unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].name.as_ref(), "processor-test-span");
+    }
+
+    #[test]
+    fn builder_with_view() {
+        use opentelemetry::metrics::MeterProvider;
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_view(|_instrument: &Instrument| None)
+            .build()
+            .unwrap();
+
+        // Verify we can create instruments through the meter provider
+        let meter = telemetry.meter_provider().unwrap().meter("test");
+        let counter = meter.u64_counter("test_counter").build();
+        counter.add(1, &[]);
+    }
+
+    #[test]
+    fn builder_with_simple_log_exporter() {
+        use opentelemetry_sdk::logs::InMemoryLogExporter;
+
+        let exporter = InMemoryLogExporter::default();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_simple_log_exporter(exporter)
+            .build()
+            .unwrap();
+
+        assert!(telemetry.logger_provider().is_some());
+    }
+
+    #[test]
+    fn builder_with_batch_log_exporter() {
+        use opentelemetry_sdk::logs::InMemoryLogExporter;
+
+        let exporter = InMemoryLogExporter::default();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_batch_log_exporter(exporter)
+            .build()
+            .unwrap();
+
+        assert!(telemetry.logger_provider().is_some());
     }
 }

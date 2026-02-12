@@ -536,6 +536,28 @@ mod tests {
     }
 
     #[test]
+    fn build_logger_provider_with_batch_processor_custom_settings() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - batch:
+                        schedule_delay: 1000
+                        max_export_batch_size: 2500
+                        max_queue_size: 1024
+                        exporter:
+                          console: {}
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkLoggerProvider::builder();
+        let result = build_logger_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
     fn build_logger_provider_with_rate_limited_processor() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"

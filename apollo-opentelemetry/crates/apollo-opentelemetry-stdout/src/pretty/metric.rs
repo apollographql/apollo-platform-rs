@@ -444,4 +444,85 @@ mod tests {
          • count=3, sum=170, min=5.000, max=150.000, buckets=[≤5.000:1 ≤25.000:1 ≤250.000:1]
         ");
     }
+
+    #[test]
+    fn print_metrics_with_empty_scope() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        // Empty scope name
+        let meter = provider.meter("");
+
+        let counter = meter.u64_counter("simple.counter").build();
+        counter.add(1, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        // Empty scope name should not appear in output
+        let output = get_output(&buffer);
+        assert!(output.contains("[COUNTER] simple.counter"));
+        assert!(!output.contains(", ,"));
+    }
+
+    #[test]
+    fn print_histogram_with_empty_buckets() {
+        let (provider, exporter) = create_meter_provider_with_exporter();
+        let meter = provider.meter("test");
+
+        // Record a single value that only falls into one bucket
+        let histogram = meter.f64_histogram("single.bucket").build();
+        histogram.record(1.0, &[]);
+
+        provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        let (writer, buffer) = create_test_writer();
+        for rm in &metrics {
+            print_resource_metrics(&writer, rm, false);
+        }
+
+        let output = get_output(&buffer);
+        assert!(output.contains("[HISTOGRAM]"));
+        assert!(output.contains("count=1"));
+    }
+
+    #[test]
+    fn format_histogram_summary_without_optional_fields() {
+        // Test histogram formatting with no sum/min/max
+        let result = format_histogram_summary::<f64>(5, None, None, None, &[], &[]);
+        assert_eq!(result, "count=5");
+    }
+
+    #[test]
+    fn format_histogram_summary_with_all_fields() {
+        let bounds = vec![1.0, 5.0, 10.0];
+        let counts = vec![1, 2, 3, 1];
+        let result =
+            format_histogram_summary(7, Some(25.5), Some(0.5), Some(15.0), &bounds, &counts);
+        assert!(result.contains("count=7"));
+        assert!(result.contains("sum=25.5"));
+        assert!(result.contains("min=0.500"));
+        assert!(result.contains("max=15.000"));
+        assert!(result.contains("buckets="));
+    }
+
+    #[test]
+    fn format_buckets_skips_empty() {
+        let bounds = vec![1.0, 5.0, 10.0];
+        let counts = vec![0, 2, 0, 1]; // First and third buckets empty
+        let result = format_buckets(&bounds, &counts);
+        assert_eq!(result, "≤5.000:2 +∞:1");
+    }
+
+    #[test]
+    fn format_buckets_first_bucket() {
+        let bounds = vec![1.0, 5.0];
+        let counts = vec![3, 0, 0];
+        let result = format_buckets(&bounds, &counts);
+        assert_eq!(result, "≤1.000:3");
+    }
 }

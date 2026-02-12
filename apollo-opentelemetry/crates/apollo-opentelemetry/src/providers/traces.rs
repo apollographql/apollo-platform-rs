@@ -631,6 +631,47 @@ mod tests {
     }
 
     #[test]
+    fn build_tracer_provider_with_simple_processor() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          console: {}
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_tracer_provider_with_batch_processor_custom_settings() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        schedule_delay: 1000
+                        max_export_batch_size: 2500
+                        max_queue_size: 1024
+                        exporter:
+                          console: {}
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkTracerProvider::builder();
+        let result = build_tracer_provider(&config, builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
     fn build_tracer_provider_with_rate_limited_processor() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
