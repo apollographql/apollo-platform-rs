@@ -1,8 +1,9 @@
 //! Generate Slack notification message for a release
 //!
 //! This command generates a beautifully formatted Slack message announcing
-//! a release, including all crates, versions, and links to GitHub releases.
+//! a release, including all crates, versions, changelogs, and links.
 
+use crate::cmd::info::extract_version_section;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
@@ -86,7 +87,7 @@ impl SlackMessageCmd {
             .unwrap_or_else(|| workspace.repository.clone());
 
         // Build the message
-        let message = self.format_message(&releases, &repo_url);
+        let message = self.format_message(ctx, &workspace, &releases, &repo_url);
 
         // Output just the message (for CI to capture)
         println!("{}", message);
@@ -96,114 +97,158 @@ impl SlackMessageCmd {
 
     fn format_message(
         &self,
+        ctx: &Context,
+        workspace: &Workspace,
         releases: &[&crate::release_plan::CrateRelease],
         repo_url: &str,
     ) -> String {
-        let primary = &releases[0];
-        let primary_tag = tag_name(&primary.name, &primary.new_version);
+        let mut lines = Vec::new();
 
-        // Single crate release
-        if releases.len() == 1 {
-            let release_url = format!(
-                "{}/releases/tag/{}",
-                repo_url,
-                urlencoding::encode(&primary_tag)
-            );
-            return format!(
-                "🚀 *{}* `v{}` has been released!\n\n<{}|View Release Notes>",
-                primary.name, primary.new_version, release_url
-            );
-        }
+        for release in releases {
+            let tag = tag_name(&release.name, &release.new_version);
+            let release_url =
+                format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
 
-        // Multi-crate release
-        let mut lines = vec![format!(
-            "🚀 *{}* `v{}` has been released!",
-            primary.name, primary.new_version
-        )];
+            // Header for this release
+            lines.push(format!(
+                "🚀 *<{}|{} v{}>*",
+                release_url, release.name, release.new_version
+            ));
 
-        // Add other crates
-        if releases.len() > 1 {
-            lines.push(String::new());
-            lines.push("📦 *Also released:*".to_string());
-            for release in releases.iter().skip(1) {
-                let tag = tag_name(&release.name, &release.new_version);
-                let url = format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
-                lines.push(format!(
-                    "  • <{}|{} v{}>",
-                    url, release.name, release.new_version
-                ));
+            // Get and format changelog
+            let changelog = self.get_changelog(ctx, workspace, &release.name, &release.new_version.to_string());
+            if !changelog.is_empty() {
+                let slack_changelog = markdown_to_slack(&changelog);
+                lines.push(slack_changelog);
             }
+
+            lines.push(String::new()); // Blank line between releases
         }
 
-        // Add primary release link
-        let primary_url = format!(
-            "{}/releases/tag/{}",
-            repo_url,
-            urlencoding::encode(&primary_tag)
-        );
-        lines.push(String::new());
-        lines.push(format!("<{}|View Release Notes>", primary_url));
+        // Remove trailing blank line
+        if lines.last().is_some_and(|l| l.is_empty()) {
+            lines.pop();
+        }
 
         lines.join("\n")
     }
+
+    /// Get the changelog section for a crate/version
+    fn get_changelog(
+        &self,
+        ctx: &Context,
+        workspace: &Workspace,
+        crate_name: &str,
+        version: &str,
+    ) -> String {
+        let workspace_root = ctx.workspace_root();
+
+        let crate_info = match workspace.get_crate(crate_name) {
+            Some(info) => info,
+            None => return String::new(),
+        };
+
+        let changelog_path = workspace_root.join(&crate_info.path).join("CHANGELOG.md");
+        if !ctx.fs.exists(&changelog_path) {
+            return String::new();
+        }
+
+        let content = match ctx.fs.read(&changelog_path) {
+            Ok(c) => c,
+            Err(_) => return String::new(),
+        };
+
+        extract_version_section(&content, version).unwrap_or_default()
+    }
+}
+
+/// Convert GitHub-flavored markdown to Slack mrkdwn format
+fn markdown_to_slack(md: &str) -> String {
+    let mut result = String::new();
+
+    for line in md.lines() {
+        let converted = convert_line(line);
+        result.push_str(&converted);
+        result.push('\n');
+    }
+
+    // Trim trailing newline
+    result.trim_end().to_string()
+}
+
+fn convert_line(line: &str) -> String {
+    let line = line.trim();
+
+    // Skip version headers (already shown in the release title)
+    if line.starts_with("## ") || line.starts_with("# ") {
+        return String::new();
+    }
+
+    // Convert ### headers to bold
+    if let Some(header) = line.strip_prefix("### ") {
+        return format!("*{}*", header);
+    }
+
+    // Convert list items with links
+    // - text ([#123](url)) -> • text (<url|#123>)
+    if let Some(item) = line.strip_prefix("- ") {
+        let converted = convert_inline_formatting(item);
+        return format!("  • {}", converted);
+    }
+
+    convert_inline_formatting(line)
+}
+
+fn convert_inline_formatting(text: &str) -> String {
+    let mut result = text.to_string();
+
+    // Convert markdown links [text](url) to Slack links <url|text>
+    let link_re = regex::Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").unwrap();
+    result = link_re
+        .replace_all(&result, "<$2|$1>")
+        .to_string();
+
+    // Convert **bold** to *bold* (Slack uses single asterisks)
+    let bold_re = regex::Regex::new(r"\*\*([^*]+)\*\*").unwrap();
+    result = bold_re.replace_all(&result, "*$1*").to_string();
+
+    // Convert `code` to `code` (same in Slack, no change needed)
+    // Convert _italic_ to _italic_ (same in Slack, no change needed)
+
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commits::BumpLevel;
-    use crate::release_plan::{CrateRelease, ReleaseReason};
-    use semver::Version;
 
     #[test]
-    fn test_format_single_release() {
-        let cmd = SlackMessageCmd {
-            branch: None,
-            repo_url: None,
-        };
-
-        let release = CrateRelease {
-            name: "apollo-errors".to_string(),
-            current_version: Version::new(0, 1, 0),
-            new_version: Version::new(0, 2, 0),
-            bump_type: BumpLevel::Minor,
-            reason: ReleaseReason::FirstRelease { commits: vec![] },
-        };
-
-        let message = cmd.format_message(&[&release], "https://github.com/test/repo");
-
-        assert!(message.contains("🚀 *apollo-errors* `v0.2.0` has been released!"));
-        assert!(message.contains("View Release Notes"));
-        assert!(message.contains("apollo-errors%400.2.0"));
+    fn test_markdown_to_slack_headers() {
+        let md = "### Added\n- New feature";
+        let slack = markdown_to_slack(md);
+        assert!(slack.contains("*Added*"));
+        assert!(slack.contains("• New feature"));
     }
 
     #[test]
-    fn test_format_multi_release() {
-        let cmd = SlackMessageCmd {
-            branch: None,
-            repo_url: None,
-        };
+    fn test_markdown_to_slack_links() {
+        let md = "- Fix bug ([#123](https://github.com/org/repo/pull/123))";
+        let slack = markdown_to_slack(md);
+        assert!(slack.contains("<https://github.com/org/repo/pull/123|#123>"));
+    }
 
-        let primary = CrateRelease {
-            name: "apollo-errors".to_string(),
-            current_version: Version::new(0, 1, 0),
-            new_version: Version::new(0, 2, 0),
-            bump_type: BumpLevel::Minor,
-            reason: ReleaseReason::FirstRelease { commits: vec![] },
-        };
+    #[test]
+    fn test_markdown_to_slack_bold() {
+        let md = "This is **important**";
+        let slack = markdown_to_slack(md);
+        assert_eq!(slack, "This is *important*");
+    }
 
-        let secondary = CrateRelease {
-            name: "apollo-errors-derive".to_string(),
-            current_version: Version::new(0, 1, 0),
-            new_version: Version::new(0, 2, 0),
-            bump_type: BumpLevel::Minor,
-            reason: ReleaseReason::FirstRelease { commits: vec![] },
-        };
-
-        let message = cmd.format_message(&[&primary, &secondary], "https://github.com/test/repo");
-
-        assert!(message.contains("🚀 *apollo-errors* `v0.2.0` has been released!"));
-        assert!(message.contains("Also released:"));
-        assert!(message.contains("apollo-errors-derive v0.2.0"));
+    #[test]
+    fn test_markdown_to_slack_skips_version_header() {
+        let md = "## 0.2.0\n\n### Added\n- Feature";
+        let slack = markdown_to_slack(md);
+        assert!(!slack.contains("0.2.0"));
+        assert!(slack.contains("*Added*"));
     }
 }
