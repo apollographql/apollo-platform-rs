@@ -3,7 +3,7 @@
 use syn::{Attribute, Result, Type};
 
 use super::http_header::parse_http_header;
-use crate::ir::FieldDefinition;
+use crate::ir::{FieldDefinition, TransparentFieldDefinition};
 
 /// Parse a field
 pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
@@ -36,6 +36,28 @@ pub(crate) fn parse_field(field: syn::Field) -> Result<FieldDefinition> {
         is_from,
         is_option,
         http_header,
+    })
+}
+
+pub(crate) fn parse_transparent_field(field: syn::Field) -> Result<TransparentFieldDefinition> {
+    if field.ident.is_some() {
+        unreachable!("parse_transparent_field() can only be called on unnamed fields");
+    }
+
+    if let Some(attr) = field
+        .attrs
+        .iter()
+        .find(|attr| attr.path().is_ident("source"))
+    {
+        return Err(syn::Error::new_spanned(
+            attr,
+            "#[source] attribute is not necessary on transparent variants",
+        ));
+    }
+
+    Ok(TransparentFieldDefinition {
+        ty: field.ty,
+        is_from: has_attribute(&field.attrs, "from"),
     })
 }
 

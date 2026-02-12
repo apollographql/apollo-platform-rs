@@ -31,9 +31,21 @@ pub fn generate_from_impls(ir: &EnumDefinition) -> TokenStream {
                         }
                     })
                 }
-                VariantDefinition::Transparent(_) => {
-                    // Transparent variants already have implicit From via the inner type
-                    None
+                VariantDefinition::Transparent(transparent) => {
+                    if !transparent.field.is_from {
+                        return None;
+                    }
+
+                    let variant_name = &transparent.name;
+                    let inner_type = &transparent.field.ty;
+                    Some(quote! {
+                        #[automatically_derived]
+                        impl #impl_generics ::std::convert::From<#inner_type> for #name #ty_generics #where_clause {
+                            fn from(source: #inner_type) -> Self {
+                                Self::#variant_name(source)
+                            }
+                        }
+                    })
                 }
             }
         })

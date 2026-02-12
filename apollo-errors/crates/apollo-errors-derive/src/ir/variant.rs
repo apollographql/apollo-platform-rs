@@ -1,8 +1,9 @@
 //! Variant definition
 
-use syn::{Ident, Type};
+use syn::Ident;
 
 use super::field::FieldDefinition;
+use super::field::TransparentFieldDefinition;
 use super::format_string::validate_no_optional_fields_in_message;
 
 /// A single variant of an error enum - either regular or transparent
@@ -86,7 +87,7 @@ pub(crate) struct TransparentVariantDefinition {
     pub(crate) name: Ident,
 
     /// The inner error type this variant forwards to
-    pub(crate) inner_type: Type,
+    pub(crate) field: TransparentFieldDefinition,
 }
 
 impl TransparentVariantDefinition {

@@ -39,12 +39,9 @@ pub enum ErrorWithFrom {
         source: IoError,
     },
 
-    #[error("Parse operation failed")]
-    #[diagnostic(code(from::parse_failed))]
-    Parse {
-        #[from]
-        source: ParseError,
-    },
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    Parse(#[from] ParseError),
 
     #[error("Generic error: {message}")]
     #[diagnostic(code(from::generic_error))]
@@ -59,7 +56,7 @@ pub enum ErrorWithFrom {
 // ============================================================================
 
 #[test]
-fn test_from_impl_for_io_error() {
+fn test_from_impl_for_field() {
     let io_error = IoError {
         message: "file not found".to_string(),
     };
@@ -76,7 +73,7 @@ fn test_from_impl_for_io_error() {
 }
 
 #[test]
-fn test_from_impl_for_parse_error() {
+fn test_from_impl_for_transparent_variant() {
     let parse_error = ParseError {
         details: "unexpected token".to_string(),
     };
@@ -85,7 +82,7 @@ fn test_from_impl_for_parse_error() {
 
     // Check it's the right variant
     match &error {
-        ErrorWithFrom::Parse { source } => {
+        ErrorWithFrom::Parse(source) => {
             assert_eq!(source.details, "unexpected token");
         }
         _ => panic!("Expected Parse variant"),
