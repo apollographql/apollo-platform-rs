@@ -531,11 +531,31 @@ impl Telemetry {
         TelemetryBuilder::new(config)
     }
 
-    /// Create telemetry directly from configuration.
+    /// Create telemetry with full integration from configuration.
     ///
-    /// This is a convenience method equivalent to `Telemetry::builder(config).build()`.
-    /// Use [`Telemetry::builder()`] instead if you need to add custom exporters
-    /// or processors.
+    /// This method sets up OpenTelemetry with all integrations enabled:
+    /// - **Global tracer provider**: Enables `opentelemetry::global::tracer()` anywhere
+    /// - **Global meter provider**: Enables `opentelemetry::global::meter()` anywhere
+    /// - **Log bridge**: Routes `log::info!()` etc. to OpenTelemetry logs
+    /// - **Tracing bridge**: Routes `tracing::info!()` etc. to OpenTelemetry logs
+    ///
+    /// This is the recommended way to initialize telemetry for most applications,
+    /// as it provides seamless integration with the Rust logging ecosystem.
+    ///
+    /// # When to use `builder()` instead
+    ///
+    /// Use [`Telemetry::builder()`] if you need:
+    /// - Custom exporters or processors
+    /// - To disable specific bridges (e.g., if you have your own tracing subscriber)
+    /// - Fine-grained control over which integrations are enabled
+    ///
+    /// # Effects on your application
+    ///
+    /// - **Sets the global logger**: Only one logger can be set per process. This will
+    ///   fail if another logger (e.g., `env_logger`) is already installed.
+    /// - **Sets the global tracing subscriber**: Only one subscriber can be set per
+    ///   process. This will fail if another subscriber is already installed.
+    /// - **Filters apply**: Both bridges respect `RUST_LOG` for filtering (defaults to `info`).
     ///
     /// # Example
     ///
@@ -545,11 +565,19 @@ impl Telemetry {
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let config = OpenTelemetryConfig::default();
     /// let telemetry = Telemetry::new(config)?;
+    ///
+    /// // Now all logging goes through OpenTelemetry
+    /// log::info!("This becomes an OpenTelemetry log record");
     /// # Ok(())
     /// # }
     /// ```
     pub fn new(config: OpenTelemetryConfig) -> Result<Self, InitError> {
-        TelemetryBuilder::new(config).build()
+        Self::builder(config)
+            .with_log_bridge()
+            .with_tracing_bridge()
+            .with_global_meter_provider()
+            .with_global_tracer_provider()
+            .build()
     }
 
     /// Get a reference to the tracer provider, if tracing is enabled.
@@ -681,7 +709,7 @@ mod tests {
     #[test]
     fn shutdown_clears_providers() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
-        let mut telemetry = Telemetry::new(config).unwrap();
+        let mut telemetry = Telemetry::builder(config).build().unwrap();
 
         telemetry.shutdown();
 
@@ -693,7 +721,7 @@ mod tests {
     #[test]
     fn shutdown_is_idempotent() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
-        let mut telemetry = Telemetry::new(config).unwrap();
+        let mut telemetry = Telemetry::builder(config).build().unwrap();
 
         telemetry.shutdown();
         telemetry.shutdown(); // Should not panic
