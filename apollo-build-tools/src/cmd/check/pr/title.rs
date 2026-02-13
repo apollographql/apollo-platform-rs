@@ -3,6 +3,7 @@
 use super::changeset;
 use crate::services::{Context, PrInfo};
 use crate::support::{ci, conventional, semver};
+use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
 use std::collections::HashSet;
@@ -365,16 +366,15 @@ fn show_file_diff(ctx: &Context, base_ref: &str, file_path: &str, target_line: u
             } else {
                 for line in filtered.lines() {
                     // Colorize the diff output
-                    let formatted = if line.starts_with('+') && !line.starts_with("+++") {
-                        format!("\x1b[32m  {line}\x1b[0m") // Green for additions
+                    if line.starts_with('+') && !line.starts_with("+++") {
+                        println!("  {}", line.green());
                     } else if line.starts_with('-') && !line.starts_with("---") {
-                        format!("\x1b[31m  {line}\x1b[0m") // Red for deletions
+                        println!("  {}", line.red());
                     } else if line.starts_with("@@") {
-                        format!("\x1b[36m  {line}\x1b[0m") // Cyan for hunk headers
+                        println!("  {}", line.cyan());
                     } else {
-                        format!("  {line}")
-                    };
-                    println!("{formatted}");
+                        println!("  {line}");
+                    }
                 }
             }
             println!();
