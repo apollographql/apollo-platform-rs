@@ -194,6 +194,13 @@ fn validate_breaking(
             details.push_str(output);
             details.push_str("\n```");
 
+            // Add filtered git diff to the summary
+            let diff_report = format_diff_report(ctx, output, &base_ref);
+            if !diff_report.is_empty() {
+                details.push_str("\n\n### Code changes\n\n");
+                details.push_str(&diff_report);
+            }
+
             // Print a nice formatted report to stdout
             print_breaking_changes_report(ctx, output, &base_ref, &crate_name);
         }
@@ -222,21 +229,43 @@ fn validate_breaking(
     Ok(())
 }
 
-/// Print a formatted report of breaking changes with git diffs
-fn print_breaking_changes_report(ctx: &Context, output: &str, base_ref: &str, crate_name: &str) {
-    println!();
-    println!("╭─────────────────────────────────────────────────────────────╮");
-    println!("│  Breaking Changes Report: {:<32} │", crate_name);
-    println!("╰─────────────────────────────────────────────────────────────╯");
-    println!();
+/// Format git diffs for affected files as markdown (for GitHub Step Summary)
+fn format_diff_report(ctx: &Context, semver_output: &str, base_ref: &str) -> String {
+    let file_locations = extract_file_locations(semver_output);
+    if file_locations.is_empty() {
+        return String::new();
+    }
 
-    // Extract file paths from the semver output
-    // Pattern: "previously in file .../path/to/file.rs:123"
+    let mut report = String::new();
+    for (file_path, line_num) in &file_locations {
+        if let Ok(diff) = ctx.git.diff_path(base_ref, Path::new(file_path))
+            && !diff.is_empty()
+        {
+            // Filter to the relevant hunk
+            let filtered = filter_diff_to_line(&diff, *line_num);
+            let diff_to_show = if filtered.is_empty() {
+                // Fallback to full diff if no matching hunk
+                diff.lines().take(50).collect::<Vec<_>>().join("\n")
+            } else {
+                filtered
+            };
+
+            report.push_str(&format!("**{}:{}**\n\n", file_path, line_num));
+            report.push_str("```diff\n");
+            report.push_str(&diff_to_show);
+            report.push_str("\n```\n\n");
+        }
+    }
+    report
+}
+
+/// Extract file locations from cargo-semver-checks output
+fn extract_file_locations(output: &str) -> Vec<(String, u32)> {
     let file_regex = Regex::new(r"(?:previously in file|in file)[^\n]*?([^\s]+\.rs):(\d+)")
         .expect("Valid regex");
 
     let mut seen_files = HashSet::new();
-    let mut file_locations: Vec<(String, u32)> = Vec::new();
+    let mut file_locations = Vec::new();
 
     for cap in file_regex.captures_iter(output) {
         let file_path = cap.get(1).map(|m| m.as_str()).unwrap_or("");
@@ -245,12 +274,24 @@ fn print_breaking_changes_report(ctx: &Context, output: &str, base_ref: &str, cr
             .and_then(|m| m.as_str().parse().ok())
             .unwrap_or(0);
 
-        // Normalize the path - extract just the relative part from workspace
         let normalized = normalize_file_path(file_path);
         if seen_files.insert(normalized.clone()) {
             file_locations.push((normalized, line_num));
         }
     }
+
+    file_locations
+}
+
+/// Print a formatted report of breaking changes with git diffs
+fn print_breaking_changes_report(ctx: &Context, output: &str, base_ref: &str, crate_name: &str) {
+    println!();
+    println!("╭─────────────────────────────────────────────────────────────╮");
+    println!("│  Breaking Changes Report: {:<32} │", crate_name);
+    println!("╰─────────────────────────────────────────────────────────────╯");
+    println!();
+
+    let file_locations = extract_file_locations(output);
 
     // Print the semver output summary
     println!("cargo-semver-checks found:");
@@ -265,11 +306,11 @@ fn print_breaking_changes_report(ctx: &Context, output: &str, base_ref: &str, cr
     // Show git diff for affected files
     if !file_locations.is_empty() {
         println!("─────────────────────────────────────────────────────────────");
-        println!("Git diff for affected files:");
+        println!("Git diff for affected lines:");
         println!();
 
-        for (file_path, _line_num) in &file_locations {
-            show_file_diff(ctx, base_ref, file_path);
+        for (file_path, line_num) in &file_locations {
+            show_file_diff(ctx, base_ref, file_path, *line_num);
         }
     }
 
@@ -306,38 +347,35 @@ fn normalize_file_path(path: &str) -> String {
     path.to_string()
 }
 
-/// Show a git diff for a specific file
-fn show_file_diff(ctx: &Context, base_ref: &str, file_path: &str) {
-    println!("📄 {file_path}");
+/// Show a git diff for a specific file, filtered to the relevant hunk
+fn show_file_diff(ctx: &Context, base_ref: &str, file_path: &str, target_line: u32) {
+    println!("📄 {file_path}:{target_line}");
     println!();
 
     // Run git diff for this file
     match ctx.git.diff_path(base_ref, Path::new(file_path)) {
         Ok(diff) if !diff.is_empty() => {
-            // Show a condensed diff - limit lines and format nicely
-            let lines: Vec<&str> = diff.lines().collect();
-            let max_lines = 50;
-
-            for (idx, line) in lines.iter().enumerate() {
-                if idx >= max_lines {
-                    let remaining = lines.len() - idx;
-                    if remaining > 0 {
-                        println!("  ... ({remaining} more lines)");
-                    }
-                    break;
+            // Filter to only show the hunk containing the target line
+            let filtered = filter_diff_to_line(&diff, target_line);
+            if filtered.is_empty() {
+                // Fallback: show limited diff if no matching hunk found
+                for line in diff.lines().take(30) {
+                    println!("  {line}");
                 }
-
-                // Colorize the diff output
-                let formatted = if line.starts_with('+') && !line.starts_with("+++") {
-                    format!("\x1b[32m  {line}\x1b[0m") // Green for additions
-                } else if line.starts_with('-') && !line.starts_with("---") {
-                    format!("\x1b[31m  {line}\x1b[0m") // Red for deletions
-                } else if line.starts_with("@@") {
-                    format!("\x1b[36m  {line}\x1b[0m") // Cyan for hunk headers
-                } else {
-                    format!("  {line}")
-                };
-                println!("{formatted}");
+            } else {
+                for line in filtered.lines() {
+                    // Colorize the diff output
+                    let formatted = if line.starts_with('+') && !line.starts_with("+++") {
+                        format!("\x1b[32m  {line}\x1b[0m") // Green for additions
+                    } else if line.starts_with('-') && !line.starts_with("---") {
+                        format!("\x1b[31m  {line}\x1b[0m") // Red for deletions
+                    } else if line.starts_with("@@") {
+                        format!("\x1b[36m  {line}\x1b[0m") // Cyan for hunk headers
+                    } else {
+                        format!("  {line}")
+                    };
+                    println!("{formatted}");
+                }
             }
             println!();
         }
@@ -350,6 +388,56 @@ fn show_file_diff(ctx: &Context, base_ref: &str, file_path: &str) {
             println!();
         }
     }
+}
+
+/// Filter a diff to only include the hunk containing a specific line number
+fn filter_diff_to_line(diff: &str, target_line: u32) -> String {
+    let hunk_regex =
+        Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").expect("Valid regex");
+
+    let mut result = String::new();
+    let mut current_hunk = String::new();
+    let mut hunk_matches = false;
+
+    for line in diff.lines() {
+        if let Some(caps) = hunk_regex.captures(line) {
+            // Save previous hunk if it matched
+            if hunk_matches && !current_hunk.is_empty() {
+                result.push_str(&current_hunk);
+                result.push('\n');
+            }
+
+            // Parse the old file range (the baseline where the breaking change was)
+            let old_start: u32 = caps
+                .get(1)
+                .and_then(|m| m.as_str().parse().ok())
+                .unwrap_or(0);
+            let old_count: u32 = caps
+                .get(2)
+                .and_then(|m| m.as_str().parse().ok())
+                .unwrap_or(1);
+            let old_end = old_start + old_count;
+
+            // Check if target line falls within this hunk's range (with some padding)
+            let padding = 5;
+            hunk_matches = target_line >= old_start.saturating_sub(padding)
+                && target_line <= old_end + padding;
+
+            current_hunk.clear();
+            current_hunk.push_str(line);
+            current_hunk.push('\n');
+        } else if !current_hunk.is_empty() {
+            current_hunk.push_str(line);
+            current_hunk.push('\n');
+        }
+    }
+
+    // Don't forget the last hunk
+    if hunk_matches && !current_hunk.is_empty() {
+        result.push_str(&current_hunk);
+    }
+
+    result
 }
 
 #[cfg(test)]
@@ -717,5 +805,83 @@ mod tests {
         let path = "just-a-file.rs";
         let result = super::normalize_file_path(path);
         assert_eq!(result, "just-a-file.rs");
+    }
+
+    #[test]
+    fn test_extract_file_locations_from_semver_output() {
+        let output = "--- failure inherent_method_missing: pub method removed ---\n\
+            Failed in:\n\
+            Telemetry::tracer_provider, previously in file /path/apollo-opentelemetry/crates/apollo-opentelemetry/src/telemetry.rs:587";
+
+        let locations = super::extract_file_locations(output);
+        assert_eq!(locations.len(), 1);
+        assert_eq!(
+            locations[0].0,
+            "apollo-opentelemetry/crates/apollo-opentelemetry/src/telemetry.rs"
+        );
+        assert_eq!(locations[0].1, 587);
+    }
+
+    #[test]
+    fn test_extract_file_locations_deduplicates_same_file() {
+        let output = "Failed in:\n\
+            Foo::bar, previously in file /path/apollo-opentelemetry/src/foo.rs:10\n\
+            Foo::baz, previously in file /path/apollo-opentelemetry/src/foo.rs:20";
+
+        let locations = super::extract_file_locations(output);
+        assert_eq!(locations.len(), 1); // Same file, keeps first line number
+        assert_eq!(locations[0].1, 10);
+    }
+
+    #[test]
+    fn test_filter_diff_to_line_extracts_relevant_hunk() {
+        let diff = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,5 +10,5 @@ fn early_function() {
+ }
+-fn removed_early() {}
++fn added_early() {}
+ fn other() {}
+@@ -580,7 +580,7 @@ impl Telemetry {
+     /// Doc comment
+-    pub fn tracer_provider(&self) -> Option<&Provider> {
++    pub fn tracer_providere(&self) -> Option<&Provider> {
+         self.provider.as_ref()
+     }
+@@ -700,3 +700,3 @@ fn late_function() {
+-fn removed_late() {}
++fn added_late() {}
+";
+
+        // Should only get the hunk around line 587
+        let result = super::filter_diff_to_line(diff, 587);
+        assert!(result.contains("tracer_provider"));
+        assert!(!result.contains("removed_early")); // Line 10 hunk excluded
+        assert!(!result.contains("removed_late")); // Line 700 hunk excluded
+    }
+
+    #[test]
+    fn test_filter_diff_to_line_returns_empty_when_no_match() {
+        let diff = "@@ -10,5 +10,5 @@\n-old\n+new\n";
+        let result = super::filter_diff_to_line(diff, 500);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_format_diff_report_includes_filtered_diff() {
+        let git = FakeGitOps::new().with_diff(
+            "origin/main",
+            "@@ -580,7 +580,7 @@\n-pub fn foo()\n+pub fn fooo()\n",
+        );
+        let ctx = test_context(git, FakeMetadataOps::new(), FakeSemverOps::new());
+
+        let output = "Failed in:\n\
+            Foo::foo, previously in file /path/apollo-opentelemetry/src/lib.rs:585";
+
+        let report = super::format_diff_report(&ctx, output, "origin/main");
+        assert!(report.contains("```diff"));
+        assert!(report.contains(":585**")); // Shows line number
     }
 }
