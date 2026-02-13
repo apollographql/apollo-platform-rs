@@ -584,7 +584,7 @@ impl Telemetry {
     ///
     /// Returns `None` if no tracer configuration was provided and no
     /// span exporters were added programmatically.
-    pub fn tracer_provider(&self) -> Option<&SdkTracerProvider> {
+    pub fn tracer_providere(&self) -> Option<&SdkTracerProvider> {
         self.tracer_provider.as_ref()
     }
 
