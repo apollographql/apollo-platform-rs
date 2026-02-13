@@ -2,13 +2,13 @@
 
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
+use apollo_configuration::types::HeaderName;
+use apollo_configuration::types::Duration;
+use apollo_configuration::types::Method;
+use apollo_configuration::types::Regex;
 use apollo_errors::miette;
-use regex::Regex;
-use std::time::Duration;
 
-use crate::types::HeaderName;
 use crate::types::ListOrAny;
-use crate::types::Method;
 use crate::types::Origin;
 
 /// Configuration for a specific set of origins.
@@ -28,9 +28,6 @@ pub struct PolicyConfig {
     /// `allow_origins` configuration as `allow_origins: ["null"]`.
     ///
     /// [origin-null]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin#null
-    #[serde(with = "serde_regex")]
-    #[schemars(with = "Vec<String>")]
-    #[config(skip_validate)]
     pub match_origins: Vec<Regex>,
 
     /// Allowed request methods for these origins. By default, GET, POST, and OPTIONS are allowed.
@@ -67,9 +64,6 @@ pub struct PolicyConfig {
     /// Specify the duration that the browser can cache the response for a preflight request as
     /// identified by the resource, the HTTP method, and the origin. If not set, every single
     /// cross-origin request will require a preflight request.
-    #[serde(deserialize_with = "humantime_serde::deserialize")]
-    #[schemars(with = "String")]
-    #[config(skip_validate)]
     pub max_age: Option<Duration>,
 
     /// Set to true to add the `Access-Control-Allow-Credentials` header for these origins
@@ -167,7 +161,11 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
 }
 
 fn default_cors_methods() -> ListOrAny<Method> {
-    vec!["GET".into(), "POST".into(), "OPTIONS".into()].into()
+    vec![
+        http::Method::GET.into(),
+        http::Method::POST.into(),
+        http::Method::OPTIONS.into(),
+    ].into()
 }
 
 /// Cross origin request configuration.

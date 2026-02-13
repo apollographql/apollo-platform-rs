@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::fmt;
 use std::fmt::Display;
 use std::marker::PhantomData;
+use std::ops::Deref;
 use std::str::FromStr as _;
 
 /// An Origin configuration value.
@@ -27,6 +28,14 @@ impl Validate for Origin {
             let span = errors.span();
             errors.report(CorsConfigError::InvalidOrigin { label: span });
         }
+    }
+}
+
+impl Deref for Origin {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -227,7 +236,12 @@ where
 
 impl<T> Validate for ListOrAny<T>
 where
-    T: Validate + PartialEq<str>,
+    T: Validate + std::ops::Deref,
+    // A little insane, but: ListOrAny is typically used with owned values, and not all of
+    // them implement `PartialEq<str>` (for example, the Method type in apollo-configuration).
+    // We instead rely on all types _dereferencing_ to a type that can be compared with `str`;
+    // whether it's dereferencing to a `&String` or `&str`.
+    <T as std::ops::Deref>::Target: PartialEq<str>,
 {
     fn validate(&self, mut errors: ErrorCollector<'_>) {
         let ListOrAny::Allowlist(values) = self else {
@@ -237,7 +251,7 @@ where
         for (index, value) in values.iter().enumerate() {
             let mut errors = errors.nest(index);
 
-            if value == WILDCARD {
+            if value.deref() == WILDCARD {
                 let span = errors.span();
                 errors.report(CorsConfigError::WildcardInList { label: span });
             }
