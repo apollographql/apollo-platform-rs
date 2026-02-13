@@ -53,5 +53,8 @@ glob = "0.3"
 # URL encoding for Slack messages
 urlencoding = "2.1"
 
+# HTTP client for Slack webhooks
+ureq = { version = "3", features = ["json"] }
+
 [dev-dependencies]
 insta = "1.44"

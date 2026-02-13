@@ -15,6 +15,11 @@ const BYPASS_CHECKBOX_CHECKED: &str = "- [x] No changeset required";
 /// Checkbox pattern when unchecked
 const BYPASS_CHECKBOX_UNCHECKED: &str = "- [ ] No changeset required";
 
+/// Checkbox pattern that bypasses cargo-semver-checks breaking change detection when checked
+const SEMVER_BYPASS_CHECKBOX_CHECKED: &str = "- [x] Not a breaking change";
+/// Checkbox pattern for semver bypass when unchecked
+const SEMVER_BYPASS_CHECKBOX_UNCHECKED: &str = "- [ ] Not a breaking change";
+
 /// Validate changeset files exist for changed crates
 pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let base_ref = pr_info.base_ref();
@@ -472,6 +477,17 @@ pub(super) fn has_bypass_checkbox_present(body: &str) -> bool {
     body.contains(BYPASS_CHECKBOX_CHECKED) || body.contains(BYPASS_CHECKBOX_UNCHECKED)
 }
 
+/// Check if PR body has the "Not a breaking change" checkbox checked
+/// This bypasses cargo-semver-checks false positives
+pub(super) fn has_semver_bypass_checkbox(body: &str) -> bool {
+    body.contains(SEMVER_BYPASS_CHECKBOX_CHECKED)
+}
+
+/// Check if PR body has the "Not a breaking change" checkbox present (checked or unchecked)
+pub(super) fn has_semver_bypass_checkbox_present(body: &str) -> bool {
+    body.contains(SEMVER_BYPASS_CHECKBOX_CHECKED) || body.contains(SEMVER_BYPASS_CHECKBOX_UNCHECKED)
+}
+
 /// Check if this is a dependency update PR (Renovate/Dependabot)
 pub(super) fn is_dependency_update_pr(title: &str) -> bool {
     title.contains("chore(deps)") || title.contains("fix(deps)")
@@ -816,6 +832,27 @@ mod tests {
         let body = "Some text without checkbox";
         assert!(!has_bypass_checkbox(body));
         assert!(!has_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_semver_bypass_checkbox_checked() {
+        let body = "Some text\n- [x] Not a breaking change\nMore text";
+        assert!(has_semver_bypass_checkbox(body));
+        assert!(has_semver_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_semver_bypass_checkbox_unchecked() {
+        let body = "Some text\n- [ ] Not a breaking change\nMore text";
+        assert!(!has_semver_bypass_checkbox(body));
+        assert!(has_semver_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_semver_bypass_checkbox_missing() {
+        let body = "Some text without checkbox";
+        assert!(!has_semver_bypass_checkbox(body));
+        assert!(!has_semver_bypass_checkbox_present(body));
     }
 
     #[test]

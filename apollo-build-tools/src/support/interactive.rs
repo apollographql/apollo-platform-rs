@@ -123,23 +123,54 @@ pub(crate) struct RelatedCrate {
 
 /// Find related crates that have unreleased changes
 ///
-/// Looks for crates following common naming patterns:
-/// - `{primary}-derive`
-/// - `{primary}-macros`
-/// - `{primary}-proc-macro`
+/// Finds crates in two ways:
+/// 1. All internal dependencies (direct and transitive) of the primary crate
+/// 2. Any crate whose name starts with `{primary}-` (catches dev-dependencies and related crates)
 ///
-/// Returns crates that exist in the workspace and have changes since their last release.
+/// Returns any that have unreleased changes or have never been released.
 pub(crate) fn find_related_crates_with_changes(
     workspace: &Workspace,
     primary_crate: &str,
 ) -> Vec<RelatedCrate> {
-    let suffixes = ["-derive", "-macros", "-proc-macro"];
+    use std::collections::HashSet;
 
+    let mut found = HashSet::new();
+    let mut to_visit = vec![primary_crate.to_string()];
+    let prefix = format!("{primary_crate}-");
+
+    // Traverse all dependencies (direct and transitive)
+    while let Some(crate_name) = to_visit.pop() {
+        if found.contains(&crate_name) {
+            continue;
+        }
+        found.insert(crate_name.clone());
+
+        if let Some(crate_info) = workspace.get_crate(&crate_name) {
+            // Add all internal dependencies to the visit queue
+            for dep_name in crate_info.internal_deps.keys() {
+                if !found.contains(dep_name) {
+                    to_visit.push(dep_name.clone());
+                }
+            }
+        }
+    }
+
+    // Also find crates by name prefix (catches dev-dependencies and related crates)
+    for name in workspace.crates.keys() {
+        if name.starts_with(&prefix) {
+            found.insert(name.clone());
+        }
+    }
+
+    // Build the result list with only crates that have changes
     let mut related = Vec::new();
+    for crate_name in found {
+        // Skip the primary crate itself
+        if crate_name == primary_crate {
+            continue;
+        }
 
-    for suffix in suffixes {
-        let candidate = format!("{primary_crate}{suffix}");
-        if let Some(crate_info) = workspace.get_crate(&candidate)
+        if let Some(crate_info) = workspace.get_crate(&crate_name)
             && (crate_info.has_changes() || crate_info.last_tag.is_none())
         {
             let commits: Vec<String> = crate_info
@@ -148,11 +179,14 @@ pub(crate) fn find_related_crates_with_changes(
                 .map(|c| c.message.clone())
                 .collect();
             related.push(RelatedCrate {
-                name: candidate,
+                name: crate_name,
                 commits,
             });
         }
     }
+
+    // Sort by name for consistent ordering
+    related.sort_by(|a, b| a.name.cmp(&b.name));
 
     related
 }
