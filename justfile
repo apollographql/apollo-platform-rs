@@ -19,8 +19,8 @@ lint-commits base="origin/main":
     cargo run -p apollo-build-tools -- check commits --base {{base}}
 
 # Run semver checks for a crate (interactive if not specified)
-semver-check crate="":
-    cargo semver-checks --package {{ if crate != "" { crate } else { `cargo run -q -p apollo-build-tools -- info select` } }}
+semver-check crate="" baseline="origin/main":
+    cargo semver-checks --package {{ if crate != "" { crate } else { `cargo run -q -p apollo-build-tools -- info select` } }} --baseline-rev {{baseline}}
 
 # Generate release plan (interactive if crate not specified)
 release-plan crate="":

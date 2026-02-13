@@ -636,4 +636,9 @@ mod tests {
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 2);
     }
+
+    // Note: run_non_interactive tests would require refactoring to make
+    // Workspace::load_with_context mockable. The current implementation calls
+    // real cargo metadata which isn't available in unit tests. Future work
+    // could inject the workspace loading or use integration tests.
 }

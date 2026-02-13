@@ -35,3 +35,4 @@ check the box below.
 -->
 
 - [ ] No changeset required (CI, docs, or internal tooling only)
+- [ ] Not a breaking change (cargo-semver-checks false positive)
