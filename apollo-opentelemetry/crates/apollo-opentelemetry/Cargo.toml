@@ -1,6 +1,6 @@
 [package]
 name = "apollo-opentelemetry"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 description = "OpenTelemetry configuration types for Apollo platform"
@@ -30,7 +30,7 @@ datadog = []
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
 apollo-errors = { workspace = true }
-apollo-opentelemetry-macros = { path = "../apollo-opentelemetry-macros" }
+apollo-opentelemetry-macros = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 base64 = { workspace = true }
 env_filter = "0.1"
