@@ -30,3 +30,13 @@ pub(crate) struct FieldDefinition {
     /// From `#[http_header("Header-Name")]`
     pub(crate) http_header: Option<String>,
 }
+
+/// A field within a transparent error variant
+#[derive(Debug, Clone)]
+pub(crate) struct TransparentFieldDefinition {
+    /// The type of this field
+    pub(crate) ty: Type,
+
+    /// Whether this field has `#[from]` (generates From<T> impl)
+    pub(crate) is_from: bool,
+}

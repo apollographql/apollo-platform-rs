@@ -178,7 +178,4 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: |
-          apollo-build-tools release slack-message | \
-            jq -Rs '{text: .}' | \
-            curl -X POST -H 'Content-type: application/json' -d @- "$SLACK_WEBHOOK_URL"
+        run: apollo-build-tools release slack-message

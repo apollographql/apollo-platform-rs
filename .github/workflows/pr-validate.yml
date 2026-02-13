@@ -38,9 +38,11 @@ jobs:
         run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --changesets
         env:
           GH_TOKEN: ${{ github.token }}
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Validate release PR (title, no unprocessed changesets)
         if: startsWith(github.base_ref, 'release/')
         run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets
         env:
           GH_TOKEN: ${{ github.token }}
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
