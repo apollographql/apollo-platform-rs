@@ -13,6 +13,7 @@ span!("process", { do_work() })
 After:
 ```rust
 span!("process", || { do_work() })
+span!("process", move || { do_work() })  // move closure also supported
 ```
 
 This change makes the closure explicit, so users naturally expect `?` to return from the closure rather than the parent function.

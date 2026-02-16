@@ -17,6 +17,7 @@
 ///
 /// // Closure form - span is active for the closure (sync code)
 /// span!("span-name", || { /* code */ })
+/// span!("span-name", move || { /* code */ })  // move closure
 /// span!("span-name", kind: SpanKind::Server, || { /* code */ })
 /// span!("span-name", "key" = "value", || { /* code */ })
 /// span!("span-name", kind: SpanKind::Client, "key" = value, || { /* code */ })
@@ -58,6 +59,12 @@
 /// // With kind and attributes
 /// span!("db-query", kind: SpanKind::Client, "db.system" = "postgresql", || {
 ///     execute_query();
+/// });
+///
+/// // Move closure - captures variables by value
+/// let data = String::from("payload");
+/// let result = span!("process", move || {
+///     data  // `data` is moved into the closure
 /// });
 /// ```
 ///
@@ -181,11 +188,23 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name);
         $crate::__span_impl!(@sync span, || $body)
     }};
+    ($name:literal, move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build tracer, $name);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($name:literal, kind: $kind:expr, || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
         $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($name:literal, kind: $kind:expr, move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
+        $crate::__span_impl!(@sync span, move || $body)
     }};
     ($name:literal, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
@@ -193,11 +212,23 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
     }};
+    ($name:literal, $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
     }};
 
     // Async block
@@ -257,11 +288,23 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name);
         $crate::__span_impl!(@sync span, || $body)
     }};
+    ($tracer_name:literal, $name:literal, move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer $tracer_name);
+        let span = $crate::__span_impl!(@build tracer, $name);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($tracer_name:literal, $name:literal, kind: $kind:expr, || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer $tracer_name);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
         $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($tracer_name:literal, $name:literal, kind: $kind:expr, move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer $tracer_name);
+        let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
+        $crate::__span_impl!(@sync span, move || $body)
     }};
     ($tracer_name:literal, $name:literal, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
@@ -269,11 +312,23 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
     }};
+    ($tracer_name:literal, $name:literal, $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer $tracer_name);
+        let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($tracer_name:literal, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer $tracer_name);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($tracer_name:literal, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        $crate::__span_impl!(@use);
+        let tracer = $crate::__span_impl!(@tracer $tracer_name);
+        let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
     }};
 
     // Async block
@@ -375,6 +430,14 @@ macro_rules! __span_impl {
         let _guard = cx.attach();
         #[allow(clippy::redundant_closure_call)]
         let __result = (|| $body)();
+        $crate::span_result!(__result);
+        __result
+    }};
+    (@sync $span:expr, move || $body:expr) => {{
+        let cx = Context::current_with_span($span);
+        let _guard = cx.attach();
+        #[allow(clippy::redundant_closure_call)]
+        let __result = (move || $body)();
         $crate::span_result!(__result);
         __result
     }};
@@ -678,6 +741,21 @@ mod tests {
         assert_eq!(result, 42);
         assert_spans_snapshot!(ctx, @r#"
         - name: closure-return
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_move_closure() {
+        let ctx = TelemetryContext::new();
+        let value = String::from("captured");
+        let result = span!("move-closure", move || {
+            value // moved into closure
+        });
+        assert_eq!(result, "captured");
+        assert_spans_snapshot!(ctx, @r#"
+        - name: move-closure
           span_kind: Internal
           is_sampled: true
         "#);
