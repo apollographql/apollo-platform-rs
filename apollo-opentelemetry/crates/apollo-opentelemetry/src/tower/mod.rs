@@ -20,8 +20,10 @@
 //! # }
 //! ```
 
+mod record_result;
 mod span;
 
+pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
 pub use span::{SpanFuture, SpanLayer, SpanService};
 
 use opentelemetry::trace::Span;
@@ -58,6 +60,32 @@ pub trait ServiceBuilderExt<L> {
     where
         F: Fn(&Req) -> Sp + Clone,
         Sp: Span + Send + Sync + 'static;
+
+    /// Adds a layer that records the service result to the current span.
+    ///
+    /// This should be placed after [`with_span`](Self::with_span) so the result
+    /// is recorded before the span ends.
+    ///
+    /// When the service returns:
+    /// - `Ok(_)` → span status set to `Ok`
+    /// - `Err(e)` → span status set to `Error` with the error's display message
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry::tower::ServiceBuilderExt;
+    /// use apollo_opentelemetry::span;
+    /// use tower::ServiceBuilder;
+    ///
+    /// # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
+    /// # where S: tower::Service<String, Response = String, Error = E> {
+    /// ServiceBuilder::new()
+    ///     .with_span(|req: &String| span!("process"))
+    ///     .record_result()
+    ///     .service(inner)
+    /// # }
+    /// ```
+    fn record_result(self) -> ServiceBuilder<tower::layer::util::Stack<RecordResultLayer, L>>;
 }
 
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
@@ -70,6 +98,10 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
         Sp: Span + Send + Sync + 'static,
     {
         self.layer(SpanLayer::new(make_span))
+    }
+
+    fn record_result(self) -> ServiceBuilder<tower::layer::util::Stack<RecordResultLayer, L>> {
+        self.layer(RecordResultLayer::new())
     }
 }
 
@@ -101,6 +133,34 @@ mod tests {
           is_sampled: true
           attributes:
             input: hello
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_service_builder_ext_with_record_result() {
+        let ctx = TelemetryContext::new();
+
+        let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
+            ServiceBuilder::new()
+                .with_span(|req: &String| crate::span!("process", "input" = req.as_str()))
+                .record_result()
+                .service(inner)
+        });
+
+        assert!(service.poll_ready().is_ready());
+        let response = service.call("test".to_string());
+        let (req, send_response) = handle.next_request().await.unwrap();
+        assert_eq!(req, "test");
+        send_response.send_response("ok".to_string());
+        assert_eq!(response.await.unwrap(), "ok");
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: process
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            input: test
+          status: Ok
         "#);
     }
 }
