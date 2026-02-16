@@ -1,9 +1,23 @@
 ---
-type: feat
-description: auto-set span status from Result in block forms
+type: feat!
+description: auto-set span status from Result in span! and #[traced]
 ---
 
-The `span!` macro block forms now automatically set span status based on the return value:
+**Breaking change:** The `span!` macro sync block form now requires explicit closure syntax.
+
+Before:
+```rust
+span!("process", { do_work() })
+```
+
+After:
+```rust
+span!("process", || { do_work() })
+```
+
+This change makes the closure explicit, so users naturally expect `?` to return from the closure rather than the parent function.
+
+Both `span!` closure/async forms and `#[traced]` functions now automatically set span status based on the return value:
 
 - `Result::Ok(_)` → span status set to `Ok`
 - `Result::Err(e)` → span status set to `Error` with error message
@@ -13,10 +27,10 @@ The `span!` macro block forms now automatically set span status based on the ret
 use apollo_opentelemetry::span;
 
 fn process() -> Result<(), String> {
-    span!("process", {
-        do_work()?;
-        Ok(())
-    }) // Status automatically set based on Ok/Err
+    span!("process", || {
+        do_work()?;  // ? returns from closure, status set to Error
+        Ok(())       // status set to Ok
+    })
 }
 ```
 
@@ -26,9 +40,9 @@ Use `span_result!` directly when you need explicit control over when status is s
 use apollo_opentelemetry::{span, span_result};
 
 fn process() -> Result<(), String> {
-    span!("process", {
+    span!("process", || {
         let result = do_step_one();
-        span_result!(result)
+        span_result!(result);
         // Do some other processing
         result
     })

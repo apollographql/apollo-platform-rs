@@ -15,11 +15,11 @@
 /// span!("span-name", "key" = "value")
 /// span!("span-name", kind: SpanKind::Client, "key" = value)
 ///
-/// // Block form - span is active for the block (sync code only)
-/// span!("span-name", { /* code */ })
-/// span!("span-name", kind: SpanKind::Server, { /* code */ })
-/// span!("span-name", "key" = "value", { /* code */ })
-/// span!("span-name", kind: SpanKind::Client, "key" = value, { /* code */ })
+/// // Closure form - span is active for the closure (sync code)
+/// span!("span-name", || { /* code */ })
+/// span!("span-name", kind: SpanKind::Server, || { /* code */ })
+/// span!("span-name", "key" = "value", || { /* code */ })
+/// span!("span-name", kind: SpanKind::Client, "key" = value, || { /* code */ })
 ///
 /// // Async block form - returns a Future with context attached
 /// span!("span-name", async { /* code */ }).await
@@ -28,7 +28,7 @@
 ///
 /// // Using explicit tracer name
 /// span!("tracer-name", "span-name")
-/// span!("tracer-name", "span-name", { /* code */ })
+/// span!("tracer-name", "span-name", || { /* code */ })
 /// span!("tracer-name", "span-name", async { /* code */ }).await
 /// ```
 ///
@@ -43,8 +43,8 @@
 /// # fn do_work() {}
 /// # fn do_more_work() {}
 /// # fn execute_query() {}
-/// // Block form - span is automatically active for the block
-/// span!("process-request", {
+/// // Closure form - span is automatically active for the closure
+/// span!("process-request", || {
 ///     do_work();
 ///     do_more_work();
 /// });
@@ -56,7 +56,7 @@
 /// }
 ///
 /// // With kind and attributes
-/// span!("db-query", kind: SpanKind::Client, "db.system" = "postgresql", {
+/// span!("db-query", kind: SpanKind::Client, "db.system" = "postgresql", || {
 ///     execute_query();
 /// });
 /// ```
@@ -110,22 +110,23 @@
 ///
 /// ## Automatic span status from Result
 ///
-/// Block forms automatically set span status based on the block's return value:
+/// Closure and async block forms automatically set span status based on the return value:
 ///
 /// - `Result::Ok(_)` → span status set to `Ok`
 /// - `Result::Err(e)` → span status set to `Error` with the error message
 /// - Non-`Result` types → span status unchanged
 ///
+/// The `?` operator works naturally - it returns from the closure (not the parent
+/// function), and the error status is set before returning:
+///
 /// ```
 /// use apollo_opentelemetry::span;
 ///
-/// # fn something_failed() -> bool { false }
+/// # fn do_work() -> Result<(), String> { Ok(()) }
 /// fn process() -> Result<(), String> {
-///     span!("process", {
-///         if something_failed() {
-///             return Err("failed".to_string()); // Span status: Error
-///         }
-///         Ok(()) // Span status: Ok
+///     span!("process", || {
+///         do_work()?;  // If this fails, span status is set to Error
+///         Ok(())       // If this returns, span status is set to Ok
 ///     })
 /// }
 /// ```
@@ -140,7 +141,7 @@
 ///
 /// fn fetch() -> MyResult<Data> { Ok(Data) }
 /// fn query() -> MyResult<Data> {
-///     span!("db-query", {
+///     span!("db-query", || {
 ///         fetch() // Status set based on Ok/Err
 ///     })
 /// }
@@ -173,30 +174,30 @@ macro_rules! span {
         $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+)
     }};
 
-    // Sync block
-    ($name:literal, { $($body:tt)* }) => {{
+    // Sync closure
+    ($name:literal, || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
-    ($name:literal, kind: $kind:expr, { $($body:tt)* }) => {{
+    ($name:literal, kind: $kind:expr, || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
-    ($name:literal, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+    ($name:literal, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
-    ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+    ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
 
     // Async block
@@ -249,30 +250,30 @@ macro_rules! span {
         $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+)
     }};
 
-    // Sync block
-    ($tracer_name:literal, $name:literal, { $($body:tt)* }) => {{
+    // Sync closure
+    ($tracer_name:literal, $name:literal, || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer $tracer_name);
         let span = $crate::__span_impl!(@build tracer, $name);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
-    ($tracer_name:literal, $name:literal, kind: $kind:expr, { $($body:tt)* }) => {{
+    ($tracer_name:literal, $name:literal, kind: $kind:expr, || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer $tracer_name);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
-    ($tracer_name:literal, $name:literal, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+    ($tracer_name:literal, $name:literal, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer $tracer_name);
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
-    ($tracer_name:literal, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , { $($body:tt)* }) => {{
+    ($tracer_name:literal, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
         $crate::__span_impl!(@use);
         let tracer = $crate::__span_impl!(@tracer $tracer_name);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
-        $crate::__span_impl!(@sync span, $($body)*)
+        $crate::__span_impl!(@sync span, || $body)
     }};
 
     // Async block
@@ -367,12 +368,13 @@ macro_rules! __span_impl {
         )
     }};
 
-    // Wrap span in sync block context
-    // Uses a closure so ? returns from the closure, not the parent function
-    (@sync $span:expr, $($body:tt)*) => {{
+    // Wrap span in sync closure context
+    // The closure is explicit, so ? returns from the closure as expected
+    (@sync $span:expr, || $body:expr) => {{
         let cx = Context::current_with_span($span);
         let _guard = cx.attach();
-        let __result = (|| { $($body)* })();
+        #[allow(clippy::redundant_closure_call)]
+        let __result = (|| $body)();
         $crate::span_result!(__result);
         __result
     }};
@@ -426,7 +428,7 @@ macro_rules! __attr_to_option {
 /// use apollo_opentelemetry::{span, span_attr};
 ///
 /// fn process(count: i64) {
-///     span!("process", {
+///     span!("process", || {
 ///         span_attr!("result.count" = count, "result.status" = "success");
 ///     });
 /// }
@@ -457,7 +459,7 @@ macro_rules! span_attr {
 /// use apollo_opentelemetry::{span, span_err};
 ///
 /// fn process(id: u64) {
-///     span!("process", {
+///     span!("process", || {
 ///         span_err!("failed to process id {}", id);
 ///     });
 /// }
@@ -480,7 +482,7 @@ macro_rules! span_err {
 /// use apollo_opentelemetry::{span, span_ok};
 ///
 /// fn process() {
-///     span!("process", {
+///     span!("process", || {
 ///         span_ok!();
 ///     });
 /// }
@@ -497,7 +499,7 @@ macro_rules! span_ok {
 
 #[cfg(test)]
 mod tests {
-    use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+    use apollo_opentelemetry_test::{assert_spans_snapshot, TelemetryContext};
     use opentelemetry::trace::SpanKind;
 
     #[test]
@@ -611,42 +613,42 @@ mod tests {
         "#);
     }
 
-    // ============ Block form tests ============
+    // ============ Closure form tests ============
 
     #[test]
-    fn test_span_block_simple() {
+    fn test_span_closure_simple() {
         let ctx = TelemetryContext::new();
-        span!("block-simple", {
+        span!("closure-simple", || {
             // work happens here
         });
         assert_spans_snapshot!(ctx, @r#"
-        - name: block-simple
+        - name: closure-simple
           span_kind: Internal
           is_sampled: true
         "#);
     }
 
     #[test]
-    fn test_span_block_with_kind() {
+    fn test_span_closure_with_kind() {
         let ctx = TelemetryContext::new();
-        span!("block-kind", kind: SpanKind::Server, {
+        span!("closure-kind", kind: SpanKind::Server, || {
             // work happens here
         });
         assert_spans_snapshot!(ctx, @r#"
-        - name: block-kind
+        - name: closure-kind
           span_kind: Server
           is_sampled: true
         "#);
     }
 
     #[test]
-    fn test_span_block_with_attributes() {
+    fn test_span_closure_with_attributes() {
         let ctx = TelemetryContext::new();
-        span!("block-attrs", "key" = "value", {
+        span!("closure-attrs", "key" = "value", || {
             // work happens here
         });
         assert_spans_snapshot!(ctx, @r#"
-        - name: block-attrs
+        - name: closure-attrs
           span_kind: Internal
           is_sampled: true
           attributes:
@@ -655,13 +657,13 @@ mod tests {
     }
 
     #[test]
-    fn test_span_block_with_kind_and_attributes() {
+    fn test_span_closure_with_kind_and_attributes() {
         let ctx = TelemetryContext::new();
-        span!("block-full", kind: SpanKind::Client, "method" = "GET", {
+        span!("closure-full", kind: SpanKind::Client, "method" = "GET", || {
             // work happens here
         });
         assert_spans_snapshot!(ctx, @r#"
-        - name: block-full
+        - name: closure-full
           span_kind: Client
           is_sampled: true
           attributes:
@@ -670,22 +672,22 @@ mod tests {
     }
 
     #[test]
-    fn test_span_block_returns_value() {
+    fn test_span_closure_returns_value() {
         let ctx = TelemetryContext::new();
-        let result = span!("block-return", { 42 });
+        let result = span!("closure-return", || 42);
         assert_eq!(result, 42);
         assert_spans_snapshot!(ctx, @r#"
-        - name: block-return
+        - name: closure-return
           span_kind: Internal
           is_sampled: true
         "#);
     }
 
     #[test]
-    fn test_span_block_nested() {
+    fn test_span_closure_nested() {
         let ctx = TelemetryContext::new();
-        span!("outer", {
-            span!("inner", {
+        span!("outer", || {
+            span!("inner", || {
                 // nested work
             });
         });
@@ -701,11 +703,11 @@ mod tests {
     }
 
     #[test]
-    fn test_span_block_with_span_event() {
+    fn test_span_closure_with_span_event() {
         use crate::span_event;
 
         let ctx = TelemetryContext::new();
-        span!("with-event", {
+        span!("with-event", || {
             span_event!("something-happened");
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -914,7 +916,7 @@ mod tests {
     #[test]
     fn test_span_attr_single() {
         let ctx = TelemetryContext::new();
-        span!("with-post-attr", {
+        span!("with-post-attr", || {
             span_attr!("post.attr" = 123i64);
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -929,7 +931,7 @@ mod tests {
     #[test]
     fn test_span_attr_multiple() {
         let ctx = TelemetryContext::new();
-        span!("with-multi-attr", {
+        span!("with-multi-attr", || {
             span_attr!("key1" = "value1", "key2" = 42i64);
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -945,7 +947,7 @@ mod tests {
     #[test]
     fn test_span_attr_none_skipped() {
         let ctx = TelemetryContext::new();
-        span!("with-skipped-attr", {
+        span!("with-skipped-attr", || {
             span_attr!("skipped" = None::<i64>);
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -960,7 +962,7 @@ mod tests {
         let ctx = TelemetryContext::new();
         let present: Option<&str> = Some("hello");
         let absent: Option<i64> = None;
-        span!("mixed-attr", {
+        span!("mixed-attr", || {
             span_attr!("present" = present, "absent" = absent, "direct" = "value");
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -976,7 +978,7 @@ mod tests {
     #[test]
     fn test_span_attr_trailing_comma() {
         let ctx = TelemetryContext::new();
-        span!("trailing-comma", {
+        span!("trailing-comma", || {
             span_attr!("key" = "value",);
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -993,7 +995,7 @@ mod tests {
     #[test]
     fn test_span_err_simple() {
         let ctx = TelemetryContext::new();
-        span!("with-error", {
+        span!("with-error", || {
             span_err!("something went wrong");
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -1009,7 +1011,7 @@ mod tests {
         let ctx = TelemetryContext::new();
         let id = 42;
         let reason = "not found";
-        span!("with-formatted-error", {
+        span!("with-formatted-error", || {
             span_err!("failed to process id {}: {}", id, reason);
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -1025,7 +1027,7 @@ mod tests {
     #[test]
     fn test_span_ok() {
         let ctx = TelemetryContext::new();
-        span!("with-ok", {
+        span!("with-ok", || {
             span_ok!();
         });
         assert_spans_snapshot!(ctx, @r#"
@@ -1039,9 +1041,9 @@ mod tests {
     // ============ span_result! (automatic status) tests ============
 
     #[test]
-    fn test_span_block_result_ok() {
+    fn test_span_closure_result_ok() {
         let ctx = TelemetryContext::new();
-        let result: Result<i32, &str> = span!("result-ok", { Ok(42) });
+        let result: Result<i32, &str> = span!("result-ok", || Ok(42));
         assert_eq!(result, Ok(42));
         assert_spans_snapshot!(ctx, @r#"
         - name: result-ok
@@ -1052,9 +1054,9 @@ mod tests {
     }
 
     #[test]
-    fn test_span_block_result_err() {
+    fn test_span_closure_result_err() {
         let ctx = TelemetryContext::new();
-        let result: Result<i32, &str> = span!("result-err", { Err("something failed") });
+        let result: Result<i32, &str> = span!("result-err", || Err("something failed"));
         assert_eq!(result, Err("something failed"));
         assert_spans_snapshot!(ctx, @r#"
         - name: result-err
@@ -1065,9 +1067,9 @@ mod tests {
     }
 
     #[test]
-    fn test_span_block_non_result() {
+    fn test_span_closure_non_result() {
         let ctx = TelemetryContext::new();
-        let value: i32 = span!("non-result", { 42 });
+        let value: i32 = span!("non-result", || 42);
         assert_eq!(value, 42);
         // Non-Result types should not set span status
         assert_spans_snapshot!(ctx, @r#"
@@ -1078,11 +1080,11 @@ mod tests {
     }
 
     #[test]
-    fn test_span_block_custom_result_alias() {
+    fn test_span_closure_custom_result_alias() {
         type MyResult<T> = Result<T, Box<dyn std::error::Error>>;
 
         let ctx = TelemetryContext::new();
-        let result: MyResult<&str> = span!("custom-result", { Ok("success") });
+        let result: MyResult<&str> = span!("custom-result", || Ok("success"));
         assert!(result.is_ok());
         assert_spans_snapshot!(ctx, @r#"
         - name: custom-result
@@ -1133,18 +1135,18 @@ mod tests {
     }
 
     #[test]
-    fn test_span_block_question_mark_sets_error_status() {
+    fn test_span_closure_question_mark_sets_error_status() {
         fn fallible() -> Result<(), &'static str> {
             Err("inner error")
         }
 
         let ctx = TelemetryContext::new();
-        let result: Result<(), &str> = span!("with-question-mark", {
+        // With explicit closure, ? returns from the closure (not parent function)
+        let result: Result<(), &str> = span!("with-question-mark", || {
             fallible()?;
             Ok(())
         });
         assert_eq!(result, Err("inner error"));
-        // The ? operator should still set error status via the closure wrapper
         assert_spans_snapshot!(ctx, @r#"
         - name: with-question-mark
           span_kind: Internal
@@ -1166,7 +1168,7 @@ mod tests {
         })
         .await;
         assert_eq!(result, Err("async inner error"));
-        // The ? operator in async block should set error status
+        // The ? operator in async block returns from the async block
         assert_spans_snapshot!(ctx, @r#"
         - name: async-with-question-mark
           span_kind: Internal
