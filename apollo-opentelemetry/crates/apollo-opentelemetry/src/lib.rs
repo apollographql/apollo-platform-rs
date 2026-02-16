@@ -66,6 +66,8 @@ mod processors;
 mod providers;
 mod telemetry;
 mod to_value;
+#[cfg(feature = "tower")]
+pub mod tower;
 
 pub use config::OpenTelemetryConfig;
 pub use error::{InitError, RateLimitProcessorConfigError};

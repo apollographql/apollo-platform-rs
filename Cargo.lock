@@ -445,10 +445,13 @@ dependencies = [
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "pin-project-lite",
  "schemars",
  "serde",
  "tokio",
  "tonic",
+ "tower",
+ "tower-test",
  "tracing-subscriber",
  "url",
 ]
