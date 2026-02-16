@@ -83,18 +83,18 @@
 /// `tokio::spawn()`, `select!`, `join!`, etc. Context is automatically
 /// captured when the span is created:
 ///
-/// ```no_run
+/// ```
 /// use apollo_opentelemetry::span;
 ///
 /// # async fn do_background_work() {}
-/// async fn parent_task() {
-///     span!("parent", async {
-///         // Spawn a child task - context is captured at span creation
-///         tokio::spawn(span!("child", async {
-///             do_background_work().await;
-///         })).await.unwrap();
-///     }).await;
-/// }
+/// # async fn parent_task() {
+/// span!("parent", async {
+///     // Spawn a child task - context is captured at span creation
+///     tokio::spawn(span!("child", async {
+///         do_background_work().await;
+///     })).await.unwrap();
+/// }).await;
+/// # }
 /// ```
 ///
 /// ## Optional attributes
@@ -105,7 +105,7 @@
 /// use apollo_opentelemetry::span;
 ///
 /// let user_id: Option<i64> = Some(42);
-/// drop(span!("request", "user.id" = user_id));
+/// span!("request", "user.id" = user_id);
 /// ```
 ///
 /// ## Automatic span status from Result
@@ -138,7 +138,7 @@
 /// # struct Data;
 /// type MyResult<T> = Result<T, Box<dyn std::error::Error>>;
 ///
-/// # fn fetch() -> MyResult<Data> { Ok(Data) }
+/// fn fetch() -> MyResult<Data> { Ok(Data) }
 /// fn query() -> MyResult<Data> {
 ///     span!("db-query", {
 ///         fetch() // Status set based on Ok/Err
