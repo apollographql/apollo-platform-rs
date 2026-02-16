@@ -36,10 +36,13 @@
 ///
 /// ## Synchronous code
 ///
-/// ```ignore
+/// ```
 /// use opentelemetry::trace::SpanKind;
 /// use apollo_opentelemetry::span;
 ///
+/// # fn do_work() {}
+/// # fn do_more_work() {}
+/// # fn execute_query() {}
 /// // Block form - span is automatically active for the block
 /// span!("process-request", {
 ///     do_work();
@@ -62,9 +65,10 @@
 ///
 /// Use the async block form for async code:
 ///
-/// ```ignore
+/// ```
 /// use apollo_opentelemetry::span;
 ///
+/// # async fn do_work() {}
 /// async fn handle_request() {
 ///     span!("handle-request", async {
 ///         // Context is active across all await points
@@ -79,15 +83,16 @@
 /// `tokio::spawn()`, `select!`, `join!`, etc. Context is automatically
 /// captured when the span is created:
 ///
-/// ```ignore
+/// ```no_run
 /// use apollo_opentelemetry::span;
 ///
+/// # async fn do_background_work() {}
 /// async fn parent_task() {
 ///     span!("parent", async {
 ///         // Spawn a child task - context is captured at span creation
 ///         tokio::spawn(span!("child", async {
 ///             do_background_work().await;
-///         })).await;
+///         })).await.unwrap();
 ///     }).await;
 /// }
 /// ```
@@ -96,11 +101,49 @@
 ///
 /// Attributes can be optional - if the value is `None`, the attribute is skipped:
 ///
-/// ```ignore
+/// ```
 /// use apollo_opentelemetry::span;
 ///
 /// let user_id: Option<i64> = Some(42);
-/// span!("request", "user.id" = user_id);
+/// drop(span!("request", "user.id" = user_id));
+/// ```
+///
+/// ## Automatic span status from Result
+///
+/// Block forms automatically set span status based on the block's return value:
+///
+/// - `Result::Ok(_)` → span status set to `Ok`
+/// - `Result::Err(e)` → span status set to `Error` with the error message
+/// - Non-`Result` types → span status unchanged
+///
+/// ```
+/// use apollo_opentelemetry::span;
+///
+/// # fn something_failed() -> bool { false }
+/// fn process() -> Result<(), String> {
+///     span!("process", {
+///         if something_failed() {
+///             return Err("failed".to_string()); // Span status: Error
+///         }
+///         Ok(()) // Span status: Ok
+///     })
+/// }
+/// ```
+///
+/// This works with custom `Result` type aliases as well:
+///
+/// ```
+/// use apollo_opentelemetry::span;
+///
+/// # struct Data;
+/// type MyResult<T> = Result<T, Box<dyn std::error::Error>>;
+///
+/// # fn fetch() -> MyResult<Data> { Ok(Data) }
+/// fn query() -> MyResult<Data> {
+///     span!("db-query", {
+///         fetch() // Status set based on Ok/Err
+///     })
+/// }
 /// ```
 ///
 /// [`SpanBuilder`]: opentelemetry::trace::SpanBuilder
@@ -328,13 +371,19 @@ macro_rules! __span_impl {
     (@sync $span:expr, $($body:tt)*) => {{
         let cx = Context::current_with_span($span);
         let _guard = cx.attach();
-        $($body)*
+        let __result = { $($body)* };
+        $crate::span_result!(__result);
+        __result
     }};
 
     // Wrap span in async block context
     (@async $span:expr, $($body:tt)*) => {{
         let cx = Context::current_with_span($span);
-        async { $($body)* }.with_context(cx)
+        async {
+            let __result = { $($body)* };
+            $crate::span_result!(__result);
+            __result
+        }.with_context(cx)
     }};
 }
 
@@ -982,6 +1031,102 @@ mod tests {
           span_kind: Internal
           is_sampled: true
           status: Ok
+        "#);
+    }
+
+    // ============ span_result! (automatic status) tests ============
+
+    #[test]
+    fn test_span_block_result_ok() {
+        let ctx = TelemetryContext::new();
+        let result: Result<i32, &str> = span!("result-ok", { Ok(42) });
+        assert_eq!(result, Ok(42));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: result-ok
+          span_kind: Internal
+          is_sampled: true
+          status: Ok
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_result_err() {
+        let ctx = TelemetryContext::new();
+        let result: Result<i32, &str> = span!("result-err", { Err("something failed") });
+        assert_eq!(result, Err("something failed"));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: result-err
+          span_kind: Internal
+          is_sampled: true
+          status: "Error { description: \"something failed\" }"
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_non_result() {
+        let ctx = TelemetryContext::new();
+        let value: i32 = span!("non-result", { 42 });
+        assert_eq!(value, 42);
+        // Non-Result types should not set span status
+        assert_spans_snapshot!(ctx, @r#"
+        - name: non-result
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_custom_result_alias() {
+        type MyResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+        let ctx = TelemetryContext::new();
+        let result: MyResult<&str> = span!("custom-result", { Ok("success") });
+        assert!(result.is_ok());
+        assert_spans_snapshot!(ctx, @r#"
+        - name: custom-result
+          span_kind: Internal
+          is_sampled: true
+          status: Ok
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_span_async_block_result_ok() {
+        let ctx = TelemetryContext::new();
+        let result: Result<i32, &str> = span!("async-result-ok", async { Ok(42) }).await;
+        assert_eq!(result, Ok(42));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: async-result-ok
+          span_kind: Internal
+          is_sampled: true
+          status: Ok
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_span_async_block_result_err() {
+        let ctx = TelemetryContext::new();
+        let result: Result<i32, &str> =
+            span!("async-result-err", async { Err("async failure") }).await;
+        assert_eq!(result, Err("async failure"));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: async-result-err
+          span_kind: Internal
+          is_sampled: true
+          status: "Error { description: \"async failure\" }"
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_span_async_block_non_result() {
+        let ctx = TelemetryContext::new();
+        let value: i32 = span!("async-non-result", async { 42 }).await;
+        assert_eq!(value, 42);
+        // Non-Result types should not set span status
+        assert_spans_snapshot!(ctx, @r#"
+        - name: async-non-result
+          span_kind: Internal
+          is_sampled: true
         "#);
     }
 }

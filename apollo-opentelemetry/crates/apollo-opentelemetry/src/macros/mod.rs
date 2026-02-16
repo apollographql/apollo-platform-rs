@@ -2,7 +2,7 @@
 
 mod span;
 mod span_event;
-
+pub(crate) mod span_result;
 /// Instruments a function with an OpenTelemetry span.
 ///
 /// The span is automatically started when the function begins and ended
