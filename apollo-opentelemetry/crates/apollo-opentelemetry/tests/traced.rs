@@ -334,3 +334,141 @@ async fn test_traced_full_example() {
         http.url: "https://example.com"
     "#);
 }
+
+// ============ Automatic span status tests ============
+
+#[test]
+fn test_traced_sync_result_ok_sets_status() {
+    #[traced("process")]
+    fn process() -> Result<i32, &'static str> {
+        Ok(42)
+    }
+
+    let ctx = TelemetryContext::new();
+    let result = process();
+    assert_eq!(result, Ok(42));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: process
+      span_kind: Internal
+      is_sampled: true
+      status: Ok
+    "#);
+}
+
+#[test]
+fn test_traced_sync_result_err_sets_status() {
+    #[traced("process")]
+    fn process() -> Result<i32, &'static str> {
+        Err("something failed")
+    }
+
+    let ctx = TelemetryContext::new();
+    let result = process();
+    assert_eq!(result, Err("something failed"));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: process
+      span_kind: Internal
+      is_sampled: true
+      status: "Error { description: \"something failed\" }"
+    "#);
+}
+
+#[test]
+fn test_traced_sync_question_mark_sets_error_status() {
+    fn fallible() -> Result<(), &'static str> {
+        Err("inner error")
+    }
+
+    #[traced("outer")]
+    fn outer() -> Result<(), &'static str> {
+        fallible()?;
+        Ok(())
+    }
+
+    let ctx = TelemetryContext::new();
+    let result = outer();
+    assert_eq!(result, Err("inner error"));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: outer
+      span_kind: Internal
+      is_sampled: true
+      status: "Error { description: \"inner error\" }"
+    "#);
+}
+
+#[tokio::test]
+async fn test_traced_async_result_ok_sets_status() {
+    #[traced("async-process")]
+    async fn process() -> Result<i32, &'static str> {
+        Ok(42)
+    }
+
+    let ctx = TelemetryContext::new();
+    let result = process().await;
+    assert_eq!(result, Ok(42));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: async-process
+      span_kind: Internal
+      is_sampled: true
+      status: Ok
+    "#);
+}
+
+#[tokio::test]
+async fn test_traced_async_result_err_sets_status() {
+    #[traced("async-process")]
+    async fn process() -> Result<i32, &'static str> {
+        Err("async failure")
+    }
+
+    let ctx = TelemetryContext::new();
+    let result = process().await;
+    assert_eq!(result, Err("async failure"));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: async-process
+      span_kind: Internal
+      is_sampled: true
+      status: "Error { description: \"async failure\" }"
+    "#);
+}
+
+#[tokio::test]
+async fn test_traced_async_question_mark_sets_error_status() {
+    async fn fallible() -> Result<(), &'static str> {
+        Err("async inner error")
+    }
+
+    #[traced("async-outer")]
+    async fn outer() -> Result<(), &'static str> {
+        fallible().await?;
+        Ok(())
+    }
+
+    let ctx = TelemetryContext::new();
+    let result = outer().await;
+    assert_eq!(result, Err("async inner error"));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: async-outer
+      span_kind: Internal
+      is_sampled: true
+      status: "Error { description: \"async inner error\" }"
+    "#);
+}
+
+#[test]
+fn test_traced_sync_non_result_no_status() {
+    #[traced("compute")]
+    fn compute() -> i32 {
+        42
+    }
+
+    let ctx = TelemetryContext::new();
+    let result = compute();
+    assert_eq!(result, 42);
+    // Non-Result return types should not set span status
+    assert_spans_snapshot!(ctx, @r#"
+    - name: compute
+      span_kind: Internal
+      is_sampled: true
+    "#);
+}

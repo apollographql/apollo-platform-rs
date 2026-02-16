@@ -108,44 +108,6 @@
 /// span!("request", "user.id" = user_id);
 /// ```
 ///
-/// ## Automatic span status from Result
-///
-/// Block forms automatically set span status based on the block's return value:
-///
-/// - `Result::Ok(_)` → span status set to `Ok`
-/// - `Result::Err(e)` → span status set to `Error` with the error message
-/// - Non-`Result` types → span status unchanged
-///
-/// ```
-/// use apollo_opentelemetry::span;
-///
-/// # fn something_failed() -> bool { false }
-/// fn process() -> Result<(), String> {
-///     span!("process", {
-///         if something_failed() {
-///             return Err("failed".to_string()); // Span status: Error
-///         }
-///         Ok(()) // Span status: Ok
-///     })
-/// }
-/// ```
-///
-/// This works with custom `Result` type aliases as well:
-///
-/// ```
-/// use apollo_opentelemetry::span;
-///
-/// # struct Data;
-/// type MyResult<T> = Result<T, Box<dyn std::error::Error>>;
-///
-/// fn fetch() -> MyResult<Data> { Ok(Data) }
-/// fn query() -> MyResult<Data> {
-///     span!("db-query", {
-///         fetch() // Status set based on Ok/Err
-///     })
-/// }
-/// ```
-///
 /// [`SpanBuilder`]: opentelemetry::trace::SpanBuilder
 #[macro_export]
 macro_rules! span {
@@ -368,24 +330,16 @@ macro_rules! __span_impl {
     }};
 
     // Wrap span in sync block context
-    // Uses a closure so ? returns from the closure, not the parent function
     (@sync $span:expr, $($body:tt)*) => {{
         let cx = Context::current_with_span($span);
         let _guard = cx.attach();
-        let __result = (|| { $($body)* })();
-        $crate::span_result!(__result);
-        __result
+        $($body)*
     }};
 
     // Wrap span in async block context
-    // Uses a nested async block so ? returns from the inner block, not the outer
     (@async $span:expr, $($body:tt)*) => {{
         let cx = Context::current_with_span($span);
-        async {
-            let __result = async { $($body)* }.await;
-            $crate::span_result!(__result);
-            __result
-        }.with_context(cx)
+        async { $($body)* }.with_context(cx)
     }};
 }
 
@@ -1036,142 +990,4 @@ mod tests {
         "#);
     }
 
-    // ============ span_result! (automatic status) tests ============
-
-    #[test]
-    fn test_span_block_result_ok() {
-        let ctx = TelemetryContext::new();
-        let result: Result<i32, &str> = span!("result-ok", { Ok(42) });
-        assert_eq!(result, Ok(42));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: result-ok
-          span_kind: Internal
-          is_sampled: true
-          status: Ok
-        "#);
-    }
-
-    #[test]
-    fn test_span_block_result_err() {
-        let ctx = TelemetryContext::new();
-        let result: Result<i32, &str> = span!("result-err", { Err("something failed") });
-        assert_eq!(result, Err("something failed"));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: result-err
-          span_kind: Internal
-          is_sampled: true
-          status: "Error { description: \"something failed\" }"
-        "#);
-    }
-
-    #[test]
-    fn test_span_block_non_result() {
-        let ctx = TelemetryContext::new();
-        let value: i32 = span!("non-result", { 42 });
-        assert_eq!(value, 42);
-        // Non-Result types should not set span status
-        assert_spans_snapshot!(ctx, @r#"
-        - name: non-result
-          span_kind: Internal
-          is_sampled: true
-        "#);
-    }
-
-    #[test]
-    fn test_span_block_custom_result_alias() {
-        type MyResult<T> = Result<T, Box<dyn std::error::Error>>;
-
-        let ctx = TelemetryContext::new();
-        let result: MyResult<&str> = span!("custom-result", { Ok("success") });
-        assert!(result.is_ok());
-        assert_spans_snapshot!(ctx, @r#"
-        - name: custom-result
-          span_kind: Internal
-          is_sampled: true
-          status: Ok
-        "#);
-    }
-
-    #[tokio::test]
-    async fn test_span_async_block_result_ok() {
-        let ctx = TelemetryContext::new();
-        let result: Result<i32, &str> = span!("async-result-ok", async { Ok(42) }).await;
-        assert_eq!(result, Ok(42));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: async-result-ok
-          span_kind: Internal
-          is_sampled: true
-          status: Ok
-        "#);
-    }
-
-    #[tokio::test]
-    async fn test_span_async_block_result_err() {
-        let ctx = TelemetryContext::new();
-        let result: Result<i32, &str> =
-            span!("async-result-err", async { Err("async failure") }).await;
-        assert_eq!(result, Err("async failure"));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: async-result-err
-          span_kind: Internal
-          is_sampled: true
-          status: "Error { description: \"async failure\" }"
-        "#);
-    }
-
-    #[tokio::test]
-    async fn test_span_async_block_non_result() {
-        let ctx = TelemetryContext::new();
-        let value: i32 = span!("async-non-result", async { 42 }).await;
-        assert_eq!(value, 42);
-        // Non-Result types should not set span status
-        assert_spans_snapshot!(ctx, @r#"
-        - name: async-non-result
-          span_kind: Internal
-          is_sampled: true
-        "#);
-    }
-
-    #[test]
-    fn test_span_block_question_mark_sets_error_status() {
-        fn fallible() -> Result<(), &'static str> {
-            Err("inner error")
-        }
-
-        let ctx = TelemetryContext::new();
-        let result: Result<(), &str> = span!("with-question-mark", {
-            fallible()?;
-            Ok(())
-        });
-        assert_eq!(result, Err("inner error"));
-        // The ? operator should still set error status via the closure wrapper
-        assert_spans_snapshot!(ctx, @r#"
-        - name: with-question-mark
-          span_kind: Internal
-          is_sampled: true
-          status: "Error { description: \"inner error\" }"
-        "#);
-    }
-
-    #[tokio::test]
-    async fn test_span_async_block_question_mark_sets_error_status() {
-        async fn fallible() -> Result<(), &'static str> {
-            Err("async inner error")
-        }
-
-        let ctx = TelemetryContext::new();
-        let result: Result<(), &str> = span!("async-with-question-mark", async {
-            fallible().await?;
-            Ok(())
-        })
-        .await;
-        assert_eq!(result, Err("async inner error"));
-        // The ? operator in async block should set error status
-        assert_spans_snapshot!(ctx, @r#"
-        - name: async-with-question-mark
-          span_kind: Internal
-          is_sampled: true
-          status: "Error { description: \"async inner error\" }"
-        "#);
-    }
 }

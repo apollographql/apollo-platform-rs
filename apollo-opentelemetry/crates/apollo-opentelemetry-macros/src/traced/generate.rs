@@ -62,10 +62,32 @@ fn build_span_call(ir: &TracedFn) -> TokenStream {
         quote! { #(#attr_pairs),*, }
     };
 
+    // Wrap body to capture result and set span status
+    // For sync: use closure so ? returns from closure, not parent
+    // For async: use nested async block so ? returns from inner block
+    let wrapped_body = if async_token.is_some() {
+        quote! {
+            {
+                let __traced_result = async #body.await;
+                ::apollo_opentelemetry::span_result!(__traced_result);
+                __traced_result
+            }
+        }
+    } else {
+        quote! {
+            {
+                #[allow(clippy::redundant_closure_call)]
+                let __traced_result = (|| #body)();
+                ::apollo_opentelemetry::span_result!(__traced_result);
+                __traced_result
+            }
+        }
+    };
+
     let await_token = async_token.map(|_| quote! { .await });
 
     quote! {
-        ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens #async_token #body)#await_token
+        ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens #async_token #wrapped_body)#await_token
     }
 }
 
