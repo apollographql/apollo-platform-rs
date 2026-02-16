@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use opentelemetry::propagation::TextMapCompositePropagator;
 use opentelemetry::propagation::TextMapPropagator;
+use opentelemetry::trace::FutureExt as _;
+use opentelemetry::trace::WithContext;
 use opentelemetry_http::HeaderExtractor;
 use opentelemetry_http::HeaderInjector;
 use opentelemetry_sdk::propagation::BaggagePropagator;
@@ -95,7 +97,7 @@ where
 {
     type Error = S::Error;
     type Response = S::Response;
-    type Future = S::Future;
+    type Future = WithContext<S::Future>;
 
     fn poll_ready(
         &mut self,
@@ -106,14 +108,18 @@ where
 
     fn call(&mut self, req: http::Request<B>) -> Self::Future {
         let propagator = &*self.propagator;
-        propagator.extract(&HeaderExtractor(req.headers()));
+        let cx = propagator.extract(&HeaderExtractor(req.headers()));
 
-        println!(
-            "HttpServerPropagator {:?}",
-            opentelemetry::Context::current()
-        );
+        // TODO(@goto-bus-stop): Should this actually be in the span?
+        // I think it makes sense--another way to implement this function would be to return
+        // boxed future that calls the `.inner` service internally, which would also have the
+        // synchronous setup work be part of the span.
+        let fut = {
+            let _guard = cx.clone().attach();
+            self.inner.call(req)
+        };
 
-        self.inner.call(req)
+        fut.with_context(cx)
     }
 }
 
@@ -157,17 +163,17 @@ where
 #[cfg(test)]
 mod tests {
     use crate::Telemetry;
-    use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_spans_snapshot;
+    use apollo_opentelemetry_test::TelemetryContext;
+    use http::header;
     use http::Request;
     use http::Response;
-    use http::header;
-    use opentelemetry::Context;
     use opentelemetry::trace::FutureExt;
     use opentelemetry::trace::SpanBuilder;
     use opentelemetry::trace::TraceContextExt as _;
     use opentelemetry::trace::Tracer as _;
     use opentelemetry::trace::WithContext;
+    use opentelemetry::Context;
     use tower::ServiceBuilder;
     use tower::ServiceExt as _;
     use tower_test::mock;
@@ -196,8 +202,6 @@ mod tests {
                     .with_kind(opentelemetry::trace::SpanKind::Server),
             );
             let cx = Context::current_with_span(span);
-
-            println!("SpanService {:?}", opentelemetry::Context::current());
 
             let fut = {
                 let _guard = cx.clone().attach();
@@ -231,8 +235,6 @@ mod tests {
                 .header(header::AUTHORIZATION, "API fakeapikey")
                 .body(())
                 .unwrap();
-
-            println!("SubrequestService {:?}", opentelemetry::Context::current());
 
             self.inner.call(subrequest)
         }
@@ -269,12 +271,17 @@ mod tests {
                 Some("API fakeapikey"),
                 "should actually receive the subrequest"
             );
+
+            let actual_trace_id = request
+                .headers()
+                .get("traceparent")
+                .expect("request should have a propagated traceparent header")
+                .to_str().unwrap()
+                .split('-').nth(1).unwrap();
+            let expected_trace_id = TRACEPARENT_VALUE.split('-').nth(1).unwrap();
+
             assert_eq!(
-                request
-                    .headers()
-                    .get("traceparent")
-                    .and_then(|value| value.to_str().ok()),
-                Some(TRACEPARENT_VALUE),
+                actual_trace_id, expected_trace_id,
                 "should have the propagated traceparent header"
             );
 
@@ -282,8 +289,8 @@ mod tests {
         });
 
         let service = ServiceBuilder::new()
-            .layer_fn(|service| SpanService { inner: service })
             .layer(telemetry.http_server_propagator())
+            .layer_fn(|service| SpanService { inner: service })
             .layer_fn(|service| SubrequestService { inner: service })
             .layer(telemetry.http_client_propagator())
             .service(mock_service);
@@ -292,11 +299,13 @@ mod tests {
             .header("traceparent", TRACEPARENT_VALUE)
             .body(())
             .unwrap();
-        let _response = service.oneshot(req).await.expect("should receive response");
-        // TODO(@goto-bus-stop): Should I assert here that the response also has tracing headers?
-
-        assert_spans_snapshot!(context, @r#""#);
+        let response = service.oneshot(req).await.expect("should receive response");
+        // TODO(@goto-bus-stop): Should we propagate any trace headers to the response as well?
+        drop(response);
 
         handle_task.await.unwrap();
+
+        // FIXME(@goto-bus-stop): I expected to see a span here but it's not there
+        assert_spans_snapshot!(context, @r#""#);
     }
 }
