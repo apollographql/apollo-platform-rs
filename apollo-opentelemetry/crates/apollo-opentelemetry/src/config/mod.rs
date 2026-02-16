@@ -5,7 +5,7 @@ pub(crate) mod exporters;
 pub(crate) mod logs;
 pub(crate) mod metrics;
 pub(crate) mod processor;
-mod propagator;
+pub(crate) mod propagator;
 mod resource;
 pub(crate) mod traces;
 
@@ -20,7 +20,7 @@ pub(crate) use logs::LogRecordProcessor;
 use logs::LoggerProviderConfig;
 use metrics::MeterProviderConfig;
 pub(crate) use metrics::MetricReader;
-pub(crate) use propagator::PropagatorConfig;
+use propagator::PropagatorConfig;
 use resource::ResourceConfig;
 pub(crate) use traces::SpanProcessor;
 use traces::TracerProviderConfig;

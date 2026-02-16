@@ -1,13 +1,48 @@
-use crate::config::PropagatorConfig;
+use std::sync::Arc;
+
+use opentelemetry::propagation::TextMapCompositePropagator;
+use opentelemetry::propagation::TextMapPropagator;
+use opentelemetry_http::HeaderExtractor;
+use opentelemetry_http::HeaderInjector;
+use opentelemetry_sdk::propagation::BaggagePropagator;
+use opentelemetry_sdk::propagation::TraceContextPropagator;
+
+use crate::config::propagator::Propagator;
+use crate::config::propagator::PropagatorConfig;
+
+fn make_composite_propagator(propagators: &[Propagator]) -> TextMapCompositePropagator {
+    TextMapCompositePropagator::new(
+        propagators
+            .iter()
+            .map(|prop| -> Box<dyn TextMapPropagator + Send + Sync> {
+                match prop {
+                    Propagator::Tracecontext => Box::new(TraceContextPropagator::new()),
+                    Propagator::Baggage => Box::new(BaggagePropagator::new()),
+                    // FIXME(@goto-bus-stop): Need to write our own propagators for the other
+                    // supported values.
+                    _ => unimplemented!("{prop:?}"),
+                }
+            })
+            .collect(),
+    )
+}
+
+pub(crate) fn make_propagator(
+    config: &PropagatorConfig,
+) -> impl TextMapPropagator + Send + Sync + 'static {
+    make_composite_propagator(&config.composite)
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct HttpServerPropagatorLayer {
-    config: PropagatorConfig,
+    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
 }
 
 impl HttpServerPropagatorLayer {
-    pub(crate) fn new(config: PropagatorConfig) -> Self {
-        Self { config }
+    pub(crate) fn new(propagator: impl TextMapPropagator + Send + Sync + 'static) -> Self {
+        Self {
+            propagator: Arc::new(propagator),
+        }
     }
 }
 
@@ -15,18 +50,20 @@ impl<S> tower::Layer<S> for HttpServerPropagatorLayer {
     type Service = HttpServerPropagator<S>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        HttpServerPropagator::new(inner)
+        HttpServerPropagator::new(inner, self.propagator.clone())
     }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct HttpClientPropagatorLayer {
-    config: PropagatorConfig,
+    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
 }
 
 impl HttpClientPropagatorLayer {
-    pub(crate) fn new(config: PropagatorConfig) -> Self {
-        Self { config }
+    pub(crate) fn new(propagator: impl TextMapPropagator + Send + Sync + 'static) -> Self {
+        Self {
+            propagator: Arc::new(propagator),
+        }
     }
 }
 
@@ -34,25 +71,27 @@ impl<S> tower::Layer<S> for HttpClientPropagatorLayer {
     type Service = HttpClientPropagator<S>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        HttpClientPropagator::new(inner)
+        HttpClientPropagator::new(inner, self.propagator.clone())
     }
 }
 
-/// A service that propagates trace context from incoming HTTP request headers to the opentelemetry
-/// context.
+/// A service that propagates trace context from incoming HTTP request headers to the current
+/// opentelemetry context.
+#[derive(Clone)]
 pub struct HttpServerPropagator<S> {
     inner: S,
+    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
 }
 
 impl<S> HttpServerPropagator<S> {
-    fn new(inner: S) -> Self {
-        Self { inner }
+    fn new(inner: S, propagator: Arc<dyn TextMapPropagator + Send + Sync>) -> Self {
+        Self { inner, propagator }
     }
 }
 
-impl<R, S> tower::Service<R> for HttpServerPropagator<S>
+impl<B, S> tower::Service<http::Request<B>> for HttpServerPropagator<S>
 where
-    S: tower::Service<R>,
+    S: tower::Service<http::Request<B>>,
 {
     type Error = S::Error;
     type Response = S::Response;
@@ -65,26 +104,36 @@ where
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, req: R) -> Self::Future {
+    fn call(&mut self, req: http::Request<B>) -> Self::Future {
+        let propagator = &*self.propagator;
+        propagator.extract(&HeaderExtractor(req.headers()));
+
+        println!(
+            "HttpServerPropagator {:?}",
+            opentelemetry::Context::current()
+        );
+
         self.inner.call(req)
     }
 }
 
-/// A service that propagates trace context from the opentelemetry context to outgoing HTTP request
-/// headers.
+/// A service that propagates trace context from the current opentelemetry context to outgoing HTTP
+/// request headers.
+#[derive(Clone)]
 pub struct HttpClientPropagator<S> {
     inner: S,
+    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
 }
 
 impl<S> HttpClientPropagator<S> {
-    fn new(inner: S) -> Self {
-        Self { inner }
+    fn new(inner: S, propagator: Arc<dyn TextMapPropagator + Send + Sync>) -> Self {
+        Self { inner, propagator }
     }
 }
 
-impl<R, S> tower::Service<R> for HttpClientPropagator<S>
+impl<B, S> tower::Service<http::Request<B>> for HttpClientPropagator<S>
 where
-    S: tower::Service<R>,
+    S: tower::Service<http::Request<B>>,
 {
     type Error = S::Error;
     type Response = S::Response;
@@ -97,7 +146,10 @@ where
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, req: R) -> Self::Future {
+    fn call(&mut self, mut req: http::Request<B>) -> Self::Future {
+        let propagator = &*self.propagator;
+        propagator.inject(&mut HeaderInjector(req.headers_mut()));
+
         self.inner.call(req)
     }
 }
@@ -105,12 +157,56 @@ where
 #[cfg(test)]
 mod tests {
     use crate::Telemetry;
-    use http::header;
+    use apollo_opentelemetry_test::TelemetryContext;
+    use apollo_opentelemetry_test::assert_spans_snapshot;
     use http::Request;
     use http::Response;
+    use http::header;
+    use opentelemetry::Context;
+    use opentelemetry::trace::FutureExt;
+    use opentelemetry::trace::SpanBuilder;
+    use opentelemetry::trace::TraceContextExt as _;
+    use opentelemetry::trace::Tracer as _;
+    use opentelemetry::trace::WithContext;
     use tower::ServiceBuilder;
     use tower::ServiceExt as _;
     use tower_test::mock;
+
+    struct SpanService<S> {
+        inner: S,
+    }
+    impl<R, S> tower::Service<R> for SpanService<S>
+    where
+        S: tower::Service<R>,
+    {
+        type Error = S::Error;
+        type Response = S::Response;
+        type Future = WithContext<S::Future>;
+
+        fn poll_ready(
+            &mut self,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Result<(), Self::Error>> {
+            self.inner.poll_ready(cx)
+        }
+
+        fn call(&mut self, req: R) -> Self::Future {
+            let span = opentelemetry::global::tracer("apollo-opentelemetry").build(
+                SpanBuilder::from_name("http_request")
+                    .with_kind(opentelemetry::trace::SpanKind::Server),
+            );
+            let cx = Context::current_with_span(span);
+
+            println!("SpanService {:?}", opentelemetry::Context::current());
+
+            let fut = {
+                let _guard = cx.clone().attach();
+                self.inner.call(req)
+            };
+
+            fut.with_context(cx)
+        }
+    }
 
     struct SubrequestService<S> {
         inner: S,
@@ -136,13 +232,27 @@ mod tests {
                 .body(())
                 .unwrap();
 
+            println!("SubrequestService {:?}", opentelemetry::Context::current());
+
             self.inner.call(subrequest)
         }
     }
 
     #[tokio::test]
     async fn propagates_trace_context() {
-        let config = apollo_configuration::parse_yaml("{}", &Default::default()).unwrap();
+        let context = TelemetryContext::new();
+
+        // FIXME(@goto-bus-stop): Actually these are supposed to be objects, not strings?
+        let config = apollo_configuration::parse_yaml(
+            indoc::indoc! {r#"
+                propagator:
+                  composite:
+                    - tracecontext
+                    - baggage
+            "#},
+            &Default::default(),
+        )
+        .unwrap();
         let telemetry = Telemetry::builder(config).build().unwrap();
 
         const TRACEPARENT_VALUE: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -172,6 +282,7 @@ mod tests {
         });
 
         let service = ServiceBuilder::new()
+            .layer_fn(|service| SpanService { inner: service })
             .layer(telemetry.http_server_propagator())
             .layer_fn(|service| SubrequestService { inner: service })
             .layer(telemetry.http_client_propagator())
@@ -183,6 +294,8 @@ mod tests {
             .unwrap();
         let _response = service.oneshot(req).await.expect("should receive response");
         // TODO(@goto-bus-stop): Should I assert here that the response also has tracing headers?
+
+        assert_spans_snapshot!(context, @r#""#);
 
         handle_task.await.unwrap();
     }
