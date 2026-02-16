@@ -8,31 +8,21 @@
 ///
 /// # Syntax
 ///
+/// The general form is:
+///
 /// ```text
-/// // Returns the span (caller manages lifetime)
-/// span!("span-name")
-/// span!("span-name", kind: SpanKind::Server)
-/// span!("span-name", "key" = "value")
-/// span!("span-name", kind: SpanKind::Client, "key" = value)
-///
-/// // Closure form - span is active for the closure (sync code)
-/// span!("span-name", || { /* code */ })
-/// span!("span-name", move || { /* code */ })  // move closure
-/// span!("span-name", kind: SpanKind::Server, || { /* code */ })
-/// span!("span-name", "key" = "value", || { /* code */ })
-/// span!("span-name", kind: SpanKind::Client, "key" = value, || { /* code */ })
-///
-/// // Async block form - returns a Future with context attached
-/// span!("span-name", async { /* code */ }).await
-/// span!("span-name", async move { /* code */ }).await  // move async block
-/// span!("span-name", kind: SpanKind::Server, async { /* code */ }).await
-/// span!("span-name", "key" = "value", async { /* code */ }).await
-///
-/// // Using explicit tracer name
-/// span!("tracer-name", "span-name")
-/// span!("tracer-name", "span-name", || { /* code */ })
-/// span!("tracer-name", "span-name", async { /* code */ }).await
+/// span!([tracer,] name [, kind: K] [, attrs...] [, body])
 /// ```
+///
+/// Where:
+/// - `tracer` - Optional tracer name (literal string). If omitted, uses crate name.
+/// - `name` - Span name (literal string, required)
+/// - `kind: K` - Optional span kind (e.g., `kind: SpanKind::Server`)
+/// - `attrs...` - Optional attributes as `"key" = value` pairs
+/// - `body` - Optional body: `|| { }`, `move || { }`, `async { }`, or `async move { }`
+///
+/// Without a body, returns the span for manual lifetime management. With a body,
+/// the span is active for the duration of the closure/async block.
 ///
 /// # Examples
 ///

@@ -35,30 +35,8 @@ impl<T> RecordSpanResult for &SpanResultRef<'_, T> {
     fn record(&self) {}
 }
 
-/// Sets the current span status based on a value's type.
-///
-/// - `Result::Ok(_)` → sets span status to `Ok`
-/// - `Result::Err(e)` → sets span status to `Error` with the error message
-/// - Non-`Result` types → no-op (span status unchanged)
-///
-/// Closure and async block forms of [`span!`] call this automatically. Use this
-/// macro directly when you need explicit control over when status is set:
-///
-/// ```
-/// use apollo_opentelemetry::{span, span_result};
-///
-/// # fn do_step_one() -> Result<(), String> { Ok(()) }
-/// fn process() -> Result<(), String> {
-///     span!("process", || {
-///         let result = do_step_one();
-///         span_result!(result);
-///         // Do some other processing
-///         result
-///     })
-/// }
-/// ```
-///
-/// [`span!`]: crate::span
+/// Internal macro for setting span status. Not part of the public API.
+#[doc(hidden)]
 #[macro_export]
 macro_rules! span_result {
     ($expr:expr) => {{

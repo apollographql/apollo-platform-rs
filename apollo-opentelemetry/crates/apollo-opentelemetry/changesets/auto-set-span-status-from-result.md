@@ -29,23 +29,16 @@ use apollo_opentelemetry::span;
 
 fn process() -> Result<(), String> {
     span!("process", || {
-        do_work()?;  // ? returns from closure, status set to Error
-        Ok(())       // status set to Ok
+        do_work()?;
+        Ok(())
     })
 }
 ```
 
-Use `span_result!` directly when you need explicit control over when status is set:
+The async block form also supports `async move`:
 
 ```rust
-use apollo_opentelemetry::{span, span_result};
-
-fn process() -> Result<(), String> {
-    span!("process", || {
-        let result = do_step_one();
-        span_result!(result);
-        // Do some other processing
-        result
-    })
-}
+span!("fetch", async move {
+    fetch_data().await
+}).await;
 ```
