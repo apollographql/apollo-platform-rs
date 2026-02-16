@@ -368,19 +368,21 @@ macro_rules! __span_impl {
     }};
 
     // Wrap span in sync block context
+    // Uses a closure so ? returns from the closure, not the parent function
     (@sync $span:expr, $($body:tt)*) => {{
         let cx = Context::current_with_span($span);
         let _guard = cx.attach();
-        let __result = { $($body)* };
+        let __result = (|| { $($body)* })();
         $crate::span_result!(__result);
         __result
     }};
 
     // Wrap span in async block context
+    // Uses a nested async block so ? returns from the inner block, not the outer
     (@async $span:expr, $($body:tt)*) => {{
         let cx = Context::current_with_span($span);
         async {
-            let __result = { $($body)* };
+            let __result = async { $($body)* }.await;
             $crate::span_result!(__result);
             __result
         }.with_context(cx)
@@ -1127,6 +1129,49 @@ mod tests {
         - name: async-non-result
           span_kind: Internal
           is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_block_question_mark_sets_error_status() {
+        fn fallible() -> Result<(), &'static str> {
+            Err("inner error")
+        }
+
+        let ctx = TelemetryContext::new();
+        let result: Result<(), &str> = span!("with-question-mark", {
+            fallible()?;
+            Ok(())
+        });
+        assert_eq!(result, Err("inner error"));
+        // The ? operator should still set error status via the closure wrapper
+        assert_spans_snapshot!(ctx, @r#"
+        - name: with-question-mark
+          span_kind: Internal
+          is_sampled: true
+          status: "Error { description: \"inner error\" }"
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_span_async_block_question_mark_sets_error_status() {
+        async fn fallible() -> Result<(), &'static str> {
+            Err("async inner error")
+        }
+
+        let ctx = TelemetryContext::new();
+        let result: Result<(), &str> = span!("async-with-question-mark", async {
+            fallible().await?;
+            Ok(())
+        })
+        .await;
+        assert_eq!(result, Err("async inner error"));
+        // The ? operator in async block should set error status
+        assert_spans_snapshot!(ctx, @r#"
+        - name: async-with-question-mark
+          span_kind: Internal
+          is_sampled: true
+          status: "Error { description: \"async inner error\" }"
         "#);
     }
 }
