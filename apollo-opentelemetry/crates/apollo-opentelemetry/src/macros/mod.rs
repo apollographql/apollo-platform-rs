@@ -143,21 +143,16 @@ pub(crate) mod span_result;
 /// - `Err(e)` → span status set to `Error` with the error message
 /// - Non-`Result` return types → span status unchanged
 ///
-/// This works correctly with the `?` operator - early returns via `?` will
-/// set the error status before propagating:
-///
 /// ```
 /// use apollo_opentelemetry::traced;
 ///
 /// # fn do_work() -> Result<(), String> { Ok(()) }
 /// #[traced("process")]
 /// fn process() -> Result<(), String> {
-///     do_work()?;  // If this fails, span status is set to Error
-///     Ok(())       // If this returns, span status is set to Ok
+///     do_work()?;
+///     Ok(())
 /// }
 /// ```
-///
-/// The same applies to async functions:
 ///
 /// ```
 /// use apollo_opentelemetry::traced;

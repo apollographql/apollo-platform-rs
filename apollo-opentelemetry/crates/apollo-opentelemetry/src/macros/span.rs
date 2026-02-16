@@ -123,22 +123,19 @@
 /// - `Result::Err(e)` → span status set to `Error` with the error message
 /// - Non-`Result` types → span status unchanged
 ///
-/// The `?` operator works naturally - it returns from the closure (not the parent
-/// function), and the error status is set before returning:
-///
 /// ```
 /// use apollo_opentelemetry::span;
 ///
 /// # fn do_work() -> Result<(), String> { Ok(()) }
 /// fn process() -> Result<(), String> {
 ///     span!("process", || {
-///         do_work()?;  // If this fails, span status is set to Error
-///         Ok(())       // If this returns, span status is set to Ok
+///         do_work()?;
+///         Ok(())
 ///     })
 /// }
 /// ```
 ///
-/// This works with custom `Result` type aliases as well:
+/// Custom `Result` type aliases work as well:
 ///
 /// ```
 /// use apollo_opentelemetry::span;
