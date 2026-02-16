@@ -36,7 +36,7 @@ use opentelemetry_sdk::trace::{
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-use crate::config::OpenTelemetryConfig;
+use crate::config::{OpenTelemetryConfig, PropagatorConfig};
 use crate::{InitError, providers};
 
 /// Builder for configuring and creating a [`Telemetry`] instance.
@@ -376,6 +376,7 @@ impl TelemetryBuilder {
                 tracer_provider: None,
                 meter_provider: None,
                 logger_provider: None,
+                propagator_config: self.config.propagator,
             });
         }
 
@@ -418,6 +419,7 @@ impl TelemetryBuilder {
             tracer_provider: Some(tracer_provider),
             meter_provider: Some(meter_provider),
             logger_provider: Some(logger_provider),
+            propagator_config: self.config.propagator,
         })
     }
 }
@@ -507,6 +509,7 @@ pub struct Telemetry {
     tracer_provider: Option<SdkTracerProvider>,
     meter_provider: Option<SdkMeterProvider>,
     logger_provider: Option<SdkLoggerProvider>,
+    propagator_config: PropagatorConfig,
 }
 
 impl Telemetry {
@@ -602,6 +605,16 @@ impl Telemetry {
     /// log exporters were added programmatically.
     pub fn logger_provider(&self) -> Option<&SdkLoggerProvider> {
         self.logger_provider.as_ref()
+    }
+
+    /// Returns a tower layer that propagates trace IDs from the HTTP request to the span context.
+    pub fn http_server_propagator<S>(&self) -> impl tower::Layer<S, Service = crate::propagation::HttpServerPropagator<S>> + Clone {
+        crate::propagation::HttpServerPropagatorLayer::new(self.propagator_config.clone())
+    }
+
+    /// Returns a tower layer that propagates trace IDs from the span context to the HTTP request.
+    pub fn http_client_propagator(&self) -> crate::propagation::HttpClientPropagatorLayer {
+        crate::propagation::HttpClientPropagatorLayer::new(self.propagator_config.clone())
     }
 
     /// Explicitly shut down all telemetry providers.

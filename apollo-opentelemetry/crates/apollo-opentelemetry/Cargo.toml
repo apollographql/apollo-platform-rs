@@ -50,6 +50,7 @@ tonic = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true, optional = true }
+tower.workspace = true
 
 [dev-dependencies]
 http = { workspace = true }
@@ -57,3 +58,4 @@ apollo-opentelemetry-test = { workspace = true }
 apollo-errors = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
+tower-test = { workspace = true }

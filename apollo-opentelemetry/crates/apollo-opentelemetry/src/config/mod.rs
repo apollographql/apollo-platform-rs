@@ -20,7 +20,7 @@ pub(crate) use logs::LogRecordProcessor;
 use logs::LoggerProviderConfig;
 use metrics::MeterProviderConfig;
 pub(crate) use metrics::MetricReader;
-use propagator::PropagatorConfig;
+pub(crate) use propagator::PropagatorConfig;
 use resource::ResourceConfig;
 pub(crate) use traces::SpanProcessor;
 use traces::TracerProviderConfig;
