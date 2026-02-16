@@ -41,6 +41,8 @@ opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-appender-log = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
+opentelemetry-aws = { workspace = true, default-features = false, features = ["trace"] }
+opentelemetry-http = { workspace = true }
 opentelemetry-otlp = { workspace = true, optional = true }
 apollo-opentelemetry-stdout = { workspace = true }
 schemars = { workspace = true }
@@ -51,7 +53,6 @@ tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true }
 tower = { workspace = true }
-opentelemetry-http = "0.31.0"
 
 [dev-dependencies]
 http = { workspace = true }

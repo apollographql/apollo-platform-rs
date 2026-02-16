@@ -4,6 +4,7 @@ use opentelemetry::propagation::TextMapCompositePropagator;
 use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::FutureExt as _;
 use opentelemetry::trace::WithContext;
+use opentelemetry_aws::trace::XrayPropagator;
 use opentelemetry_http::HeaderExtractor;
 use opentelemetry_http::HeaderInjector;
 use opentelemetry_sdk::propagation::BaggagePropagator;
@@ -20,8 +21,9 @@ fn make_composite_propagator(propagators: &[Propagator]) -> TextMapCompositeProp
                 match prop {
                     Propagator::Tracecontext => Box::new(TraceContextPropagator::new()),
                     Propagator::Baggage => Box::new(BaggagePropagator::new()),
+                    Propagator::Xray => Box::new(XrayPropagator::new()),
                     // FIXME(@goto-bus-stop): Need to write our own propagators for the other
-                    // supported values.
+                    // supported values?
                     _ => unimplemented!("{prop:?}"),
                 }
             })
@@ -163,17 +165,17 @@ where
 #[cfg(test)]
 mod tests {
     use crate::Telemetry;
-    use apollo_opentelemetry_test::assert_spans_snapshot;
     use apollo_opentelemetry_test::TelemetryContext;
-    use http::header;
+    use apollo_opentelemetry_test::assert_spans_snapshot;
     use http::Request;
     use http::Response;
+    use http::header;
+    use opentelemetry::Context;
     use opentelemetry::trace::FutureExt;
     use opentelemetry::trace::SpanBuilder;
     use opentelemetry::trace::TraceContextExt as _;
     use opentelemetry::trace::Tracer as _;
     use opentelemetry::trace::WithContext;
-    use opentelemetry::Context;
     use tower::ServiceBuilder;
     use tower::ServiceExt as _;
     use tower_test::mock;
@@ -276,8 +278,11 @@ mod tests {
                 .headers()
                 .get("traceparent")
                 .expect("request should have a propagated traceparent header")
-                .to_str().unwrap()
-                .split('-').nth(1).unwrap();
+                .to_str()
+                .unwrap()
+                .split('-')
+                .nth(1)
+                .unwrap();
             let expected_trace_id = TRACEPARENT_VALUE.split('-').nth(1).unwrap();
 
             assert_eq!(
