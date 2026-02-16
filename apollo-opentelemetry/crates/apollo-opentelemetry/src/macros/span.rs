@@ -499,7 +499,7 @@ macro_rules! span_ok {
 
 #[cfg(test)]
 mod tests {
-    use apollo_opentelemetry_test::{assert_spans_snapshot, TelemetryContext};
+    use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
     use opentelemetry::trace::SpanKind;
 
     #[test]
