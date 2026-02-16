@@ -81,4 +81,6 @@ pub use macros::traced;
 #[doc(hidden)]
 pub mod __private {
     pub use opentelemetry;
+
+    pub use crate::macros::span_result::{RecordSpanResult, SpanResultRef};
 }

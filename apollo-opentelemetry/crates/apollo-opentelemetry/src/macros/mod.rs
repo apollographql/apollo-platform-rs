@@ -2,7 +2,7 @@
 
 mod span;
 mod span_event;
-
+pub(crate) mod span_result;
 /// Instruments a function with an OpenTelemetry span.
 ///
 /// The span is automatically started when the function begins and ended
@@ -132,6 +132,36 @@ mod span_event;
 /// async fn make_request(#[attr("http.url")] url: &str) -> i32 {
 ///     let _ = url;
 ///     200
+/// }
+/// ```
+///
+/// # Automatic Span Status
+///
+/// Functions returning `Result` automatically set the span status:
+///
+/// - `Ok(_)` → span status set to `Ok`
+/// - `Err(e)` → span status set to `Error` with the error message
+/// - Non-`Result` return types → span status unchanged
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// # fn do_work() -> Result<(), String> { Ok(()) }
+/// #[traced("process")]
+/// fn process() -> Result<(), String> {
+///     do_work()?;
+///     Ok(())
+/// }
+/// ```
+///
+/// ```
+/// use apollo_opentelemetry::traced;
+///
+/// # async fn fetch_data() -> Result<String, String> { Ok("data".into()) }
+/// #[traced("fetch")]
+/// async fn fetch() -> Result<String, String> {
+///     let data = fetch_data().await?;
+///     Ok(data)
 /// }
 /// ```
 pub use apollo_opentelemetry_macros::traced;
