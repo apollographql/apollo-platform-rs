@@ -37,11 +37,62 @@ pub use propagation::{
 pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
 pub use span::{SpanFuture, SpanLayer, SpanService};
 
+use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::SpanBuilder;
 use tower::ServiceBuilder;
 
 /// Extension trait for [`ServiceBuilder`] to add OpenTelemetry instrumentation.
 pub trait ServiceBuilderExt<L> {
+    /// Adds a layer that extracts trace context from incoming HTTP request headers.
+    ///
+    /// This should be placed at the outer edge of your service stack so the
+    /// extracted context is available to all inner layers and services.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry::tower::ServiceBuilderExt;
+    /// use opentelemetry::trace::SpanBuilder;
+    /// use opentelemetry_sdk::propagation::TraceContextPropagator;
+    /// use tower::ServiceBuilder;
+    ///
+    /// # fn wrap<S>(inner: S) -> impl tower::Service<http::Request<()>>
+    /// # where S: tower::Service<http::Request<()>> {
+    /// ServiceBuilder::new()
+    ///     .http_server_propagation(TraceContextPropagator::new())
+    ///     .traced(|_req: &http::Request<()>| SpanBuilder::from_name("handle-request"))
+    ///     .service(inner)
+    /// # }
+    /// ```
+    fn http_server_propagation(
+        self,
+        propagator: impl TextMapPropagator + Send + Sync + 'static,
+    ) -> ServiceBuilder<tower::layer::util::Stack<HttpServerPropagatorLayer, L>>;
+
+    /// Adds a layer that injects trace context into outgoing HTTP request headers.
+    ///
+    /// This should be placed close to the inner HTTP client service so the
+    /// current trace context is injected into outgoing requests.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry::tower::ServiceBuilderExt;
+    /// use opentelemetry_sdk::propagation::TraceContextPropagator;
+    /// use tower::ServiceBuilder;
+    ///
+    /// # fn wrap<S>(inner: S) -> impl tower::Service<http::Request<()>>
+    /// # where S: tower::Service<http::Request<()>> {
+    /// ServiceBuilder::new()
+    ///     .http_client_propagation(TraceContextPropagator::new())
+    ///     .service(inner)
+    /// # }
+    /// ```
+    fn http_client_propagation(
+        self,
+        propagator: impl TextMapPropagator + Send + Sync + 'static,
+    ) -> ServiceBuilder<tower::layer::util::Stack<HttpClientPropagatorLayer, L>>;
+
     /// Adds a span layer that creates spans from requests.
     ///
     /// The provided function receives a reference to each request and should
@@ -99,6 +150,20 @@ pub trait ServiceBuilderExt<L> {
 }
 
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
+    fn http_server_propagation(
+        self,
+        propagator: impl TextMapPropagator + Send + Sync + 'static,
+    ) -> ServiceBuilder<tower::layer::util::Stack<HttpServerPropagatorLayer, L>> {
+        self.layer(HttpServerPropagatorLayer::new(propagator))
+    }
+
+    fn http_client_propagation(
+        self,
+        propagator: impl TextMapPropagator + Send + Sync + 'static,
+    ) -> ServiceBuilder<tower::layer::util::Stack<HttpClientPropagatorLayer, L>> {
+        self.layer(HttpClientPropagatorLayer::new(propagator))
+    }
+
     fn traced<F, Req>(
         self,
         make_span: F,
