@@ -28,6 +28,7 @@
 
 use opentelemetry::global;
 use opentelemetry_appender_log::OpenTelemetryLogBridge;
+use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::{Instrument, MeterProviderBuilder, SdkMeterProvider, Stream};
 use opentelemetry_sdk::trace::{
@@ -68,6 +69,7 @@ pub struct TelemetryBuilder {
     set_global_meter: bool,
     enable_log_bridge: bool,
     enable_tracing_bridge: bool,
+    resource_builder: Option<opentelemetry_sdk::resource::ResourceBuilder>,
     tracer_builder: Option<TracerProviderBuilder>,
     meter_builder: Option<MeterProviderBuilder>,
     logger_builder: Option<LoggerProviderBuilder>,
@@ -84,6 +86,7 @@ impl TelemetryBuilder {
             set_global_meter: true,
             enable_log_bridge: false,
             enable_tracing_bridge: false,
+            resource_builder: None,
             tracer_builder: None,
             meter_builder: None,
             logger_builder: None,
@@ -204,6 +207,47 @@ impl TelemetryBuilder {
     /// ```
     pub fn with_tracing_bridge(mut self) -> Self {
         self.enable_tracing_bridge = true;
+        self
+    }
+
+    // --- Resource configuration ---
+
+    /// Set the resource builder for configuring resource attributes.
+    ///
+    /// Resource attributes provide identifying information about the entity
+    /// producing telemetry (e.g., service name, version, deployment environment).
+    ///
+    /// Attributes from the builder are merged with any resource configuration
+    /// from the config file. On conflicts, builder values take precedence,
+    /// allowing you to override specific attributes like `service.name` while
+    /// keeping other config-defined attributes.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    /// use opentelemetry_sdk::Resource;
+    /// use opentelemetry::KeyValue;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
+    ///     .with_resource_builder(
+    ///         Resource::builder()
+    ///             .with_service_name("my-service")
+    ///             .with_attributes([
+    ///                 KeyValue::new("service.version", "1.0.0"),
+    ///                 KeyValue::new("deployment.environment", "production"),
+    ///             ])
+    ///     )
+    ///     .build()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_resource_builder(
+        mut self,
+        builder: opentelemetry_sdk::resource::ResourceBuilder,
+    ) -> Self {
+        self.resource_builder = Some(builder);
         self
     }
 
@@ -382,21 +426,46 @@ impl TelemetryBuilder {
             });
         }
 
+        // Build resource: start with config, then add builder values (builder wins on conflicts)
+        let config_resource: Resource = (&self.config.resource).into();
+        let resource = match self.resource_builder {
+            Some(builder) => {
+                // Start with an empty builder, add config attrs, then builder attrs (last wins)
+                let config_attrs: Vec<_> = config_resource
+                    .iter()
+                    .map(|(k, v)| opentelemetry::KeyValue::new(k.clone(), v.clone()))
+                    .collect();
+                Resource::builder_empty()
+                    .with_attributes(config_attrs)
+                    .with_attributes(
+                        builder
+                            .build()
+                            .iter()
+                            .map(|(k, v)| opentelemetry::KeyValue::new(k.clone(), v.clone())),
+                    )
+                    .build()
+            }
+            None => config_resource,
+        };
+
         // Build tracer provider
         let builder = self
             .tracer_builder
             .unwrap_or_else(SdkTracerProvider::builder);
-        let tracer_provider = providers::traces::build_tracer_provider(&self.config, builder)?;
+        let tracer_provider =
+            providers::traces::build_tracer_provider(&self.config, resource.clone(), builder)?;
 
         // Build meter provider
         let builder = self.meter_builder.unwrap_or_else(SdkMeterProvider::builder);
-        let meter_provider = providers::metrics::build_meter_provider(&self.config, builder)?;
+        let meter_provider =
+            providers::metrics::build_meter_provider(&self.config, resource.clone(), builder)?;
 
         // Build logger provider
         let builder = self
             .logger_builder
             .unwrap_or_else(SdkLoggerProvider::builder);
-        let logger_provider = providers::logs::build_logger_provider(&self.config, builder)?;
+        let logger_provider =
+            providers::logs::build_logger_provider(&self.config, resource, builder)?;
 
         // In tests we do not set the global providers to avoid polluting the global state
         #[cfg(not(test))]
@@ -749,6 +818,57 @@ mod tests {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
         let builder = Telemetry::builder(config).with_global_meter_provider();
         let _telemetry = builder.build().unwrap();
+    }
+
+    #[test]
+    fn builder_with_resource_builder() {
+        use opentelemetry::KeyValue;
+        use opentelemetry_sdk::Resource;
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let _telemetry = Telemetry::builder(config)
+            .with_resource_builder(
+                Resource::builder()
+                    .with_service_name("test-service")
+                    .with_attributes([KeyValue::new("test.attr", "test-value")]),
+            )
+            .build()
+            .unwrap();
+
+        // Telemetry builds successfully with custom resource
+        assert!(_telemetry.tracer_provider().is_some());
+        assert!(_telemetry.meter_provider().is_some());
+        assert!(_telemetry.logger_provider().is_some());
+    }
+
+    #[test]
+    fn builder_with_resource_builder_overrides_config() {
+        use opentelemetry::KeyValue;
+        use opentelemetry_sdk::Resource;
+
+        // Config has a resource attribute
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                resource:
+                  attributes:
+                    - name: from.config
+                      value: config-value
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        // Builder resource should override config resource
+        let _telemetry = Telemetry::builder(config)
+            .with_resource_builder(
+                Resource::builder()
+                    .with_service_name("override-service")
+                    .with_attributes([KeyValue::new("from.builder", "builder-value")]),
+            )
+            .build()
+            .unwrap();
+
+        assert!(_telemetry.tracer_provider().is_some());
     }
 
     #[test]

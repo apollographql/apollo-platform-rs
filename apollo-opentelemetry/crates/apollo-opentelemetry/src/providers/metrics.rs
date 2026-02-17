@@ -14,10 +14,9 @@ use crate::config::{MetricExporter, MetricReader, OpenTelemetryConfig};
 /// Build a MeterProvider from configuration.
 pub(crate) fn build_meter_provider(
     config: &OpenTelemetryConfig,
+    resource: Resource,
     mut builder: MeterProviderBuilder,
 ) -> Result<SdkMeterProvider, InitError> {
-    // Set resource if configured
-    let resource: Resource = (&config.resource).into();
     builder = builder.with_resource(resource);
 
     for reader_config in &config.meter_provider.readers {
@@ -163,7 +162,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkMeterProvider::builder();
-        let result = build_meter_provider(&config, builder);
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -187,7 +186,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkMeterProvider::builder();
-        let result = build_meter_provider(&config, builder);
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -206,7 +205,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkMeterProvider::builder();
-        let result = build_meter_provider(&config, builder);
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 }

@@ -26,10 +26,9 @@ use crate::processors::logs::RateLimitedLogProcessor;
 /// Build a LoggerProvider from configuration.
 pub(crate) fn build_logger_provider(
     config: &OpenTelemetryConfig,
+    resource: Resource,
     mut builder: LoggerProviderBuilder,
 ) -> Result<SdkLoggerProvider, InitError> {
-    // Set resource if configured
-    let resource: Resource = (&config.resource).into();
     builder = builder.with_resource(resource);
 
     for processor in &config.logger_provider.processors {
@@ -494,7 +493,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -517,7 +516,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -536,7 +535,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -558,7 +557,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -578,7 +577,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -601,7 +600,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -623,7 +622,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -646,7 +645,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -669,7 +668,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -692,7 +691,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkLoggerProvider::builder();
-        let result = build_logger_provider(&config, builder);
+        let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 }
