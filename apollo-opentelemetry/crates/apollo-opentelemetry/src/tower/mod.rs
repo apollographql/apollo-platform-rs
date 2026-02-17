@@ -192,7 +192,9 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
 mod tests {
     use super::*;
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+    use http::{Request, Response};
     use opentelemetry::KeyValue;
+    use opentelemetry_sdk::propagation::TraceContextPropagator;
 
     #[tokio::test]
     async fn test_service_builder_ext() {
@@ -290,5 +292,73 @@ mod tests {
             request: test
           status: Ok
         "#);
+    }
+
+    #[tokio::test]
+    async fn test_http_server_propagation_via_service_builder_ext() {
+        let ctx = TelemetryContext::new();
+
+        let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
+            ServiceBuilder::new()
+                .http_server_propagation(TraceContextPropagator::new())
+                .traced(|_req: &Request<()>| {
+                    SpanBuilder::from_name("server-handler")
+                        .with_kind(opentelemetry::trace::SpanKind::Server)
+                })
+                .service(inner)
+        });
+
+        let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        let req = Request::builder()
+            .header("traceparent", traceparent)
+            .body(())
+            .unwrap();
+
+        assert!(service.poll_ready().is_ready());
+        let response_fut = service.call(req);
+
+        let (_req, send_response) = handle.next_request().await.unwrap();
+        send_response.send_response(Response::new("ok"));
+        response_fut.await.unwrap();
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: server-handler
+          span_kind: Server
+          has_parent: true
+          is_sampled: true
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_http_client_propagation_via_service_builder_ext() {
+        let _ctx = TelemetryContext::new();
+
+        let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
+            ServiceBuilder::new()
+                .http_client_propagation(TraceContextPropagator::new())
+                .service(inner)
+        });
+
+        // Create a span context to propagate
+        use opentelemetry::trace::{TraceContextExt, Tracer};
+        let tracer = opentelemetry::global::tracer("test");
+        let span = tracer.start("parent-span");
+        let cx = opentelemetry::Context::current_with_span(span);
+        let _guard = cx.attach();
+
+        assert!(service.poll_ready().is_ready());
+        let response_fut = service.call(Request::builder().body(()).unwrap());
+        let response_handle = tokio::spawn(response_fut);
+
+        let (req, send_response) = handle.next_request().await.unwrap();
+
+        // Verify traceparent was injected
+        assert!(
+            req.headers().get("traceparent").is_some(),
+            "traceparent should be injected via http_client_propagation"
+        );
+
+        send_response.send_response(Response::new("ok"));
+        response_handle.await.unwrap().unwrap();
     }
 }
