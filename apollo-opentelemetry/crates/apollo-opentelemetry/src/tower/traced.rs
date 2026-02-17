@@ -1,4 +1,4 @@
-//! Span instrumentation layer and service for tower.
+//! Traced layer and service for tower.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -17,13 +17,13 @@ use tower::{Layer, Service};
 /// # Example
 ///
 /// ```
-/// use apollo_opentelemetry::tower::SpanLayer;
+/// use apollo_opentelemetry::tower::TracedLayer;
 /// use opentelemetry::trace::SpanBuilder;
 /// use tower::ServiceBuilder;
 ///
 /// # fn wrap<S>(inner: S) -> impl tower::Service<String>
 /// # where S: tower::Service<String> {
-/// let layer = SpanLayer::new(|req: &String| {
+/// let layer = TracedLayer::new(|req: &String| {
 ///     SpanBuilder::from_name("handle-request")
 /// });
 ///
@@ -35,12 +35,12 @@ use tower::{Layer, Service};
 ///
 /// For a more ergonomic API, see [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced).
 #[derive(Clone)]
-pub struct SpanLayer<F> {
+pub struct TracedLayer<F> {
     make_span: F,
 }
 
-impl<F> SpanLayer<F> {
-    /// Creates a new `SpanLayer` with the given span builder factory function.
+impl<F> TracedLayer<F> {
+    /// Creates a new `TracedLayer` with the given span builder factory function.
     ///
     /// The function receives a reference to each request and should return a
     /// [`SpanBuilder`]. The span will be started lazily on first poll.
@@ -49,14 +49,14 @@ impl<F> SpanLayer<F> {
     }
 }
 
-impl<S, F> Layer<S> for SpanLayer<F>
+impl<S, F> Layer<S> for TracedLayer<F>
 where
     F: Clone,
 {
-    type Service = SpanService<S, F>;
+    type Service = TracedService<S, F>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        SpanService {
+        TracedService {
             inner,
             make_span: self.make_span.clone(),
         }
@@ -65,31 +65,31 @@ where
 
 /// A tower [`Service`] that instruments requests with OpenTelemetry spans.
 ///
-/// This is typically created via [`SpanLayer`] rather than constructed directly.
+/// This is typically created via [`TracedLayer`] rather than constructed directly.
 #[derive(Clone)]
-pub struct SpanService<S, F> {
+pub struct TracedService<S, F> {
     inner: S,
     make_span: F,
 }
 
-impl<S, F> SpanService<S, F> {
-    /// Creates a new `SpanService` wrapping the given service.
+impl<S, F> TracedService<S, F> {
+    /// Creates a new `TracedService` wrapping the given service.
     ///
-    /// Prefer using [`SpanLayer`] or [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
+    /// Prefer using [`TracedLayer`] or [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
     /// instead of constructing this directly.
     pub fn new(inner: S, make_span: F) -> Self {
         Self { inner, make_span }
     }
 }
 
-impl<S, F, Req> Service<Req> for SpanService<S, F>
+impl<S, F, Req> Service<Req> for TracedService<S, F>
 where
     S: Service<Req>,
     F: Fn(&Req) -> SpanBuilder,
 {
     type Response = S::Response;
     type Error = S::Error;
-    type Future = SpanFuture<S::Future>;
+    type Future = TracedFuture<S::Future>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.inner.poll_ready(cx)
@@ -97,14 +97,14 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let builder = (self.make_span)(&req);
-        SpanFuture {
+        TracedFuture {
             inner: self.inner.call(req),
             state: SpanState::Pending(Box::new(builder)),
         }
     }
 }
 
-/// State for lazy span creation in [`SpanFuture`].
+/// State for lazy span creation in [`TracedFuture`].
 enum SpanState {
     /// Span has not been started yet.
     Pending(Box<SpanBuilder>),
@@ -113,18 +113,18 @@ enum SpanState {
 }
 
 pin_project! {
-    /// Future returned by [`SpanService`].
+    /// Future returned by [`TracedService`].
     ///
     /// The span is created lazily on first poll, ensuring spans are only
     /// started when work actually begins.
-    pub struct SpanFuture<F> {
+    pub struct TracedFuture<F> {
         #[pin]
         inner: F,
         state: SpanState,
     }
 }
 
-impl<F> Future for SpanFuture<F>
+impl<F> Future for TracedFuture<F>
 where
     F: Future,
 {
@@ -161,11 +161,11 @@ mod tests {
     use opentelemetry::KeyValue;
 
     #[tokio::test]
-    async fn test_span_service() {
+    async fn test_traced_service() {
         let ctx = TelemetryContext::new();
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
-            SpanService::new(inner, |req: &String| {
+            TracedService::new(inner, |req: &String| {
                 SpanBuilder::from_name("echo")
                     .with_attributes([KeyValue::new("input", req.clone())])
             })
@@ -188,11 +188,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_span_layer() {
+    async fn test_traced_layer() {
         let ctx = TelemetryContext::new();
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
-            let layer = SpanLayer::new(|req: &String| {
+            let layer = TracedLayer::new(|req: &String| {
                 SpanBuilder::from_name("layered")
                     .with_attributes([KeyValue::new("len", req.len() as i64)])
             });
