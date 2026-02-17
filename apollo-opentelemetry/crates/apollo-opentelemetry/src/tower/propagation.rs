@@ -377,22 +377,11 @@ mod tests {
 
         let propagator = TraceContextPropagator::new();
 
-        // Create a service that captures the request headers
-        let captured_headers = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let captured_clone = captured_headers.clone();
-
-        let service = tower::service_fn(move |req: Request<()>| {
-            let traceparent = req
-                .headers()
-                .get("traceparent")
-                .map(|v| v.to_str().unwrap().to_string());
-            *captured_clone.lock().unwrap() = traceparent;
-            async { Ok::<_, std::convert::Infallible>(Response::new("ok")) }
+        let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
+            ServiceBuilder::new()
+                .layer(HttpClientPropagatorLayer::new(propagator.clone()))
+                .service(inner)
         });
-
-        let mut service = ServiceBuilder::new()
-            .layer(HttpClientPropagatorLayer::new(propagator))
-            .service(service);
 
         // Create a span and make the request within that span's context
         // so the propagator has something to inject
@@ -402,23 +391,29 @@ mod tests {
         let cx = opentelemetry::Context::current_with_span(span);
         let _guard = cx.attach();
 
-        let req = Request::builder().body(()).unwrap();
-        service.ready().await.unwrap();
-        service.call(req).await.unwrap();
+        assert!(service.poll_ready().is_ready());
+        let response_fut = service.call(Request::builder().body(()).unwrap());
+
+        // Spawn the response future so it gets polled while we inspect the request
+        let response_handle = tokio::spawn(response_fut);
+
+        // Inspect the request that arrived at the mock
+        let (req, send_response) = handle.next_request().await.unwrap();
 
         // Verify traceparent header was injected
-        let headers = captured_headers.lock().unwrap();
-        assert!(
-            headers.is_some(),
-            "traceparent header should be injected into outgoing request"
-        );
-        let traceparent = headers.as_ref().unwrap();
+        let traceparent = req
+            .headers()
+            .get("traceparent")
+            .expect("traceparent header should be injected");
+        let traceparent = traceparent.to_str().unwrap();
         assert!(
             traceparent.starts_with("00-"),
             "traceparent should be in W3C format: {traceparent}"
         );
 
-        // Clean up context
+        send_response.send_response(Response::new("ok"));
+        response_handle.await.unwrap().unwrap();
+
         drop(_guard);
 
         assert_spans_snapshot!(ctx, @r#"
@@ -517,48 +512,43 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let propagator = TraceContextPropagator::new();
 
-        // Capture the traceparent header
-        let captured_traceparent = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let captured_clone = captured_traceparent.clone();
-
-        let inner = tower::service_fn(move |req: Request<()>| {
-            let traceparent = req
-                .headers()
-                .get("traceparent")
-                .map(|v| v.to_str().unwrap().to_string());
-            *captured_clone.lock().unwrap() = traceparent;
-            async { Ok::<_, std::convert::Infallible>(Response::new("ok")) }
-        });
-
-        // Stack: SpanLayer (lazy) -> HttpClientPropagatorLayer -> inner
+        // Stack: SpanLayer (lazy) -> HttpClientPropagatorLayer -> mock
         // The span is created on first poll, AFTER call() returns.
         // If we injected in call(), the span wouldn't be in the context yet.
-        let mut service = ServiceBuilder::new()
-            .traced(|_req: &Request<()>| {
-                SpanBuilder::from_name("lazy-client-span")
-                    .with_kind(opentelemetry::trace::SpanKind::Client)
-            })
-            .layer(HttpClientPropagatorLayer::new(propagator))
-            .service(inner);
+        let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
+            ServiceBuilder::new()
+                .traced(|_req: &Request<()>| {
+                    SpanBuilder::from_name("lazy-client-span")
+                        .with_kind(opentelemetry::trace::SpanKind::Client)
+                })
+                .layer(HttpClientPropagatorLayer::new(propagator.clone()))
+                .service(inner)
+        });
 
-        let req = Request::builder().body(()).unwrap();
-        service.ready().await.unwrap();
-        service.call(req).await.unwrap();
+        assert!(service.poll_ready().is_ready());
+        let response_fut = service.call(Request::builder().body(()).unwrap());
+
+        // Spawn the response future so it gets polled while we inspect the request
+        let response_handle = tokio::spawn(response_fut);
+
+        let (req, send_response) = handle.next_request().await.unwrap();
 
         // The traceparent should be present (proving injection happened)
-        let traceparent = captured_traceparent.lock().unwrap();
-        assert!(
-            traceparent.is_some(),
-            "traceparent should be injected even with lazy span creation"
-        );
+        let traceparent = req
+            .headers()
+            .get("traceparent")
+            .expect("traceparent should be injected even with lazy span creation");
 
         // The traceparent should contain a valid span ID (not zeros),
         // proving the lazy span was active when we injected
-        let tp = traceparent.as_ref().unwrap();
+        let tp = traceparent.to_str().unwrap();
         let parent_id = tp.split('-').nth(2).unwrap();
         assert_ne!(
             parent_id, "0000000000000000",
             "parent span ID should not be empty - lazy span should be captured"
         );
+
+        send_response.send_response(Response::new("ok"));
+        response_handle.await.unwrap().unwrap();
     }
 }

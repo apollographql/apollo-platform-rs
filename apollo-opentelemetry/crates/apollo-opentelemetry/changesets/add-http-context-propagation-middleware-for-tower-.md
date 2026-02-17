@@ -9,4 +9,3 @@ methods on `ServiceBuilderExt` allow extracting trace context from incoming
 requests and injecting it into outgoing requests.
 
 Also adds `Telemetry::propagator()` to get a configured composite propagator,
-and exposes `PropagatorConfig` and `Propagator` types publicly.
