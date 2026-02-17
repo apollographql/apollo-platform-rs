@@ -26,7 +26,11 @@ use crate::{
 };
 use apollo_opentelemetry::{
     Telemetry,
-    opentelemetry::{KeyValue, metrics::MeterProvider, trace::{SpanBuilder, SpanKind}},
+    opentelemetry::{
+        KeyValue,
+        metrics::MeterProvider,
+        trace::{SpanBuilder, SpanKind},
+    },
     tower::ServiceBuilderExt as OtelServiceBuilderExt,
 };
 use axum::{Router, extract::ConnectInfo, routing::get};

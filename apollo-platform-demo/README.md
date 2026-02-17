@@ -17,7 +17,7 @@ Type-safe YAML configuration with JSON Schema generation and environment variabl
 Configurable CORS middleware for Tower/Axum applications.
 
 - [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L37) - Embeddable CORS configuration type
-- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L183) - `CorsLayer::new(config.cors.clone())`
+- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L182) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
 ### apollo-errors
@@ -26,7 +26,7 @@ Structured error handling with HTTP status codes, error catalogs, and Tower midd
 
 - [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L49-L71) - Auto-generates Display, HTTP status, and catalog registration
 - [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L62) - Fields exposed in error responses
-- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L184) - Converts errors to structured HTTP responses
+- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L183) - Converts errors to structured HTTP responses
 - [Export error catalog](<!---@readme:error-catalog-->src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
 
 ### apollo-redaction
@@ -51,7 +51,7 @@ OpenTelemetry integration with configuration-driven setup and instrumentation ma
 - [`span_attr!` for computed values](src/mcp/mock/calculator.rs#L56) - Add attributes during execution
 
 **HTTP Spans**
-- [Add HTTP server spans](<!---@readme:http-server-span-->src/server/mod.rs#L36) - Wraps requests with OpenTelemetry spans
+- [Add HTTP server spans](<!---@readme:http-server-span-->src/server/mod.rs#L169) - Wraps requests with OpenTelemetry spans
 
 ### apollo-opentelemetry-test
 

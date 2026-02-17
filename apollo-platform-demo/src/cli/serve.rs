@@ -36,7 +36,6 @@ impl ServeArgs {
             config.auth.jwt_secret
         );
         server::run(config, &telemetry).await
-
     }
 }
 

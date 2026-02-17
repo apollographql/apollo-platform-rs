@@ -2,10 +2,9 @@
 //!
 //! Manages persistent connections to downstream MCP servers with trace propagation.
 
-#[allow(unused_imports)]
-use apollo_opentelemetry::opentelemetry::trace::{SpanBuilder, SpanKind};
-#[allow(unused_imports)]
+use crate::mcp::client::TowerHttpClient;
 use apollo_opentelemetry::opentelemetry::KeyValue;
+use apollo_opentelemetry::opentelemetry::trace::{SpanBuilder, SpanKind};
 use apollo_opentelemetry::tower::ServiceBuilderExt;
 use apollo_opentelemetry::{span_attr, traced};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
@@ -19,7 +18,6 @@ use rmcp::{
 };
 use tower::ServiceBuilder;
 use tower_reqwest::HttpClientLayer;
-use crate::mcp::client::TowerHttpClient;
 
 /// Forwards notifications from a downstream server to the upstream client.
 pub(crate) struct NotificationForwarder {

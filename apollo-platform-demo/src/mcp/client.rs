@@ -122,20 +122,17 @@ where
             request_builder = request_builder.header(HEADER_LAST_EVENT_ID, last_event_id);
         }
         if let Some(auth_header) = auth_token {
-            request_builder =
-                request_builder.header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
+            request_builder = request_builder
+                .header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
         }
 
-        let request = request_builder
-            .body(Body::default())
-            .map_err(|e| StreamableHttpError::Client(TowerHttpClientError::Request(e.to_string())))?;
+        let request = request_builder.body(Body::default()).map_err(|e| {
+            StreamableHttpError::Client(TowerHttpClientError::Request(e.to_string()))
+        })?;
 
-        let response = self
-            .service
-            .clone()
-            .call(request)
-            .await
-            .map_err(|e| StreamableHttpError::Client(TowerHttpClientError::Service(e.to_string())))?;
+        let response = self.service.clone().call(request).await.map_err(|e| {
+            StreamableHttpError::Client(TowerHttpClientError::Service(e.to_string()))
+        })?;
 
         if response.status() == http::StatusCode::METHOD_NOT_ALLOWED {
             return Err(StreamableHttpError::ServerDoesNotSupportSse);
@@ -188,20 +185,17 @@ where
             .header(HEADER_SESSION_ID, session.as_ref());
 
         if let Some(auth_header) = auth_token {
-            request_builder =
-                request_builder.header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
+            request_builder = request_builder
+                .header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
         }
 
-        let request = request_builder
-            .body(Body::default())
-            .map_err(|e| StreamableHttpError::Client(TowerHttpClientError::Request(e.to_string())))?;
+        let request = request_builder.body(Body::default()).map_err(|e| {
+            StreamableHttpError::Client(TowerHttpClientError::Request(e.to_string()))
+        })?;
 
-        let response = self
-            .service
-            .clone()
-            .call(request)
-            .await
-            .map_err(|e| StreamableHttpError::Client(TowerHttpClientError::Service(e.to_string())))?;
+        let response = self.service.clone().call(request).await.map_err(|e| {
+            StreamableHttpError::Client(TowerHttpClientError::Service(e.to_string()))
+        })?;
 
         if response.status() == http::StatusCode::METHOD_NOT_ALLOWED {
             log::debug!("server doesn't support deleting session");
@@ -234,23 +228,20 @@ where
             .header(http::header::CONTENT_TYPE, JSON_MIME_TYPE);
 
         if let Some(auth_header) = auth_token {
-            request_builder =
-                request_builder.header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
+            request_builder = request_builder
+                .header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
         }
         if let Some(session_id) = &session_id {
             request_builder = request_builder.header(HEADER_SESSION_ID, session_id.as_ref());
         }
 
-        let request = request_builder
-            .body(Body::from(body))
-            .map_err(|e| StreamableHttpError::Client(TowerHttpClientError::Request(e.to_string())))?;
+        let request = request_builder.body(Body::from(body)).map_err(|e| {
+            StreamableHttpError::Client(TowerHttpClientError::Request(e.to_string()))
+        })?;
 
-        let response = self
-            .service
-            .clone()
-            .call(request)
-            .await
-            .map_err(|e| StreamableHttpError::Client(TowerHttpClientError::Service(e.to_string())))?;
+        let response = self.service.clone().call(request).await.map_err(|e| {
+            StreamableHttpError::Client(TowerHttpClientError::Service(e.to_string()))
+        })?;
 
         if !response.status().is_success() {
             return Err(StreamableHttpError::Client(TowerHttpClientError::Service(
@@ -295,8 +286,8 @@ where
                     })?
                     .to_bytes();
 
-                let message: ServerJsonRpcMessage = serde_json::from_slice(&body_bytes)
-                    .map_err(|e| {
+                let message: ServerJsonRpcMessage =
+                    serde_json::from_slice(&body_bytes).map_err(|e| {
                         StreamableHttpError::Client(TowerHttpClientError::Json(e.to_string()))
                     })?;
 

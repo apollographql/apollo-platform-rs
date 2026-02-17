@@ -4,12 +4,11 @@
 //! - Mock MCP servers for testing (calculator, weather)
 //! - A gateway that aggregates tools from multiple downstream servers with persistent connections
 
+mod client;
 mod downstream;
 mod gateway;
 mod mock;
 mod session;
-mod client;
-
 
 #[cfg(test)]
 mod tests;
