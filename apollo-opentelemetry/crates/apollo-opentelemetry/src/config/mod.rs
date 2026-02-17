@@ -5,7 +5,7 @@ pub(crate) mod exporters;
 pub(crate) mod logs;
 pub(crate) mod metrics;
 pub(crate) mod processor;
-mod propagator;
+pub(crate) mod propagator;
 mod resource;
 pub(crate) mod traces;
 

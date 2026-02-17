@@ -37,7 +37,9 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
+use crate::config::propagator::PropagatorConfig;
 use crate::{InitError, providers};
+use opentelemetry::propagation::TextMapCompositePropagator;
 
 /// Builder for configuring and creating a [`Telemetry`] instance.
 ///
@@ -376,6 +378,7 @@ impl TelemetryBuilder {
                 tracer_provider: None,
                 meter_provider: None,
                 logger_provider: None,
+                propagator_config: self.config.propagator,
             });
         }
 
@@ -422,6 +425,7 @@ impl TelemetryBuilder {
             tracer_provider: Some(tracer_provider),
             meter_provider: Some(meter_provider),
             logger_provider: Some(logger_provider),
+            propagator_config: self.config.propagator,
         })
     }
 }
@@ -511,6 +515,7 @@ pub struct Telemetry {
     tracer_provider: Option<SdkTracerProvider>,
     meter_provider: Option<SdkMeterProvider>,
     logger_provider: Option<SdkLoggerProvider>,
+    propagator_config: PropagatorConfig,
 }
 
 impl Telemetry {
@@ -606,6 +611,14 @@ impl Telemetry {
     /// log exporters were added programmatically.
     pub fn logger_provider(&self) -> Option<&SdkLoggerProvider> {
         self.logger_provider.as_ref()
+    }
+
+    /// Returns a composite propagator configured from the telemetry settings.
+    ///
+    /// Use this for manual context extraction or injection, or to pass to
+    /// middleware that accepts a propagator.
+    pub fn propagator(&self) -> TextMapCompositePropagator {
+        TextMapCompositePropagator::from(&self.propagator_config)
     }
 
     /// Explicitly shut down all telemetry providers.
