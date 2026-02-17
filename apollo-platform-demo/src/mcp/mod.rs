@@ -8,6 +8,8 @@ mod downstream;
 mod gateway;
 mod mock;
 mod session;
+mod client;
+
 
 #[cfg(test)]
 mod tests;

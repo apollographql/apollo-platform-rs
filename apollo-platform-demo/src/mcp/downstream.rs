@@ -1,7 +1,14 @@
 //! Downstream MCP connection manager.
 //!
-//! Manages persistent connections to downstream MCP servers.
+//! Manages persistent connections to downstream MCP servers with trace propagation.
 
+#[allow(unused_imports)]
+use apollo_opentelemetry::opentelemetry::trace::{SpanBuilder, SpanKind};
+#[allow(unused_imports)]
+use apollo_opentelemetry::opentelemetry::KeyValue;
+use apollo_opentelemetry::tower::ServiceBuilderExt;
+use apollo_opentelemetry::{span_attr, traced};
+use opentelemetry_sdk::propagation::TraceContextPropagator;
 use rmcp::{
     ClientHandler, Peer, RoleClient, RoleServer,
     model::{CallToolRequestParam, CallToolResult, ListToolsResult, Tool},
@@ -10,6 +17,9 @@ use rmcp::{
         StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
     },
 };
+use tower::ServiceBuilder;
+use tower_reqwest::HttpClientLayer;
+use crate::mcp::client::TowerHttpClient;
 
 /// Forwards notifications from a downstream server to the upstream client.
 pub(crate) struct NotificationForwarder {
@@ -19,12 +29,14 @@ pub(crate) struct NotificationForwarder {
 
 impl ClientHandler for NotificationForwarder {
     async fn on_tool_list_changed(&self, _context: NotificationContext<RoleClient>) {
-        tracing::debug!(server = %self.server_name, "forwarding tool list changed notification");
+        log::debug!(
+            "forwarding tool list changed notification: server={}",
+            self.server_name
+        );
         if let Err(e) = self.upstream_peer.notify_tool_list_changed().await {
-            tracing::warn!(
-                server = %self.server_name,
-                error = %e,
-                "failed to forward tool list changed notification"
+            log::warn!(
+                "failed to forward tool list changed notification: server={}, error={e}",
+                self.server_name
             );
         }
     }
@@ -37,19 +49,42 @@ pub(crate) struct DownstreamConnection {
 }
 
 impl DownstreamConnection {
-    /// Connects to a downstream MCP server with notification forwarding.
+    /// Connects to a downstream MCP server with notification forwarding and trace propagation.
+    ///
+    /// The connection automatically propagates W3C Trace Context headers (`traceparent`,
+    /// `tracestate`) to downstream servers, enabling distributed tracing across MCP calls.
+    #[traced("mcp.downstream.connect", kind: SpanKind::Client)]
     pub async fn connect(
-        server_name: &str,
-        url: &str,
+        #[attr("mcp.server")] server_name: &str,
+        #[attr("server.address")] url: &str,
         auth_header: Option<String>,
         upstream_peer: Peer<RoleServer>,
     ) -> Result<Self, ConnectionError> {
-        let transport =
-            StreamableHttpClientTransport::from_config(StreamableHttpClientTransportConfig {
+        // Create HTTP client with trace context propagation
+        let http_service = ServiceBuilder::new()
+            .traced(|req: &http::Request<reqwest::Body>| {
+                SpanBuilder::from_name("http.client")
+                    .with_kind(SpanKind::Client)
+                    .with_attributes([
+                        KeyValue::new("http.request.method", req.method().as_str().to_owned()),
+                        KeyValue::new("url.full", req.uri().to_string()),
+                    ])
+            })
+            .record_result()
+            .http_client_propagation(TraceContextPropagator::new())
+            .layer(HttpClientLayer)
+            .service(reqwest::Client::new());
+
+        let client = TowerHttpClient::new(http_service);
+
+        let transport = StreamableHttpClientTransport::with_client(
+            client,
+            StreamableHttpClientTransportConfig {
                 uri: url.into(),
                 auth_header,
                 ..Default::default()
-            });
+            },
+        );
 
         let forwarder = NotificationForwarder {
             server_name: server_name.to_string(),
@@ -57,7 +92,7 @@ impl DownstreamConnection {
         };
 
         let client = forwarder.serve(transport).await.map_err(|e| {
-            tracing::warn!(server = %server_name, error = %e, "failed to connect to downstream server");
+            log::warn!("failed to connect to downstream server: server={server_name}, error={e}");
             ConnectionError::Connect(e.to_string())
         })?;
 
@@ -68,17 +103,21 @@ impl DownstreamConnection {
     }
 
     /// Lists tools from the downstream server with server name prefix.
+    #[traced("mcp.downstream.list_tools", kind: SpanKind::Client, "mcp.server" = self.server_name.as_str())]
     pub async fn list_tools(&self) -> Result<Vec<Tool>, ConnectionError> {
         let result: ListToolsResult =
             self.client
                 .list_tools(Default::default())
                 .await
                 .map_err(|e| {
-                    tracing::warn!(server = %self.server_name, error = %e, "failed to list tools");
+                    log::warn!(
+                        "failed to list tools: server={}, error={e}",
+                        self.server_name
+                    );
                     ConnectionError::Request(e.to_string())
                 })?;
 
-        let prefixed_tools = result
+        let prefixed_tools: Vec<_> = result
             .tools
             .into_iter()
             .map(|mut tool| {
@@ -90,13 +129,15 @@ impl DownstreamConnection {
             })
             .collect();
 
+        span_attr!("tools.count" = prefixed_tools.len() as i64);
         Ok(prefixed_tools)
     }
 
     /// Calls a tool on the downstream server.
+    #[traced("mcp.downstream.call_tool", kind: SpanKind::Client, "mcp.server" = self.server_name.as_str())]
     pub async fn call_tool(
         &self,
-        tool_name: &str,
+        #[attr("tool.name")] tool_name: &str,
         arguments: Option<serde_json::Map<String, serde_json::Value>>,
         task: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<CallToolResult, ConnectionError> {
@@ -108,11 +149,9 @@ impl DownstreamConnection {
             })
             .await
             .map_err(|e| {
-                tracing::warn!(
-                    server = %self.server_name,
-                    tool = %tool_name,
-                    error = %e,
-                    "tool call failed"
+                log::warn!(
+                    "tool call failed: server={}, tool={tool_name}, error={e}",
+                    self.server_name
                 );
                 ConnectionError::Request(e.to_string())
             })

@@ -723,6 +723,14 @@ impl Telemetry {
     /// and subsequent calls to `tracer_provider()`, `meter_provider()`,
     /// and `logger_provider()` will return `None`.
     pub fn shutdown(&mut self) {
+        // Nothing to shut down if all providers are None
+        if self.tracer_provider.is_none()
+            && self.meter_provider.is_none()
+            && self.logger_provider.is_none()
+        {
+            return;
+        }
+
         if tokio::runtime::Handle::try_current().is_ok() {
             // Tokio runtime detected. Otel shutdown may block. Therefore we use block_in_place
             // to ensure that the current task is not blocked.

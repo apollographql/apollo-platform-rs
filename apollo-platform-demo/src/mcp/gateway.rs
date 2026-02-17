@@ -4,6 +4,8 @@
 
 use std::{collections::HashMap, sync::Arc};
 
+use apollo_opentelemetry::__private::opentelemetry::trace::SpanKind;
+use apollo_opentelemetry::{span_attr, traced};
 use http::request::Parts;
 use rmcp::{
     RoleServer, ServerHandler,
@@ -68,7 +70,7 @@ impl McpGateway {
     /// Returns anonymous claims if no Authorization header is present.
     fn extract_auth(&self, parts: Option<&Parts>) -> Result<(Option<String>, Claims), McpError> {
         let Some(parts) = parts else {
-            tracing::debug!("no HTTP request parts available, using anonymous auth");
+            log::debug!("no HTTP request parts available, using anonymous auth");
             return Ok((None, Claims::anonymous()));
         };
 
@@ -78,18 +80,18 @@ impl McpGateway {
             .and_then(|h| h.to_str().ok())
             .map(String::from)
         else {
-            tracing::debug!("no Authorization header present, using anonymous auth");
+            log::debug!("no Authorization header present, using anonymous auth");
             return Ok((None, Claims::anonymous()));
         };
 
         // JWT provided - validate it strictly
         let token = extract_bearer_token(&auth_header).map_err(|e| {
-            tracing::warn!(error = %e, "failed to extract bearer token");
+            log::warn!("failed to extract bearer token: {e}");
             McpError::invalid_request(format!("invalid Authorization header: {e}"), None)
         })?;
 
         let claims = validate_jwt(token, &self.config.jwt_secret).map_err(|e| {
-            tracing::warn!(error = %e, "JWT validation failed");
+            log::warn!("JWT validation failed: {e}");
             McpError::invalid_request(format!("invalid JWT: {e}"), None)
         })?;
 
@@ -98,6 +100,7 @@ impl McpGateway {
 }
 
 impl ServerHandler for McpGateway {
+    #[traced("mcp.gateway.initialize", kind: SpanKind::Server)]
     async fn initialize(
         &self,
         request: rmcp::model::InitializeRequestParam,
@@ -112,10 +115,15 @@ impl ServerHandler for McpGateway {
         let parts = context.extensions.get::<Parts>();
         let (auth_header, claims) = self.extract_auth(parts)?;
 
-        tracing::info!(
-            subject = %claims.sub,
-            claims = ?claims.claims,
-            "gateway session initialized"
+        span_attr!(
+            "user.subject" = claims.sub,
+            "user.claims_count" = claims.claims.len() as i64
+        );
+
+        log::info!(
+            "gateway session initialized: subject={}, claims={:?}",
+            claims.sub,
+            claims.claims
         );
 
         // Create session with auth context and upstream peer for notification forwarding
@@ -152,6 +160,7 @@ impl ServerHandler for McpGateway {
         }
     }
 
+    #[traced("mcp.gateway.list_tools", kind: SpanKind::Server)]
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParam>,
@@ -163,9 +172,11 @@ impl ServerHandler for McpGateway {
             .ok_or_else(|| McpError::internal_error("session not initialized", None))?;
 
         let tools = session.list_tools().await;
+        span_attr!("tools.count" = tools.len() as i64);
         Ok(ListToolsResult::with_all_items(tools))
     }
 
+    #[traced("mcp.gateway.call_tool", kind: SpanKind::Server, "tool.qualified_name" = request.name.as_ref())]
     async fn call_tool(
         &self,
         request: CallToolRequestParam,
@@ -181,6 +192,8 @@ impl ServerHandler for McpGateway {
                 None,
             )
         })?;
+
+        span_attr!("mcp.server" = server_name, "tool.name" = tool_name);
 
         let mut session_guard = self.session.write().await;
         let session = session_guard

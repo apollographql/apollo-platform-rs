@@ -18,35 +18,34 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+use crate::{
+    auth::AuthLayer,
+    config::Config,
+    mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
+};
+use apollo_opentelemetry::{
+    Telemetry,
+    opentelemetry::{KeyValue, trace::{SpanBuilder, SpanKind}},
+    tower::ServiceBuilderExt as OtelServiceBuilderExt,
+};
 use axum::{Router, extract::ConnectInfo, routing::get};
 use miette::{Context, IntoDiagnostic, Result};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
 };
 use tower::ServiceBuilder;
-use tower_http::{
-    ServiceBuilderExt,
-    request_id::MakeRequestUuid,
-    trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer},
-};
-use tracing::Level;
-
-use crate::{
-    auth::AuthLayer,
-    config::Config,
-    mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
-};
+use tower_http::{ServiceBuilderExt, request_id::MakeRequestUuid};
 
 /// Runs the HTTP server with the given configuration.
-pub(crate) async fn run(config: Config) -> Result<()> {
+pub(crate) async fn run(config: Config, telemetry: &Telemetry) -> Result<()> {
     let addr = config.socket_addr()?;
-    let app = build_app(&config)?;
+    let app = build_app(&config, telemetry)?;
 
-    tracing::info!("listening on {addr}");
-    tracing::info!("MCP gateway: http://{}{}", addr, config.mcp.path);
-    tracing::info!("mock calculator: http://{}/mock/calculator", addr);
-    tracing::info!("mock weather: http://{}/mock/weather", addr);
-    tracing::info!("health endpoint: http://{}{}", addr, config.health.path);
+    log::info!("listening on {addr}");
+    log::info!("MCP gateway: http://{}{}", addr, config.mcp.path);
+    log::info!("mock calculator: http://{}/mock/calculator", addr);
+    log::info!("mock weather: http://{}/mock/weather", addr);
+    log::info!("health endpoint: http://{}{}", addr, config.health.path);
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -69,16 +68,16 @@ pub(crate) async fn run(config: Config) -> Result<()> {
             result.into_diagnostic().wrap_err("server error")?;
         }
         () = shutdown_signal() => {
-            tracing::info!("starting graceful shutdown");
+            log::info!("starting graceful shutdown");
             let _ = shutdown_tx.send(());
 
             // Give connections time to drain before forcing exit
             tokio::time::sleep(SHUTDOWN_TIMEOUT).await;
-            tracing::warn!("shutdown timeout reached, forcing exit");
+            log::warn!("shutdown timeout reached, forcing exit");
         }
     }
 
-    tracing::info!("shutdown complete");
+    log::info!("shutdown complete");
     Ok(())
 }
 
@@ -100,7 +99,7 @@ const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// 3. **CorsLayer** - Handles CORS preflight requests.
 /// 4. **ErrorLayer** - Catches errors and converts them to HTTP responses.
 /// 5. **PropagateRequestId** - Copies the request ID to the response headers.
-fn build_app(config: &Config) -> Result<Router> {
+fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
     // Create mock MCP services
     let calculator_service = StreamableHttpService::new(
         || Ok(CalculatorServer::new()),
@@ -153,15 +152,21 @@ fn build_app(config: &Config) -> Result<Router> {
             Default::default(),
         ));
 
+    // @readme:http-server-span
     let middleware = ServiceBuilder::new()
         .set_x_request_id(MakeRequestUuid)
-        .layer(
-            TraceLayer::new_for_http()
-                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
-                .on_response(DefaultOnResponse::new().level(Level::INFO)),
-        )
+        .http_server_propagation(telemetry.propagator())
+        .traced(|req: &http::Request<axum::body::Body>| {
+            SpanBuilder::from_name("http.server")
+                .with_kind(SpanKind::Server)
+                .with_attributes([
+                    KeyValue::new("http.request.method", req.method().as_str().to_owned()),
+                    KeyValue::new("url.path", req.uri().path().to_owned()),
+                ])
+        })
         .layer(apollo_cors::CorsLayer::new(config.cors.clone())) // @readme:cors-layer
         .layer(apollo_errors::tower_http::ErrorLayer::new()) // @readme:error-layer
+        .record_result()
         .option_layer(
             config
                 .qos
@@ -220,8 +225,8 @@ async fn shutdown_signal() {
     let terminate = std::future::pending::<()>();
 
     tokio::select! {
-        () = ctrl_c => tracing::info!("received Ctrl+C"),
-        () = terminate => tracing::info!("received SIGTERM"),
+    () = ctrl_c => log::info ! ("received Ctrl+C"),
+    () = terminate => log::info ! ("received SIGTERM"),
     }
 }
 
@@ -254,14 +259,14 @@ mcp_servers:
     #[tokio::test]
     async fn build_app_creates_router() {
         let config = test_config();
-        let app = build_app(&config);
+        let app = build_app(&config, &Telemetry::none());
         assert!(app.is_ok(), "build_app should succeed");
     }
 
     #[tokio::test]
     async fn health_endpoint_returns_ok() {
         let config = test_config();
-        let app = build_app(&config).unwrap();
+        let app = build_app(&config, &Telemetry::none()).unwrap();
 
         let request = Request::builder()
             .uri("/health")
@@ -288,7 +293,7 @@ auth:
         )
         .unwrap();
         let config = Config::load(&path).unwrap();
-        let app = build_app(&config).unwrap();
+        let app = build_app(&config, &Telemetry::none()).unwrap();
 
         // Custom path should work
         let request = Request::builder()
@@ -310,7 +315,7 @@ auth:
     #[tokio::test]
     async fn unknown_route_returns_404() {
         let config = test_config();
-        let app = build_app(&config).unwrap();
+        let app = build_app(&config, &Telemetry::none()).unwrap();
 
         let request = Request::builder()
             .uri("/nonexistent")
@@ -325,7 +330,7 @@ auth:
     #[tokio::test]
     async fn response_includes_request_id() {
         let config = test_config();
-        let app = build_app(&config).unwrap();
+        let app = build_app(&config, &Telemetry::none()).unwrap();
 
         let request = Request::builder()
             .uri("/health")
@@ -357,7 +362,7 @@ mcp_servers:
             &Default::default(),
         )
         .unwrap();
-        let app = build_app(&config).expect("build_app should succeed");
+        let app = build_app(&config, &Telemetry::none()).expect("build_app should succeed");
 
         let fake_connect_info: ConnectInfo<SocketAddr> =
             ConnectInfo("1.2.3.4:5678".parse().unwrap());

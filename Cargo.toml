@@ -76,8 +76,8 @@ opentelemetry-otlp = { version = "0.31.0", features = ["grpc-tonic"] }
 opentelemetry-stdout = "0.31.0"
 opentelemetry-appender-log = "0.31.0"
 opentelemetry-appender-tracing = "0.31.1"
-opentelemetry-datadog = { version = "0.19", features = ["agent-sampling"] }
 opentelemetry-aws = { version = "0.19.0", default-features = false }
+opentelemetry-datadog = { version = "0.19", features = ["agent-sampling"] }
 opentelemetry-http = "0.31.0"
 tracing = "0.1"
 tracing-opentelemetry = "0.32.1"

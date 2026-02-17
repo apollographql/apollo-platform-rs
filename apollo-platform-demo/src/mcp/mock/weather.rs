@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use apollo_opentelemetry::{span_attr, traced};
 use rmcp::{
     Peer, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
@@ -65,6 +66,7 @@ impl WeatherServer {
     }
 
     /// Get current weather for a city.
+    #[traced("mcp.tool", "tool.name" = "get_weather", "tool.param.city" = request.city.as_str())]
     #[tool(description = "Get the current weather conditions for a city.")]
     async fn get_weather(
         &self,
@@ -79,11 +81,16 @@ impl WeatherServer {
             _ => "partly cloudy",
         };
 
+        span_attr!(
+            "weather.temperature_celsius" = temp as i64,
+            "weather.conditions" = conditions
+        );
         let response = format!("Weather in {}: {}°C, {}", request.city, temp, conditions);
         Ok(CallToolResult::success(vec![Content::text(response)]))
     }
 
     /// Get weather forecast for a city.
+    #[traced("mcp.tool", "tool.name" = "get_forecast", "tool.param.city" = request.city.as_str(), "tool.param.days" = request.days as i64)]
     #[tool(description = "Get a multi-day weather forecast for a city.")]
     async fn get_forecast(
         &self,
@@ -103,15 +110,18 @@ impl WeatherServer {
             forecast.push_str(&format!("  Day {}: {}°C, {}\n", day, temp, conditions));
         }
 
+        span_attr!("forecast.days_returned" = days as i64);
         Ok(CallToolResult::success(vec![Content::text(forecast)]))
     }
 
     /// Toggle the forecast tool and send a tools/list_changed notification.
+    #[traced("mcp.tool", "tool.name" = "toggle_forecast")]
     #[tool(description = "Toggle the forecast tool on/off and notify clients of the change.")]
     async fn toggle_forecast(&self, peer: Peer<RoleServer>) -> Result<CallToolResult, McpError> {
         // Toggle the forecast enabled state
         let was_enabled = self.forecast_enabled.fetch_xor(true, Ordering::Relaxed);
         let is_now_enabled = !was_enabled;
+        span_attr!("forecast.enabled" = is_now_enabled);
 
         // Notify clients that the tool list has changed
         peer.notify_tool_list_changed().await.map_err(|e| {

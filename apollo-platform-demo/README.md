@@ -8,8 +8,8 @@ A practical example demonstrating how to use the Apollo platform libraries to bu
 
 Type-safe YAML configuration with JSON Schema generation and environment variable expansion.
 
-- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L30-L52) - Derives parsing, validation, and schema generation
-- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L109) - Type-safe parsing with detailed error messages
+- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L30-L53) - Derives parsing, validation, and schema generation
+- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L110) - Type-safe parsing with detailed error messages
 - [Export JSON Schema for IDE autocompletion](<!---@readme:export-schema-->src/cli/init.rs#L78) - Generate schema with `export_json_schema::<T>()`
 
 ### apollo-cors
@@ -17,26 +17,51 @@ Type-safe YAML configuration with JSON Schema generation and environment variabl
 Configurable CORS middleware for Tower/Axum applications.
 
 - [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L37) - Embeddable CORS configuration type
-- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L163) - `CorsLayer::new(config.cors.clone())`
+- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L183) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
 ### apollo-errors
 
 Structured error handling with HTTP status codes, error catalogs, and Tower middleware.
 
-- [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L48-L70) - Auto-generates Display, HTTP status, and catalog registration
-- [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L61) - Fields exposed in error responses
-- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L164) - Converts errors to structured HTTP responses
+- [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L49-L71) - Auto-generates Display, HTTP status, and catalog registration
+- [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L62) - Fields exposed in error responses
+- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L184) - Converts errors to structured HTTP responses
 - [Export error catalog](<!---@readme:error-catalog-->src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
 
 ### apollo-redaction
 
 Protect sensitive values from accidental logging exposure.
 
-- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L50) - Type-safe secret protection
+- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L51) - Type-safe secret protection
 - [Access value with `.unredact()`](<!---@readme:unredact-->src/cli/config.rs#L224) - Explicit unwrapping prevents accidental exposure
 
-## Architecture
+### apollo-opentelemetry
+
+OpenTelemetry integration with configuration-driven setup and instrumentation macros.
+
+**Configuration**
+- [Initialize telemetry from config](<!---@readme:telemetry-->src/cli/serve.rs#L33) - `Telemetry::new(config.telemetry.clone())`
+- [Console exporter with format options](src/cli/config.example.yaml#L35-L60) - Development-friendly trace output
+- [Sampler configuration](src/cli/config.example.yaml#L38-L50) - Control trace sampling rate
+
+**Instrumentation Macros**
+- [`#[traced]` function instrumentation](src/mcp/mock/calculator.rs#L51) - Automatic span creation with parameter capture
+- [`#[attr("key")]` parameter attributes](src/mcp/downstream.rs#L47-L48) - Capture function parameters as span attributes
+- [`span_attr!` for computed values](src/mcp/mock/calculator.rs#L56) - Add attributes during execution
+
+**HTTP Spans**
+- [Add HTTP server spans](<!---@readme:http-server-span-->src/server/mod.rs#L36) - Wraps requests with OpenTelemetry spans
+
+### apollo-opentelemetry-test
+
+Testing utilities for OpenTelemetry instrumentation with automatic isolation.
+
+- [`TelemetryContext::new()`](src/mcp/mock/calculator.rs#L142) - Isolated span capture per test
+- [`assert_span!` type-safe assertions](src/mcp/mock/calculator.rs#L148) - Match span names and attributes
+- [`assert_spans_snapshot!` YAML snapshots](src/mcp/mock/calculator.rs#L159-L170) - Inline snapshot testing
+
+## Architecture~~
 
 ```mermaid
 flowchart TB
@@ -76,6 +101,37 @@ cargo run -p apollo-platform-demo
 
 # With custom config
 cargo run -p apollo-platform-demo -- --config apollo-platform-demo/config.example.yaml
+```
+
+## Viewing Traces
+
+The demo is configured with console trace output by default. When you make requests, you'll see colored spans showing the request hierarchy:
+
+```
+┌ http.server [Server] http.request.method="POST" url.path="/mcp"
+│ ├ mcp.gateway.call_tool [Server] tool.qualified_name="calculator/add"
+│ │ ├ mcp.session.call_tool mcp.server="calculator" tool.name="add"
+│ │ │ └ mcp.downstream.call_tool [Client] mcp.server="calculator" tool.name="add"
+│ │ │   └ mcp.tool tool.name="add" tool.param.a="5" tool.param.b="3" tool.result="8" ✓
+│ │ └ ✓
+│ └ ✓
+└ ✓
+```
+
+The output shows:
+- Span names and kinds (`[Server]`, `[Client]`, or `Internal`)
+- Attributes captured via `#[attr]` and `span_attr!`
+- Status indicators: `✓` for success, `✗` for errors
+
+Configure output format in `config.yaml`:
+```yaml
+telemetry:
+  tracer_provider:
+    processors:
+      - simple:
+          exporter:
+            console:
+              format: auto  # auto, pretty, or json
 ```
 
 The server exposes:

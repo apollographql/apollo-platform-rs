@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
+use apollo_opentelemetry::Telemetry;
 use clap::Args;
 use miette::Result;
-use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::config::Config;
 use crate::server;
@@ -28,21 +28,16 @@ impl Default for ServeArgs {
 
 impl ServeArgs {
     pub async fn run(self) -> Result<()> {
-        init_tracing();
         let config = Config::load(&self.config)?;
-        tracing::info!(jwt_secret = %config.auth.jwt_secret, "loaded configuration");
-        server::run(config).await
-    }
-}
+        // Telemetry must remain until the server has shut down
+        let telemetry = Telemetry::new(config.telemetry.clone())?; // @readme:telemetry
+        log::info!(
+            "loaded configuration, jwt_secret={}",
+            config.auth.jwt_secret
+        );
+        server::run(config, &telemetry).await
 
-/// Initializes the tracing subscriber for structured logging.
-///
-/// Uses `RUST_LOG` environment variable if set, otherwise defaults to `info` level.
-fn init_tracing() {
-    tracing_subscriber::registry()
-        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
-        .with(fmt::layer())
-        .init();
+    }
 }
 
 #[cfg(test)]
