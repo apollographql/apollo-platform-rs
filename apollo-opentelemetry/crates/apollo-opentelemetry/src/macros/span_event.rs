@@ -13,11 +13,12 @@
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```
 /// use apollo_opentelemetry::{span, span_event};
-/// use opentelemetry::trace::{TraceContextExt, FutureExt as _};
+/// use opentelemetry::trace::{FutureExt as _, TraceContextExt};
 /// use opentelemetry::Context;
 ///
+/// # async fn parent_task() {
 /// let span = span!("process-request");
 /// let cx = Context::current_with_span(span);
 ///
@@ -33,13 +34,15 @@
 /// }
 /// .with_context(cx)
 /// .await;
+/// # }
 /// ```
 ///
 /// # Optional Attributes
 ///
 /// Attributes can be optional - if the value is `None`, the attribute is skipped:
 ///
-/// ```ignore
+/// ```
+/// use apollo_opentelemetry::span_event;
 /// let error_code: Option<i64> = None;
 /// span_event!("completed", "error.code" = error_code);
 /// ```

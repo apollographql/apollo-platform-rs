@@ -398,23 +398,27 @@ impl TelemetryBuilder {
             .unwrap_or_else(SdkLoggerProvider::builder);
         let logger_provider = providers::logs::build_logger_provider(&self.config, builder)?;
 
-        // Set global providers if requested and track ownership
-        if self.set_global_tracer {
-            global::set_tracer_provider(tracer_provider.clone());
-        }
+        // In tests we do not set the global providers to avoid polluting the global state
+        #[cfg(not(test))]
+        {
+            // Set global providers if requested and track ownership
+            if self.set_global_tracer {
+                global::set_tracer_provider(tracer_provider.clone());
+            }
 
-        if self.set_global_meter {
-            global::set_meter_provider(meter_provider.clone());
-        }
+            if self.set_global_meter {
+                global::set_meter_provider(meter_provider.clone());
+            }
 
-        // Set up log bridge if requested
-        if self.enable_log_bridge {
-            setup_log_bridge(&logger_provider)?;
-        }
+            // Set up log bridge if requested
+            if self.enable_log_bridge {
+                setup_log_bridge(&logger_provider)?;
+            }
 
-        // Set up tracing bridge if requested
-        if self.enable_tracing_bridge {
-            setup_tracing_bridge(&logger_provider)?;
+            // Set up tracing bridge if requested
+            if self.enable_tracing_bridge {
+                setup_tracing_bridge(&logger_provider)?;
+            }
         }
 
         Ok(Telemetry {

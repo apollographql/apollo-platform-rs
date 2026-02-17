@@ -67,6 +67,8 @@ pub mod propagation;
 mod providers;
 mod telemetry;
 mod to_value;
+#[cfg(feature = "tower")]
+pub mod tower;
 
 pub use config::OpenTelemetryConfig;
 pub use error::{InitError, RateLimitProcessorConfigError};
@@ -80,4 +82,6 @@ pub use macros::traced;
 #[doc(hidden)]
 pub mod __private {
     pub use opentelemetry;
+
+    pub use crate::macros::span_result::{RecordSpanResult, SpanResultRef};
 }

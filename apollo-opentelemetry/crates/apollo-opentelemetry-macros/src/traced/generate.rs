@@ -62,10 +62,16 @@ fn build_span_call(ir: &TracedFn) -> TokenStream {
         quote! { #(#attr_pairs),*, }
     };
 
-    let await_token = async_token.map(|_| quote! { .await });
-
-    quote! {
-        ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens #async_token #body)#await_token
+    // For sync: use closure syntax || { body }
+    // For async: use async block syntax async { body }
+    if async_token.is_some() {
+        quote! {
+            ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens async #body).await
+        }
+    } else {
+        quote! {
+            ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens || #body)
+        }
     }
 }
 

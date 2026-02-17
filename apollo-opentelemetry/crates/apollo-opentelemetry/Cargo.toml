@@ -17,6 +17,7 @@ default = [
 otlp = ["opentelemetry-otlp", "dep:tonic"]
 http = []
 grpc = ["dep:tonic"]
+tower = ["dep:tower", "dep:pin-project-lite"]
 
 # Vendor exporters (all use OTLP under the hood)
 honeycomb = ["otlp"]
@@ -49,10 +50,11 @@ schemars = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 tonic = { workspace = true, optional = true }
+tower = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true }
-http = { workspace = true }
-tower = { workspace = true }
+http = { workspace = true, optional = true }
+pin-project-lite = { version = "0.2", optional = true }
 
 [dev-dependencies]
 http = { workspace = true }
@@ -61,3 +63,5 @@ apollo-errors = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
 tower-test = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
