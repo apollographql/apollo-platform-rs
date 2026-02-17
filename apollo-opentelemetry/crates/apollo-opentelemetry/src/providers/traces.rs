@@ -29,10 +29,9 @@ use crate::processors::trace::RateLimitedSpanProcessor;
 /// Build a TracerProvider from configuration.
 pub(crate) fn build_tracer_provider(
     config: &OpenTelemetryConfig,
+    resource: Resource,
     mut builder: TracerProviderBuilder,
 ) -> Result<SdkTracerProvider, InitError> {
-    // Set resource if configured
-    let resource: Resource = (&config.resource).into();
     builder = builder.with_resource(resource);
 
     // Set sampler if configured
@@ -581,7 +580,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -604,7 +603,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -626,7 +625,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -645,7 +644,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -667,7 +666,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -687,7 +686,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -710,7 +709,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -732,7 +731,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -755,7 +754,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -778,7 +777,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 
@@ -801,7 +800,7 @@ mod tests {
         .unwrap();
 
         let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, builder);
+        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
 }
