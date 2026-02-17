@@ -25,6 +25,8 @@
 //!     .service(inner)
 //! # }
 //! ```
+//!
+//! See [`ServiceBuilderExt`] for all available combinators.
 
 mod propagation;
 mod record_result;
