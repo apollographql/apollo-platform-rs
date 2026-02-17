@@ -152,3 +152,190 @@ where
         self.inner.call(req)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tower::ServiceBuilderExt;
+    use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+    use http::{Request, Response};
+    use opentelemetry::trace::SpanBuilder;
+    use opentelemetry_sdk::propagation::TraceContextPropagator;
+    use tower::ServiceBuilder;
+    use tower::ServiceExt as _;
+
+    #[tokio::test]
+    async fn test_server_propagator_extracts_parent_context() {
+        let ctx = TelemetryContext::new();
+
+        // Create a service that extracts trace context and creates a child span
+        let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
+            ServiceBuilder::new()
+                .layer(HttpServerPropagatorLayer::new(TraceContextPropagator::new()))
+                .traced(|_req: &Request<()>| {
+                    SpanBuilder::from_name("server-span")
+                        .with_kind(opentelemetry::trace::SpanKind::Server)
+                })
+                .service(inner)
+        });
+
+        // Build request with traceparent header
+        let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        let req = Request::builder()
+            .header("traceparent", traceparent)
+            .body(())
+            .unwrap();
+
+        assert!(service.poll_ready().is_ready());
+        let response_fut = service.call(req);
+
+        let (_req, send_response) = handle.next_request().await.unwrap();
+        send_response.send_response(Response::new("ok"));
+        response_fut.await.unwrap();
+
+        // The span should have the propagated trace as its parent
+        assert_spans_snapshot!(ctx, @r#"
+        - name: server-span
+          span_kind: Server
+          has_parent: true
+          is_sampled: true
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_client_propagator_injects_context() {
+        let ctx = TelemetryContext::new();
+
+        let propagator = TraceContextPropagator::new();
+
+        // Create a service that captures the request headers
+        let captured_headers = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let captured_clone = captured_headers.clone();
+
+        let service = tower::service_fn(move |req: Request<()>| {
+            let traceparent = req
+                .headers()
+                .get("traceparent")
+                .map(|v| v.to_str().unwrap().to_string());
+            *captured_clone.lock().unwrap() = traceparent;
+            async { Ok::<_, std::convert::Infallible>(Response::new("ok")) }
+        });
+
+        let mut service = ServiceBuilder::new()
+            .layer(HttpClientPropagatorLayer::new(propagator))
+            .service(service);
+
+        // Create a span and make the request within that span's context
+        // so the propagator has something to inject
+        use opentelemetry::trace::{Tracer, TraceContextExt};
+        let tracer = opentelemetry::global::tracer("test");
+        let span = tracer.start("client-span");
+        let cx = opentelemetry::Context::current_with_span(span);
+        let _guard = cx.attach();
+
+        let req = Request::builder().body(()).unwrap();
+        service.ready().await.unwrap();
+        service.call(req).await.unwrap();
+
+        // Verify traceparent header was injected
+        let headers = captured_headers.lock().unwrap();
+        assert!(
+            headers.is_some(),
+            "traceparent header should be injected into outgoing request"
+        );
+        let traceparent = headers.as_ref().unwrap();
+        assert!(
+            traceparent.starts_with("00-"),
+            "traceparent should be in W3C format: {traceparent}"
+        );
+
+        // Clean up context
+        drop(_guard);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: client-span
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_server_and_client_propagation_roundtrip() {
+        let ctx = TelemetryContext::new();
+
+        let propagator = TraceContextPropagator::new();
+
+        // Capture the traceparent from the "subrequest"
+        let captured_traceparent = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let captured_clone = captured_traceparent.clone();
+
+        // Inner service that captures headers
+        let subrequest_service = tower::service_fn(move |req: Request<()>| {
+            let traceparent = req
+                .headers()
+                .get("traceparent")
+                .map(|v| v.to_str().unwrap().to_string());
+            *captured_clone.lock().unwrap() = traceparent;
+            async { Ok::<_, std::convert::Infallible>(Response::new("subrequest-response")) }
+        });
+
+        // Wrap with client propagator
+        let subrequest_service = ServiceBuilder::new()
+            .layer(HttpClientPropagatorLayer::new(propagator.clone()))
+            .service(subrequest_service);
+
+        // Service that makes a subrequest
+        let subrequest_service = std::sync::Arc::new(tokio::sync::Mutex::new(subrequest_service));
+        let make_subrequest = tower::service_fn(move |_req: Request<()>| {
+            let svc = subrequest_service.clone();
+            async move {
+                let subreq = Request::builder().body(()).unwrap();
+                let mut guard = svc.lock().await;
+                guard.ready().await.unwrap();
+                guard.call(subreq).await.unwrap();
+                Ok::<_, std::convert::Infallible>(Response::new("ok"))
+            }
+        });
+
+        // Full server pipeline: extract context -> create span -> make subrequest
+        let mut service = ServiceBuilder::new()
+            .layer(HttpServerPropagatorLayer::new(propagator))
+            .traced(|_req: &Request<()>| {
+                SpanBuilder::from_name("handle-request")
+                    .with_kind(opentelemetry::trace::SpanKind::Server)
+            })
+            .service(make_subrequest);
+
+        // Incoming request with trace context
+        let incoming_traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        let req = Request::builder()
+            .header("traceparent", incoming_traceparent)
+            .body(())
+            .unwrap();
+
+        service.ready().await.unwrap();
+        service.call(req).await.unwrap();
+
+        // Verify the subrequest got the propagated trace ID
+        let outgoing_traceparent = captured_traceparent.lock().unwrap();
+        assert!(
+            outgoing_traceparent.is_some(),
+            "subrequest should have traceparent header"
+        );
+        let outgoing = outgoing_traceparent.as_ref().unwrap();
+        // Extract trace ID (second segment of traceparent)
+        let incoming_trace_id = incoming_traceparent.split('-').nth(1).unwrap();
+        let outgoing_trace_id = outgoing.split('-').nth(1).unwrap();
+        assert_eq!(
+            incoming_trace_id, outgoing_trace_id,
+            "trace ID should be propagated through the service"
+        );
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: handle-request
+          span_kind: Server
+          has_parent: true
+          is_sampled: true
+        "#);
+    }
+}
