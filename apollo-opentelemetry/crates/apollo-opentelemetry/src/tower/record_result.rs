@@ -28,7 +28,7 @@ use crate::__private::{RecordSpanResult, SpanResultRef};
 /// # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
 /// # where S: tower::Service<String, Response = String, Error = E> {
 /// ServiceBuilder::new()
-///     .trace(|req: &String| SpanBuilder::from_name("handle-request"))
+///     .traced(|req: &String| SpanBuilder::from_name("handle-request"))
 ///     .layer(RecordResultLayer::new())
 ///     .service(inner)
 /// # }
@@ -129,7 +129,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .trace(|_req: &String| SpanBuilder::from_name("test-span"))
+                .traced(|_req: &String| SpanBuilder::from_name("test-span"))
                 .layer(RecordResultLayer::new())
                 .service(inner)
         });
@@ -156,7 +156,7 @@ mod tests {
         let (mut service, mut handle) =
             tower_test::mock::spawn_with(|inner: tower_test::mock::Mock<String, String>| {
                 ServiceBuilder::new()
-                    .trace(|_req: &String| SpanBuilder::from_name("test-span"))
+                    .traced(|_req: &String| SpanBuilder::from_name("test-span"))
                     .layer(RecordResultLayer::new())
                     .service(inner)
             });

@@ -17,7 +17,7 @@
 //! # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
 //! # where S: tower::Service<String, Response = String, Error = E> {
 //! ServiceBuilder::new()
-//!     .trace(|req: &String| {
+//!     .traced(|req: &String| {
 //!         SpanBuilder::from_name("handle-request")
 //!             .with_attributes([KeyValue::new("request.len", req.len() as i64)])
 //!     })
@@ -53,13 +53,13 @@ pub trait ServiceBuilderExt<L> {
     /// # fn wrap<S>(inner: S) -> impl tower::Service<String>
     /// # where S: tower::Service<String> {
     /// ServiceBuilder::new()
-    ///     .trace(|req: &String| {
+    ///     .traced(|req: &String| {
     ///         SpanBuilder::from_name("process")
     ///     })
     ///     .service(inner)
     /// # }
     /// ```
-    fn trace<F, Req>(
+    fn traced<F, Req>(
         self,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<SpanLayer<F>, L>>
@@ -68,7 +68,7 @@ pub trait ServiceBuilderExt<L> {
 
     /// Adds a layer that records the service result to the current span.
     ///
-    /// This should be placed after [`trace`](Self::trace) so the result
+    /// This should be placed after [`traced`](Self::traced) so the result
     /// is recorded before the span ends.
     ///
     /// When the service returns:
@@ -85,7 +85,7 @@ pub trait ServiceBuilderExt<L> {
     /// # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
     /// # where S: tower::Service<String, Response = String, Error = E> {
     /// ServiceBuilder::new()
-    ///     .trace(|req: &String| SpanBuilder::from_name("process"))
+    ///     .traced(|req: &String| SpanBuilder::from_name("process"))
     ///     .record_result()
     ///     .service(inner)
     /// # }
@@ -94,7 +94,7 @@ pub trait ServiceBuilderExt<L> {
 }
 
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
-    fn trace<F, Req>(
+    fn traced<F, Req>(
         self,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<SpanLayer<F>, L>>
@@ -121,7 +121,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .trace(|req: &String| {
+                .traced(|req: &String| {
                     SpanBuilder::from_name("echo")
                         .with_attributes([KeyValue::new("input", req.clone())])
                 })
@@ -150,7 +150,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .trace(|req: &String| {
+                .traced(|req: &String| {
                     SpanBuilder::from_name("process")
                         .with_attributes([KeyValue::new("input", req.clone())])
                 })
@@ -181,12 +181,12 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .trace(|req: &String| {
+                .traced(|req: &String| {
                     SpanBuilder::from_name("outer")
                         .with_attributes([KeyValue::new("request", req.clone())])
                 })
                 .record_result()
-                .trace(|_req: &String| SpanBuilder::from_name("inner"))
+                .traced(|_req: &String| SpanBuilder::from_name("inner"))
                 .record_result()
                 .service(inner)
         });

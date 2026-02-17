@@ -33,7 +33,7 @@ use tower::{Layer, Service};
 /// # }
 /// ```
 ///
-/// For a more ergonomic API, see [`ServiceBuilderExt::trace`](super::ServiceBuilderExt::trace).
+/// For a more ergonomic API, see [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced).
 #[derive(Clone)]
 pub struct SpanLayer<F> {
     make_span: F,
@@ -75,7 +75,7 @@ pub struct SpanService<S, F> {
 impl<S, F> SpanService<S, F> {
     /// Creates a new `SpanService` wrapping the given service.
     ///
-    /// Prefer using [`SpanLayer`] or [`ServiceBuilderExt::trace`](super::ServiceBuilderExt::trace)
+    /// Prefer using [`SpanLayer`] or [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
     /// instead of constructing this directly.
     pub fn new(inner: S, make_span: F) -> Self {
         Self { inner, make_span }
