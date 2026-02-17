@@ -3,19 +3,25 @@
 //! This module provides tower [`Layer`](tower::Layer) and [`Service`](tower::Service)
 //! implementations for instrumenting requests with OpenTelemetry spans.
 //!
+//! Spans are created lazily on first poll, ensuring they only start when work
+//! actually begins. If a future is never polled, no span is created.
+//!
 //! # Example
 //!
 //! ```
 //! use apollo_opentelemetry::tower::ServiceBuilderExt;
 //! use opentelemetry::trace::SpanBuilder;
+//! use opentelemetry::KeyValue;
 //! use tower::ServiceBuilder;
 //!
-//! # fn wrap<S>(inner: S) -> impl tower::Service<String>
-//! # where S: tower::Service<String> {
+//! # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
+//! # where S: tower::Service<String, Response = String, Error = E> {
 //! ServiceBuilder::new()
 //!     .trace(|req: &String| {
 //!         SpanBuilder::from_name("handle-request")
+//!             .with_attributes([KeyValue::new("request.len", req.len() as i64)])
 //!     })
+//!     .record_result()  // Sets span status from Ok/Err
 //!     .service(inner)
 //! # }
 //! ```
