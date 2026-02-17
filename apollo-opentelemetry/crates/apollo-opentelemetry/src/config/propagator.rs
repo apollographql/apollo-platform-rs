@@ -4,6 +4,9 @@
 //! for details on context propagation.
 
 use apollo_configuration::configuration;
+use opentelemetry::propagation::{TextMapCompositePropagator, TextMapPropagator};
+use opentelemetry_aws::trace::XrayPropagator;
+use opentelemetry_sdk::propagation::{BaggagePropagator, TraceContextPropagator};
 
 /// Configuration for context propagators.
 #[configuration]
@@ -35,6 +38,31 @@ pub enum Propagator {
     Xray,
     /// OpenTracing propagator.
     Ottrace,
+}
+
+impl From<&PropagatorConfig> for TextMapCompositePropagator {
+    fn from(config: &PropagatorConfig) -> Self {
+        TextMapCompositePropagator::new(
+            config
+                .composite
+                .iter()
+                .map(|prop| -> Box<dyn TextMapPropagator + Send + Sync> {
+                    match prop {
+                        Propagator::Tracecontext => Box::new(TraceContextPropagator::new()),
+                        Propagator::Baggage => Box::new(BaggagePropagator::new()),
+                        Propagator::Xray => Box::new(XrayPropagator::new()),
+                        _ => unimplemented!("{prop:?}"),
+                    }
+                })
+                .collect(),
+        )
+    }
+}
+
+impl From<PropagatorConfig> for TextMapCompositePropagator {
+    fn from(config: PropagatorConfig) -> Self {
+        TextMapCompositePropagator::from(&config)
+    }
 }
 
 #[cfg(test)]

@@ -82,7 +82,7 @@ pub trait ServiceBuilderExt<L> {
     /// use tower::ServiceBuilder;
     ///
     /// # fn wrap<S>(inner: S) -> impl tower::Service<http::Request<()>>
-    /// # where S: tower::Service<http::Request<()>> {
+    /// # where S: tower::Service<http::Request<()>> + Clone {
     /// ServiceBuilder::new()
     ///     .http_client_propagation(TraceContextPropagator::new())
     ///     .service(inner)

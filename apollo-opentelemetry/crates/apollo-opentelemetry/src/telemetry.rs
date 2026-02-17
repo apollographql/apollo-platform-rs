@@ -38,8 +38,8 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
 use crate::config::propagator::PropagatorConfig;
-use opentelemetry::propagation::TextMapCompositePropagator;
 use crate::{InitError, providers};
+use opentelemetry::propagation::TextMapCompositePropagator;
 
 /// Builder for configuring and creating a [`Telemetry`] instance.
 ///
