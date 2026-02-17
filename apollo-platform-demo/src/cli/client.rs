@@ -42,8 +42,9 @@ impl ClientArgs {
     pub async fn run(self) -> Result<()> {
         let config = Config::load(&self.config)?;
 
-        // Initialize telemetry so we can see client spans
-        let _telemetry = Telemetry::new(config.telemetry.clone())?;
+        // Initialize telemetry with a different service name to distinguish from server
+        let telemetry_config = config.telemetry.clone().with_service_name("mcp-client-demo");
+        let _telemetry = Telemetry::new(telemetry_config)?;
 
         let url = self
             .url
