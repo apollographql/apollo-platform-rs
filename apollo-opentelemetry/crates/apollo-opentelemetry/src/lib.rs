@@ -63,7 +63,7 @@ mod config;
 mod error;
 mod exporters;
 mod processors;
-mod propagation;
+pub mod propagation;
 mod providers;
 mod telemetry;
 mod to_value;

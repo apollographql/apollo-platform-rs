@@ -7,11 +7,11 @@ use apollo_configuration::configuration;
 
 /// Configuration for context propagators.
 #[configuration]
-pub(crate) struct PropagatorConfig {
+pub struct PropagatorConfig {
     /// List of propagators to use for context propagation.
     ///
     /// Common values: `tracecontext`, `baggage`, `b3`, `b3multi`, `jaeger`, `xray`, `ottrace`.
-    pub(crate) composite: Vec<Propagator>,
+    pub composite: Vec<Propagator>,
 }
 
 /// Available propagator types.
@@ -20,7 +20,7 @@ pub(crate) struct PropagatorConfig {
 /// for details.
 #[configuration]
 #[derive(PartialEq, Eq)]
-pub(crate) enum Propagator {
+pub enum Propagator {
     /// W3C Trace Context propagator (recommended).
     Tracecontext,
     /// W3C Baggage propagator.
