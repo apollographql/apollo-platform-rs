@@ -11,7 +11,7 @@ use crate::__private::{RecordSpanResult, SpanResultRef};
 
 /// A tower [`Layer`] that sets span status based on the service's `Result`.
 ///
-/// This layer should be placed between a span-creating layer (like [`SpanLayer`])
+/// This layer should be placed between a span-creating layer (like [`TracedLayer`])
 /// and the inner service, so the result is recorded before the span ends.
 ///
 /// When the service returns:
@@ -34,7 +34,7 @@ use crate::__private::{RecordSpanResult, SpanResultRef};
 /// # }
 /// ```
 ///
-/// [`SpanLayer`]: super::SpanLayer
+/// [`TracedLayer`]: super::TracedLayer
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RecordResultLayer {
     _priv: (),

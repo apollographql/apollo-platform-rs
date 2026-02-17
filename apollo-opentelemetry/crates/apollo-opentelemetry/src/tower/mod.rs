@@ -30,14 +30,14 @@
 
 mod propagation;
 mod record_result;
-mod span;
+mod traced;
 
 pub use propagation::{
     HttpClientPropagator, HttpClientPropagatorLayer, HttpServerPropagator,
     HttpServerPropagatorLayer,
 };
 pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
-pub use span::{SpanFuture, SpanLayer, SpanService};
+pub use traced::{TracedFuture, TracedLayer, TracedService};
 
 use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::SpanBuilder;
@@ -127,7 +127,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     fn traced<F, Req>(
         self,
         make_span: F,
-    ) -> ServiceBuilder<tower::layer::util::Stack<SpanLayer<F>, L>>
+    ) -> ServiceBuilder<tower::layer::util::Stack<TracedLayer<F>, L>>
     where
         F: Fn(&Req) -> SpanBuilder + Clone;
 
@@ -176,11 +176,11 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
     fn traced<F, Req>(
         self,
         make_span: F,
-    ) -> ServiceBuilder<tower::layer::util::Stack<SpanLayer<F>, L>>
+    ) -> ServiceBuilder<tower::layer::util::Stack<TracedLayer<F>, L>>
     where
         F: Fn(&Req) -> SpanBuilder + Clone,
     {
-        self.layer(SpanLayer::new(make_span))
+        self.layer(TracedLayer::new(make_span))
     }
 
     fn record_result(self) -> ServiceBuilder<tower::layer::util::Stack<RecordResultLayer, L>> {

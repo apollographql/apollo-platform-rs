@@ -148,12 +148,12 @@ where
 ///
 /// For example, with this layer stack:
 /// ```text
-/// SpanLayer -> HttpClientPropagator -> HttpClient
+/// TracedLayer -> HttpClientPropagator -> HttpClient
 /// ```
 ///
-/// The `SpanLayer` creates its span on first poll. Because `HttpClientPropagator`
+/// The `TracedLayer` creates its span on first poll. Because `HttpClientPropagator`
 /// also waits until first poll to inject headers, the span context will include
-/// the `SpanLayer`'s span as the parent.
+/// the `TracedLayer`'s span as the parent.
 ///
 /// # Service Requirements
 ///
@@ -512,7 +512,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let propagator = TraceContextPropagator::new();
 
-        // Stack: SpanLayer (lazy) -> HttpClientPropagatorLayer -> mock
+        // Stack: TracedLayer (lazy) -> HttpClientPropagatorLayer -> mock
         // The span is created on first poll, AFTER call() returns.
         // If we injected in call(), the span wouldn't be in the context yet.
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
