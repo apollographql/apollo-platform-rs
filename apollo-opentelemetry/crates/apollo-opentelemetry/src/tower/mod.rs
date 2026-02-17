@@ -26,9 +26,14 @@
 //! # }
 //! ```
 
+mod propagation;
 mod record_result;
 mod span;
 
+pub use propagation::{
+    HttpClientPropagator, HttpClientPropagatorLayer, HttpServerPropagator,
+    HttpServerPropagatorLayer,
+};
 pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
 pub use span::{SpanFuture, SpanLayer, SpanService};
 

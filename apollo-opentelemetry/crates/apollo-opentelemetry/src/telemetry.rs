@@ -38,6 +38,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
 use crate::config::propagator::PropagatorConfig;
+#[cfg(feature = "tower")]
 use crate::propagation::make_propagator;
 use crate::{InitError, providers};
 
@@ -614,17 +615,19 @@ impl Telemetry {
     }
 
     /// Returns a tower layer that propagates trace IDs from the HTTP request to the span context.
+    #[cfg(feature = "tower")]
     pub fn http_server_propagator<S>(
         &self,
-    ) -> impl tower::Layer<S, Service = crate::propagation::HttpServerPropagator<S>> + Clone {
+    ) -> impl tower::Layer<S, Service = crate::tower::HttpServerPropagator<S>> + Clone {
         let propagator = make_propagator(&self.propagator_config);
-        crate::propagation::HttpServerPropagatorLayer::new(propagator)
+        crate::tower::HttpServerPropagatorLayer::new(propagator)
     }
 
     /// Returns a tower layer that propagates trace IDs from the span context to the HTTP request.
-    pub fn http_client_propagator(&self) -> crate::propagation::HttpClientPropagatorLayer {
+    #[cfg(feature = "tower")]
+    pub fn http_client_propagator(&self) -> crate::tower::HttpClientPropagatorLayer {
         let propagator = make_propagator(&self.propagator_config);
-        crate::propagation::HttpClientPropagatorLayer::new(propagator)
+        crate::tower::HttpClientPropagatorLayer::new(propagator)
     }
 
     /// Explicitly shut down all telemetry providers.
