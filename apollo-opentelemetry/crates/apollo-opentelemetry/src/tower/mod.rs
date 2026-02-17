@@ -7,14 +7,14 @@
 //!
 //! ```
 //! use apollo_opentelemetry::tower::ServiceBuilderExt;
-//! use apollo_opentelemetry::span;
+//! use opentelemetry::trace::SpanBuilder;
 //! use tower::ServiceBuilder;
 //!
 //! # fn wrap<S>(inner: S) -> impl tower::Service<String>
 //! # where S: tower::Service<String> {
 //! ServiceBuilder::new()
 //!     .trace(|req: &String| {
-//!         span!("handle-request", "request.len" = req.len() as i64)
+//!         SpanBuilder::from_name("handle-request")
 //!     })
 //!     .service(inner)
 //! # }
@@ -26,7 +26,7 @@ mod span;
 pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
 pub use span::{SpanFuture, SpanLayer, SpanService};
 
-use opentelemetry::trace::Span;
+use opentelemetry::trace::SpanBuilder;
 use tower::ServiceBuilder;
 
 /// Extension trait for [`ServiceBuilder`] to add OpenTelemetry instrumentation.
@@ -34,32 +34,31 @@ pub trait ServiceBuilderExt<L> {
     /// Adds a span layer that creates spans from requests.
     ///
     /// The provided function receives a reference to each request and should
-    /// return a span. The span will be active for the duration of the inner
-    /// service's response future.
+    /// return a [`SpanBuilder`]. The span is started lazily on first poll,
+    /// ensuring spans are only created when work actually begins.
     ///
     /// # Example
     ///
     /// ```
     /// use apollo_opentelemetry::tower::ServiceBuilderExt;
-    /// use apollo_opentelemetry::span;
+    /// use opentelemetry::trace::SpanBuilder;
     /// use tower::ServiceBuilder;
     ///
     /// # fn wrap<S>(inner: S) -> impl tower::Service<String>
     /// # where S: tower::Service<String> {
     /// ServiceBuilder::new()
     ///     .trace(|req: &String| {
-    ///         span!("process", "request.len" = req.len() as i64)
+    ///         SpanBuilder::from_name("process")
     ///     })
     ///     .service(inner)
     /// # }
     /// ```
-    fn trace<F, Req, Sp>(
+    fn trace<F, Req>(
         self,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<SpanLayer<F>, L>>
     where
-        F: Fn(&Req) -> Sp + Clone,
-        Sp: Span + Send + Sync + 'static;
+        F: Fn(&Req) -> SpanBuilder + Clone;
 
     /// Adds a layer that records the service result to the current span.
     ///
@@ -74,13 +73,13 @@ pub trait ServiceBuilderExt<L> {
     ///
     /// ```
     /// use apollo_opentelemetry::tower::ServiceBuilderExt;
-    /// use apollo_opentelemetry::span;
+    /// use opentelemetry::trace::SpanBuilder;
     /// use tower::ServiceBuilder;
     ///
     /// # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
     /// # where S: tower::Service<String, Response = String, Error = E> {
     /// ServiceBuilder::new()
-    ///     .trace(|req: &String| span!("process"))
+    ///     .trace(|req: &String| SpanBuilder::from_name("process"))
     ///     .record_result()
     ///     .service(inner)
     /// # }
@@ -89,13 +88,12 @@ pub trait ServiceBuilderExt<L> {
 }
 
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
-    fn trace<F, Req, Sp>(
+    fn trace<F, Req>(
         self,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<SpanLayer<F>, L>>
     where
-        F: Fn(&Req) -> Sp + Clone,
-        Sp: Span + Send + Sync + 'static,
+        F: Fn(&Req) -> SpanBuilder + Clone,
     {
         self.layer(SpanLayer::new(make_span))
     }
@@ -109,6 +107,7 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
 mod tests {
     use super::*;
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+    use opentelemetry::KeyValue;
 
     #[tokio::test]
     async fn test_service_builder_ext() {
@@ -116,7 +115,10 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .trace(|req: &String| crate::span!("echo", "input" = req.as_str()))
+                .trace(|req: &String| {
+                    SpanBuilder::from_name("echo")
+                        .with_attributes([KeyValue::new("input", req.clone())])
+                })
                 .service(inner)
         });
 
@@ -142,7 +144,10 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .trace(|req: &String| crate::span!("process", "input" = req.as_str()))
+                .trace(|req: &String| {
+                    SpanBuilder::from_name("process")
+                        .with_attributes([KeyValue::new("input", req.clone())])
+                })
                 .record_result()
                 .service(inner)
         });
@@ -170,9 +175,12 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .trace(|req: &String| crate::span!("outer", "request" = req.as_str()))
+                .trace(|req: &String| {
+                    SpanBuilder::from_name("outer")
+                        .with_attributes([KeyValue::new("request", req.clone())])
+                })
                 .record_result()
-                .trace(|_req: &String| crate::span!("inner"))
+                .trace(|_req: &String| SpanBuilder::from_name("inner"))
                 .record_result()
                 .service(inner)
         });
