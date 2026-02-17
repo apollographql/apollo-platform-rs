@@ -174,3 +174,20 @@ impl std::fmt::Display for ConnectionError {
 }
 
 impl std::error::Error for ConnectionError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_error_display_connect() {
+        let error = ConnectionError::Connect("connection refused".to_string());
+        assert_eq!(error.to_string(), "connection failed: connection refused");
+    }
+
+    #[test]
+    fn connection_error_display_request() {
+        let error = ConnectionError::Request("timeout".to_string());
+        assert_eq!(error.to_string(), "request failed: timeout");
+    }
+}

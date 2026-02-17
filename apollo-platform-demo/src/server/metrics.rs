@@ -91,3 +91,73 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opentelemetry::metrics::MeterProvider;
+    use opentelemetry_sdk::metrics::SdkMeterProvider;
+    use std::convert::Infallible;
+    use tower::{ServiceBuilder, ServiceExt};
+
+    async fn echo_service(req: String) -> Result<String, Infallible> {
+        Ok(req)
+    }
+
+    #[tokio::test]
+    async fn layer_wraps_service_and_records_duration() {
+        let meter_provider = SdkMeterProvider::default();
+        let histogram = meter_provider
+            .meter("test")
+            .f64_histogram("request.duration")
+            .build();
+
+        let service = ServiceBuilder::new()
+            .layer(HttpMetricsLayer::new(histogram))
+            .service_fn(echo_service);
+
+        let response = service.oneshot("hello".to_string()).await.unwrap();
+        assert_eq!(response, "hello");
+        // Histogram was recorded (we can't easily assert the value, but the test
+        // verifies the layer doesn't panic and properly wraps the service)
+    }
+
+    #[tokio::test]
+    async fn service_propagates_errors() {
+        let meter_provider = SdkMeterProvider::default();
+        let histogram = meter_provider
+            .meter("test")
+            .f64_histogram("request.duration")
+            .build();
+
+        async fn failing_service(_req: String) -> Result<String, &'static str> {
+            Err("service error")
+        }
+
+        let service = ServiceBuilder::new()
+            .layer(HttpMetricsLayer::new(histogram))
+            .service_fn(failing_service);
+
+        let result = service.oneshot("hello".to_string()).await;
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err(), "service error");
+    }
+
+    #[tokio::test]
+    async fn poll_ready_delegates_to_inner() {
+        let meter_provider = SdkMeterProvider::default();
+        let histogram = meter_provider
+            .meter("test")
+            .f64_histogram("request.duration")
+            .build();
+
+        let mut service = ServiceBuilder::new()
+            .layer(HttpMetricsLayer::new(histogram))
+            .service_fn(echo_service);
+
+        // poll_ready should succeed since inner service is always ready
+        futures::future::poll_fn(|cx| service.poll_ready(cx))
+            .await
+            .unwrap();
+    }
+}

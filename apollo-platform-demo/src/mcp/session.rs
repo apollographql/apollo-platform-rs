@@ -200,3 +200,49 @@ impl std::fmt::Display for SessionError {
 }
 
 impl std::error::Error for SessionError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_error_display_unknown_server() {
+        let error = SessionError::UnknownServer {
+            server: "nonexistent".to_string(),
+        };
+        assert_eq!(error.to_string(), "unknown server: nonexistent");
+    }
+
+    #[test]
+    fn session_error_display_access_denied() {
+        let error = SessionError::AccessDenied {
+            server: "protected".to_string(),
+        };
+        assert_eq!(error.to_string(), "access denied to server: protected");
+    }
+
+    #[test]
+    fn session_error_display_connection() {
+        let error = SessionError::Connection {
+            server: "calculator".to_string(),
+            message: "connection refused".to_string(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "connection to calculator failed: connection refused"
+        );
+    }
+
+    #[test]
+    fn session_error_display_tool_call() {
+        let error = SessionError::ToolCall {
+            server: "calculator".to_string(),
+            tool: "add".to_string(),
+            message: "invalid arguments".to_string(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "tool call calculator/add failed: invalid arguments"
+        );
+    }
+}

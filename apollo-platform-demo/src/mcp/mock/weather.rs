@@ -192,3 +192,128 @@ impl ServerHandler for WeatherServer {
         self.tool_router.call(tcc).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use apollo_opentelemetry_test::{TelemetryContext, assert_span, assert_spans_snapshot};
+    use rmcp::handler::server::wrapper::Parameters;
+
+    fn get_text_content(result: &CallToolResult) -> &str {
+        result
+            .content
+            .first()
+            .and_then(|c| c.raw.as_text())
+            .map(|t| t.text.as_str())
+            .expect("Expected text content")
+    }
+
+    #[tokio::test]
+    async fn get_weather_returns_mock_data() {
+        let server = WeatherServer::new();
+        let result = server
+            .get_weather(Parameters(GetWeatherRequest {
+                city: "London".to_string(),
+            }))
+            .await
+            .unwrap();
+
+        let text = get_text_content(&result);
+        assert!(text.contains("London"));
+        assert!(text.contains("°C"));
+    }
+
+    #[tokio::test]
+    async fn get_weather_creates_span_with_attributes() {
+        let ctx = TelemetryContext::new();
+        let server = WeatherServer::new();
+
+        let _ = server
+            .get_weather(Parameters(GetWeatherRequest {
+                city: "Paris".to_string(),
+            }))
+            .await;
+
+        assert_span!(ctx, "mcp.tool", "tool.name" = "get_weather");
+        assert_spans_snapshot!(ctx, @r#"
+        - name: mcp.tool
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            tool.name: get_weather
+            tool.param.city: Paris
+            weather.conditions: cloudy
+            weather.temperature_celsius: "10"
+          status: Ok
+        "#);
+    }
+
+    #[tokio::test]
+    async fn get_forecast_clamps_days_to_valid_range() {
+        let server = WeatherServer::new();
+
+        // Test days > 7 gets clamped to 7
+        let result = server
+            .get_forecast(Parameters(GetForecastRequest {
+                city: "Tokyo".to_string(),
+                days: 10,
+            }))
+            .await
+            .unwrap();
+        let text = get_text_content(&result);
+        assert!(text.contains("7-day forecast"));
+
+        // Test days < 1 gets clamped to 1
+        let result = server
+            .get_forecast(Parameters(GetForecastRequest {
+                city: "Tokyo".to_string(),
+                days: 0,
+            }))
+            .await
+            .unwrap();
+        let text = get_text_content(&result);
+        assert!(text.contains("1-day forecast"));
+    }
+
+    #[tokio::test]
+    async fn get_forecast_creates_span_with_attributes() {
+        let ctx = TelemetryContext::new();
+        let server = WeatherServer::new();
+
+        let _ = server
+            .get_forecast(Parameters(GetForecastRequest {
+                city: "Berlin".to_string(),
+                days: 3,
+            }))
+            .await;
+
+        assert_span!(ctx, "mcp.tool", "tool.name" = "get_forecast");
+        assert_spans_snapshot!(ctx, @r#"
+        - name: mcp.tool
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            forecast.days_returned: "3"
+            tool.name: get_forecast
+            tool.param.city: Berlin
+            tool.param.days: "3"
+          status: Ok
+        "#);
+    }
+
+    #[tokio::test]
+    async fn forecast_enabled_state_is_shared() {
+        let shared_state = Arc::new(AtomicBool::new(true));
+        let server1 = WeatherServer::with_state(shared_state.clone());
+        let server2 = WeatherServer::with_state(shared_state.clone());
+
+        assert!(server1.is_forecast_enabled());
+        assert!(server2.is_forecast_enabled());
+
+        // Disable via the shared state
+        shared_state.store(false, Ordering::Relaxed);
+
+        assert!(!server1.is_forecast_enabled());
+        assert!(!server2.is_forecast_enabled());
+    }
+}

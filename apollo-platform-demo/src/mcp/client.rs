@@ -299,3 +299,41 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tower_http_client_error_display_service() {
+        let error = TowerHttpClientError::Service("connection refused".to_string());
+        assert_eq!(error.to_string(), "service error: connection refused");
+    }
+
+    #[test]
+    fn tower_http_client_error_display_request() {
+        let error = TowerHttpClientError::Request("invalid URI".to_string());
+        assert_eq!(error.to_string(), "request error: invalid URI");
+    }
+
+    #[test]
+    fn tower_http_client_error_display_body() {
+        let error = TowerHttpClientError::Body("incomplete body".to_string());
+        assert_eq!(error.to_string(), "body error: incomplete body");
+    }
+
+    #[test]
+    fn tower_http_client_error_display_json() {
+        let error = TowerHttpClientError::Json("invalid JSON".to_string());
+        assert_eq!(error.to_string(), "json error: invalid JSON");
+    }
+
+    #[test]
+    fn tower_http_client_new_creates_client() {
+        // Simple test that the client can be constructed
+        let service = tower::service_fn(|_req: Request<Body>| async {
+            Ok::<_, std::convert::Infallible>(Response::new(reqwest::Body::default()))
+        });
+        let _client = TowerHttpClient::new(service);
+    }
+}
