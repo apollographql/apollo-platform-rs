@@ -11,6 +11,7 @@
 //!   requests before shutting down.
 
 mod health;
+mod metrics;
 
 use std::{
     collections::HashMap,
@@ -25,7 +26,7 @@ use crate::{
 };
 use apollo_opentelemetry::{
     Telemetry,
-    opentelemetry::{KeyValue, trace::{SpanBuilder, SpanKind}},
+    opentelemetry::{KeyValue, metrics::MeterProvider, trace::{SpanBuilder, SpanKind}},
     tower::ServiceBuilderExt as OtelServiceBuilderExt,
 };
 use axum::{Router, extract::ConnectInfo, routing::get};
@@ -152,9 +153,19 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
             Default::default(),
         ));
 
+    // Create HTTP request duration histogram if metrics are enabled
+    let request_duration_histogram = telemetry.meter_provider().map(|mp| {
+        mp.meter("http.server")
+            .f64_histogram("http.server.request.duration")
+            .with_description("Duration of HTTP server requests in milliseconds")
+            .with_unit("ms")
+            .build()
+    });
+
     // @readme:http-server-span
     let middleware = ServiceBuilder::new()
         .set_x_request_id(MakeRequestUuid)
+        .option_layer(request_duration_histogram.map(metrics::HttpMetricsLayer::new))
         .http_server_propagation(telemetry.propagator())
         .traced(|req: &http::Request<axum::body::Body>| {
             SpanBuilder::from_name("http.server")
