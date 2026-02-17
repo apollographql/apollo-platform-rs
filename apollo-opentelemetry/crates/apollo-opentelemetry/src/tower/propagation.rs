@@ -5,11 +5,40 @@
 
 use std::sync::Arc;
 
-use opentelemetry::propagation::TextMapPropagator;
+use opentelemetry::propagation::{TextMapCompositePropagator, TextMapPropagator};
 use opentelemetry::trace::FutureExt as _;
 use opentelemetry::trace::WithContext;
+use opentelemetry_aws::trace::XrayPropagator;
 use opentelemetry_http::{HeaderExtractor, HeaderInjector};
+use opentelemetry_sdk::propagation::{BaggagePropagator, TraceContextPropagator};
 use tower::{Layer, Service};
+
+pub use crate::config::propagator::{Propagator, PropagatorConfig};
+
+impl From<&PropagatorConfig> for TextMapCompositePropagator {
+    fn from(config: &PropagatorConfig) -> Self {
+        TextMapCompositePropagator::new(
+            config
+                .composite
+                .iter()
+                .map(|prop| -> Box<dyn TextMapPropagator + Send + Sync> {
+                    match prop {
+                        Propagator::Tracecontext => Box::new(TraceContextPropagator::new()),
+                        Propagator::Baggage => Box::new(BaggagePropagator::new()),
+                        Propagator::Xray => Box::new(XrayPropagator::new()),
+                        _ => unimplemented!("{prop:?}"),
+                    }
+                })
+                .collect(),
+        )
+    }
+}
+
+impl From<PropagatorConfig> for TextMapCompositePropagator {
+    fn from(config: PropagatorConfig) -> Self {
+        TextMapCompositePropagator::from(&config)
+    }
+}
 
 /// A tower [`Layer`] that extracts trace context from incoming HTTP requests.
 ///
