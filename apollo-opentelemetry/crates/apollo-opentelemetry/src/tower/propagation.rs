@@ -14,8 +14,6 @@ use opentelemetry_http::{HeaderExtractor, HeaderInjector};
 use pin_project_lite::pin_project;
 use tower::{Layer, Service};
 
-pub use crate::config::propagator::{Propagator, PropagatorConfig};
-
 /// A tower [`Layer`] that extracts trace context from incoming HTTP requests.
 ///
 /// This layer wraps services to extract OpenTelemetry trace context from

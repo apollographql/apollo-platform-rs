@@ -32,7 +32,7 @@ mod span;
 
 pub use propagation::{
     HttpClientPropagator, HttpClientPropagatorLayer, HttpServerPropagator,
-    HttpServerPropagatorLayer, Propagator, PropagatorConfig,
+    HttpServerPropagatorLayer,
 };
 pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
 pub use span::{SpanFuture, SpanLayer, SpanService};
@@ -41,8 +41,15 @@ use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::SpanBuilder;
 use tower::ServiceBuilder;
 
+mod private {
+    pub trait Sealed {}
+    impl<L> Sealed for tower::ServiceBuilder<L> {}
+}
+
 /// Extension trait for [`ServiceBuilder`] to add OpenTelemetry instrumentation.
-pub trait ServiceBuilderExt<L> {
+///
+/// This trait is sealed and cannot be implemented outside this crate.
+pub trait ServiceBuilderExt<L>: private::Sealed {
     /// Adds a layer that extracts trace context from incoming HTTP request headers.
     ///
     /// This should be placed at the outer edge of your service stack so the
