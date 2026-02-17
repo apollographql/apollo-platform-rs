@@ -97,6 +97,8 @@ where
     fn call(&mut self, req: Req) -> Self::Future {
         let span = (self.make_span)(&req);
         let cx = opentelemetry::Context::current_with_span(span);
+        // Attach context during the inner call so nested spans see this as parent
+        let _guard = cx.clone().attach();
         SpanFuture {
             inner: self.inner.call(req).with_context(cx),
         }

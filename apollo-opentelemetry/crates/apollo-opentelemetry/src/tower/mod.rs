@@ -163,4 +163,39 @@ mod tests {
           status: Ok
         "#);
     }
+
+    #[tokio::test]
+    async fn test_nested_spans_with_record_result() {
+        let ctx = TelemetryContext::new();
+
+        let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
+            ServiceBuilder::new()
+                .trace(|req: &String| crate::span!("outer", "request" = req.as_str()))
+                .record_result()
+                .trace(|_req: &String| crate::span!("inner"))
+                .record_result()
+                .service(inner)
+        });
+
+        assert!(service.poll_ready().is_ready());
+        let response = service.call("test".to_string());
+        let (req, send_response) = handle.next_request().await.unwrap();
+        assert_eq!(req, "test");
+        send_response.send_response("ok".to_string());
+        assert_eq!(response.await.unwrap(), "ok");
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: inner
+          span_kind: Internal
+          has_parent: true
+          is_sampled: true
+          status: Ok
+        - name: outer
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            request: test
+          status: Ok
+        "#);
+    }
 }
