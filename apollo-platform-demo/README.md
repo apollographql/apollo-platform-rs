@@ -106,6 +106,23 @@ cargo run -p apollo-platform-demo
 cargo run -p apollo-platform-demo -- --config apollo-platform-demo/config.example.yaml
 ```
 
+## Testing with the Client
+
+The demo includes a built-in client command for testing the server with trace propagation:
+
+```bash
+# List available tools
+cargo run -p apollo-platform-demo -- client
+
+# Call a specific tool
+cargo run -p apollo-platform-demo -- client -t weather/get_weather -a '{"city": "Paris"}'
+
+# Connect to a custom URL
+cargo run -p apollo-platform-demo -- client -u http://localhost:8081/mcp
+```
+
+The client creates its own telemetry spans that propagate to the server. When both server and client have console trace output enabled, you'll see the complete distributed trace spanning both processes.
+
 ## Viewing Traces
 
 The demo is configured with console trace output by default. When you make requests, you'll see colored spans showing the request hierarchy:
@@ -142,6 +159,52 @@ The server exposes:
 - **Mock calculator**: `http://127.0.0.1:8080/mock/calculator` - Demo MCP server with `add` and `multiply` tools
 - **Mock weather**: `http://127.0.0.1:8080/mock/weather` - Demo MCP server with `get_weather` and `get_forecast` tools
 - **Health check**: `http://127.0.0.1:8080/health`
+
+## Observability Stack
+
+The demo includes a Docker Compose setup for viewing traces and metrics in Grafana:
+
+```bash
+# Start the observability stack
+docker compose up -d
+
+# View logs
+docker compose logs -f
+```
+
+This starts:
+- **Grafana**: http://localhost:3000 - Dashboards and trace exploration
+- **Tempo**: Trace storage (OTLP on ports 4317/4318)
+- **Prometheus**: Metrics storage (OTLP on port 9090)
+
+Update `config.yaml` to send telemetry to the stack:
+
+```yaml
+telemetry:
+  tracer_provider:
+    processors:
+      - batch:
+          exporter:
+            otlp_grpc:
+              endpoint: "http://localhost:4317"
+  meter_provider:
+    readers:
+      - periodic:
+          interval: 10000
+          exporter:
+            otlp_http:
+              endpoint: "http://localhost:9090/api/v1/otlp"
+```
+
+**Viewing traces in Grafana:**
+1. Open http://localhost:3000
+2. Go to **Explore** → Select **Tempo**
+3. Search by trace ID or use TraceQL queries
+
+**Viewing metrics in Grafana:**
+1. Go to **Explore** → Select **Prometheus**
+2. Query `http_server_request_duration_milliseconds_count` for request counts
+3. Use `histogram_quantile(0.95, rate(http_server_request_duration_milliseconds_bucket[5m]))` for p95 latency
 
 ## Configuration
 

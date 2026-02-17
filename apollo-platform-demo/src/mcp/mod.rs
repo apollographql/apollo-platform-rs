@@ -13,5 +13,6 @@ mod session;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use client::TowerHttpClient;
 pub(crate) use gateway::{GatewayConfig, McpGateway, ServerConfig};
 pub(crate) use mock::{CalculatorServer, WeatherServer};
