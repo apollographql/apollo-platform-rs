@@ -519,6 +519,25 @@ pub struct Telemetry {
 }
 
 impl Telemetry {
+    /// Create a no-op telemetry instance with no providers or output.
+    ///
+    /// This returns a `Telemetry` instance that does nothing: no providers
+    /// are created, no global providers are set, and no data is exported.
+    /// This is useful for:
+    ///
+    /// - **Tests**: When you need a `Telemetry` instance but don't want actual
+    ///   telemetry overhead or output.
+    /// - **Disabled telemetry**: When you want to completely disable telemetry
+    ///   without going through configuration parsing.
+    pub fn none() -> Self {
+        Self {
+            tracer_provider: None,
+            meter_provider: None,
+            logger_provider: None,
+            propagator_config: PropagatorConfig { composite: vec![] },
+        }
+    }
+
     /// Create a builder for configuring telemetry.
     ///
     /// Use the builder when you need to add custom exporters, processors,
@@ -685,6 +704,15 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn none_has_no_providers() {
+        let telemetry = Telemetry::none();
+
+        assert!(telemetry.tracer_provider().is_none());
+        assert!(telemetry.meter_provider().is_none());
+        assert!(telemetry.logger_provider().is_none());
+    }
 
     #[test]
     fn build_disabled_config() {
