@@ -53,6 +53,7 @@ impl DownstreamConnection {
     /// `tracestate`) to downstream servers, enabling distributed tracing across MCP calls.
     #[traced("mcp.downstream.connect", kind: SpanKind::Client)]
     pub async fn connect(
+        // @readme:attr-param
         #[attr("mcp.server")] server_name: &str,
         #[attr("server.address")] url: &str,
         auth_header: Option<String>,
@@ -69,7 +70,7 @@ impl DownstreamConnection {
                     ])
             })
             .record_result()
-            .http_client_propagation(TraceContextPropagator::new())
+            .http_client_propagation(TraceContextPropagator::new()) // @readme:client-propagation
             .layer(HttpClientLayer)
             .service(reqwest::Client::new());
 

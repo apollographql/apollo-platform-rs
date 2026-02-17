@@ -47,6 +47,7 @@ impl CalculatorServer {
     }
 
     /// Add two numbers together.
+    // @readme:traced-fn
     #[traced("mcp.tool", "tool.name" = "add", "tool.param.a" = request.a as i64, "tool.param.b" = request.b as i64)]
     #[tool(description = "Add two numbers and return the sum.")]
     async fn add(
@@ -121,7 +122,7 @@ mod tests {
     /// tests running concurrently are isolated from each other.
     #[tokio::test]
     async fn test_add_creates_span_with_attributes() {
-        let ctx = TelemetryContext::new();
+        let ctx = TelemetryContext::new(); // @readme:telemetry-context
         let calculator = CalculatorServer::new();
 
         let result = calculator
@@ -131,7 +132,7 @@ mod tests {
         assert_eq!(get_text_content(&result), "8");
 
         // Use assert_span! for type-safe attribute matching
-        assert_span!(ctx, "mcp.tool", "tool.name" = "add");
+        assert_span!(ctx, "mcp.tool", "tool.name" = "add"); // @readme:assert-span
     }
 
     /// Demonstrates assert_spans_snapshot! for inline YAML snapshot testing.
@@ -145,6 +146,7 @@ mod tests {
 
         let _ = calculator.add(Parameters(AddRequest { a: 5, b: 3 })).await;
 
+        // @readme:assert-spans-snapshot
         assert_spans_snapshot!(ctx, @r#"
         - name: mcp.tool
           span_kind: Internal

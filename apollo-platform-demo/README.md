@@ -17,7 +17,7 @@ Type-safe YAML configuration with JSON Schema generation and environment variabl
 Configurable CORS middleware for Tower/Axum applications.
 
 - [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L37) - Embeddable CORS configuration type
-- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L182) - `CorsLayer::new(config.cors.clone())`
+- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L183) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
 ### apollo-errors
@@ -26,7 +26,7 @@ Structured error handling with HTTP status codes, error catalogs, and Tower midd
 
 - [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L49-L71) - Auto-generates Display, HTTP status, and catalog registration
 - [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L62) - Fields exposed in error responses
-- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L183) - Converts errors to structured HTTP responses
+- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L184) - Converts errors to structured HTTP responses
 - [Export error catalog](<!---@readme:error-catalog-->src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
 
 ### apollo-redaction
@@ -42,24 +42,27 @@ OpenTelemetry integration with configuration-driven setup and instrumentation ma
 
 **Configuration**
 - [Initialize telemetry from config](<!---@readme:telemetry-->src/cli/serve.rs#L33) - `Telemetry::new(config.telemetry.clone())`
-- [Console exporter with format options](src/cli/config.example.yaml#L35-L60) - Development-friendly trace output
-- [Sampler configuration](src/cli/config.example.yaml#L38-L50) - Control trace sampling rate
+- [Console exporter with format options](src/cli/config.example.yaml#L81) - Development-friendly trace output
+- [Sampler configuration](src/cli/config.example.yaml#L64) - Control trace sampling rate
 
 **Instrumentation Macros**
-- [`#[traced]` function instrumentation](src/mcp/mock/calculator.rs#L51) - Automatic span creation with parameter capture
-- [`#[attr("key")]` parameter attributes](src/mcp/downstream.rs#L47-L48) - Capture function parameters as span attributes
-- [`span_attr!` for computed values](src/mcp/mock/calculator.rs#L56) - Add attributes during execution
+- [`#[traced]` function instrumentation](<!---@readme:traced-fn-->src/mcp/mock/calculator.rs#L50) - Automatic span creation with parameter capture
+- [`#[attr("key")]` parameter attributes](<!---@readme:attr-param-->src/mcp/downstream.rs#L56) - Capture function parameters as span attributes
+- [`span_attr!` for computed values](<!---@readme:span-attr-->src/mcp/mock/weather.rs#L84) - Add attributes during execution
 
-**HTTP Spans**
-- [Add HTTP server spans](<!---@readme:http-server-span-->src/server/mod.rs#L169) - Wraps requests with OpenTelemetry spans
+**Tower Middleware**
+- [Server propagation](<!---@readme:server-propagation-->src/server/mod.rs#L173) - Extract trace context from incoming HTTP requests
+- [Client propagation](<!---@readme:client-propagation-->src/mcp/downstream.rs#L73) - Inject trace context into outgoing HTTP requests
+- [Traced layer](<!---@readme:traced-layer-->src/server/mod.rs#L175) - Create spans for tower services with custom attributes
+- [Record result](<!---@readme:record-result-->src/server/mod.rs#L185) - Set span status from service `Ok`/`Err` results
 
 ### apollo-opentelemetry-test
 
 Testing utilities for OpenTelemetry instrumentation with automatic isolation.
 
-- [`TelemetryContext::new()`](src/mcp/mock/calculator.rs#L142) - Isolated span capture per test
-- [`assert_span!` type-safe assertions](src/mcp/mock/calculator.rs#L148) - Match span names and attributes
-- [`assert_spans_snapshot!` YAML snapshots](src/mcp/mock/calculator.rs#L159-L170) - Inline snapshot testing
+- [`TelemetryContext::new()`](<!---@readme:telemetry-context-->src/mcp/mock/calculator.rs#L125) - Isolated span capture per test
+- [`assert_span!` type-safe assertions](<!---@readme:assert-span-->src/mcp/mock/calculator.rs#L135) - Match span names and attributes
+- [`assert_spans_snapshot!` YAML snapshots](<!---@readme:assert-spans-snapshot-->src/mcp/mock/calculator.rs#L149) - Inline snapshot testing
 
 ## Architecture~~
 

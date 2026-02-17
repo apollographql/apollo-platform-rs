@@ -166,12 +166,13 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
             .build()
     });
 
-    // @readme:http-server-span
+    // @readme:tower-middleware:start
     let middleware = ServiceBuilder::new()
         .set_x_request_id(MakeRequestUuid)
         .option_layer(request_duration_histogram.map(metrics::HttpMetricsLayer::new))
-        .http_server_propagation(telemetry.propagator())
+        .http_server_propagation(telemetry.propagator()) // @readme:server-propagation
         .traced(|req: &http::Request<axum::body::Body>| {
+            // @readme:traced-layer
             SpanBuilder::from_name("http.server")
                 .with_kind(SpanKind::Server)
                 .with_attributes([
@@ -181,7 +182,7 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
         })
         .layer(apollo_cors::CorsLayer::new(config.cors.clone())) // @readme:cors-layer
         .layer(apollo_errors::tower_http::ErrorLayer::new()) // @readme:error-layer
-        .record_result()
+        .record_result() // @readme:record-result
         .option_layer(
             config
                 .qos

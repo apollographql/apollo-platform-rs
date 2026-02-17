@@ -81,6 +81,7 @@ impl WeatherServer {
             _ => "partly cloudy",
         };
 
+        // @readme:span-attr
         span_attr!(
             "weather.temperature_celsius" = temp as i64,
             "weather.conditions" = conditions
