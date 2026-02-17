@@ -38,7 +38,6 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
 use crate::config::propagator::PropagatorConfig;
-#[cfg(feature = "tower")]
 use opentelemetry::propagation::TextMapCompositePropagator;
 use crate::{InitError, providers};
 
@@ -614,20 +613,12 @@ impl Telemetry {
         self.logger_provider.as_ref()
     }
 
-    /// Returns a tower layer that propagates trace IDs from the HTTP request to the span context.
-    #[cfg(feature = "tower")]
-    pub fn http_server_propagator<S>(
-        &self,
-    ) -> impl tower::Layer<S, Service = crate::tower::HttpServerPropagator<S>> + Clone {
-        let propagator = TextMapCompositePropagator::from(&self.propagator_config);
-        crate::tower::HttpServerPropagatorLayer::new(propagator)
-    }
-
-    /// Returns a tower layer that propagates trace IDs from the span context to the HTTP request.
-    #[cfg(feature = "tower")]
-    pub fn http_client_propagator(&self) -> crate::tower::HttpClientPropagatorLayer {
-        let propagator = TextMapCompositePropagator::from(&self.propagator_config);
-        crate::tower::HttpClientPropagatorLayer::new(propagator)
+    /// Returns a composite propagator configured from the telemetry settings.
+    ///
+    /// Use this for manual context extraction or injection, or to pass to
+    /// middleware that accepts a propagator.
+    pub fn propagator(&self) -> TextMapCompositePropagator {
+        TextMapCompositePropagator::from(&self.propagator_config)
     }
 
     /// Explicitly shut down all telemetry providers.
