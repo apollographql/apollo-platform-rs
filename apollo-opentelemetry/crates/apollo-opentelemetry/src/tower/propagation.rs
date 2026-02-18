@@ -275,7 +275,7 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .layer(HttpServerPropagatorLayer::new(TraceContextPropagator::new()))
-                .traced(|_req: &Request<()>| {
+                .traced("test", |_req: &Request<()>| {
                     SpanBuilder::from_name("server-span")
                         .with_kind(opentelemetry::trace::SpanKind::Server)
                 })
@@ -464,7 +464,7 @@ mod tests {
         // Full server pipeline: extract context -> create span -> make subrequest
         let mut service = ServiceBuilder::new()
             .layer(HttpServerPropagatorLayer::new(propagator))
-            .traced(|_req: &Request<()>| {
+            .traced("test", |_req: &Request<()>| {
                 SpanBuilder::from_name("handle-request")
                     .with_kind(opentelemetry::trace::SpanKind::Server)
             })
@@ -517,7 +517,7 @@ mod tests {
         // If we injected in call(), the span wouldn't be in the context yet.
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .traced(|_req: &Request<()>| {
+                .traced("test", |_req: &Request<()>| {
                     SpanBuilder::from_name("lazy-client-span")
                         .with_kind(opentelemetry::trace::SpanKind::Client)
                 })

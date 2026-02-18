@@ -9,7 +9,7 @@
 //! # Example
 //!
 //! ```
-//! use apollo_opentelemetry::tower::ServiceBuilderExt;
+//! use apollo_opentelemetry::{crate_name, tower::ServiceBuilderExt};
 //! use opentelemetry::trace::SpanBuilder;
 //! use opentelemetry::KeyValue;
 //! use tower::ServiceBuilder;
@@ -17,7 +17,7 @@
 //! # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
 //! # where S: tower::Service<String, Response = String, Error = E> {
 //! ServiceBuilder::new()
-//!     .traced(|req: &String| {
+//!     .traced(crate_name!(), |req: &String| {
 //!         SpanBuilder::from_name("handle-request")
 //!             .with_attributes([KeyValue::new("request.len", req.len() as i64)])
 //!     })
@@ -60,7 +60,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// # Example
     ///
     /// ```
-    /// use apollo_opentelemetry::tower::ServiceBuilderExt;
+    /// use apollo_opentelemetry::{crate_name, tower::ServiceBuilderExt};
     /// use opentelemetry::trace::SpanBuilder;
     /// use opentelemetry_sdk::propagation::TraceContextPropagator;
     /// use tower::ServiceBuilder;
@@ -69,7 +69,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// # where S: tower::Service<http::Request<()>> {
     /// ServiceBuilder::new()
     ///     .http_server_propagation(TraceContextPropagator::new())
-    ///     .traced(|_req: &http::Request<()>| SpanBuilder::from_name("handle-request"))
+    ///     .traced(crate_name!(), |_req: &http::Request<()>| SpanBuilder::from_name("handle-request"))
     ///     .service(inner)
     /// # }
     /// ```
@@ -111,14 +111,14 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// # Example
     ///
     /// ```
-    /// use apollo_opentelemetry::tower::ServiceBuilderExt;
+    /// use apollo_opentelemetry::{crate_name, tower::ServiceBuilderExt};
     /// use opentelemetry::trace::SpanBuilder;
     /// use tower::ServiceBuilder;
     ///
     /// # fn wrap<S>(inner: S) -> impl tower::Service<String>
     /// # where S: tower::Service<String> {
     /// ServiceBuilder::new()
-    ///     .traced(|req: &String| {
+    ///     .traced(crate_name!(), |req: &String| {
     ///         SpanBuilder::from_name("process")
     ///     })
     ///     .service(inner)
@@ -126,6 +126,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// ```
     fn traced<F, Req>(
         self,
+        tracer_name: impl Into<std::borrow::Cow<'static, str>>,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<TracedLayer<F>, L>>
     where
@@ -143,14 +144,14 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// # Example
     ///
     /// ```
-    /// use apollo_opentelemetry::tower::ServiceBuilderExt;
+    /// use apollo_opentelemetry::{crate_name, tower::ServiceBuilderExt};
     /// use opentelemetry::trace::SpanBuilder;
     /// use tower::ServiceBuilder;
     ///
     /// # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
     /// # where S: tower::Service<String, Response = String, Error = E> {
     /// ServiceBuilder::new()
-    ///     .traced(|req: &String| SpanBuilder::from_name("process"))
+    ///     .traced(crate_name!(), |req: &String| SpanBuilder::from_name("process"))
     ///     .record_result()
     ///     .service(inner)
     /// # }
@@ -175,12 +176,13 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
 
     fn traced<F, Req>(
         self,
+        tracer_name: impl Into<std::borrow::Cow<'static, str>>,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<TracedLayer<F>, L>>
     where
         F: Fn(&Req) -> SpanBuilder + Clone,
     {
-        self.layer(TracedLayer::new(make_span))
+        self.layer(TracedLayer::new(tracer_name, make_span))
     }
 
     fn record_result(self) -> ServiceBuilder<tower::layer::util::Stack<RecordResultLayer, L>> {
@@ -202,7 +204,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .traced(|req: &String| {
+                .traced("test", |req: &String| {
                     SpanBuilder::from_name("echo")
                         .with_attributes([KeyValue::new("input", req.clone())])
                 })
@@ -231,7 +233,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .traced(|req: &String| {
+                .traced("test", |req: &String| {
                     SpanBuilder::from_name("process")
                         .with_attributes([KeyValue::new("input", req.clone())])
                 })
@@ -262,12 +264,12 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .traced(|req: &String| {
+                .traced("test", |req: &String| {
                     SpanBuilder::from_name("outer")
                         .with_attributes([KeyValue::new("request", req.clone())])
                 })
                 .record_result()
-                .traced(|_req: &String| SpanBuilder::from_name("inner"))
+                .traced("test", |_req: &String| SpanBuilder::from_name("inner"))
                 .record_result()
                 .service(inner)
         });
@@ -301,7 +303,7 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .http_server_propagation(TraceContextPropagator::new())
-                .traced(|_req: &Request<()>| {
+                .traced("test", |_req: &Request<()>| {
                     SpanBuilder::from_name("server-handler")
                         .with_kind(opentelemetry::trace::SpanKind::Server)
                 })

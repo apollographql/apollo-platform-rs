@@ -165,3 +165,23 @@ pub(crate) mod span_result;
 /// }
 /// ```
 pub use apollo_opentelemetry_macros::traced;
+
+/// Returns the calling crate's name for use as a tracer or meter name.
+///
+/// Use this macro when creating tracers or meters to ensure spans and metrics
+/// are attributed to your crate rather than a library crate.
+///
+/// # Example
+///
+/// ```
+/// use apollo_opentelemetry::crate_name;
+///
+/// let tracer = opentelemetry::global::tracer(crate_name!());
+/// let meter = opentelemetry::global::meter(crate_name!());
+/// ```
+#[macro_export]
+macro_rules! crate_name {
+    () => {
+        env!("CARGO_PKG_NAME")
+    };
+}
