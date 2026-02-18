@@ -4,7 +4,7 @@
 
 use crate::mcp::client::TowerHttpClient;
 use apollo_opentelemetry::tower::ServiceBuilderExt;
-use apollo_opentelemetry::{span_attr, traced};
+use apollo_opentelemetry::{default_instrumentation_scope, span_attr, traced};
 use opentelemetry::trace::{SpanBuilder, SpanKind};
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
@@ -61,7 +61,7 @@ impl DownstreamConnection {
     ) -> Result<Self, ConnectionError> {
         // Create HTTP client with trace context propagation
         let http_service = ServiceBuilder::new()
-            .traced(|req: &http::Request<reqwest::Body>| {
+            .traced(default_instrumentation_scope!(), |req: &http::Request<reqwest::Body>| {
                 SpanBuilder::from_name("http.client")
                     .with_kind(SpanKind::Client)
                     .with_attributes([

@@ -24,7 +24,7 @@ use crate::{
     config::Config,
     mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
 };
-use apollo_opentelemetry::{Telemetry, tower::ServiceBuilderExt as OtelServiceBuilderExt};
+use apollo_opentelemetry::{Telemetry, tower::ServiceBuilderExt as OtelServiceBuilderExt, default_instrumentation_scope};
 use opentelemetry::{
     KeyValue,
     metrics::MeterProvider,
@@ -168,7 +168,7 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
         .set_x_request_id(MakeRequestUuid)
         .option_layer(request_duration_histogram.map(metrics::HttpMetricsLayer::new))
         .http_server_propagation(telemetry.propagator()) // @readme:server-propagation
-        .traced(|req: &http::Request<axum::body::Body>| {
+        .traced(default_instrumentation_scope!(), |req: &http::Request<axum::body::Body>| {
             // @readme:traced-layer
             SpanBuilder::from_name("http.server")
                 .with_kind(SpanKind::Server)

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use apollo_opentelemetry::tower::ServiceBuilderExt;
-use apollo_opentelemetry::Telemetry;
+use apollo_opentelemetry::{default_instrumentation_scope, Telemetry};
 use clap::Args;
 use miette::{IntoDiagnostic, Result};
 use opentelemetry::trace::{SpanBuilder, SpanKind};
@@ -58,7 +58,7 @@ impl ClientArgs {
 
         // Create HTTP client with trace propagation
         let http_service = ServiceBuilder::new()
-            .traced(|req: &http::Request<reqwest::Body>| {
+            .traced(default_instrumentation_scope!(), |req: &http::Request<reqwest::Body>| {
                 SpanBuilder::from_name("http.client")
                     .with_kind(SpanKind::Client)
                     .with_attributes([
