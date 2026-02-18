@@ -61,17 +61,6 @@ pub struct OpenTelemetryConfig {
     pub(crate) logger_provider: LoggerProviderConfig,
 }
 
-impl OpenTelemetryConfig {
-    /// Set the service name resource attribute.
-    ///
-    /// This replaces any existing `service.name` attribute or adds one if not present.
-    pub fn with_service_name(mut self, name: impl Into<String>) -> Self {
-        self.resource
-            .set_attribute("service.name", resource::AttributeValue::String(name.into()));
-        self
-    }
-}
-
 /// Log level for SDK internal logging.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]

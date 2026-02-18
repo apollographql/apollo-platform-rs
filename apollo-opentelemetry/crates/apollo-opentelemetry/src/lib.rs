@@ -76,9 +76,6 @@ pub use to_value::ToValue;
 mod macros;
 pub use macros::traced;
 
-/// Re-export of the `opentelemetry` crate for use with the tower middleware and macros.
-pub use opentelemetry;
-
 /// Private module for macro implementation details.
 /// Not part of the public API - may change without notice.
 #[doc(hidden)]

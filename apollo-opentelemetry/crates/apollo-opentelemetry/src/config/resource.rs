@@ -73,19 +73,6 @@ pub(crate) struct EnvironmentResourceDetector {
     pub(crate) excluded: Vec<String>,
 }
 
-impl ResourceConfig {
-    /// Set or replace a resource attribute by name.
-    pub(crate) fn set_attribute(&mut self, name: &str, value: AttributeValue) {
-        // Remove any existing attribute with this name
-        self.attributes.retain(|attr| attr.name != name);
-        // Add the new attribute
-        self.attributes.push(ResourceAttribute {
-            name: name.to_string(),
-            value,
-        });
-    }
-}
-
 // --- SDK Conversions ---
 
 use opentelemetry::{Key, KeyValue, StringValue, Value};
