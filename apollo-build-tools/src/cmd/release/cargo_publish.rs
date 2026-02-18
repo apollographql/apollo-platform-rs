@@ -68,19 +68,66 @@ impl CargoPublishCmd {
             "origin/main",
         )?;
 
+        // Log the release plan details
+        println!("{}", "Release Plan:".bold());
+        println!("  Primary crate: {}", info.primary_crate.cyan());
+        println!("  Crates to publish: {}", plan.releases.len());
+        println!();
+
+        // Show publish order with dependency information
+        println!("{}", "Publish order (dependencies first):".bold());
+        let release_set: std::collections::HashSet<_> =
+            plan.releases.iter().map(|r| r.name.as_str()).collect();
+
+        for (i, release) in plan.releases.iter().enumerate() {
+            let crate_info = workspace.get_crate(&release.name);
+            let deps_in_release: Vec<_> = crate_info
+                .map(|info| {
+                    info.internal_deps
+                        .keys()
+                        .filter(|dep| release_set.contains(dep.as_str()))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            if deps_in_release.is_empty() {
+                println!(
+                    "  {}. {} v{} (no deps in release)",
+                    i + 1,
+                    release.name.cyan(),
+                    release.new_version
+                );
+            } else {
+                println!(
+                    "  {}. {} v{} (depends on: {})",
+                    i + 1,
+                    release.name.cyan(),
+                    release.new_version,
+                    deps_in_release.join(", ").dimmed()
+                );
+            }
+        }
+        println!();
+
         if self.dry_run {
             println!(
                 "{}",
                 "[dry-run] Would publish the following crates:".yellow()
             );
+            for release in &plan.releases {
+                println!("  {} v{}", release.name.cyan(), release.new_version);
+            }
         } else {
             println!("{}", "Publishing crates to registry:".bold());
-        }
-
-        for release in &plan.releases {
-            println!("  {} v{}", release.name.cyan(), release.new_version);
-            if !self.dry_run {
+            for release in &plan.releases {
+                println!(
+                    "  Publishing {} v{}...",
+                    release.name.cyan(),
+                    release.new_version
+                );
                 ctx.cargo.publish(&release.name, &registry_name, false)?;
+                println!("    {}", "Done".green());
             }
         }
 
