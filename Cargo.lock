@@ -509,14 +509,22 @@ dependencies = [
  "apollo-configuration",
  "apollo-cors",
  "apollo-errors",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
  "apollo-qos",
  "apollo-redaction",
  "axum",
+ "bytes",
  "clap",
  "futures",
  "http",
+ "http-body",
+ "http-body-util",
  "jsonwebtoken",
+ "log",
  "miette",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "pin-project-lite",
  "reqwest",
  "rmcp",
@@ -524,13 +532,13 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yml",
+ "sse-stream",
  "tempfile",
  "thiserror 2.0.17",
  "tokio",
  "tower",
  "tower-http",
- "tracing",
- "tracing-subscriber",
+ "tower-reqwest",
 ]
 
 [[package]]
@@ -3133,6 +3141,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "include-utils"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "431d3c09de1082802cc229e78a515e4f46be80c7ac31eda029afa32e1518cebf"
+dependencies = [
+ "include-utils-macro",
+]
+
+[[package]]
+name = "include-utils-macro"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a2c76d2506581ed9ead2afacb6b8164e4cac323427fd67102b59225d35b49cb"
+dependencies = [
+ "itertools 0.13.0",
+ "manyhow",
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3501,6 +3531,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "manyhow"
+version = "0.11.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b33efb3ca6d3b07393750d4030418d594ab1139cee518f0dc88db70fec873587"
+dependencies = [
+ "manyhow-macros",
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "manyhow-macros"
+version = "0.11.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46fce34d199b78b6e6073abf984c9cf5fd3e9330145a93ee0738a7443e371495"
+dependencies = [
+ "proc-macro-utils",
+ "proc-macro2",
+ "quote",
 ]
 
 [[package]]
@@ -4149,6 +4202,17 @@ checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
 dependencies = [
  "proc-macro2",
  "syn",
+]
+
+[[package]]
+name = "proc-macro-utils"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eeaf08a13de400bc215877b5bdc088f241b12eb42f0a548d3390dc1c56bb7071"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "smallvec",
 ]
 
 [[package]]
@@ -5981,7 +6045,6 @@ dependencies = [
  "tower",
  "tower-layer",
  "tower-service",
- "tracing",
  "uuid",
 ]
 
@@ -5990,6 +6053,25 @@ name = "tower-layer"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
+
+[[package]]
+name = "tower-reqwest"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f320a5eaea5e303366c1b695a9b48b7c2504d3ee569176cbe1fd9045d2881601"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body",
+ "http-body-util",
+ "include-utils",
+ "pin-project",
+ "reqwest",
+ "thiserror 2.0.17",
+ "tower-layer",
+ "tower-service",
+]
 
 [[package]]
 name = "tower-service"

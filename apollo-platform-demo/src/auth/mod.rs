@@ -7,6 +7,7 @@ mod layer;
 pub(crate) use layer::AuthLayer;
 
 use apollo_errors::Error;
+use apollo_opentelemetry::{span_attr, traced};
 use jsonwebtoken::{DecodingKey, TokenData, Validation, decode};
 use miette::Diagnostic;
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,7 @@ pub(crate) enum AuthError {
 // @readme:derive-error:end
 
 /// Validates a JWT token and extracts claims.
+#[traced("auth.validate_jwt")]
 pub(crate) fn validate_jwt(token: &str, secret: &str) -> Result<Claims, AuthError> {
     let key = DecodingKey::from_secret(secret.as_bytes());
     let mut validation = Validation::default();
@@ -85,6 +87,10 @@ pub(crate) fn validate_jwt(token: &str, secret: &str) -> Result<Claims, AuthErro
             },
         })?;
 
+    span_attr!(
+        "user.subject" = token_data.claims.sub.as_str(),
+        "user.claims_count" = token_data.claims.claims.len() as i64
+    );
     Ok(token_data.claims)
 }
 

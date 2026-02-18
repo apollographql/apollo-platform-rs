@@ -5,6 +5,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
+use apollo_opentelemetry::{span_attr, traced};
 use rmcp::{
     Peer, RoleServer,
     model::{CallToolResult, Tool},
@@ -48,14 +49,18 @@ impl GatewaySession {
     }
 
     /// Ensures a connection to the specified server exists, creating it if needed.
+    #[traced("mcp.session.ensure_connected")]
     async fn ensure_connected(
         &mut self,
-        server: &str,
+        #[attr("mcp.server")] server: &str,
     ) -> Result<&DownstreamConnection, SessionError> {
         if !self.downstream.contains_key(server) {
-            let config = self.config.get(server).ok_or(SessionError::UnknownServer {
-                server: server.to_string(),
-            })?;
+            let config = self
+                .config
+                .get(server)
+                .ok_or_else(|| SessionError::UnknownServer {
+                    server: server.to_string(),
+                })?;
 
             if !self.claims.has_all_claims(&config.required_claims) {
                 return Err(SessionError::AccessDenied {
@@ -63,6 +68,7 @@ impl GatewaySession {
                 });
             }
 
+            span_attr!("server.address" = config.url);
             let conn = DownstreamConnection::connect(
                 server,
                 &config.url,
@@ -90,12 +96,14 @@ impl GatewaySession {
     ///
     /// Tools are prefixed with their server name (e.g., "calculator/add").
     /// Failed connections are logged but don't fail the entire operation.
+    #[traced("mcp.session.list_tools")]
     pub async fn list_tools(&mut self) -> Vec<Tool> {
         let servers: Vec<_> = self
             .accessible_servers()
             .map(|(name, _)| name.clone())
             .collect();
 
+        span_attr!("servers.accessible" = servers.len() as i64);
         let mut all_tools = Vec::new();
 
         for server_name in servers {
@@ -103,7 +111,9 @@ impl GatewaySession {
                 Ok(conn) => match conn.list_tools().await {
                     Ok(tools) => all_tools.extend(tools),
                     Err(e) => {
-                        tracing::warn!(server = %server_name, error = %e, "failed to list tools, reconnecting");
+                        log::warn!(
+                            "failed to list tools, reconnecting: server={server_name}, error={e}"
+                        );
                         self.remove_connection(&server_name);
 
                         // Retry once after reconnection
@@ -115,21 +125,23 @@ impl GatewaySession {
                     }
                 },
                 Err(e) => {
-                    tracing::warn!(server = %server_name, error = %e, "failed to connect");
+                    log::warn!("failed to connect: server={server_name}, error={e}");
                 }
             }
         }
 
+        span_attr!("tools.total" = all_tools.len() as i64);
         all_tools
     }
 
     /// Calls a tool on a downstream server.
     ///
     /// Uses persistent connections to ensure notifications are properly forwarded.
+    #[traced("mcp.session.call_tool")]
     pub async fn call_tool(
         &mut self,
-        server_name: &str,
-        tool_name: &str,
+        #[attr("mcp.server")] server_name: &str,
+        #[attr("tool.name")] tool_name: &str,
         arguments: Option<serde_json::Map<String, serde_json::Value>>,
         task: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<CallToolResult, SessionError> {
@@ -188,3 +200,49 @@ impl std::fmt::Display for SessionError {
 }
 
 impl std::error::Error for SessionError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_error_display_unknown_server() {
+        let error = SessionError::UnknownServer {
+            server: "nonexistent".to_string(),
+        };
+        assert_eq!(error.to_string(), "unknown server: nonexistent");
+    }
+
+    #[test]
+    fn session_error_display_access_denied() {
+        let error = SessionError::AccessDenied {
+            server: "protected".to_string(),
+        };
+        assert_eq!(error.to_string(), "access denied to server: protected");
+    }
+
+    #[test]
+    fn session_error_display_connection() {
+        let error = SessionError::Connection {
+            server: "calculator".to_string(),
+            message: "connection refused".to_string(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "connection to calculator failed: connection refused"
+        );
+    }
+
+    #[test]
+    fn session_error_display_tool_call() {
+        let error = SessionError::ToolCall {
+            server: "calculator".to_string(),
+            tool: "add".to_string(),
+            message: "invalid arguments".to_string(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "tool call calculator/add failed: invalid arguments"
+        );
+    }
+}

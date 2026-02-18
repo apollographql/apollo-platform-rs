@@ -31,3 +31,93 @@ mcp_servers:
   weather:
     url: "http://localhost:8081/mock/weather"
     required_claims: []  # Public - no claims required
+
+# =============================================================================
+# Telemetry Configuration
+# =============================================================================
+#
+# This section configures OpenTelemetry for distributed tracing, metrics, and
+# logging. The demo uses apollo-opentelemetry for instrumentation.
+#
+# Key features demonstrated:
+# - #[traced] macro: Automatic span creation for functions
+# - #[attr("key")] on parameters: Capture input values as span attributes
+# - span_attr!: Add computed attributes to the current span
+# - Automatic span status from Result (Ok/Err sets status automatically)
+# - span_event!: Add events to spans
+#
+telemetry:
+  # SDK internal logging level (trace, debug, info, warn, error)
+  log_level: "info"
+
+  # Resource attributes identify your service in traces
+  resource:
+    attributes:
+      - name: service.name
+        value: "mcp-gateway-demo"
+      - name: service.version
+        value: "0.1.0"
+      - name: deployment.environment
+        value: "${env.ENVIRONMENT:-development}"
+
+  # Tracer provider configuration for distributed tracing
+  tracer_provider:
+    # Sampler controls which spans are recorded
+    # Options: always_on, always_off, trace_id_ratio_based, parent_based
+    sampler: always_on
+
+    # For production with high traffic, use ratio-based sampling:
+    # sampler:
+    #   trace_id_ratio_based:
+    #     ratio: 0.1  # Sample 10% of traces
+
+    # Or parent-based sampling (respects parent trace decisions):
+    # sampler:
+    #   parent_based:
+    #     root:
+    #       trace_id_ratio_based:
+    #         ratio: 0.1
+
+    processors:
+      # Development: Console exporter with pretty output
+      - simple:
+          exporter:
+            console:
+              format: auto  # auto, pretty, or json
+              target: stdout
+
+      # Production: OTLP exporter (uncomment to use)
+      # - batch:
+      #     exporter:
+      #       otlp_http:
+      #         endpoint: "http://localhost:4318/v1/traces"
+      #         # For gRPC use otlp_grpc instead:
+      #         # otlp_grpc:
+      #         #   endpoint: "http://localhost:4317"
+
+  # Logger provider for structured logs
+  logger_provider:
+    processors:
+      - simple:
+          exporter:
+            console:
+              format: auto
+
+      # Production: Send logs to OTLP backend
+      # - batch:
+      #     exporter:
+      #       otlp_http:
+      #         endpoint: "http://localhost:4318/v1/logs"
+
+  # Meter provider for metrics (optional)
+  # meter_provider:
+  #   readers:
+  #     - periodic:
+  #         interval: 60000  # Export every 60 seconds
+  #         exporter:
+  #           console: {}
+  #
+  #         # Or send to OTLP:
+  #         # exporter:
+  #         #   otlp_http:
+  #         #     endpoint: "http://localhost:4318/v1/metrics"

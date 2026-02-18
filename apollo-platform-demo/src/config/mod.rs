@@ -20,12 +20,12 @@ use apollo_configuration::{
     ParseYamlOptions, configuration, expansion::EnvVariables, parse_yaml, types::Url,
 };
 use apollo_cors::CorsConfig;
+use apollo_opentelemetry::OpenTelemetryConfig;
 use apollo_qos::QosConfig;
 use apollo_redaction::Redacted;
 use apollo_redaction::strategy::First4Redactor;
-use miette::{Context, IntoDiagnostic, Result};
-
 use error::ConfigError;
+use miette::{Context, IntoDiagnostic, Result};
 
 // @readme:config-structs:start
 /// Root configuration for the application.
@@ -40,6 +40,7 @@ pub(crate) struct Config {
     pub auth: AuthConfig,
     /// Downstream MCP servers to proxy
     pub mcp_servers: HashMap<String, McpServerConfig>,
+    pub telemetry: OpenTelemetryConfig,
 }
 
 /// Authentication configuration.

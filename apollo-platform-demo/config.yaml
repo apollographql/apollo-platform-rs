@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=./config.schema.json
+
+listen:
+  address: "127.0.0.1"
+  port: 8081
+
+health:
+  path: "/health"
+
+mcp:
+  path: "/mcp"
+
+cors:
+  policies:
+    - allow_origins:
+        - http://localhost:3000
+      expose_headers:
+        - Mcp-Session-Id
+
+# JWT authentication configuration
+auth:
+  # JWT signing secret - use environment variable in production
+  jwt_secret: "${env.JWT_SECRET:-demo-secret-key-change-in-production}"
+
+# Downstream MCP servers with required claims
+mcp_servers:
+  calculator:
+    url: "http://localhost:8081/mock/calculator"
+    required_claims:
+      - "calc:use"
+  weather:
+    url: "http://localhost:8081/mock/weather"
+    required_claims: []  # Public - no claims required
+
+# Telemetry configuration - see src/cli/config.example.yaml for full documentation
+telemetry:
+  log_level: "info"
+
+  # Resource attributes for service identification
+  resource:
+    attributes:
+      - name: service.name
+        value: "mcp-gateway-demo"
+      - name: service.version
+        value: "0.1.0"
+  propagator:
+    composite:
+      - tracecontext
+  # Console output for development + OTLP to Tempo
+  tracer_provider:
+    sampler: always_on
+    processors:
+      - simple:
+          exporter:
+            console:
+              format: auto
+      - batch:
+          exporter:
+            otlp_grpc:
+              endpoint: "http://localhost:4317"
+
+  logger_provider:
+    processors:
+      - simple:
+          exporter:
+            console:
+              format: auto
+  meter_provider:
+    readers:
+      - periodic:
+          interval: 10000
+          timeout: 30000
+          exporter:
+            console:
+              format: auto
+      - periodic:
+          interval: 10000
+          timeout: 30000
+          exporter:
+            otlp_http:
+              endpoint: "http://localhost:9090/api/v1/otlp"

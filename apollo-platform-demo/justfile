@@ -4,10 +4,33 @@
 run *args:
     cargo run -p apollo-platform-demo -- {{args}}
 
-# Sync README code references with actual source line numbers
-sync-readme:
-    ./scripts/sync-readme.sh
+# Run the client to test trace propagation
+# For JSON args, use the tool/json recipes or run cargo directly
+client *args:
+    cargo run -p apollo-platform-demo -- client {{args}}
 
-# Check README code references are in sync (for CI)
-check-readme:
-    ./scripts/sync-readme.sh --check
+# Call a tool with JSON arguments (avoids shell quoting issues)
+# Usage: just tool weather/get_weather '{"city":"Paris"}'
+tool name json='{}':
+    cargo run -p apollo-platform-demo -- client -t {{name}} -a '{{json}}'
+
+# Start the observability stack (Grafana, Tempo, Prometheus)
+stack-up:
+    docker compose up -d
+
+# Stop the observability stack
+stack-down:
+    docker compose down
+
+# View observability stack logs
+stack-logs:
+    docker compose logs -f
+
+# Run server and client together to demo trace propagation
+demo: stack-up
+    @echo "Starting server in background..."
+    cargo run -p apollo-platform-demo &
+    @sleep 2
+    @echo "\nCalling weather tool via client..."
+    cargo run -p apollo-platform-demo -- client -t weather/get_weather -a '{"city": "Paris"}'
+    @echo "\nView traces at http://localhost:3000 (Grafana -> Explore -> Tempo)"

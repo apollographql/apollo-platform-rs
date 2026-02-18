@@ -8,8 +8,8 @@ A practical example demonstrating how to use the Apollo platform libraries to bu
 
 Type-safe YAML configuration with JSON Schema generation and environment variable expansion.
 
-- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L30-L52) - Derives parsing, validation, and schema generation
-- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L109) - Type-safe parsing with detailed error messages
+- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L30-L53) - Derives parsing, validation, and schema generation
+- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L110) - Type-safe parsing with detailed error messages
 - [Export JSON Schema for IDE autocompletion](<!---@readme:export-schema-->src/cli/init.rs#L78) - Generate schema with `export_json_schema::<T>()`
 
 ### apollo-cors
@@ -17,26 +17,54 @@ Type-safe YAML configuration with JSON Schema generation and environment variabl
 Configurable CORS middleware for Tower/Axum applications.
 
 - [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L37) - Embeddable CORS configuration type
-- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L163) - `CorsLayer::new(config.cors.clone())`
+- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L183) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
 ### apollo-errors
 
 Structured error handling with HTTP status codes, error catalogs, and Tower middleware.
 
-- [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L48-L70) - Auto-generates Display, HTTP status, and catalog registration
-- [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L61) - Fields exposed in error responses
-- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L164) - Converts errors to structured HTTP responses
+- [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L49-L71) - Auto-generates Display, HTTP status, and catalog registration
+- [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L62) - Fields exposed in error responses
+- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L184) - Converts errors to structured HTTP responses
 - [Export error catalog](<!---@readme:error-catalog-->src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
 
 ### apollo-redaction
 
 Protect sensitive values from accidental logging exposure.
 
-- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L50) - Type-safe secret protection
+- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L51) - Type-safe secret protection
 - [Access value with `.unredact()`](<!---@readme:unredact-->src/cli/config.rs#L224) - Explicit unwrapping prevents accidental exposure
 
-## Architecture
+### apollo-opentelemetry
+
+OpenTelemetry integration with configuration-driven setup and instrumentation macros.
+
+**Configuration**
+- [Initialize telemetry from config](<!---@readme:telemetry-->src/cli/serve.rs#L33) - `Telemetry::new(config.telemetry.clone())`
+- [Console exporter with format options](src/cli/config.example.yaml#L81) - Development-friendly trace output
+- [Sampler configuration](src/cli/config.example.yaml#L64) - Control trace sampling rate
+
+**Instrumentation Macros**
+- [`#[traced]` function instrumentation](<!---@readme:traced-fn-->src/mcp/mock/calculator.rs#L50) - Automatic span creation with parameter capture
+- [`#[attr("key")]` parameter attributes](<!---@readme:attr-param-->src/mcp/downstream.rs#L56) - Capture function parameters as span attributes
+- [`span_attr!` for computed values](<!---@readme:span-attr-->src/mcp/mock/weather.rs#L84) - Add attributes during execution
+
+**Tower Middleware**
+- [Server propagation](<!---@readme:server-propagation-->src/server/mod.rs#L173) - Extract trace context from incoming HTTP requests
+- [Client propagation](<!---@readme:client-propagation-->src/mcp/downstream.rs#L73) - Inject trace context into outgoing HTTP requests
+- [Traced layer](<!---@readme:traced-layer-->src/server/mod.rs#L175) - Create spans for tower services with custom attributes
+- [Record result](<!---@readme:record-result-->src/server/mod.rs#L185) - Set span status from service `Ok`/`Err` results
+
+### apollo-opentelemetry-test
+
+Testing utilities for OpenTelemetry instrumentation with automatic isolation.
+
+- [`TelemetryContext::new()`](<!---@readme:telemetry-context-->src/mcp/mock/calculator.rs#L125) - Isolated span capture per test
+- [`assert_span!` type-safe assertions](<!---@readme:assert-span-->src/mcp/mock/calculator.rs#L135) - Match span names and attributes
+- [`assert_spans_snapshot!` YAML snapshots](<!---@readme:assert-spans-snapshot-->src/mcp/mock/calculator.rs#L149) - Inline snapshot testing
+
+## Architecture~~
 
 ```mermaid
 flowchart TB
@@ -78,11 +106,105 @@ cargo run -p apollo-platform-demo
 cargo run -p apollo-platform-demo -- --config apollo-platform-demo/config.example.yaml
 ```
 
+## Testing with the Client
+
+The demo includes a built-in client command for testing the server with trace propagation:
+
+```bash
+# List available tools
+cargo run -p apollo-platform-demo -- client
+
+# Call a specific tool
+cargo run -p apollo-platform-demo -- client -t weather/get_weather -a '{"city": "Paris"}'
+
+# Connect to a custom URL
+cargo run -p apollo-platform-demo -- client -u http://localhost:8081/mcp
+```
+
+The client creates its own telemetry spans that propagate to the server. When both server and client have console trace output enabled, you'll see the complete distributed trace spanning both processes.
+
+## Viewing Traces
+
+The demo is configured with console trace output by default. When you make requests, you'll see colored spans showing the request hierarchy:
+
+```
+┌ http.server [Server] http.request.method="POST" url.path="/mcp"
+│ ├ mcp.gateway.call_tool [Server] tool.qualified_name="calculator/add"
+│ │ ├ mcp.session.call_tool mcp.server="calculator" tool.name="add"
+│ │ │ └ mcp.downstream.call_tool [Client] mcp.server="calculator" tool.name="add"
+│ │ │   └ mcp.tool tool.name="add" tool.param.a="5" tool.param.b="3" tool.result="8" ✓
+│ │ └ ✓
+│ └ ✓
+└ ✓
+```
+
+The output shows:
+- Span names and kinds (`[Server]`, `[Client]`, or `Internal`)
+- Attributes captured via `#[attr]` and `span_attr!`
+- Status indicators: `✓` for success, `✗` for errors
+
+Configure output format in `config.yaml`:
+```yaml
+telemetry:
+  tracer_provider:
+    processors:
+      - simple:
+          exporter:
+            console:
+              format: auto  # auto, pretty, or json
+```
+
 The server exposes:
 - **Gateway**: `http://127.0.0.1:8080/mcp` - Aggregates tools from downstream servers
 - **Mock calculator**: `http://127.0.0.1:8080/mock/calculator` - Demo MCP server with `add` and `multiply` tools
 - **Mock weather**: `http://127.0.0.1:8080/mock/weather` - Demo MCP server with `get_weather` and `get_forecast` tools
 - **Health check**: `http://127.0.0.1:8080/health`
+
+## Observability Stack
+
+The demo includes a Docker Compose setup for viewing traces and metrics in Grafana:
+
+```bash
+# Start the observability stack
+docker compose up -d
+
+# View logs
+docker compose logs -f
+```
+
+This starts:
+- **Grafana**: http://localhost:3000 - Dashboards and trace exploration
+- **Tempo**: Trace storage (OTLP on ports 4317/4318)
+- **Prometheus**: Metrics storage (OTLP on port 9090)
+
+Update `config.yaml` to send telemetry to the stack:
+
+```yaml
+telemetry:
+  tracer_provider:
+    processors:
+      - batch:
+          exporter:
+            otlp_grpc:
+              endpoint: "http://localhost:4317"
+  meter_provider:
+    readers:
+      - periodic:
+          interval: 10000
+          exporter:
+            otlp_http:
+              endpoint: "http://localhost:9090/api/v1/otlp"
+```
+
+**Viewing traces in Grafana:**
+1. Open http://localhost:3000
+2. Go to **Explore** → Select **Tempo**
+3. Search by trace ID or use TraceQL queries
+
+**Viewing metrics in Grafana:**
+1. Go to **Explore** → Select **Prometheus**
+2. Query `http_server_request_duration_milliseconds_count` for request counts
+3. Use `histogram_quantile(0.95, rate(http_server_request_duration_milliseconds_bucket[5m]))` for p95 latency
 
 ## Configuration
 

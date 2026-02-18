@@ -7,6 +7,7 @@
 //!   for introspection.
 //! - **Async dispatch** - The `run` method is async to support the server's async runtime.
 
+mod client;
 mod config;
 mod errors;
 mod init;
@@ -27,6 +28,8 @@ pub(crate) struct Cli {
 enum Command {
     /// Run the MCP server
     Serve(serve::ServeArgs),
+    /// Connect to the MCP server as a client (for testing trace propagation)
+    Client(client::ClientArgs),
     /// Initialize a new configuration with schema for editor autocompletion
     Init(init::InitArgs),
     /// Configuration management commands
@@ -43,6 +46,7 @@ impl Cli {
             // No subcommand means "serve" with default arguments.
             None => serve::ServeArgs::default().run().await,
             Some(Command::Serve(args)) => args.run().await,
+            Some(Command::Client(args)) => args.run().await,
             Some(Command::Init(args)) => args.run(),
             Some(Command::Config(cmd)) => cmd.run(),
             Some(Command::Errors(cmd)) => cmd.run(),
@@ -115,6 +119,26 @@ mod tests {
         } else {
             panic!("expected Errors Catalog command");
         }
+    }
+
+    #[test]
+    fn cli_parses_client_command() {
+        let cli = Cli::try_parse_from(["apollo-platform-demo", "client"]).unwrap();
+        assert!(matches!(cli.command, Some(Command::Client(_))));
+    }
+
+    #[test]
+    fn cli_parses_client_with_tool() {
+        let cli = Cli::try_parse_from([
+            "apollo-platform-demo",
+            "client",
+            "-t",
+            "calculator/add",
+            "-a",
+            r#"{"a": 1, "b": 2}"#,
+        ])
+        .unwrap();
+        assert!(matches!(cli.command, Some(Command::Client(_))));
     }
 
     #[test]

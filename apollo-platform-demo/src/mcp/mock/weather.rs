@@ -5,6 +5,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use apollo_opentelemetry::{span_attr, traced};
+use http::request::Parts;
+use opentelemetry::trace::FutureExt as _;
 use rmcp::{
     Peer, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
@@ -17,6 +20,8 @@ use rmcp::{
     tool, tool_router,
 };
 use serde::Deserialize;
+
+use crate::mcp::StoredContext;
 
 /// Request parameters for the get_weather tool.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -65,6 +70,7 @@ impl WeatherServer {
     }
 
     /// Get current weather for a city.
+    #[traced("mcp.tool", "tool.name" = "get_weather", "tool.param.city" = request.city.as_str())]
     #[tool(description = "Get the current weather conditions for a city.")]
     async fn get_weather(
         &self,
@@ -79,11 +85,17 @@ impl WeatherServer {
             _ => "partly cloudy",
         };
 
+        // @readme:span-attr
+        span_attr!(
+            "weather.temperature_celsius" = temp as i64,
+            "weather.conditions" = conditions
+        );
         let response = format!("Weather in {}: {}°C, {}", request.city, temp, conditions);
         Ok(CallToolResult::success(vec![Content::text(response)]))
     }
 
     /// Get weather forecast for a city.
+    #[traced("mcp.tool", "tool.name" = "get_forecast", "tool.param.city" = request.city.as_str(), "tool.param.days" = request.days as i64)]
     #[tool(description = "Get a multi-day weather forecast for a city.")]
     async fn get_forecast(
         &self,
@@ -103,15 +115,18 @@ impl WeatherServer {
             forecast.push_str(&format!("  Day {}: {}°C, {}\n", day, temp, conditions));
         }
 
+        span_attr!("forecast.days_returned" = days as i64);
         Ok(CallToolResult::success(vec![Content::text(forecast)]))
     }
 
     /// Toggle the forecast tool and send a tools/list_changed notification.
+    #[traced("mcp.tool", "tool.name" = "toggle_forecast")]
     #[tool(description = "Toggle the forecast tool on/off and notify clients of the change.")]
     async fn toggle_forecast(&self, peer: Peer<RoleServer>) -> Result<CallToolResult, McpError> {
         // Toggle the forecast enabled state
         let was_enabled = self.forecast_enabled.fetch_xor(true, Ordering::Relaxed);
         let is_now_enabled = !was_enabled;
+        span_attr!("forecast.enabled" = is_now_enabled);
 
         // Notify clients that the tool list has changed
         peer.notify_tool_list_changed().await.map_err(|e| {
@@ -177,7 +192,140 @@ impl ServerHandler for WeatherServer {
         request: CallToolRequestParam,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
+        // Restore trace context from HTTP Parts extensions (rmcp spawns tasks which breaks context)
+        let cx = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<StoredContext>())
+            .map(|c| c.context().clone())
+            .unwrap_or_default();
+
         let tcc = ToolCallContext::new(self, request, context);
-        self.tool_router.call(tcc).await
+        self.tool_router.call(tcc).with_context(cx).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use apollo_opentelemetry_test::{TelemetryContext, assert_span, assert_spans_snapshot};
+    use rmcp::handler::server::wrapper::Parameters;
+
+    fn get_text_content(result: &CallToolResult) -> &str {
+        result
+            .content
+            .first()
+            .and_then(|c| c.raw.as_text())
+            .map(|t| t.text.as_str())
+            .expect("Expected text content")
+    }
+
+    #[tokio::test]
+    async fn get_weather_returns_mock_data() {
+        let server = WeatherServer::new();
+        let result = server
+            .get_weather(Parameters(GetWeatherRequest {
+                city: "London".to_string(),
+            }))
+            .await
+            .unwrap();
+
+        let text = get_text_content(&result);
+        assert!(text.contains("London"));
+        assert!(text.contains("°C"));
+    }
+
+    #[tokio::test]
+    async fn get_weather_creates_span_with_attributes() {
+        let ctx = TelemetryContext::new();
+        let server = WeatherServer::new();
+
+        let _ = server
+            .get_weather(Parameters(GetWeatherRequest {
+                city: "Paris".to_string(),
+            }))
+            .await;
+
+        assert_span!(ctx, "mcp.tool", "tool.name" = "get_weather");
+        assert_spans_snapshot!(ctx, @r#"
+        - name: mcp.tool
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            tool.name: get_weather
+            tool.param.city: Paris
+            weather.conditions: cloudy
+            weather.temperature_celsius: "10"
+          status: Ok
+        "#);
+    }
+
+    #[tokio::test]
+    async fn get_forecast_clamps_days_to_valid_range() {
+        let server = WeatherServer::new();
+
+        // Test days > 7 gets clamped to 7
+        let result = server
+            .get_forecast(Parameters(GetForecastRequest {
+                city: "Tokyo".to_string(),
+                days: 10,
+            }))
+            .await
+            .unwrap();
+        let text = get_text_content(&result);
+        assert!(text.contains("7-day forecast"));
+
+        // Test days < 1 gets clamped to 1
+        let result = server
+            .get_forecast(Parameters(GetForecastRequest {
+                city: "Tokyo".to_string(),
+                days: 0,
+            }))
+            .await
+            .unwrap();
+        let text = get_text_content(&result);
+        assert!(text.contains("1-day forecast"));
+    }
+
+    #[tokio::test]
+    async fn get_forecast_creates_span_with_attributes() {
+        let ctx = TelemetryContext::new();
+        let server = WeatherServer::new();
+
+        let _ = server
+            .get_forecast(Parameters(GetForecastRequest {
+                city: "Berlin".to_string(),
+                days: 3,
+            }))
+            .await;
+
+        assert_span!(ctx, "mcp.tool", "tool.name" = "get_forecast");
+        assert_spans_snapshot!(ctx, @r#"
+        - name: mcp.tool
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            forecast.days_returned: "3"
+            tool.name: get_forecast
+            tool.param.city: Berlin
+            tool.param.days: "3"
+          status: Ok
+        "#);
+    }
+
+    #[tokio::test]
+    async fn forecast_enabled_state_is_shared() {
+        let shared_state = Arc::new(AtomicBool::new(true));
+        let server1 = WeatherServer::with_state(shared_state.clone());
+        let server2 = WeatherServer::with_state(shared_state.clone());
+
+        assert!(server1.is_forecast_enabled());
+        assert!(server2.is_forecast_enabled());
+
+        // Disable via the shared state
+        shared_state.store(false, Ordering::Relaxed);
+
+        assert!(!server1.is_forecast_enabled());
+        assert!(!server2.is_forecast_enabled());
     }
 }

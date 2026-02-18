@@ -68,7 +68,7 @@ where
             .and_then(|h| h.to_str().ok())
             && let Err(err) = validate_auth(auth_header, &self.secret)
         {
-            tracing::warn!(error = %err, "JWT validation failed at middleware");
+            log::warn!("JWT validation failed at middleware: {err}");
             return AuthFuture {
                 inner: None,
                 error: Some(err),

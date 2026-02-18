@@ -1,0 +1,5 @@
+global:
+  scrape_interval: 15s
+
+# OTLP receiver is enabled via command line flag --enable-feature=otlp-write-receiver
+# Metrics can be pushed to /api/v1/otlp/v1/metrics
