@@ -2,9 +2,11 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use opentelemetry::InstrumentationScope;
+use opentelemetry::global::BoxedTracer;
 use opentelemetry::trace::{SpanBuilder, TraceContextExt, Tracer, TracerProvider};
 use pin_project_lite::pin_project;
 use tower::{Layer, Service};
@@ -14,6 +16,9 @@ use tower::{Layer, Service};
 /// The layer takes an [`InstrumentationScope`] and a closure that creates a [`SpanBuilder`]
 /// from a request reference. The span is started lazily on first poll, ensuring spans are
 /// only created when work actually begins.
+///
+/// The tracer is resolved once when the layer is created and cached, avoiding repeated
+/// lookups on every request.
 ///
 /// # Example
 ///
@@ -35,19 +40,24 @@ use tower::{Layer, Service};
 /// ```
 ///
 /// For a more ergonomic API, see [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct TracedLayer<F> {
-    scope: &'static InstrumentationScope,
+    tracer: Arc<BoxedTracer>,
     make_span: F,
 }
 
 impl<F> TracedLayer<F> {
     /// Creates a new `TracedLayer` with the given scope and span builder factory function.
     ///
+    /// The tracer is resolved immediately from the global tracer provider and cached.
     /// The function receives a reference to each request and should return a
     /// [`SpanBuilder`]. The span will be started lazily on first poll.
     pub fn new(scope: &'static InstrumentationScope, make_span: F) -> Self {
-        Self { scope, make_span }
+        let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
+        Self {
+            tracer: Arc::new(tracer),
+            make_span,
+        }
     }
 }
 
@@ -60,7 +70,7 @@ where
     fn layer(&self, inner: S) -> Self::Service {
         TracedService {
             inner,
-            scope: self.scope,
+            tracer: Arc::clone(&self.tracer),
             make_span: self.make_span.clone(),
         }
     }
@@ -69,22 +79,24 @@ where
 /// A tower [`Service`] that instruments requests with OpenTelemetry spans.
 ///
 /// This is typically created via [`TracedLayer`] rather than constructed directly.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct TracedService<S, F> {
     inner: S,
-    scope: &'static InstrumentationScope,
+    tracer: Arc<BoxedTracer>,
     make_span: F,
 }
 
 impl<S, F> TracedService<S, F> {
     /// Creates a new `TracedService` wrapping the given service.
     ///
+    /// The tracer is resolved immediately from the global tracer provider and cached.
     /// Prefer using [`TracedLayer`] or [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
     /// instead of constructing this directly.
     pub fn new(inner: S, scope: &'static InstrumentationScope, make_span: F) -> Self {
+        let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
         Self {
             inner,
-            scope,
+            tracer: Arc::new(tracer),
             make_span,
         }
     }
@@ -108,7 +120,7 @@ where
         TracedFuture {
             inner: self.inner.call(req),
             state: SpanState::Pending {
-                scope: self.scope,
+                tracer: Arc::clone(&self.tracer),
                 builder: Box::new(builder),
             },
         }
@@ -119,7 +131,7 @@ where
 enum SpanState {
     /// Span has not been started yet.
     Pending {
-        scope: &'static InstrumentationScope,
+        tracer: Arc<BoxedTracer>,
         builder: Box<SpanBuilder>,
     },
     /// Span is active.
@@ -149,12 +161,10 @@ where
 
         // Start the span on first poll, capturing current context as parent
         let span_cx = match this.state {
-            SpanState::Pending { scope, builder } => {
+            SpanState::Pending { tracer, builder } => {
                 // Take ownership of builder by replacing with a dummy
                 let builder = std::mem::replace(builder, Box::new(SpanBuilder::from_name("")));
                 let parent_cx = opentelemetry::Context::current();
-                let tracer =
-                    opentelemetry::global::tracer_provider().tracer_with_scope((*scope).clone());
                 let span = tracer.build_with_context(*builder, &parent_cx);
                 let span_cx = parent_cx.with_span(span);
                 *this.state = SpanState::Active(span_cx.clone());

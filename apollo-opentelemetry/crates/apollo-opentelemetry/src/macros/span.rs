@@ -16,7 +16,7 @@
 /// ```
 ///
 /// Where:
-/// - `scope` - Optional `&InstrumentationScope`. If omitted, uses calling crate's scope.
+/// - `scope` - Optional `&'static InstrumentationScope`. If omitted, uses calling crate's scope.
 /// - `name` - Span name (literal string, required)
 /// - `kind: K` - Optional span kind (e.g., `kind: SpanKind::Server`)
 /// - `attrs...` - Optional attributes as `"key" = value` pairs

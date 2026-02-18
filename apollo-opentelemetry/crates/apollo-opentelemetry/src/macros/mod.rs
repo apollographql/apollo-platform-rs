@@ -166,21 +166,10 @@ pub(crate) mod span_result;
 /// ```
 pub use apollo_opentelemetry_macros::traced;
 
-/// Returns a `&'static` [`InstrumentationScope`] for the calling crate.
+/// Returns an [`InstrumentationScope`] for the calling crate.
 ///
-/// The scope includes the crate name and version, ensuring spans and metrics
-/// are attributed to your crate rather than a library crate. Each call site
-/// gets its own cached static scope via [`LazyLock`](std::sync::LazyLock).
-///
-/// # Example
-///
-/// ```
-/// use apollo_opentelemetry::default_instrumentation_scope;
-/// use opentelemetry::trace::TracerProvider;
-///
-/// let provider = opentelemetry::global::tracer_provider();
-/// let tracer = provider.tracer_with_scope(default_instrumentation_scope!().clone());
-/// ```
+/// The scope includes the crate name and version from `Cargo.toml`, ensuring
+/// telemetry is attributed to your crate.
 ///
 /// [`InstrumentationScope`]: opentelemetry::InstrumentationScope
 #[macro_export]
