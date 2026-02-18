@@ -5,6 +5,31 @@ All notable changes to **apollo-errors** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### 💥 Breaking Changes
+
+#### support `#[from]` attribute on transparent variants ([#270](https://github.com/apollographql/apollo-platform-rs/pull/270)) by @goto-bus-stop
+
+Apply `#[from]` to transparent variants in an error enum to generate a `From<T>` implementation:
+
+```rust
+use apollo_errors::Error;
+use apollo_errors::miette;
+
+#[derive(Debug, Error, miette::Diagnostic)]
+enum AppError {
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    Request(#[from] RequestError),
+}
+```
+
+**Breaking**: using `#[source]` on a transparent variant is now an error. Previously, the attribute
+would be silently ignored. A `source()` implementation is always generated for transparent variants.
+
+
+
 ## [0.3.0]
 
 ### Features
