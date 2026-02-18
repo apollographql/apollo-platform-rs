@@ -34,7 +34,7 @@ mcp_servers:
 
 # Telemetry configuration - see src/cli/config.example.yaml for full documentation
 telemetry:
-  log_level: "warn"
+  log_level: "info"
 
   # Resource attributes for service identification
   resource:
@@ -43,7 +43,9 @@ telemetry:
         value: "mcp-gateway-demo"
       - name: service.version
         value: "0.1.0"
-
+  propagator:
+    composite:
+      - tracecontext
   # Console output for development + OTLP to Tempo
   tracer_provider:
     sampler: always_on

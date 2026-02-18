@@ -5,8 +5,14 @@ run *args:
     cargo run -p apollo-platform-demo -- {{args}}
 
 # Run the client to test trace propagation
+# For JSON args, use the tool/json recipes or run cargo directly
 client *args:
     cargo run -p apollo-platform-demo -- client {{args}}
+
+# Call a tool with JSON arguments (avoids shell quoting issues)
+# Usage: just tool weather/get_weather '{"city":"Paris"}'
+tool name json='{}':
+    cargo run -p apollo-platform-demo -- client -t {{name}} -a '{{json}}'
 
 # Start the observability stack (Grafana, Tempo, Prometheus)
 stack-up:

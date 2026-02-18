@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use apollo_opentelemetry::{span_attr, traced};
+use http::request::Parts;
+use opentelemetry::trace::FutureExt as _;
 use rmcp::{
     Peer, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
@@ -18,6 +20,8 @@ use rmcp::{
     tool, tool_router,
 };
 use serde::Deserialize;
+
+use crate::mcp::StoredContext;
 
 /// Request parameters for the get_weather tool.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -188,8 +192,16 @@ impl ServerHandler for WeatherServer {
         request: CallToolRequestParam,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
+        // Restore trace context from HTTP Parts extensions (rmcp spawns tasks which breaks context)
+        let cx = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<StoredContext>())
+            .map(|c| c.context().clone())
+            .unwrap_or_default();
+
         let tcc = ToolCallContext::new(self, request, context);
-        self.tool_router.call(tcc).await
+        self.tool_router.call(tcc).with_context(cx).await
     }
 }
 

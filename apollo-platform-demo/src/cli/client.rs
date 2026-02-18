@@ -4,10 +4,9 @@ use std::path::PathBuf;
 
 use apollo_opentelemetry::tower::ServiceBuilderExt;
 use apollo_opentelemetry::Telemetry;
-use opentelemetry::trace::{SpanBuilder, SpanKind};
 use clap::Args;
 use miette::{IntoDiagnostic, Result};
-use opentelemetry_sdk::propagation::TraceContextPropagator;
+use opentelemetry::trace::{SpanBuilder, SpanKind};
 use opentelemetry_sdk::Resource;
 use rmcp::model::{CallToolRequestParam, ClientInfo, Implementation, ProtocolVersion};
 use rmcp::service::ServiceExt;
@@ -44,9 +43,12 @@ impl ClientArgs {
         let config = Config::load(&self.config)?;
 
         // Initialize telemetry with a different service name to distinguish from server
-        let _telemetry = Telemetry::builder(config.telemetry.clone())
+        let telemetry = Telemetry::builder(config.telemetry.clone())
             .with_resource_builder(Resource::builder().with_service_name("mcp-client-demo"))
+            .with_log_bridge()
             .build()?;
+
+        log::info!("=== MCP Client Demo ===");
 
         let url = self
             .url
@@ -68,7 +70,7 @@ impl ClientArgs {
                     ])
             })
             .record_result()
-            .http_client_propagation(TraceContextPropagator::new())
+            .http_client_propagation(telemetry.propagator())
             .layer(HttpClientLayer)
             .service(reqwest::Client::new());
 
@@ -94,29 +96,30 @@ impl ClientArgs {
         };
 
         // Connect to the server (initialization happens automatically)
-        let client = client_info.serve(transport).await.map_err(|e| {
-            miette::miette!("Failed to connect to server: {e}")
-        })?;
+        let client = client_info
+            .serve(transport)
+            .await
+            .map_err(|e| miette::miette!("Failed to connect to server: {e}"))?;
 
         // Get server info from the peer
         if let Some(server_info) = client.peer_info() {
-            println!(
+            log::info!(
                 "Connected to: {} v{}",
                 server_info.server_info.name, server_info.server_info.version
             );
         } else {
-            println!("Connected to server");
+            log::info!("Connected to server");
         }
 
         // List available tools
-        println!("\n=== Available Tools ===");
+        log::info!("\n=== Available Tools ===");
         let tools = client
             .list_tools(Default::default())
             .await
             .into_diagnostic()?;
 
         for tool in &tools.tools {
-            println!(
+            log::info!(
                 "  {} - {}",
                 tool.name,
                 tool.description.as_deref().unwrap_or("(no description)")
@@ -125,7 +128,7 @@ impl ClientArgs {
 
         // Call a tool if specified
         if let Some(tool_name) = self.tool {
-            println!("\n=== Calling Tool: {} ===", tool_name);
+            log::info!("\n=== Calling Tool: {} ===", tool_name);
 
             let arguments: serde_json::Map<String, serde_json::Value> =
                 serde_json::from_str(&self.args).into_diagnostic()?;
@@ -146,7 +149,9 @@ impl ClientArgs {
             }
         }
 
-        println!("\n=== Done ===");
+        client.cancel().await.into_diagnostic()?;
+
+        log::info!("\n=== Done ===");
         Ok(())
     }
 }

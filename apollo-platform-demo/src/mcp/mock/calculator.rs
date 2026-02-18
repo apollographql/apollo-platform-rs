@@ -3,16 +3,22 @@
 //! A simple MCP server providing basic arithmetic operations.
 
 use apollo_opentelemetry::traced;
+use http::request::Parts;
+use opentelemetry::trace::FutureExt as _;
 use rmcp::{
-    ServerHandler,
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    RoleServer, ServerHandler,
+    handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::{
-        CallToolResult, Content, ErrorData as McpError, Implementation, ProtocolVersion,
-        ServerCapabilities, ServerInfo,
+        CallToolRequestParam, CallToolResult, Content, ErrorData as McpError, Implementation,
+        ListToolsResult, PaginatedRequestParam, ProtocolVersion, ServerCapabilities, ServerInfo,
     },
-    schemars, tool, tool_handler, tool_router,
+    schemars,
+    service::RequestContext,
+    tool, tool_router,
 };
 use serde::Deserialize;
+
+use crate::mcp::StoredContext;
 
 /// Request parameters for the add tool.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -80,7 +86,6 @@ impl Default for CalculatorServer {
     }
 }
 
-#[tool_handler]
 impl ServerHandler for CalculatorServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
@@ -98,6 +103,31 @@ impl ServerHandler for CalculatorServer {
                     .to_string(),
             ),
         }
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParam>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        Ok(ListToolsResult::with_all_items(self.tool_router.list_all()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParam,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        // Restore trace context from HTTP Parts extensions (rmcp spawns tasks which breaks context)
+        let cx = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<StoredContext>())
+            .map(|c| c.context().clone())
+            .unwrap_or_default();
+
+        let tcc = ToolCallContext::new(self, request, context);
+        self.tool_router.call(tcc).with_context(cx).await
     }
 }
 

@@ -7,6 +7,7 @@ use std::{collections::HashMap, sync::Arc};
 use apollo_opentelemetry::__private::opentelemetry::trace::SpanKind;
 use apollo_opentelemetry::{span_attr, traced};
 use http::request::Parts;
+use opentelemetry::trace::FutureExt as _;
 use rmcp::{
     RoleServer, ServerHandler,
     model::{
@@ -20,6 +21,7 @@ use tokio::sync::RwLock;
 use crate::auth::{Claims, extract_bearer_token, validate_jwt};
 
 use super::session::GatewaySession;
+use super::StoredContext;
 
 /// Configuration for a downstream MCP server.
 #[derive(Clone)]
@@ -97,11 +99,9 @@ impl McpGateway {
 
         Ok((Some(auth_header), claims))
     }
-}
 
-impl ServerHandler for McpGateway {
     #[traced("mcp.gateway.initialize", kind: SpanKind::Server)]
-    async fn initialize(
+    async fn initialize_impl(
         &self,
         request: rmcp::model::InitializeRequestParam,
         context: RequestContext<RoleServer>,
@@ -161,11 +161,7 @@ impl ServerHandler for McpGateway {
     }
 
     #[traced("mcp.gateway.list_tools", kind: SpanKind::Server)]
-    async fn list_tools(
-        &self,
-        _request: Option<PaginatedRequestParam>,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<ListToolsResult, McpError> {
+    async fn list_tools_impl(&self) -> Result<ListToolsResult, McpError> {
         let mut session_guard = self.session.write().await;
         let session = session_guard
             .as_mut()
@@ -177,11 +173,7 @@ impl ServerHandler for McpGateway {
     }
 
     #[traced("mcp.gateway.call_tool", kind: SpanKind::Server, "tool.qualified_name" = request.name.as_ref())]
-    async fn call_tool(
-        &self,
-        request: CallToolRequestParam,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, McpError> {
+    async fn call_tool_impl(&self, request: CallToolRequestParam) -> Result<CallToolResult, McpError> {
         // Parse tool name to get server and actual tool name
         let (server_name, tool_name) = request.name.split_once('/').ok_or_else(|| {
             McpError::invalid_params(
@@ -204,5 +196,50 @@ impl ServerHandler for McpGateway {
             .call_tool(server_name, tool_name, request.arguments, request.task)
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))
+    }
+}
+
+impl ServerHandler for McpGateway {
+    async fn initialize(
+        &self,
+        request: rmcp::model::InitializeRequestParam,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::InitializeResult, McpError> {
+        // Restore trace context from HTTP Parts extensions (not rmcp's RequestContext.extensions)
+        let cx = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<StoredContext>())
+            .map(|c| c.context().clone())
+            .unwrap_or_default();
+        self.initialize_impl(request, context).with_context(cx).await
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParam>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let cx = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<StoredContext>())
+            .map(|c| c.context().clone())
+            .unwrap_or_default();
+        self.list_tools_impl().with_context(cx).await
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParam,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        let cx = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<StoredContext>())
+            .map(|c| c.context().clone())
+            .unwrap_or_default();
+        self.call_tool_impl(request).with_context(cx).await
     }
 }

@@ -9,6 +9,7 @@ mod downstream;
 mod gateway;
 mod mock;
 mod session;
+mod store_context;
 
 #[cfg(test)]
 mod tests;
@@ -16,3 +17,4 @@ mod tests;
 pub(crate) use client::TowerHttpClient;
 pub(crate) use gateway::{GatewayConfig, McpGateway, ServerConfig};
 pub(crate) use mock::{CalculatorServer, WeatherServer};
+pub(crate) use store_context::{StoreContextLayer, StoredContext};

@@ -177,6 +177,9 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
                     KeyValue::new("url.path", req.uri().path().to_owned()),
                 ])
         })
+        // Store trace context in request extensions so it survives rmcp's task spawning.
+        // This must come after traced() so the http.server span is included in the context.
+        .layer(crate::mcp::StoreContextLayer::new())
         .layer(apollo_cors::CorsLayer::new(config.cors.clone())) // @readme:cors-layer
         .layer(apollo_errors::tower_http::ErrorLayer::new()) // @readme:error-layer
         .record_result() // @readme:record-result
