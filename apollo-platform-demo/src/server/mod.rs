@@ -24,14 +24,11 @@ use crate::{
     config::Config,
     mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
 };
-use apollo_opentelemetry::{
-    Telemetry,
-    opentelemetry::{
-        KeyValue,
-        metrics::MeterProvider,
-        trace::{SpanBuilder, SpanKind},
-    },
-    tower::ServiceBuilderExt as OtelServiceBuilderExt,
+use apollo_opentelemetry::{Telemetry, tower::ServiceBuilderExt as OtelServiceBuilderExt};
+use opentelemetry::{
+    KeyValue,
+    metrics::MeterProvider,
+    trace::{SpanBuilder, SpanKind},
 };
 use axum::{Router, extract::ConnectInfo, routing::get};
 use miette::{Context, IntoDiagnostic, Result};
@@ -272,14 +269,14 @@ mcp_servers:
         Config::load(&path).unwrap()
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn build_app_creates_router() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none());
         assert!(app.is_ok(), "build_app should succeed");
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn health_endpoint_returns_ok() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none()).unwrap();
@@ -294,7 +291,7 @@ mcp_servers:
         assert_eq!(response.status(), StatusCode::OK);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn custom_health_path() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.yaml");
@@ -328,7 +325,7 @@ auth:
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn unknown_route_returns_404() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none()).unwrap();
@@ -343,7 +340,7 @@ auth:
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn response_includes_request_id() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none()).unwrap();
@@ -361,7 +358,7 @@ auth:
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn rate_limited() {
         let config = apollo_configuration::parse_yaml::<Config>(
             r#"

@@ -3,10 +3,10 @@
 //! Manages persistent connections to downstream MCP servers with trace propagation.
 
 use crate::mcp::client::TowerHttpClient;
-use apollo_opentelemetry::opentelemetry::KeyValue;
-use apollo_opentelemetry::opentelemetry::trace::{SpanBuilder, SpanKind};
 use apollo_opentelemetry::tower::ServiceBuilderExt;
 use apollo_opentelemetry::{span_attr, traced};
+use opentelemetry::trace::{SpanBuilder, SpanKind};
+use opentelemetry::KeyValue;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use rmcp::{
     ClientHandler, Peer, RoleClient, RoleServer,

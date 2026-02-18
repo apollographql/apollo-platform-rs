@@ -2,12 +2,13 @@
 
 use std::path::PathBuf;
 
-use apollo_opentelemetry::opentelemetry::trace::{SpanBuilder, SpanKind};
 use apollo_opentelemetry::tower::ServiceBuilderExt;
 use apollo_opentelemetry::Telemetry;
+use opentelemetry::trace::{SpanBuilder, SpanKind};
 use clap::Args;
 use miette::{IntoDiagnostic, Result};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
+use opentelemetry_sdk::Resource;
 use rmcp::model::{CallToolRequestParam, ClientInfo, Implementation, ProtocolVersion};
 use rmcp::service::ServiceExt;
 use rmcp::transport::streamable_http_client::{
@@ -43,8 +44,9 @@ impl ClientArgs {
         let config = Config::load(&self.config)?;
 
         // Initialize telemetry with a different service name to distinguish from server
-        let telemetry_config = config.telemetry.clone().with_service_name("mcp-client-demo");
-        let _telemetry = Telemetry::new(telemetry_config)?;
+        let _telemetry = Telemetry::builder(config.telemetry.clone())
+            .with_resource_builder(Resource::builder().with_service_name("mcp-client-demo"))
+            .build()?;
 
         let url = self
             .url
