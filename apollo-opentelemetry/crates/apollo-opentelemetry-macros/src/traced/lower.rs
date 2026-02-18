@@ -34,7 +34,7 @@ pub fn lower(args: TracedArgs, func: ItemFn) -> syn::Result<TracedFn> {
         output: sig.output,
         body: *block,
         span_config: SpanConfig {
-            tracer: args.tracer,
+            scope: args.scope,
             name: args.name,
             kind: args.kind,
             param_attributes,

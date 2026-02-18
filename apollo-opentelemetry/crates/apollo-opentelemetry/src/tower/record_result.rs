@@ -21,14 +21,14 @@ use crate::__private::{RecordSpanResult, SpanResultRef};
 /// # Example
 ///
 /// ```
-/// use apollo_opentelemetry::{crate_name, tower::{RecordResultLayer, ServiceBuilderExt}};
+/// use apollo_opentelemetry::{default_instrumentation_scope, tower::{RecordResultLayer, ServiceBuilderExt}};
 /// use opentelemetry::trace::SpanBuilder;
 /// use tower::ServiceBuilder;
 ///
 /// # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
 /// # where S: tower::Service<String, Response = String, Error = E> {
 /// ServiceBuilder::new()
-///     .traced(crate_name!(), |req: &String| SpanBuilder::from_name("handle-request"))
+///     .traced(default_instrumentation_scope!(), |req: &String| SpanBuilder::from_name("handle-request"))
 ///     .layer(RecordResultLayer::new())
 ///     .service(inner)
 /// # }
@@ -120,8 +120,15 @@ mod tests {
     use super::*;
     use crate::tower::ServiceBuilderExt;
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+    use opentelemetry::InstrumentationScope;
     use opentelemetry::trace::SpanBuilder;
     use tower::ServiceBuilder;
+
+    fn test_scope() -> &'static InstrumentationScope {
+        static SCOPE: std::sync::LazyLock<InstrumentationScope> =
+            std::sync::LazyLock::new(|| InstrumentationScope::builder("test").build());
+        &SCOPE
+    }
 
     #[tokio::test]
     async fn test_record_result_ok() {
@@ -129,7 +136,9 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .traced("test", |_req: &String| SpanBuilder::from_name("test-span"))
+                .traced(test_scope(), |_req: &String| {
+                    SpanBuilder::from_name("test-span")
+                })
                 .layer(RecordResultLayer::new())
                 .service(inner)
         });
@@ -156,7 +165,9 @@ mod tests {
         let (mut service, mut handle) =
             tower_test::mock::spawn_with(|inner: tower_test::mock::Mock<String, String>| {
                 ServiceBuilder::new()
-                    .traced("test", |_req: &String| SpanBuilder::from_name("test-span"))
+                    .traced(test_scope(), |_req: &String| {
+                        SpanBuilder::from_name("test-span")
+                    })
                     .layer(RecordResultLayer::new())
                     .service(inner)
             });

@@ -18,8 +18,8 @@ pub(crate) mod span_result;
 /// #[traced("span-name", kind: SpanKind::Server)]      // with span kind
 /// #[traced("span-name", "key" = "literal")]           // with literal attribute
 /// #[traced("span-name", "key" = CONST_VALUE)]         // with expression attribute
-/// #[traced("tracer-name", "span-name")]               // explicit tracer
-/// #[traced("tracer-name", "span-name", kind: SpanKind::X, "key" = value)]
+/// #[traced(scope, "span-name")]                       // explicit scope
+/// #[traced(scope, "span-name", kind: SpanKind::X, "key" = value)]
 /// ```
 ///
 /// # Attributes
@@ -113,22 +113,22 @@ pub(crate) mod span_result;
 /// fn query_database() { }
 /// ```
 ///
-/// With explicit tracer name:
+/// With explicit instrumentation scope:
 ///
 /// ```
-/// use apollo_opentelemetry::traced;
+/// use apollo_opentelemetry::{default_instrumentation_scope, traced};
 ///
-/// #[traced("my-component", "process")]
+/// #[traced(default_instrumentation_scope!(), "process")]
 /// fn process_item() { }
 /// ```
 ///
-/// Full example combining tracer, span name, kind, and attributes:
+/// Full example combining scope, span name, kind, and attributes:
 ///
 /// ```
-/// use apollo_opentelemetry::traced;
+/// use apollo_opentelemetry::{default_instrumentation_scope, traced};
 /// use opentelemetry::trace::SpanKind;
 ///
-/// #[traced("http-client", "http.request", kind: SpanKind::Client, "http.method" = "GET")]
+/// #[traced(default_instrumentation_scope!(), "http.request", kind: SpanKind::Client, "http.method" = "GET")]
 /// async fn make_request(#[attr("http.url")] url: &str) -> i32 {
 ///     let _ = url;
 ///     200
@@ -166,22 +166,34 @@ pub(crate) mod span_result;
 /// ```
 pub use apollo_opentelemetry_macros::traced;
 
-/// Returns the calling crate's name for use as a tracer or meter name.
+/// Returns a `&'static` [`InstrumentationScope`] for the calling crate.
 ///
-/// Use this macro when creating tracers or meters to ensure spans and metrics
-/// are attributed to your crate rather than a library crate.
+/// The scope includes the crate name and version, ensuring spans and metrics
+/// are attributed to your crate rather than a library crate. Each call site
+/// gets its own cached static scope via [`LazyLock`](std::sync::LazyLock).
 ///
 /// # Example
 ///
 /// ```
-/// use apollo_opentelemetry::crate_name;
+/// use apollo_opentelemetry::default_instrumentation_scope;
+/// use opentelemetry::trace::TracerProvider;
 ///
-/// let tracer = opentelemetry::global::tracer(crate_name!());
-/// let meter = opentelemetry::global::meter(crate_name!());
+/// let provider = opentelemetry::global::tracer_provider();
+/// let tracer = provider.tracer_with_scope(default_instrumentation_scope!().clone());
 /// ```
+///
+/// [`InstrumentationScope`]: opentelemetry::InstrumentationScope
 #[macro_export]
-macro_rules! crate_name {
-    () => {
-        env!("CARGO_PKG_NAME")
-    };
+macro_rules! default_instrumentation_scope {
+    () => {{
+        static SCOPE: std::sync::LazyLock<$crate::__private::opentelemetry::InstrumentationScope> =
+            std::sync::LazyLock::new(|| {
+                $crate::__private::opentelemetry::InstrumentationScope::builder(env!(
+                    "CARGO_PKG_NAME"
+                ))
+                .with_version(env!("CARGO_PKG_VERSION"))
+                .build()
+            });
+        &*SCOPE
+    }};
 }

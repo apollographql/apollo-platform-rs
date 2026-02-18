@@ -5,8 +5,8 @@
 //! - `#[traced("span-name")]`
 //! - `#[traced("span-name", kind: SpanKind::Server)]`
 //! - `#[traced("span-name", "key" = value)]`
-//! - `#[traced("tracer-name", "span-name")]`
-//! - `#[traced("tracer-name", "span-name", kind: SpanKind::X, "key" = value)]`
+//! - `#[traced(scope, "span-name")]` - explicit scope expression
+//! - `#[traced(scope, "span-name", kind: SpanKind::X, "key" = value)]`
 
 use syn::{
     Expr, LitStr, Token,
@@ -16,8 +16,8 @@ use syn::{
 /// Parsed arguments from `#[traced(...)]`.
 #[derive(Debug, Default)]
 pub struct TracedArgs {
-    /// Custom tracer name (defaults to `CARGO_PKG_NAME`).
-    pub tracer: Option<String>,
+    /// Custom instrumentation scope expression (defaults to `default_instrumentation_scope!()`).
+    pub scope: Option<Expr>,
     /// Custom span name (defaults to function name).
     pub name: Option<String>,
     /// Span kind expression (e.g., `SpanKind::Server`).
@@ -43,21 +43,30 @@ impl Parse for TracedArgs {
             return Ok(args);
         }
 
-        // Check if first token is a string literal (span name or tracer name)
+        // Check if first token is a string literal (span name only)
         if input.peek(LitStr) {
             let first: LitStr = input.parse()?;
+            args.name = Some(first.value());
 
-            // Check if there's a comma followed by another string literal
+            // Parse remaining items after comma
+            if input.peek(Token![,]) {
+                input.parse::<Token![,]>()?;
+                parse_remaining_items(input, &mut args)?;
+            }
+        } else {
+            // First token is not a string literal - it's a scope expression
+            // Parse the scope expression (stop at comma)
+            let scope: Expr = input.parse()?;
+            args.scope = Some(scope);
+
+            // Expect comma and span name
             if input.peek(Token![,]) {
                 input.parse::<Token![,]>()?;
 
-                // Look ahead: is it "string" followed by "=" (attribute) or just "string" (span name)?
-                if input.peek(LitStr) && !input.peek2(Token![=]) {
-                    // Second string literal NOT followed by "=" means:
-                    // first is tracer name, second is span name
-                    args.tracer = Some(first.value());
-                    let second: LitStr = input.parse()?;
-                    args.name = Some(second.value());
+                // Parse span name (required after scope)
+                if input.peek(LitStr) {
+                    let name: LitStr = input.parse()?;
+                    args.name = Some(name.value());
 
                     // Parse remaining items after comma
                     if input.peek(Token![,]) {
@@ -65,17 +74,11 @@ impl Parse for TracedArgs {
                         parse_remaining_items(input, &mut args)?;
                     }
                 } else {
-                    // Either not a string literal, or string literal followed by "=" (attribute)
-                    // First was span name, parse remaining items
-                    args.name = Some(first.value());
-                    parse_remaining_items(input, &mut args)?;
+                    return Err(input.error("expected span name (string literal) after scope"));
                 }
             } else {
-                args.name = Some(first.value());
+                return Err(input.error("expected comma and span name after scope"));
             }
-        } else {
-            // No leading string literal, parse as kind or error
-            parse_remaining_items(input, &mut args)?;
         }
 
         Ok(args)

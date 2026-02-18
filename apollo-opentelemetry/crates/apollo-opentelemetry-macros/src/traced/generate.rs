@@ -38,7 +38,7 @@ fn build_span_call(ir: &TracedFn) -> TokenStream {
 
     let body = &ir.body;
     let kind = &ir.span_config.kind;
-    let tracer = &ir.span_config.tracer;
+    let scope = &ir.span_config.scope;
     let async_token = &ir.async_token;
 
     let attr_pairs = build_attr_pairs(
@@ -46,8 +46,8 @@ fn build_span_call(ir: &TracedFn) -> TokenStream {
         &ir.span_config.manual_attributes,
     );
 
-    let tracer_tokens = match tracer {
-        Some(t) => quote! { #t, },
+    let scope_tokens = match scope {
+        Some(s) => quote! { #s, },
         None => quote! {},
     };
 
@@ -66,11 +66,11 @@ fn build_span_call(ir: &TracedFn) -> TokenStream {
     // For async: use async block syntax async { body }
     if async_token.is_some() {
         quote! {
-            ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens async #body).await
+            ::apollo_opentelemetry::span!(#scope_tokens #span_name, #kind_tokens #attr_tokens async #body).await
         }
     } else {
         quote! {
-            ::apollo_opentelemetry::span!(#tracer_tokens #span_name, #kind_tokens #attr_tokens || #body)
+            ::apollo_opentelemetry::span!(#scope_tokens #span_name, #kind_tokens #attr_tokens || #body)
         }
     }
 }
