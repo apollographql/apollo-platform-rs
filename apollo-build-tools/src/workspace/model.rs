@@ -143,9 +143,11 @@ impl Workspace {
 
         for &name in crate_names {
             if let Some(crate_info) = self.crates.get(name) {
-                for (dep_name, state) in &crate_info.internal_deps {
-                    // Only consider unpinned deps for ordering
-                    if state.is_unpinned() && crate_set.contains(dep_name.as_str()) {
+                for dep_name in crate_info.internal_deps.keys() {
+                    // Consider all deps in the release set for ordering.
+                    // Pinned vs unpinned only affects what's included in the release,
+                    // not the order - we need correct ordering for cargo publish.
+                    if crate_set.contains(dep_name.as_str()) {
                         if let Some(v) = adj.get_mut(dep_name.as_str()) {
                             v.push(name.to_string());
                         }
@@ -196,7 +198,7 @@ impl Workspace {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, miette::Diagnostic)]
 pub(crate) enum TopologicalError {
     #[error("Cycle detected in dependencies")]
-    #[diagnostic(help("Check for circular unpinned dependencies between crates"))]
+    #[diagnostic(help("Check for circular dependencies between crates in the release set"))]
     CycleDetected,
 }
 
@@ -321,6 +323,31 @@ mod tests {
             .topological_sort(&["crate-a", "crate-b", "crate-c"])
             .unwrap();
         assert_eq!(sorted, vec!["crate-a", "crate-b", "crate-c"]);
+    }
+
+    #[test]
+    fn test_workspace_topological_sort_with_pinned_deps() {
+        // Pinned deps should also be considered for ordering (needed for cargo publish)
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
+                {
+                    let mut c = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
+                    c.internal_deps.insert(
+                        "crate-a".to_string(),
+                        DependencyState::Pinned {
+                            tag: "crate-a@0.1.0".to_string(),
+                        },
+                    );
+                    c
+                },
+            ],
+        );
+
+        let sorted = workspace.topological_sort(&["crate-a", "crate-b"]).unwrap();
+        // crate-a should come first even though the dep is pinned
+        assert_eq!(sorted, vec!["crate-a", "crate-b"]);
     }
 
     #[test]
