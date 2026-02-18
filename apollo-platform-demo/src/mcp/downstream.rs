@@ -5,8 +5,8 @@
 use crate::mcp::client::TowerHttpClient;
 use apollo_opentelemetry::tower::ServiceBuilderExt;
 use apollo_opentelemetry::{default_instrumentation_scope, span_attr, traced};
-use opentelemetry::trace::{SpanBuilder, SpanKind};
 use opentelemetry::KeyValue;
+use opentelemetry::trace::{SpanBuilder, SpanKind};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use rmcp::{
     ClientHandler, Peer, RoleClient, RoleServer,
@@ -61,14 +61,17 @@ impl DownstreamConnection {
     ) -> Result<Self, ConnectionError> {
         // Create HTTP client with trace context propagation
         let http_service = ServiceBuilder::new()
-            .traced(default_instrumentation_scope!(), |req: &http::Request<reqwest::Body>| {
-                SpanBuilder::from_name("http.client")
-                    .with_kind(SpanKind::Client)
-                    .with_attributes([
-                        KeyValue::new("http.request.method", req.method().as_str().to_owned()),
-                        KeyValue::new("url.full", req.uri().to_string()),
-                    ])
-            })
+            .traced(
+                default_instrumentation_scope!(),
+                |req: &http::Request<reqwest::Body>| {
+                    SpanBuilder::from_name("http.client")
+                        .with_kind(SpanKind::Client)
+                        .with_attributes([
+                            KeyValue::new("http.request.method", req.method().as_str().to_owned()),
+                            KeyValue::new("url.full", req.uri().to_string()),
+                        ])
+                },
+            )
             .record_result()
             .http_client_propagation(TraceContextPropagator::new()) // @readme:client-propagation
             .layer(HttpClientLayer)

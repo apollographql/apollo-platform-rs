@@ -20,8 +20,8 @@ use tokio::sync::RwLock;
 
 use crate::auth::{Claims, extract_bearer_token, validate_jwt};
 
-use super::session::GatewaySession;
 use super::StoredContext;
+use super::session::GatewaySession;
 
 /// Configuration for a downstream MCP server.
 #[derive(Clone)]
@@ -173,7 +173,10 @@ impl McpGateway {
     }
 
     #[traced("mcp.gateway.call_tool", kind: SpanKind::Server, "tool.qualified_name" = request.name.as_ref())]
-    async fn call_tool_impl(&self, request: CallToolRequestParam) -> Result<CallToolResult, McpError> {
+    async fn call_tool_impl(
+        &self,
+        request: CallToolRequestParam,
+    ) -> Result<CallToolResult, McpError> {
         // Parse tool name to get server and actual tool name
         let (server_name, tool_name) = request.name.split_once('/').ok_or_else(|| {
             McpError::invalid_params(
@@ -212,7 +215,9 @@ impl ServerHandler for McpGateway {
             .and_then(|parts| parts.extensions.get::<StoredContext>())
             .map(|c| c.context().clone())
             .unwrap_or_default();
-        self.initialize_impl(request, context).with_context(cx).await
+        self.initialize_impl(request, context)
+            .with_context(cx)
+            .await
     }
 
     async fn list_tools(

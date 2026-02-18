@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use apollo_opentelemetry::tower::ServiceBuilderExt;
-use apollo_opentelemetry::{default_instrumentation_scope, Telemetry};
+use apollo_opentelemetry::{Telemetry, default_instrumentation_scope};
 use clap::Args;
 use miette::{IntoDiagnostic, Result};
 use opentelemetry::trace::{SpanBuilder, SpanKind};
@@ -58,17 +58,20 @@ impl ClientArgs {
 
         // Create HTTP client with trace propagation
         let http_service = ServiceBuilder::new()
-            .traced(default_instrumentation_scope!(), |req: &http::Request<reqwest::Body>| {
-                SpanBuilder::from_name("http.client")
-                    .with_kind(SpanKind::Client)
-                    .with_attributes([
-                        opentelemetry::KeyValue::new(
-                            "http.request.method",
-                            req.method().as_str().to_owned(),
-                        ),
-                        opentelemetry::KeyValue::new("url.full", req.uri().to_string()),
-                    ])
-            })
+            .traced(
+                default_instrumentation_scope!(),
+                |req: &http::Request<reqwest::Body>| {
+                    SpanBuilder::from_name("http.client")
+                        .with_kind(SpanKind::Client)
+                        .with_attributes([
+                            opentelemetry::KeyValue::new(
+                                "http.request.method",
+                                req.method().as_str().to_owned(),
+                            ),
+                            opentelemetry::KeyValue::new("url.full", req.uri().to_string()),
+                        ])
+                },
+            )
             .record_result()
             .http_client_propagation(telemetry.propagator())
             .layer(HttpClientLayer)
@@ -105,7 +108,8 @@ impl ClientArgs {
         if let Some(server_info) = client.peer_info() {
             log::info!(
                 "Connected to: {} v{}",
-                server_info.server_info.name, server_info.server_info.version
+                server_info.server_info.name,
+                server_info.server_info.version
             );
         } else {
             log::info!("Connected to server");

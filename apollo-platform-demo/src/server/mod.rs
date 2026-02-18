@@ -24,14 +24,16 @@ use crate::{
     config::Config,
     mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
 };
-use apollo_opentelemetry::{Telemetry, tower::ServiceBuilderExt as OtelServiceBuilderExt, default_instrumentation_scope};
+use apollo_opentelemetry::{
+    Telemetry, default_instrumentation_scope, tower::ServiceBuilderExt as OtelServiceBuilderExt,
+};
+use axum::{Router, extract::ConnectInfo, routing::get};
+use miette::{Context, IntoDiagnostic, Result};
 use opentelemetry::{
     KeyValue,
     metrics::MeterProvider,
     trace::{SpanBuilder, SpanKind},
 };
-use axum::{Router, extract::ConnectInfo, routing::get};
-use miette::{Context, IntoDiagnostic, Result};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -168,15 +170,18 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
         .set_x_request_id(MakeRequestUuid)
         .option_layer(request_duration_histogram.map(metrics::HttpMetricsLayer::new))
         .http_server_propagation(telemetry.propagator()) // @readme:server-propagation
-        .traced(default_instrumentation_scope!(), |req: &http::Request<axum::body::Body>| {
-            // @readme:traced-layer
-            SpanBuilder::from_name("http.server")
-                .with_kind(SpanKind::Server)
-                .with_attributes([
-                    KeyValue::new("http.request.method", req.method().as_str().to_owned()),
-                    KeyValue::new("url.path", req.uri().path().to_owned()),
-                ])
-        })
+        .traced(
+            default_instrumentation_scope!(),
+            |req: &http::Request<axum::body::Body>| {
+                // @readme:traced-layer
+                SpanBuilder::from_name("http.server")
+                    .with_kind(SpanKind::Server)
+                    .with_attributes([
+                        KeyValue::new("http.request.method", req.method().as_str().to_owned()),
+                        KeyValue::new("url.path", req.uri().path().to_owned()),
+                    ])
+            },
+        )
         // Store trace context in request extensions so it survives rmcp's task spawning.
         // This must come after traced() so the http.server span is included in the context.
         .layer(crate::mcp::StoreContextLayer::new())
