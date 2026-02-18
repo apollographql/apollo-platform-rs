@@ -130,3 +130,64 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http::Request;
+    use opentelemetry::trace::TraceContextExt;
+    use std::convert::Infallible;
+    use std::future::Ready;
+    use tower::ServiceExt;
+
+    /// Mock service that captures the request and returns it for inspection.
+    #[derive(Clone)]
+    struct CaptureService;
+
+    impl Service<Request<()>> for CaptureService {
+        type Response = Request<()>;
+        type Error = Infallible;
+        type Future = Ready<Result<Self::Response, Self::Error>>;
+
+        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, req: Request<()>) -> Self::Future {
+            std::future::ready(Ok(req))
+        }
+    }
+
+    #[tokio::test]
+    async fn stores_context_in_request_extensions() {
+        let service = StoreContextLayer::new().layer(CaptureService);
+        let request = Request::builder().uri("/test").body(()).unwrap();
+
+        let response = service.oneshot(request).await.unwrap();
+
+        // Verify StoredContext was added to extensions
+        let stored = response.extensions().get::<StoredContext>();
+        assert!(stored.is_some(), "StoredContext should be in extensions");
+    }
+
+    #[tokio::test]
+    async fn stored_context_contains_current_span() {
+        use apollo_opentelemetry::span;
+
+        let service = StoreContextLayer::new().layer(CaptureService);
+
+        // Create a parent span and verify it's captured
+        let response = span!("test-parent", async {
+            let request = Request::builder().uri("/test").body(()).unwrap();
+            service.oneshot(request).await.unwrap()
+        })
+        .await;
+
+        let stored = response.extensions().get::<StoredContext>().unwrap();
+        let span = stored.context().span();
+        let span_cx = span.span_context();
+
+        // The stored context should have a valid span from the parent
+        assert!(span_cx.is_valid(), "stored context should have valid span");
+    }
+}
