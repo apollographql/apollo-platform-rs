@@ -21,14 +21,14 @@ use crate::__private::{RecordSpanResult, SpanResultRef};
 /// # Example
 ///
 /// ```
-/// use apollo_opentelemetry::tower::{RecordResultLayer, ServiceBuilderExt};
+/// use apollo_opentelemetry::{crate_name, tower::{RecordResultLayer, ServiceBuilderExt}};
 /// use opentelemetry::trace::SpanBuilder;
 /// use tower::ServiceBuilder;
 ///
 /// # fn wrap<S, E: std::fmt::Display>(inner: S) -> impl tower::Service<String, Response = String, Error = E>
 /// # where S: tower::Service<String, Response = String, Error = E> {
 /// ServiceBuilder::new()
-///     .traced(|req: &String| SpanBuilder::from_name("handle-request"))
+///     .traced(crate_name!(), |req: &String| SpanBuilder::from_name("handle-request"))
 ///     .layer(RecordResultLayer::new())
 ///     .service(inner)
 /// # }
@@ -129,7 +129,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .traced(|_req: &String| SpanBuilder::from_name("test-span"))
+                .traced("test", |_req: &String| SpanBuilder::from_name("test-span"))
                 .layer(RecordResultLayer::new())
                 .service(inner)
         });
@@ -156,7 +156,7 @@ mod tests {
         let (mut service, mut handle) =
             tower_test::mock::spawn_with(|inner: tower_test::mock::Mock<String, String>| {
                 ServiceBuilder::new()
-                    .traced(|_req: &String| SpanBuilder::from_name("test-span"))
+                    .traced("test", |_req: &String| SpanBuilder::from_name("test-span"))
                     .layer(RecordResultLayer::new())
                     .service(inner)
             });

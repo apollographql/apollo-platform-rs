@@ -360,7 +360,7 @@ macro_rules! span {
 macro_rules! __span_impl {
     // Get tracer - default uses crate name
     (@tracer) => {
-        $crate::__private::opentelemetry::global::tracer(env!("CARGO_PKG_NAME"))
+        $crate::__private::opentelemetry::global::tracer($crate::crate_name!())
     };
     (@tracer $name:literal) => {
         $crate::__private::opentelemetry::global::tracer($name)
