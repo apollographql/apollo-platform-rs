@@ -1,0 +1,18 @@
+# Codecov configuration
+# https://docs.codecov.com/docs/codecov-yaml
+
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        target: 75%
+
+ignore:
+  # CLI entry points - tested via integration tests, not unit tests
+  - "apollo-platform-demo/src/cli/client.rs"
+  - "apollo-platform-demo/src/cli/serve.rs"
+  - "apollo-platform-demo/src/main.rs"
