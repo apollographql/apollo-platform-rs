@@ -9,34 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 💥 Breaking Changes
 
-#### replace `crate_name!` macro with `default_instrumentation_scope!` ([#286](https://github.com/apollographql/apollo-platform-rs/pull/286)) by @BrynCooke
-
-The `crate_name!` macro has been replaced with `default_instrumentation_scope!`,
-which returns a `&'static InstrumentationScope` containing both the crate name
-and version. This provides richer telemetry metadata and aligns with OpenTelemetry
-best practices for instrumentation scoping.
-
-The `span!` macro, `#[traced]` attribute, `TracedLayer`, and `TracedService` now
-accept an `&InstrumentationScope` instead of a tracer name string.
-
-Migration:
-
-```rust
-// Before
-use apollo_opentelemetry::crate_name;
-let tracer = opentelemetry::global::tracer(crate_name!());
-.traced(crate_name!(), |req| SpanBuilder::from_name("handle"))
-#[traced("my-tracer", "span-name")]
-
-// After
-use apollo_opentelemetry::default_instrumentation_scope;
-use opentelemetry::trace::TracerProvider;
-let tracer = opentelemetry::global::tracer_provider()
-    .tracer_with_scope(default_instrumentation_scope!().clone());
-.traced(default_instrumentation_scope!(), |req| SpanBuilder::from_name("handle"))
-#[traced(default_instrumentation_scope!(), "span-name")]
-```
-
 #### add explicit instrumentation scope to traced layer, service, and macros ([#285](https://github.com/apollographql/apollo-platform-rs/pull/285)) by @BrynCooke
 
 `TracedLayer::new()`, `TracedService::new()`, and `ServiceBuilderExt::traced()`
@@ -47,7 +19,7 @@ as the first argument to control which tracer is used for span creation.
 The `default_instrumentation_scope!` macro returns a cached `&'static InstrumentationScope`
 for the calling crate (using `LazyLock`), making it efficient to use in hot paths.
 
-### Tower middleware migration
+##### Tower middleware migration
 
 Add an instrumentation scope parameter to all `traced()` calls:
 
@@ -59,7 +31,7 @@ Add an instrumentation scope parameter to all `traced()` calls:
 .traced(default_instrumentation_scope!(), |req| SpanBuilder::from_name("handle"))
 ```
 
-### Macro migration
+##### Macro migration
 
 The `span!` and `#[traced]` macros now accept an `&InstrumentationScope` expression
 instead of a string literal for explicit scope:
