@@ -1,30 +1,35 @@
 //! Traced layer and service for tower.
 
-use std::borrow::Cow;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use opentelemetry::trace::{SpanBuilder, TraceContextExt, Tracer};
+use opentelemetry::InstrumentationScope;
+use opentelemetry::global::BoxedTracer;
+use opentelemetry::trace::{SpanBuilder, TraceContextExt, Tracer, TracerProvider};
 use pin_project_lite::pin_project;
 use tower::{Layer, Service};
 
 /// A tower [`Layer`] that wraps services with OpenTelemetry span instrumentation.
 ///
-/// The layer takes a tracer name and a closure that creates a [`SpanBuilder`] from a request
-/// reference. The span is started lazily on first poll, ensuring spans are only created
-/// when work actually begins.
+/// The layer takes an [`InstrumentationScope`] and a closure that creates a [`SpanBuilder`]
+/// from a request reference. The span is started lazily on first poll, ensuring spans are
+/// only created when work actually begins.
+///
+/// The tracer is resolved once when the layer is created and cached, avoiding repeated
+/// lookups on every request.
 ///
 /// # Example
 ///
 /// ```
-/// use apollo_opentelemetry::{crate_name, tower::TracedLayer};
+/// use apollo_opentelemetry::{default_instrumentation_scope, tower::TracedLayer};
 /// use opentelemetry::trace::SpanBuilder;
 /// use tower::ServiceBuilder;
 ///
 /// # fn wrap<S>(inner: S) -> impl tower::Service<String>
 /// # where S: tower::Service<String> {
-/// let layer = TracedLayer::new(crate_name!(), |req: &String| {
+/// let layer = TracedLayer::new(default_instrumentation_scope!(), |req: &String| {
 ///     SpanBuilder::from_name("handle-request")
 /// });
 ///
@@ -37,18 +42,20 @@ use tower::{Layer, Service};
 /// For a more ergonomic API, see [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced).
 #[derive(Clone)]
 pub struct TracedLayer<F> {
-    tracer_name: Cow<'static, str>,
+    tracer: Arc<BoxedTracer>,
     make_span: F,
 }
 
 impl<F> TracedLayer<F> {
-    /// Creates a new `TracedLayer` with the given tracer name and span builder factory function.
+    /// Creates a new `TracedLayer` with the given scope and span builder factory function.
     ///
+    /// The tracer is resolved immediately from the global tracer provider and cached.
     /// The function receives a reference to each request and should return a
     /// [`SpanBuilder`]. The span will be started lazily on first poll.
-    pub fn new(tracer_name: impl Into<Cow<'static, str>>, make_span: F) -> Self {
+    pub fn new(scope: &'static InstrumentationScope, make_span: F) -> Self {
+        let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
         Self {
-            tracer_name: tracer_name.into(),
+            tracer: Arc::new(tracer),
             make_span,
         }
     }
@@ -63,7 +70,7 @@ where
     fn layer(&self, inner: S) -> Self::Service {
         TracedService {
             inner,
-            tracer_name: self.tracer_name.clone(),
+            tracer: Arc::clone(&self.tracer),
             make_span: self.make_span.clone(),
         }
     }
@@ -75,19 +82,21 @@ where
 #[derive(Clone)]
 pub struct TracedService<S, F> {
     inner: S,
-    tracer_name: Cow<'static, str>,
+    tracer: Arc<BoxedTracer>,
     make_span: F,
 }
 
 impl<S, F> TracedService<S, F> {
     /// Creates a new `TracedService` wrapping the given service.
     ///
+    /// The tracer is resolved immediately from the global tracer provider and cached.
     /// Prefer using [`TracedLayer`] or [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
     /// instead of constructing this directly.
-    pub fn new(inner: S, tracer_name: impl Into<Cow<'static, str>>, make_span: F) -> Self {
+    pub fn new(inner: S, scope: &'static InstrumentationScope, make_span: F) -> Self {
+        let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
         Self {
             inner,
-            tracer_name: tracer_name.into(),
+            tracer: Arc::new(tracer),
             make_span,
         }
     }
@@ -111,7 +120,7 @@ where
         TracedFuture {
             inner: self.inner.call(req),
             state: SpanState::Pending {
-                tracer_name: self.tracer_name.clone(),
+                tracer: Arc::clone(&self.tracer),
                 builder: Box::new(builder),
             },
         }
@@ -122,7 +131,7 @@ where
 enum SpanState {
     /// Span has not been started yet.
     Pending {
-        tracer_name: Cow<'static, str>,
+        tracer: Arc<BoxedTracer>,
         builder: Box<SpanBuilder>,
     },
     /// Span is active.
@@ -152,14 +161,10 @@ where
 
         // Start the span on first poll, capturing current context as parent
         let span_cx = match this.state {
-            SpanState::Pending {
-                tracer_name,
-                builder,
-            } => {
+            SpanState::Pending { tracer, builder } => {
                 // Take ownership of builder by replacing with a dummy
                 let builder = std::mem::replace(builder, Box::new(SpanBuilder::from_name("")));
                 let parent_cx = opentelemetry::Context::current();
-                let tracer = opentelemetry::global::tracer(tracer_name.clone());
                 let span = tracer.build_with_context(*builder, &parent_cx);
                 let span_cx = parent_cx.with_span(span);
                 *this.state = SpanState::Active(span_cx.clone());
@@ -180,12 +185,18 @@ mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
     use opentelemetry::KeyValue;
 
+    fn test_scope() -> &'static InstrumentationScope {
+        static SCOPE: std::sync::LazyLock<InstrumentationScope> =
+            std::sync::LazyLock::new(|| InstrumentationScope::builder("test").build());
+        &SCOPE
+    }
+
     #[tokio::test]
     async fn test_traced_service() {
         let ctx = TelemetryContext::new();
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
-            TracedService::new(inner, "test", |req: &String| {
+            TracedService::new(inner, test_scope(), |req: &String| {
                 SpanBuilder::from_name("echo")
                     .with_attributes([KeyValue::new("input", req.clone())])
             })
@@ -212,7 +223,7 @@ mod tests {
         let ctx = TelemetryContext::new();
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
-            let layer = TracedLayer::new("test", |req: &String| {
+            let layer = TracedLayer::new(test_scope(), |req: &String| {
                 SpanBuilder::from_name("layered")
                     .with_attributes([KeyValue::new("len", req.len() as i64)])
             });

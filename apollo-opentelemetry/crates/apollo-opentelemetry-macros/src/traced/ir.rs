@@ -29,8 +29,8 @@ pub struct TracedFn {
 
 /// Configuration for the span to be created.
 pub struct SpanConfig {
-    /// Tracer name (defaults to `CARGO_PKG_NAME` if None).
-    pub tracer: Option<String>,
+    /// Instrumentation scope expression (defaults to `default_instrumentation_scope!()` if None).
+    pub scope: Option<Expr>,
     /// Span name (defaults to function name if None).
     pub name: Option<String>,
     /// Span kind expression.

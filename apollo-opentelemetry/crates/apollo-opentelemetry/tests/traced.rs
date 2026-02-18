@@ -2,7 +2,14 @@
 
 use apollo_opentelemetry::traced;
 use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
+use opentelemetry::InstrumentationScope;
 use opentelemetry::trace::SpanKind;
+
+fn test_scope() -> &'static InstrumentationScope {
+    static SCOPE: std::sync::LazyLock<InstrumentationScope> =
+        std::sync::LazyLock::new(|| InstrumentationScope::builder("my-component").build());
+    &SCOPE
+}
 
 // ============ Basic sync function tests ============
 
@@ -81,8 +88,8 @@ fn test_traced_sync_with_kind_and_attributes() {
 }
 
 #[test]
-fn test_traced_sync_with_explicit_tracer() {
-    #[traced("my-component", "process")]
+fn test_traced_sync_with_explicit_scope() {
+    #[traced(test_scope(), "process")]
     fn process_data() {}
 
     let ctx = TelemetryContext::new();
@@ -316,7 +323,7 @@ async fn test_traced_nested_async() {
 
 #[tokio::test]
 async fn test_traced_full_example() {
-    #[traced("http-client", "http.request", kind: SpanKind::Client, "http.method" = "GET")]
+    #[traced(test_scope(), "http.request", kind: SpanKind::Client, "http.method" = "GET")]
     async fn make_request(#[attr("http.url")] url: &str) -> i32 {
         let _ = url;
         200

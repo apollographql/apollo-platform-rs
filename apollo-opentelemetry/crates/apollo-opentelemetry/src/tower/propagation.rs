@@ -262,10 +262,17 @@ mod tests {
     use crate::tower::ServiceBuilderExt;
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
     use http::{Request, Response};
+    use opentelemetry::InstrumentationScope;
     use opentelemetry::trace::SpanBuilder;
     use opentelemetry_sdk::propagation::TraceContextPropagator;
     use tower::ServiceBuilder;
     use tower::ServiceExt as _;
+
+    fn test_scope() -> &'static InstrumentationScope {
+        static SCOPE: std::sync::LazyLock<InstrumentationScope> =
+            std::sync::LazyLock::new(|| InstrumentationScope::builder("test").build());
+        &SCOPE
+    }
 
     #[tokio::test]
     async fn test_server_propagator_extracts_parent_context() {
@@ -275,7 +282,7 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .layer(HttpServerPropagatorLayer::new(TraceContextPropagator::new()))
-                .traced("test", |_req: &Request<()>| {
+                .traced(test_scope(), |_req: &Request<()>| {
                     SpanBuilder::from_name("server-span")
                         .with_kind(opentelemetry::trace::SpanKind::Server)
                 })
@@ -464,7 +471,7 @@ mod tests {
         // Full server pipeline: extract context -> create span -> make subrequest
         let mut service = ServiceBuilder::new()
             .layer(HttpServerPropagatorLayer::new(propagator))
-            .traced("test", |_req: &Request<()>| {
+            .traced(test_scope(), |_req: &Request<()>| {
                 SpanBuilder::from_name("handle-request")
                     .with_kind(opentelemetry::trace::SpanKind::Server)
             })
@@ -517,7 +524,7 @@ mod tests {
         // If we injected in call(), the span wouldn't be in the context yet.
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .traced("test", |_req: &Request<()>| {
+                .traced(test_scope(), |_req: &Request<()>| {
                     SpanBuilder::from_name("lazy-client-span")
                         .with_kind(opentelemetry::trace::SpanKind::Client)
                 })
