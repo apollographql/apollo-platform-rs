@@ -261,7 +261,10 @@ fn matches_wildcard(pattern: &str, value: &str) -> bool {
     }
 
     // Middle parts must appear in order
-    for part in parts.iter().skip(if pattern.starts_with('*') { 0 } else { 1 }) {
+    for part in parts
+        .iter()
+        .skip(if pattern.starts_with('*') { 0 } else { 1 })
+    {
         if part.is_empty() {
             continue;
         }
@@ -308,8 +311,12 @@ impl ViewStreamConfig {
         // Note: The Rust SDK only supports an allow-list. If only `excluded` is set
         // without `included`, the exclusions cannot be applied (all attributes are kept).
         if !self.attribute_keys.included.is_empty() {
-            let excluded_set: std::collections::HashSet<&str> =
-                self.attribute_keys.excluded.iter().map(|s| s.as_str()).collect();
+            let excluded_set: std::collections::HashSet<&str> = self
+                .attribute_keys
+                .excluded
+                .iter()
+                .map(|s| s.as_str())
+                .collect();
             let keys: Vec<Key> = self
                 .attribute_keys
                 .included
@@ -447,12 +454,13 @@ mod tests {
 
     #[test]
     fn aggregation_conversion_exponential_histogram() {
-        let config =
-            AggregationConfig::Base2ExponentialBucketHistogram(Base2ExponentialBucketHistogramConfig {
+        let config = AggregationConfig::Base2ExponentialBucketHistogram(
+            Base2ExponentialBucketHistogramConfig {
                 max_size: 200,
                 max_scale: 10,
                 record_min_max: true,
-            });
+            },
+        );
 
         match Aggregation::from(&config) {
             Aggregation::Base2ExponentialHistogram {
@@ -470,12 +478,13 @@ mod tests {
 
     #[test]
     fn aggregation_conversion_exponential_histogram_clamps_scale() {
-        let config =
-            AggregationConfig::Base2ExponentialBucketHistogram(Base2ExponentialBucketHistogramConfig {
+        let config = AggregationConfig::Base2ExponentialBucketHistogram(
+            Base2ExponentialBucketHistogramConfig {
                 max_size: 160,
                 max_scale: 1000, // exceeds i8::MAX
                 record_min_max: true,
-            });
+            },
+        );
 
         match Aggregation::from(&config) {
             Aggregation::Base2ExponentialHistogram { max_scale, .. } => {
