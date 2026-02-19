@@ -19,7 +19,7 @@ gix = { version = "0.71", default-features = false, features = ["max-performance
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = "0.9"
+serde_yaml = { workspace = true }
 toml = "0.9"
 toml_edit = "0.23"
 
