@@ -312,8 +312,9 @@ mod tests {
                         instrument_name: 'http.*'
                       stream:
                         attribute_keys:
-                          - method
-                          - status_code
+                          included:
+                            - method
+                            - status_code
                     - selector:
                         meter_name: 'my.library'
                       stream:

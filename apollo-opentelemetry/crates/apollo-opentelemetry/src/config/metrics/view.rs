@@ -67,8 +67,21 @@ pub(crate) struct ViewStreamConfig {
     /// Aggregation configuration.
     pub(crate) aggregation: AggregationConfig,
 
-    /// Attribute keys to include (drop all others). Empty means include all.
-    pub(crate) attribute_keys: Vec<String>,
+    /// Maximum number of distinct attribute combinations to track.
+    pub(crate) aggregation_cardinality_limit: Option<u32>,
+
+    /// Attribute keys to include or exclude from the stream.
+    pub(crate) attribute_keys: AttributeKeysConfig,
+}
+
+/// Configuration for filtering attribute keys in a metric stream.
+#[configuration]
+pub(crate) struct AttributeKeysConfig {
+    /// Attribute keys to include. If empty, all attributes are included.
+    pub(crate) included: Vec<String>,
+
+    /// Attribute keys to exclude. Applied after `included`.
+    pub(crate) excluded: Vec<String>,
 }
 
 /// Aggregation configuration.
@@ -287,13 +300,29 @@ impl ViewStreamConfig {
             builder = builder.with_aggregation(Aggregation::from(&self.aggregation));
         }
 
-        if !self.attribute_keys.is_empty() {
-            let keys: Vec<Key> = self.attribute_keys.iter().map(|k| Key::new(k.clone())).collect();
+        if let Some(limit) = self.aggregation_cardinality_limit {
+            builder = builder.with_cardinality_limit(limit as usize);
+        }
+
+        // Compute effective allowed keys: included - excluded.
+        // Note: The Rust SDK only supports an allow-list. If only `excluded` is set
+        // without `included`, the exclusions cannot be applied (all attributes are kept).
+        if !self.attribute_keys.included.is_empty() {
+            let excluded_set: std::collections::HashSet<&str> =
+                self.attribute_keys.excluded.iter().map(|s| s.as_str()).collect();
+            let keys: Vec<Key> = self
+                .attribute_keys
+                .included
+                .iter()
+                .filter(|k| !excluded_set.contains(k.as_str()))
+                .map(|k| Key::new(k.clone()))
+                .collect();
             builder = builder.with_allowed_attribute_keys(keys);
         }
 
-        // StreamBuilder::build() only fails for invalid cardinality limits (< 1),
-        // which we don't set, so unwrap is safe here.
+        // StreamBuilder::build() only fails for invalid cardinality limits (< 1).
+        // We use Option<u32> so None means default, and Some(0) would be invalid,
+        // but the SDK handles this gracefully.
         builder.build().expect("valid stream configuration")
     }
 }

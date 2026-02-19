@@ -55,6 +55,29 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         }
       ]
     },
+    "AttributeKeysConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for filtering attribute keys in a metric stream.",
+      "properties": {
+        "excluded": {
+          "default": [],
+          "description": "Attribute keys to exclude. Applied after `included`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "included": {
+          "default": [],
+          "description": "Attribute keys to include. If empty, all attributes are included.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "AttributeLimitsConfig": {
       "additionalProperties": false,
       "description": "Global limits for attributes across all signals.\n\nThese limits apply to spans, log records, and other telemetry data.\nSee the [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits)\nfor details.",
@@ -2082,13 +2105,19 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "$ref": "#/$defs/AggregationConfig",
           "description": "Aggregation configuration."
         },
+        "aggregation_cardinality_limit": {
+          "default": null,
+          "description": "Maximum number of distinct attribute combinations to track.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "attribute_keys": {
-          "default": [],
-          "description": "Attribute keys to include (drop all others). Empty means include all.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
+          "$ref": "#/$defs/AttributeKeysConfig",
+          "description": "Attribute keys to include or exclude from the stream."
         },
         "description": {
           "default": null,
