@@ -66,6 +66,11 @@ telemetry:
             console:
               format: auto
   meter_provider:
+    views:
+      - selector:
+          instrument_name: "io.opentelemetry.rust.contrib.async-std.metrics.counter"
+        stream:
+          name: "counter_views"
     readers:
       - periodic:
           interval: 10000

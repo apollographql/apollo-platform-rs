@@ -34,7 +34,9 @@ fn create_span_with_events(name: &'static str, events: &[(&'static str, &[KeyVal
 #[test]
 fn test_log_output_format() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     info!("test message");
 
     let output = buffer.to_string();
@@ -50,7 +52,9 @@ fn test_log_output_format() {
 #[test]
 fn test_log_output_with_attributes() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     info!(request_id = "abc123"; "processing request");
 
     let output = buffer.to_string();
@@ -62,7 +66,9 @@ fn test_log_output_with_attributes() {
 #[test]
 fn test_log_output_multiple_levels() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     info!("info message");
     warn!("warn message");
     error!("error message");
@@ -86,7 +92,9 @@ fn test_log_output_multiple_levels() {
 #[test]
 fn test_log_output_time_format() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     info!("timed message");
 
     let output = buffer.to_string();
@@ -103,7 +111,9 @@ fn test_log_output_time_format() {
 #[test]
 fn test_span_output_format() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     create_span("test-span");
 
     let output = buffer.to_string();
@@ -117,7 +127,9 @@ fn test_span_output_format() {
 #[test]
 fn test_span_output_with_attributes() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     create_span_with_kind_and_attrs(
         "http-request",
         SpanKind::Server,
@@ -137,7 +149,9 @@ fn test_span_output_with_attributes() {
 #[test]
 fn test_span_output_with_events() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     create_span_with_events(
         "span-with-events",
         &[
@@ -164,7 +178,9 @@ fn test_span_output_with_events() {
 #[test]
 fn test_span_output_duration_format() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
     create_span("quick-span");
 
     let output = buffer.to_string();
@@ -181,7 +197,9 @@ fn test_span_output_duration_format() {
 #[test]
 fn test_mixed_logs_and_spans() {
     let buffer = OutputBuffer::default();
-    let _ctx = TelemetryContext::with_buffer(buffer.clone());
+    let _ctx = TelemetryContext::builder()
+        .with_buffer(buffer.clone())
+        .build();
 
     info!("starting operation");
     create_span("operation-span");
@@ -208,7 +226,9 @@ fn test_buffer_isolation_between_tests() {
     // First context
     {
         let buffer = OutputBuffer::default();
-        let _ctx = TelemetryContext::with_buffer(buffer.clone());
+        let _ctx = TelemetryContext::builder()
+            .with_buffer(buffer.clone())
+            .build();
         info!("first test message");
         let output = buffer.to_string();
         assert!(output.contains("first test message"));
@@ -218,7 +238,9 @@ fn test_buffer_isolation_between_tests() {
     // Second context - should not see first test's output
     {
         let buffer = OutputBuffer::default();
-        let _ctx = TelemetryContext::with_buffer(buffer.clone());
+        let _ctx = TelemetryContext::builder()
+            .with_buffer(buffer.clone())
+            .build();
         info!("second test message");
         let output = buffer.to_string();
         assert!(output.contains("second test message"));

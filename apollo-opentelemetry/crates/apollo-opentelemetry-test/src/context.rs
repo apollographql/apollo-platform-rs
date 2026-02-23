@@ -6,14 +6,29 @@ use std::sync::{Arc, Mutex};
 use apollo_opentelemetry_stdout::__private::SharedWriter;
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
+use opentelemetry_sdk::metrics::{Instrument, Stream};
 use opentelemetry_sdk::trace::SpanData;
 
-use crate::providers::{TestProviderOptions, TestProviders, create_test_providers};
+use crate::providers::{BoxedView, TestProviderOptions, TestProviders, create_test_providers};
 
 /// A buffer for capturing telemetry output.
 ///
-/// Create with [`OutputBuffer::default()`] and pass to [`TelemetryContext::with_buffer`].
-/// After emitting telemetry, call [`to_string()`](ToString::to_string) to retrieve the output.
+/// Use with [`TelemetryContextBuilder::with_buffer`] to capture telemetry output
+/// for verification in tests.
+///
+/// # Example
+///
+/// ```
+/// use apollo_opentelemetry_test::{TelemetryContext, OutputBuffer};
+/// use log::info;
+///
+/// let buffer = OutputBuffer::default();
+/// let ctx = TelemetryContext::builder().with_buffer(buffer.clone()).build();
+///
+/// info!("test message");
+///
+/// assert!(buffer.to_string().contains("test message"));
+/// ```
 #[derive(Clone, Default)]
 pub struct OutputBuffer(Arc<Mutex<Vec<u8>>>);
 
@@ -32,6 +47,147 @@ impl Write for OutputBuffer {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+/// Builder for [`TelemetryContext`] with custom configuration.
+///
+/// Use [`TelemetryContext::builder()`] to create a builder, then configure
+/// options like views and output, and finally call [`build()`](Self::build).
+///
+/// # Example
+///
+/// ```
+/// use apollo_opentelemetry_test::TelemetryContext;
+/// use opentelemetry::metrics::MeterProvider;
+/// use opentelemetry_sdk::metrics::{Instrument, Stream, StreamBuilder};
+///
+/// // Create a view that renames a metric
+/// let view = |instrument: &Instrument| -> Option<Stream> {
+///     if instrument.name() == "original.name" {
+///         Some(StreamBuilder::default().with_name("renamed.metric").build().unwrap())
+///     } else {
+///         None
+///     }
+/// };
+///
+/// let ctx = TelemetryContext::builder()
+///     .with_view(view)
+///     .build();
+///
+/// // Record metrics - the view will be applied
+/// let provider = opentelemetry::global::meter_provider();
+/// let meter = provider.meter("test");
+/// let counter = meter.u64_counter("original.name").build();
+/// counter.add(1, &[]);
+///
+/// // The metric is captured with the renamed name
+/// let metrics = ctx.metrics();
+/// assert!(metrics.iter()
+///     .flat_map(|rm| rm.scope_metrics())
+///     .flat_map(|sm| sm.metrics())
+///     .any(|m| m.name() == "renamed.metric"));
+/// ```
+pub struct TelemetryContextBuilder {
+    output: Option<SharedWriter>,
+    use_color: bool,
+    views: Vec<BoxedView>,
+}
+
+impl Default for TelemetryContextBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TelemetryContextBuilder {
+    /// Create a new builder with default settings.
+    fn new() -> Self {
+        Self {
+            output: None,
+            use_color: false,
+            views: Vec::new(),
+        }
+    }
+
+    /// Add a metric view to customize metric aggregation.
+    ///
+    /// Views allow you to customize how metrics are aggregated, including:
+    /// - Renaming metrics
+    /// - Changing descriptions
+    /// - Customizing histogram bucket boundaries
+    /// - Filtering attributes
+    /// - Dropping metrics entirely
+    ///
+    /// Multiple views can be added; they are applied in order.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry_test::TelemetryContext;
+    /// use opentelemetry_sdk::metrics::{Instrument, Stream, StreamBuilder, Aggregation};
+    ///
+    /// let ctx = TelemetryContext::builder()
+    ///     .with_view(|instrument: &Instrument| {
+    ///         if instrument.name().starts_with("http.") {
+    ///             Some(StreamBuilder::default()
+    ///                 .with_aggregation(Aggregation::ExplicitBucketHistogram {
+    ///                     boundaries: vec![0.01, 0.1, 1.0, 10.0],
+    ///                     record_min_max: true,
+    ///                 })
+    ///                 .build()
+    ///                 .unwrap())
+    ///         } else {
+    ///             None
+    ///         }
+    ///     })
+    ///     .build();
+    /// ```
+    #[must_use]
+    pub fn with_view<F>(mut self, view: F) -> Self
+    where
+        F: Fn(&Instrument) -> Option<Stream> + Send + Sync + 'static,
+    {
+        self.views.push(Box::new(view));
+        self
+    }
+
+    /// Enable stdout output for debugging.
+    ///
+    /// Spans and logs are printed to stdout in real-time as they are captured.
+    /// Output includes ANSI colors when stdout is a terminal.
+    /// Useful for debugging tests. Run with `cargo test -- --nocapture` to see output.
+    #[must_use]
+    pub fn with_stdout(mut self) -> Self {
+        self.output = Some(SharedWriter::Stdout);
+        self.use_color = io::stdout().is_terminal();
+        self
+    }
+
+    /// Enable output to a custom buffer.
+    ///
+    /// Spans and logs are written to the buffer in real-time.
+    /// Use [`OutputBuffer`] to capture and inspect the output.
+    #[must_use]
+    pub fn with_buffer<W: Write + Send + 'static>(mut self, writer: W) -> Self {
+        self.output = Some(SharedWriter::custom(writer));
+        self.use_color = false;
+        self
+    }
+
+    /// Build the telemetry context with the configured options.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a `TelemetryContext` is already active on this thread.
+    #[must_use]
+    pub fn build(self) -> TelemetryContext {
+        let providers = create_test_providers(TestProviderOptions {
+            output: self.output,
+            use_color: self.use_color,
+            views: self.views,
+        });
+        TelemetryContext { providers }
     }
 }
 
@@ -103,58 +259,24 @@ impl TelemetryContext {
         Self { providers }
     }
 
-    /// Create a new telemetry context with output to the specified writer.
+    /// Create a builder for configuring a telemetry context.
     ///
-    /// Spans and logs are printed in real-time as they are captured.
-    ///
-    /// Output format:
-    /// ```text
-    /// 12:34:56.789 [UNSET] my-span, Internal, 1.23ms
-    /// 12:34:56.790 [INFO] my_module, Starting service
-    /// ```
+    /// Use this when you need to customize the context with views or output options.
     ///
     /// # Example
     ///
     /// ```
-    /// use apollo_opentelemetry_test::{TelemetryContext, OutputBuffer};
-    /// use log::info;
+    /// use apollo_opentelemetry_test::TelemetryContext;
+    /// use opentelemetry_sdk::metrics::{Instrument, Stream, StreamBuilder};
     ///
-    /// // Capture to a buffer for verification
-    /// let buffer = OutputBuffer::default();
-    /// let ctx = TelemetryContext::with_buffer(buffer.clone());
-    /// info!("test message");
-    ///
-    /// assert!(buffer.to_string().contains("test message"));
+    /// let ctx = TelemetryContext::builder()
+    ///     .with_view(|_: &Instrument| None)
+    ///     .with_stdout()
+    ///     .build();
     /// ```
-    ///
-    /// # Panics
-    ///
-    /// Panics if a `TelemetryContext` is already active on this thread.
     #[must_use]
-    pub fn with_buffer<W: Write + Send + 'static>(writer: W) -> Self {
-        let providers = create_test_providers(TestProviderOptions {
-            output: Some(SharedWriter::custom(writer)),
-            use_color: false,
-        });
-        Self { providers }
-    }
-
-    /// Create a new telemetry context with stdout output enabled.
-    ///
-    /// Spans and logs are printed to stdout in real-time as they are captured.
-    /// Output includes ANSI colors when stdout is a terminal.
-    /// Useful for debugging tests. Run with `cargo test -- --nocapture` to see output.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a `TelemetryContext` is already active on this thread.
-    #[must_use]
-    pub fn with_stdout() -> Self {
-        let providers = create_test_providers(TestProviderOptions {
-            output: Some(SharedWriter::Stdout),
-            use_color: io::stdout().is_terminal(),
-        });
-        Self { providers }
+    pub fn builder() -> TelemetryContextBuilder {
+        TelemetryContextBuilder::new()
     }
 
     // ---- Span methods ----

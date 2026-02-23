@@ -23,6 +23,10 @@ pub(crate) fn build_meter_provider(
         builder = add_metric_reader(builder, reader_config)?;
     }
 
+    for view_config in &config.meter_provider.views {
+        builder = builder.with_view(view_config.to_view());
+    }
+
     Ok(builder.build())
 }
 
@@ -199,6 +203,122 @@ mod tests {
                     - pull:
                         exporter:
                           console: {}
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkMeterProvider::builder();
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_meter_provider_with_view_drop() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          console: {}
+                        interval: 60000
+                  views:
+                    - selector:
+                        instrument_name: 'internal.*'
+                      stream:
+                        aggregation: drop
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkMeterProvider::builder();
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_meter_provider_with_view_rename() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          console: {}
+                        interval: 60000
+                  views:
+                    - selector:
+                        instrument_name: 'old.metric.name'
+                      stream:
+                        name: 'new.metric.name'
+                        description: 'Updated description'
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkMeterProvider::builder();
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_meter_provider_with_view_histogram_buckets() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          console: {}
+                        interval: 60000
+                  views:
+                    - selector:
+                        instrument_name: 'http.request.duration'
+                        instrument_type: histogram
+                      stream:
+                        aggregation:
+                          explicit_bucket_histogram:
+                            boundaries: [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0]
+                            record_min_max: true
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let builder = SdkMeterProvider::builder();
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_meter_provider_with_multiple_views() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          console: {}
+                        interval: 60000
+                  views:
+                    - selector:
+                        instrument_name: 'debug.*'
+                      stream:
+                        aggregation: drop
+                    - selector:
+                        instrument_name: 'http.*'
+                      stream:
+                        attribute_keys:
+                          included:
+                            - method
+                            - status_code
+                    - selector:
+                        meter_name: 'my.library'
+                      stream:
+                        aggregation: sum
             "},
             &Default::default(),
         )

@@ -27,8 +27,13 @@ use apollo_opentelemetry_stdout::__private::{
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
-use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
+use opentelemetry_sdk::metrics::{
+    InMemoryMetricExporter, Instrument, PeriodicReader, SdkMeterProvider, Stream,
+};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
+
+/// A boxed view function that can be stored and applied to a meter provider.
+pub(crate) type BoxedView = Box<dyn Fn(&Instrument) -> Option<Stream> + Send + Sync + 'static>;
 
 /// Options for creating test providers.
 #[derive(Default)]
@@ -37,6 +42,8 @@ pub(crate) struct TestProviderOptions {
     pub output: Option<SharedWriter>,
     /// Whether to use ANSI color codes in output.
     pub use_color: bool,
+    /// Metric views to apply.
+    pub views: Vec<BoxedView>,
 }
 
 /// Providers and telemetry collection for a single test.
@@ -78,7 +85,11 @@ impl TestProviders {
         let reader = PeriodicReader::builder(metric_exporter.clone())
             .with_interval(Duration::from_millis(100))
             .build();
-        let meter_provider = SdkMeterProvider::builder().with_reader(reader).build();
+        let mut meter_builder = SdkMeterProvider::builder().with_reader(reader);
+        for view in options.views {
+            meter_builder = meter_builder.with_view(view);
+        }
+        let meter_provider = meter_builder.build();
 
         // Create logger provider with in-memory log exporter and optional printing
         let log_exporter = InMemoryLogExporter::default();
