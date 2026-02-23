@@ -113,7 +113,7 @@
 //! use apollo_opentelemetry_test::TelemetryContext;
 //! use log::info;
 //!
-//! let ctx = TelemetryContext::with_stdout();
+//! let ctx = TelemetryContext::builder().with_stdout().build();
 //!
 //! info!(target: "my_app", "starting up");
 //! // Prints: 12:34:56.789 [INFO] my_app, starting up
