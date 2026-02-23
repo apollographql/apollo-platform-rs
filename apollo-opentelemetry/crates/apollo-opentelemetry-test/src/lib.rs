@@ -69,6 +69,41 @@
 //!
 //! These macros support both file and inline snapshots (use `@"..."` for inline).
 //!
+//! # Metric Views
+//!
+//! Use [`TelemetryContext::builder()`] to configure metric views for testing
+//! view transformations:
+//!
+//! ```
+//! use apollo_opentelemetry_test::TelemetryContext;
+//! use opentelemetry::metrics::MeterProvider;
+//! use opentelemetry_sdk::metrics::{Instrument, Stream, StreamBuilder};
+//!
+//! // Create a view that renames metrics starting with "internal."
+//! let ctx = TelemetryContext::builder()
+//!     .with_view(|instrument: &Instrument| {
+//!         if instrument.name().starts_with("internal.") {
+//!             let new_name = instrument.name().replace("internal.", "app.");
+//!             Some(StreamBuilder::default().with_name(new_name).build().unwrap())
+//!         } else {
+//!             None
+//!         }
+//!     })
+//!     .build();
+//!
+//! let provider = opentelemetry::global::meter_provider();
+//! let meter = provider.meter("test");
+//! let counter = meter.u64_counter("internal.requests").build();
+//! counter.add(1, &[]);
+//!
+//! // The metric is renamed by the view
+//! let metrics = ctx.metrics();
+//! assert!(metrics.iter()
+//!     .flat_map(|rm| rm.scope_metrics())
+//!     .flat_map(|sm| sm.metrics())
+//!     .any(|m| m.name() == "app.requests"));
+//! ```
+//!
 //! # Debugging with stdout
 //!
 //! Enable real-time output to see telemetry as it's captured. Run tests with
@@ -139,7 +174,7 @@ mod macros;
 mod providers;
 mod ser;
 
-pub use context::{OutputBuffer, TelemetryContext};
+pub use context::{OutputBuffer, TelemetryContext, TelemetryContextBuilder};
 
 /// Re-export insta for use in snapshot macros.
 pub use insta;

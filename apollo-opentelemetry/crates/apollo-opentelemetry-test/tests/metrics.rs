@@ -151,3 +151,139 @@ async fn test_spawned_tasks_share_context() {
     assert_eq!(ctx.metrics().len(), 1);
     assert_metric!(ctx, "spawned-metric");
 }
+
+// --- Builder with views tests ---
+
+use opentelemetry_sdk::metrics::{Aggregation, Instrument, StreamBuilder};
+
+fn find_metric<'a>(
+    metrics: &'a [opentelemetry_sdk::metrics::data::ResourceMetrics],
+    name: &str,
+) -> Option<&'a opentelemetry_sdk::metrics::data::Metric> {
+    metrics
+        .iter()
+        .flat_map(|rm| rm.scope_metrics())
+        .flat_map(|sm| sm.metrics())
+        .find(|m| m.name() == name)
+}
+
+#[test]
+fn test_builder_with_view_renames_metric() {
+    let ctx = TelemetryContext::builder()
+        .with_view(|instrument: &Instrument| {
+            if instrument.name() == "original.counter" {
+                Some(
+                    StreamBuilder::default()
+                        .with_name("renamed.counter")
+                        .build()
+                        .unwrap(),
+                )
+            } else {
+                None
+            }
+        })
+        .build();
+
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+    let counter = meter.u64_counter("original.counter").build();
+    counter.add(1, &[]);
+
+    let metrics = ctx.metrics();
+    assert!(find_metric(&metrics, "renamed.counter").is_some());
+    assert!(find_metric(&metrics, "original.counter").is_none());
+}
+
+#[test]
+fn test_builder_with_view_drops_metric() {
+    let ctx = TelemetryContext::builder()
+        .with_view(|instrument: &Instrument| {
+            if instrument.name() == "noisy.metric" {
+                Some(
+                    StreamBuilder::default()
+                        .with_aggregation(Aggregation::Drop)
+                        .build()
+                        .unwrap(),
+                )
+            } else {
+                None
+            }
+        })
+        .build();
+
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+
+    let noisy = meter.u64_counter("noisy.metric").build();
+    noisy.add(100, &[]);
+
+    let important = meter.u64_counter("important.metric").build();
+    important.add(1, &[]);
+
+    let metrics = ctx.metrics();
+    assert!(find_metric(&metrics, "noisy.metric").is_none());
+    assert!(find_metric(&metrics, "important.metric").is_some());
+}
+
+#[test]
+fn test_builder_with_multiple_views() {
+    let ctx = TelemetryContext::builder()
+        .with_view(|instrument: &Instrument| {
+            if instrument.name().starts_with("http.") {
+                Some(
+                    StreamBuilder::default()
+                        .with_description("HTTP metric")
+                        .build()
+                        .unwrap(),
+                )
+            } else {
+                None
+            }
+        })
+        .with_view(|instrument: &Instrument| {
+            if instrument.name().starts_with("db.") {
+                Some(
+                    StreamBuilder::default()
+                        .with_description("Database metric")
+                        .build()
+                        .unwrap(),
+                )
+            } else {
+                None
+            }
+        })
+        .build();
+
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+
+    let http = meter.u64_counter("http.requests").build();
+    http.add(1, &[]);
+
+    let db = meter.u64_counter("db.queries").build();
+    db.add(1, &[]);
+
+    let metrics = ctx.metrics();
+
+    let http_metric = find_metric(&metrics, "http.requests").expect("http.requests not found");
+    assert_eq!(http_metric.description(), "HTTP metric");
+
+    let db_metric = find_metric(&metrics, "db.queries").expect("db.queries not found");
+    assert_eq!(db_metric.description(), "Database metric");
+}
+
+#[test]
+fn test_builder_with_view_and_stdout() {
+    // Just verify the builder works with both view and stdout
+    let ctx = TelemetryContext::builder()
+        .with_view(|_: &Instrument| None)
+        .with_stdout()
+        .build();
+
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+    let counter = meter.u64_counter("test.counter").build();
+    counter.add(1, &[]);
+
+    assert_eq!(ctx.metrics().len(), 1);
+}
