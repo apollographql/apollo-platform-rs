@@ -26,6 +26,8 @@ use apollo_opentelemetry_stdout::__private::{
 };
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
+
+use crate::processors::SyncLogProcessor;
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, Instrument, PeriodicReader, SdkMeterProvider, Stream,
@@ -91,19 +93,22 @@ impl TestProviders {
         }
         let meter_provider = meter_builder.build();
 
-        // Create logger provider with in-memory log exporter and optional printing
+        // Create logger provider with in-memory log exporter and optional printing.
+        // We use SyncLogProcessor instead of SimpleLogProcessor to avoid the nested
+        // executor issue. SimpleLogProcessor uses futures_executor::block_on() which
+        // panics when called from within another executor (e.g., wiremock's Drop).
         let log_exporter = InMemoryLogExporter::default();
         let logger_provider = match options.output {
             Some(writer) => {
                 let stdout_exporter =
                     StdoutLogExporter::with_writer(OutputFormat::Pretty, writer, options.use_color);
                 SdkLoggerProvider::builder()
-                    .with_simple_exporter(stdout_exporter)
-                    .with_simple_exporter(log_exporter.clone())
+                    .with_log_processor(SyncLogProcessor::new(stdout_exporter))
+                    .with_log_processor(SyncLogProcessor::new(log_exporter.clone()))
                     .build()
             }
             None => SdkLoggerProvider::builder()
-                .with_simple_exporter(log_exporter.clone())
+                .with_log_processor(SyncLogProcessor::new(log_exporter.clone()))
                 .build(),
         };
 

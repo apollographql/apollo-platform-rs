@@ -171,6 +171,7 @@
 mod context;
 mod install;
 mod macros;
+mod processors;
 mod providers;
 mod ser;
 
