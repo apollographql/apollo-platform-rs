@@ -203,3 +203,15 @@ async fn test_spawned_tasks_share_context() {
     assert_eq!(ctx.logs().len(), 1);
     assert_log!(ctx, "spawned-log");
 }
+
+#[test]
+fn log_from_within_block_on() {
+    // This test reproduces the issue where libraries like wiremock use `block_on()`.
+    let ctx = TelemetryContext::new();
+
+    futures::executor::block_on(async {
+        log::info!("logging from within block_on");
+    });
+
+    assert_eq!(ctx.logs().len(), 1);
+}
