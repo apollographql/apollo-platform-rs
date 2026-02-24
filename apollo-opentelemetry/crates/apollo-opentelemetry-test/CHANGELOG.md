@@ -5,6 +5,55 @@ All notable changes to **apollo-opentelemetry-test** will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0]
+
+### 💥 Breaking Changes
+
+#### add builder pattern for TelemetryContext with metric view support ([#291](https://github.com/apollographql/apollo-platform-rs/pull/291)) by @BrynCooke
+
+Introduces `TelemetryContext::builder()` for configuring test telemetry with
+custom metric views. Views allow renaming metrics, changing aggregations,
+filtering attributes, or dropping metrics entirely during tests.
+
+**Breaking change:** `TelemetryContext::with_stdout()` and `TelemetryContext::with_buffer()`
+have been removed. Use the builder pattern instead:
+
+```rust
+// Before
+let ctx = TelemetryContext::with_stdout();
+
+// After
+let ctx = TelemetryContext::builder().with_stdout().build();
+```
+
+Builder with views:
+
+```rust
+let ctx = TelemetryContext::builder()
+    .with_view(|instrument: &Instrument| {
+        if instrument.name() == "internal.counter" {
+            Some(StreamBuilder::default().with_name("public.counter").build().unwrap())
+        } else {
+            None
+        }
+    })
+    .with_stdout()
+    .build();
+```
+
+
+### 🐛 Bug Fixes
+
+#### resolve nested executor panic when used with wiremock ([#293](https://github.com/apollographql/apollo-platform-rs/pull/293)) by @BrynCooke
+
+Replaces `SimpleLogProcessor` with a custom `SyncLogProcessor` that avoids
+using `futures_executor::block_on()`. This fixes panics that occurred when
+`TelemetryContext` was used alongside libraries like wiremock that also
+use `block_on()` internally, since `futures_executor` doesn't allow nested
+`block_on()` calls.
+
+
+
 ## [0.1.1]
 
 ### ✨ Features
