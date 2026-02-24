@@ -17,7 +17,7 @@
 ///
 /// Where:
 /// - `scope` - Optional `&'static InstrumentationScope`. If omitted, uses calling crate's scope.
-/// - `name` - Span name (literal string, required)
+/// - `name` - Span name (string literal or expression)
 /// - `kind: K` - Optional span kind (e.g., `kind: SpanKind::Server`)
 /// - `attrs...` - Optional attributes as `"key" = value` pairs
 /// - `body` - Optional body: `|| { }`, `move || { }`, `async { }`, or `async move { }`
@@ -98,6 +98,24 @@
 /// # }
 /// ```
 ///
+/// ## Dynamic span names
+///
+/// Span names can be expressions (variables, function calls, `format!`, etc.):
+///
+/// ```
+/// use apollo_opentelemetry::span;
+///
+/// let name = String::from("dynamic-span");
+/// span!(name, || {
+///     // work
+/// });
+///
+/// let id = 42;
+/// span!(format!("request-{}", id), || {
+///     // work
+/// });
+/// ```
+///
 /// ## Optional attributes
 ///
 /// Attributes can be optional - if the value is `None`, the attribute is skipped:
@@ -150,28 +168,51 @@
 macro_rules! span {
     // ============ Public API: Default tracer ============
 
-    // Return span
+    // Return span - literal name
     ($name:literal) => {{
         let tracer = $crate::__span_impl!(@tracer);
         $crate::__span_impl!(@build tracer, $name)
+    }};
+    // Return span - expression name
+    ($name:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        $crate::__span_impl!(@build_expr tracer, $name)
     }};
     ($name:literal, kind: $kind:expr) => {{
         let tracer = $crate::__span_impl!(@tracer);
         $crate::__span_impl!(@build tracer, $name, kind: $kind)
     }};
+    ($name:expr, kind: $kind:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        $crate::__span_impl!(@build_expr tracer, $name, kind: $kind)
+    }};
     ($name:literal, $($key:literal = $value:expr),+ $(,)?) => {{
         let tracer = $crate::__span_impl!(@tracer);
         $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+)
+    }};
+    ($name:expr, $($key:literal = $value:expr),+ $(,)?) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+)
     }};
     ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         let tracer = $crate::__span_impl!(@tracer);
         $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+)
     }};
+    ($name:expr, kind: $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+)
+    }};
 
-    // Sync closure
+    // Sync closure - literal name
     ($name:literal, || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    // Sync closure - expression name
+    ($name:expr, || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($name:literal, move || $body:expr) => {{
@@ -179,9 +220,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($name:expr, move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($name:literal, kind: $kind:expr, || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($name:expr, kind: $kind:expr, || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($name:literal, kind: $kind:expr, move || $body:expr) => {{
@@ -189,9 +240,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($name:expr, kind: $kind:expr, move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($name:literal, $($key:literal = $value:expr),+ , || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($name:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($name:literal, $($key:literal = $value:expr),+ , move || $body:expr) => {{
@@ -199,9 +260,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($name:expr, $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($name:expr, kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , move || $body:expr) => {{
@@ -209,11 +280,22 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($name:expr, kind: $kind:expr, $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
 
-    // Async block
+    // Async block - literal name
     ($name:literal, async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
+    // Async block - expression name
+    ($name:expr, async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
         $crate::__span_impl!(@async span, $($body)*)
     }};
     ($name:literal, async move { $($body:tt)* }) => {{
@@ -221,9 +303,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
+    ($name:expr, async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
     ($name:literal, kind: $kind:expr, async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
+    ($name:expr, kind: $kind:expr, async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
         $crate::__span_impl!(@async span, $($body)*)
     }};
     ($name:literal, kind: $kind:expr, async move { $($body:tt)* }) => {{
@@ -231,9 +323,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
+    ($name:expr, kind: $kind:expr, async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
     ($name:literal, $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
+    ($name:expr, $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@async span, $($body)*)
     }};
     ($name:literal, $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
@@ -241,9 +343,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
+    ($name:expr, $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
     ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
+    ($name:expr, kind: $kind:expr, $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@async span, $($body)*)
     }};
     ($name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
@@ -251,31 +363,61 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
+    ($name:expr, kind: $kind:expr, $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
 
     // ============ Public API: Explicit scope ============
+    // Note: Expression names for explicit scope require parentheses to disambiguate
+    // from attribute patterns: span!(scope, (name_expr))
 
-    // Return span
+    // Return span - literal name
     ($scope:expr, $name:literal) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         $crate::__span_impl!(@build tracer, $name)
+    }};
+    // Return span - expression name (requires parentheses)
+    ($scope:expr, ($name:expr)) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        $crate::__span_impl!(@build_expr tracer, $name)
     }};
     ($scope:expr, $name:literal, kind: $kind:expr) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         $crate::__span_impl!(@build tracer, $name, kind: $kind)
     }};
+    ($scope:expr, ($name:expr), kind: $kind:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        $crate::__span_impl!(@build_expr tracer, $name, kind: $kind)
+    }};
     ($scope:expr, $name:literal, $($key:literal = $value:expr),+ $(,)?) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+)
+    }};
+    ($scope:expr, ($name:expr), $($key:literal = $value:expr),+ $(,)?) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+)
     }};
     ($scope:expr, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+)
     }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+)
+    }};
 
-    // Sync closure
+    // Sync closure - literal name
     ($scope:expr, $name:literal, || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    // Sync closure - expression name
+    ($scope:expr, ($name:expr), || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($scope:expr, $name:literal, move || $body:expr) => {{
@@ -283,9 +425,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($scope:expr, ($name:expr), move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($scope:expr, $name:literal, kind: $kind:expr, || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($scope:expr, $name:literal, kind: $kind:expr, move || $body:expr) => {{
@@ -293,9 +445,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($scope:expr, $name:literal, $($key:literal = $value:expr),+ , || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($scope:expr, ($name:expr), $($key:literal = $value:expr),+ , || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($scope:expr, $name:literal, $($key:literal = $value:expr),+ , move || $body:expr) => {{
@@ -303,9 +465,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($scope:expr, ($name:expr), $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
     ($scope:expr, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, || $body)
+    }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, $($key:literal = $value:expr),+ , || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, || $body)
     }};
     ($scope:expr, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , move || $body:expr) => {{
@@ -313,11 +485,22 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@sync span, move || $body)
     }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, $($key:literal = $value:expr),+ , move || $body:expr) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@sync span, move || $body)
+    }};
 
-    // Async block
+    // Async block - literal name
     ($scope:expr, $name:literal, async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
+    // Async block - expression name
+    ($scope:expr, ($name:expr), async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
         $crate::__span_impl!(@async span, $($body)*)
     }};
     ($scope:expr, $name:literal, async move { $($body:tt)* }) => {{
@@ -325,9 +508,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
+    ($scope:expr, ($name:expr), async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
     ($scope:expr, $name:literal, kind: $kind:expr, async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
         $crate::__span_impl!(@async span, $($body)*)
     }};
     ($scope:expr, $name:literal, kind: $kind:expr, async move { $($body:tt)* }) => {{
@@ -335,9 +528,19 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
     ($scope:expr, $name:literal, $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
+    ($scope:expr, ($name:expr), $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@async span, $($body)*)
     }};
     ($scope:expr, $name:literal, $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
@@ -345,14 +548,29 @@ macro_rules! span {
         let span = $crate::__span_impl!(@build tracer, $name, attrs: $($key = $value),+);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
+    ($scope:expr, ($name:expr), $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
     ($scope:expr, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@async span, $($body)*)
     }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, $($key:literal = $value:expr),+ , async { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async span, $($body)*)
+    }};
     ($scope:expr, $name:literal, kind: $kind:expr, $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
         let tracer = $crate::__span_impl!(@tracer $scope);
         let span = $crate::__span_impl!(@build tracer, $name, kind: $kind, attrs: $($key = $value),+);
+        $crate::__span_impl!(@async_move span, $($body)*)
+    }};
+    ($scope:expr, ($name:expr), kind: $kind:expr, $($key:literal = $value:expr),+ , async move { $($body:tt)* }) => {{
+        let tracer = $crate::__span_impl!(@tracer $scope);
+        let span = $crate::__span_impl!(@build_expr tracer, $name, kind: $kind, attrs: $($key = $value),+);
         $crate::__span_impl!(@async_move span, $($body)*)
     }};
 }
@@ -374,7 +592,7 @@ macro_rules! __span_impl {
             .tracer_with_scope(($scope).clone())
     }};
 
-    // Build span - various combinations
+    // Build span - literal name
     (@build $tracer:expr, $name:literal) => {{
         $crate::__private::opentelemetry::trace::Tracer::start(&$tracer, $name)
     }};
@@ -401,6 +619,49 @@ macro_rules! __span_impl {
         )
     }};
     (@build $tracer:expr, $name:literal, kind: $kind:expr, attrs: $($key:literal = $value:tt),+) => {{
+        let __attrs = [$((
+            $key,
+            $crate::__attr_to_option!($value)
+        )),+];
+        $crate::__private::opentelemetry::trace::Tracer::build(
+            &$tracer,
+            $crate::__private::opentelemetry::trace::SpanBuilder::from_name($name)
+                .with_kind($kind)
+                .with_attributes(
+                    __attrs
+                        .into_iter()
+                        .filter_map(|(k, v)| v.map(|v| $crate::__private::opentelemetry::KeyValue::new(k, v)))
+                )
+        )
+    }};
+
+    // Build span - expression name
+    (@build_expr $tracer:expr, $name:expr) => {{
+        $crate::__private::opentelemetry::trace::Tracer::start(&$tracer, $name)
+    }};
+    (@build_expr $tracer:expr, $name:expr, kind: $kind:expr) => {{
+        $crate::__private::opentelemetry::trace::Tracer::build(
+            &$tracer,
+            $crate::__private::opentelemetry::trace::SpanBuilder::from_name($name)
+                .with_kind($kind)
+        )
+    }};
+    (@build_expr $tracer:expr, $name:expr, attrs: $($key:literal = $value:tt),+) => {{
+        let __attrs = [$((
+            $key,
+            $crate::__attr_to_option!($value)
+        )),+];
+        $crate::__private::opentelemetry::trace::Tracer::build(
+            &$tracer,
+            $crate::__private::opentelemetry::trace::SpanBuilder::from_name($name)
+                .with_attributes(
+                    __attrs
+                        .into_iter()
+                        .filter_map(|(k, v)| v.map(|v| $crate::__private::opentelemetry::KeyValue::new(k, v)))
+                )
+        )
+    }};
+    (@build_expr $tracer:expr, $name:expr, kind: $kind:expr, attrs: $($key:literal = $value:tt),+) => {{
         let __attrs = [$((
             $key,
             $crate::__attr_to_option!($value)
@@ -619,6 +880,87 @@ mod tests {
           is_sampled: true
           attributes:
             method: GET
+        "#);
+    }
+
+    // ============ Expression name tests ============
+
+    #[test]
+    fn test_span_expr_name_variable() {
+        let ctx = TelemetryContext::new();
+        let name = String::from("expr-name");
+        drop(span!(name));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: expr-name
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_expr_name_format() {
+        let ctx = TelemetryContext::new();
+        let id = 42;
+        drop(span!(format!("span-{}", id)));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: span-42
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_expr_name_with_kind() {
+        let ctx = TelemetryContext::new();
+        let name = "dynamic-name";
+        drop(span!(name.to_string(), kind: SpanKind::Server));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: dynamic-name
+          span_kind: Server
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_expr_name_with_attributes() {
+        let ctx = TelemetryContext::new();
+        let name = String::from("expr-attrs");
+        drop(span!(name, "key" = "value"));
+        assert_spans_snapshot!(ctx, @r#"
+        - name: expr-attrs
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            key: value
+        "#);
+    }
+
+    #[test]
+    fn test_span_expr_name_closure() {
+        let ctx = TelemetryContext::new();
+        let name = String::from("expr-closure");
+        span!(name, || {
+            // work
+        });
+        assert_spans_snapshot!(ctx, @r#"
+        - name: expr-closure
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_span_expr_name_async() {
+        let ctx = TelemetryContext::new();
+        let id = 123;
+        span!(format!("async-{}", id), async {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        })
+        .await;
+        assert_spans_snapshot!(ctx, @r#"
+        - name: async-123
+          span_kind: Internal
+          is_sampled: true
         "#);
     }
 
