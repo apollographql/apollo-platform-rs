@@ -522,25 +522,23 @@ impl YamlLocationData {
     }
 
     fn resolve_error_path(&self, path: &serde_path_to_error::Path) -> Option<miette::SourceSpan> {
-        // XXX(@goto-bus-stop): we can do this in a single pass in the future, rather than
-        // translating to a temporary jsonschema location
-        let mut location = Location::new();
+        let mut element = &self.marked_yaml;
         for segment in path.iter() {
             match segment {
                 serde_path_to_error::Segment::Unknown => return None,
                 serde_path_to_error::Segment::Seq { index } => {
-                    location = location.join(*index);
+                    element = element.data.as_sequence_get(*index)?;
                 }
                 serde_path_to_error::Segment::Map { key } => {
-                    location = location.join(key);
+                    element = element.data.as_mapping_get(key)?;
                 }
                 serde_path_to_error::Segment::Enum { variant } => {
-                    location = location.join(variant);
+                    element = element.data.as_mapping_get(variant)?;
                 }
             }
         }
 
-        self.resolve_instance_span(&location)
+        Some(to_miette_span(element.span))
     }
 }
 
