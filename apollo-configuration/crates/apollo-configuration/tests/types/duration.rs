@@ -30,7 +30,10 @@ fn duration_parses() {
 fn duration_error_message() {
     let result = parse_yaml::<DurationConfig>("timeout: badvalue", &Default::default());
     let err = result.expect_err("should reject invalid duration");
-    assert_eq!(format!("{err}"), "expected number at 0");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: expected number at 0"
+    );
 }
 
 #[derive(Debug, Deserialize, Serialize)]

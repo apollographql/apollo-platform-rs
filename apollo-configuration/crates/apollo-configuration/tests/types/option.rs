@@ -34,5 +34,8 @@ fn option_explicit_null_parses() {
 fn option_value_error_propagates() {
     let result = parse_yaml::<OptionConfig>("endpoint: '://invalid'", &Default::default());
     let err = result.expect_err("should fail to parse invalid URL");
-    assert_eq!(format!("{err}"), "relative URL without a base");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: relative URL without a base"
+    );
 }

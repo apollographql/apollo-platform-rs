@@ -52,7 +52,10 @@ fn socket_address_error_message() {
         &Default::default(),
     );
     let err = result.expect_err("should fail to parse invalid socket address");
-    assert_eq!(format!("{err}"), "invalid socket address syntax");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: invalid socket address syntax"
+    );
 }
 
 #[derive(Debug, Deserialize, Serialize)]

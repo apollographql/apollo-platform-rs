@@ -121,14 +121,18 @@ pub enum ConfigError {
         error: saphyr::ScanError,
     },
 
-    #[error("{message}")]
+    // XXX(@goto-bus-stop): I don't love the way this looks in CLI error reports. There is a
+    // tension between providing useful enough context in the main message in text formats like
+    // JSON, and putting information in the most relevant place in CLI diagnostics.
+    #[error("failed to parse value: {error}")]
     #[diagnostic(code(apollo::configuration::parse))]
     InvalidValue {
         #[source_code]
         source_code: Option<Arc<str>>,
-        #[label("{message}")]
+        #[label("{error}")]
         label: Option<SourceSpan>,
-        message: String,
+        #[source]
+        error: serde_json::Error,
     },
 
     #[error(transparent)]

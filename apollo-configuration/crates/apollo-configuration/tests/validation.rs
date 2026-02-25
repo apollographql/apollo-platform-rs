@@ -115,7 +115,8 @@ fn correct_schema_type_but_not_deserializable() {
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::parse
 
-      × always fails
+      × failed to parse value: always fails
+      ╰─▶ always fails
        ╭────
      1 │ { value: 0 }
        ·          ┬

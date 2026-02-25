@@ -44,7 +44,10 @@ fn method_error_message() {
 
     let result = parse_yaml::<MethodOnly>("method: \"BAD METHOD\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid method");
-    assert_eq!(format!("{err}"), "invalid HTTP method");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: invalid HTTP method"
+    );
 }
 
 #[test]
@@ -57,7 +60,10 @@ fn uri_error_message() {
 
     let result = parse_yaml::<UriOnly>("uri: \"bad\\x00uri\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid URI");
-    assert_eq!(format!("{err}"), "invalid uri character");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: invalid uri character"
+    );
 }
 
 #[test]
@@ -70,7 +76,10 @@ fn header_name_error_message() {
 
     let result = parse_yaml::<HeaderNameOnly>("name: \"invalid header\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid header name");
-    assert_eq!(format!("{err}"), "invalid HTTP header name");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: invalid HTTP header name"
+    );
 }
 
 #[test]
@@ -83,7 +92,10 @@ fn header_value_error_message() {
 
     let result = parse_yaml::<HeaderValueOnly>("value: \"invalid\\x00value\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid header value");
-    assert_eq!(format!("{err}"), "failed to parse header value");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: failed to parse header value"
+    );
 }
 
 #[derive(Debug, Deserialize, Serialize)]

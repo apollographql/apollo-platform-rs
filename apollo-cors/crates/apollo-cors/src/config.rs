@@ -479,10 +479,14 @@ mod tests {
         "#, @r#"
         apollo::configuration::parse
 
-          × regex parse error:
+          × failed to parse value: regex parse error:
           │     [
           │     ^
           │ error: unclosed character class
+          ╰─▶ regex parse error:
+                  [
+                  ^
+              error: unclosed character class
            ╭─[3:21]
          2 │   - allow_origins: ["https://studio.apollographql.com"]
          3 │     match_origins: ["["]

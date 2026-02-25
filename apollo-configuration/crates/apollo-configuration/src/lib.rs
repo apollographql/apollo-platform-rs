@@ -639,8 +639,7 @@ pub fn parse_yaml<T: Configuration>(
             return Err(ConfigError::InvalidValue {
                 source_code: location_data.source_code.clone(),
                 label: location_data.resolve_error_path(err.path()),
-                // Unwrap it, so the path is not included again in the error message
-                message: err.into_inner().to_string(),
+                error: err.into_inner(),
             });
         }
     };
