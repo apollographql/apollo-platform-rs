@@ -483,18 +483,11 @@ mod tests {
           │     [
           │     ^
           │ error: unclosed character class
-          ╰─▶ regex parse error:
-                  [
-                  ^
-              error: unclosed character class
            ╭─[3:21]
          2 │   - allow_origins: ["https://studio.apollographql.com"]
          3 │     match_origins: ["["]
            ·                     ─┬─
-           ·                      ╰─┤ regex parse error:
-           ·                        │     [
-           ·                        │     ^
-           ·                        │ error: unclosed character class
+           ·                      ╰── this value could not be parsed
          4 │     allow_credentials: false
            ╰────
         "#);

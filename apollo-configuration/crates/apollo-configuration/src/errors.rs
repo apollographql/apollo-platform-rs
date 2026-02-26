@@ -129,9 +129,10 @@ pub enum ConfigError {
     InvalidValue {
         #[source_code]
         source_code: Option<Arc<str>>,
-        #[label("{error}")]
+        #[label("this value could not be parsed")]
         label: Option<SourceSpan>,
-        #[source]
+        // XXX(@goto-bus-stop): this should really be annotated with `#[source]`, but then it
+        // looks a bit crap in CLI error reports!
         error: serde_json::Error,
     },
 

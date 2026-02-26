@@ -116,11 +116,10 @@ fn correct_schema_type_but_not_deserializable() {
     apollo::configuration::parse
 
       × failed to parse value: always fails
-      ╰─▶ always fails
        ╭────
      1 │ { value: 0 }
        ·          ┬
-       ·          ╰── always fails
+       ·          ╰── this value could not be parsed
        ╰────
     ");
 }
