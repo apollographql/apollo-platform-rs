@@ -49,7 +49,7 @@
 //!             .map(|ip| ip.to_string())
 //!     }))
 //!     .option_layer(
-//!         config.rate_limit.map(RateLimitLayer::new),
+//!         config.rate_limit.map(|config| RateLimitLayer::new("server", config)),
 //!     )
 //!     .service(service);
 //! ```

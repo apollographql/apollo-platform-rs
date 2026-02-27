@@ -202,6 +202,7 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
         )
         .option_layer(config.qos.rate_limit.as_ref().map(|rate_limit_config| {
             apollo_qos::rate_limit::RateLimitLayer::with_key(
+                "server",
                 rate_limit_config.clone(),
                 |req: &http::Request<axum::body::Body>| {
                     Ok::<_, std::convert::Infallible>(
