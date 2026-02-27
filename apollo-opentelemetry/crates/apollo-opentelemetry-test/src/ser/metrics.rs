@@ -1,11 +1,16 @@
 //! Metric types for snapshot testing.
 
+use std::cmp::Eq;
+use std::cmp::Ord;
+use std::cmp::PartialEq;
+use std::cmp::PartialOrd;
 use std::collections::BTreeMap;
 
 use opentelemetry_sdk::metrics::data::{
     AggregatedMetrics, Gauge, GaugeDataPoint, Histogram, HistogramDataPoint,
     MetricData as SdkMetricData, Sum, SumDataPoint,
 };
+use ordered_float::OrderedFloat;
 use serde::Serialize;
 
 /// Serializable resource metrics containing all metrics from a resource.
@@ -53,16 +58,20 @@ impl<T: Into<Value> + Copy> From<&SdkMetricData<T>> for MetricData {
 
 impl<T: Into<Value> + Copy> From<&Gauge<T>> for MetricData {
     fn from(gauge: &Gauge<T>) -> Self {
-        Self::Gauge {
-            data_points: gauge.data_points().map(DataPoint::from).collect(),
-        }
+        let mut data_points = gauge.data_points().map(DataPoint::from).collect::<Vec<_>>();
+        data_points.sort();
+
+        Self::Gauge { data_points }
     }
 }
 
 impl<T: Into<Value> + Copy> From<&Sum<T>> for MetricData {
     fn from(sum: &Sum<T>) -> Self {
+        let mut data_points = sum.data_points().map(DataPoint::from).collect::<Vec<_>>();
+        data_points.sort();
+
         Self::Sum {
-            data_points: sum.data_points().map(DataPoint::from).collect(),
+            data_points,
             is_monotonic: sum.is_monotonic(),
             temporality: format!("{:?}", sum.temporality()),
         }
@@ -71,8 +80,14 @@ impl<T: Into<Value> + Copy> From<&Sum<T>> for MetricData {
 
 impl<T: Into<Value> + Copy> From<&Histogram<T>> for MetricData {
     fn from(histogram: &Histogram<T>) -> Self {
+        let mut data_points = histogram
+            .data_points()
+            .map(HistogramPoint::from)
+            .collect::<Vec<_>>();
+        data_points.sort();
+
         Self::Histogram {
-            data_points: histogram.data_points().map(HistogramPoint::from).collect(),
+            data_points,
             temporality: format!("{:?}", histogram.temporality()),
         }
     }
@@ -113,7 +128,7 @@ impl<T: Into<Value> + Copy> From<&HistogramDataPoint<T>> for HistogramPoint {
             sum: Some(dp.sum().into()),
             min: dp.min().map(Into::into),
             max: dp.max().map(Into::into),
-            bounds: dp.bounds().collect(),
+            bounds: dp.bounds().map(OrderedFloat::from).collect(),
             bucket_counts: dp.bucket_counts().collect(),
         }
     }
@@ -156,7 +171,9 @@ pub enum MetricData {
 }
 
 /// A data point for gauge and sum metrics.
-#[derive(Debug, Clone, Serialize)]
+///
+/// Data points can be sorted in a deterministic, but unspecified order.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DataPoint {
     /// Data point attributes.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -166,7 +183,9 @@ pub struct DataPoint {
 }
 
 /// A histogram data point.
-#[derive(Debug, Clone, Serialize)]
+///
+/// Data points can be sorted in a deterministic, but unspecified order.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HistogramPoint {
     /// Data point attributes.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -183,13 +202,20 @@ pub struct HistogramPoint {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<Value>,
     /// Bucket boundaries.
-    pub bounds: Vec<f64>,
+    pub bounds: Vec<OrderedFloat<f64>>,
     /// Bucket counts.
     pub bucket_counts: Vec<u64>,
 }
 
 /// A metric value.
-#[derive(Debug, Clone, Serialize)]
+///
+/// This value supports equality comparison and ordering. The order is _deterministic_, but not
+/// guaranteed to be sensible. Floating point comparison is different than usual in Rust: all NaN
+/// values are considered equal to each other and larger than all other values, similar to the
+/// [ordered_float] crate.
+///
+/// [ordered_float]: https://docs.rs/ordered-float/5.1.0/ordered_float/struct.OrderedFloat.html
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(untagged)]
 pub enum Value {
     /// An unsigned 64-bit integer.
@@ -197,12 +223,12 @@ pub enum Value {
     /// A signed 64-bit integer.
     Int(i64),
     /// A 64-bit floating point number.
-    Float(f64),
+    Float(OrderedFloat<f64>),
 }
 
 impl From<f64> for Value {
     fn from(v: f64) -> Self {
-        Self::Float(v)
+        Self::Float(v.into())
     }
 }
 
@@ -243,10 +269,10 @@ mod tests {
                 data_points: vec![HistogramPoint {
                     attributes: attrs,
                     count: 10,
-                    sum: Some(Value::Float(150.5)),
-                    min: Some(Value::Float(5.0)),
-                    max: Some(Value::Float(25.0)),
-                    bounds: vec![10.0, 20.0],
+                    sum: Some(Value::from(150.5f64)),
+                    min: Some(Value::from(5.0f64)),
+                    max: Some(Value::from(25.0f64)),
+                    bounds: vec![10.0.into(), 20.0.into()],
                     bucket_counts: vec![3, 5, 2],
                 }],
                 temporality: "Cumulative".to_string(),
