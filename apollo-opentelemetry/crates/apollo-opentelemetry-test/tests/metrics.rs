@@ -104,6 +104,78 @@ fn test_snapshot_inline() {
 }
 
 #[test]
+fn test_snapshot_gauge() {
+    let ctx = TelemetryContext::new();
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+    let gauge = meter.u64_gauge("inline-gauge").build();
+    gauge.record(1, &[]);
+    assert_metrics_snapshot!(ctx, @r"
+    - name: inline-gauge
+      data:
+        type: Gauge
+        data_points:
+          - value: 1
+    ");
+}
+
+#[test]
+fn test_snapshot_histogram() {
+    let ctx = TelemetryContext::new();
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+    let histogram = meter.u64_histogram("inline-histogram").build();
+    histogram.record(1, &[]);
+    histogram.record(2, &[]);
+    histogram.record(20, &[]);
+    histogram.record(3, &[]);
+    assert_metrics_snapshot!(ctx, @r"
+    - name: inline-histogram
+      data:
+        type: Histogram
+        data_points:
+          - count: 4
+            sum: 26
+            min: 1
+            max: 20
+            bounds:
+              - 0
+              - 5
+              - 10
+              - 25
+              - 50
+              - 75
+              - 100
+              - 250
+              - 500
+              - 750
+              - 1000
+              - 2500
+              - 5000
+              - 7500
+              - 10000
+            bucket_counts:
+              - 0
+              - 3
+              - 0
+              - 1
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+              - 0
+        temporality: Cumulative
+    ");
+}
+
+#[test]
 fn test_snapshot_multiple_attribute_values_deterministic() {
     let ctx = TelemetryContext::new();
     record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
