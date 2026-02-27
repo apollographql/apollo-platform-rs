@@ -10,6 +10,7 @@ use tower::Service;
 use tower::limit::concurrency::GlobalConcurrencyLimitLayer;
 
 use crate::error::QosError;
+use crate::metrics::LimitCounter;
 use crate::response::ResponseFuture;
 
 /// A layer that applies a global concurrency limit, and blocks requests with [HTTP 503] when this many
@@ -45,7 +46,7 @@ use crate::response::ResponseFuture;
 /// let service = ServiceBuilder::new()
 ///     // Return errors as HTML, JSON, etc responses depending on `Accept` header
 ///     .layer(ErrorLayer::new())
-///     .layer(ConcurrencyLimitLayer::new(concurrency))
+///     .layer(ConcurrencyLimitLayer::new("server", concurrency))
 ///     .service(service);
 /// ```
 ///
@@ -55,12 +56,20 @@ use crate::response::ResponseFuture;
 #[derive(Clone)]
 pub struct ConcurrencyLimitLayer {
     limit: NonZeroUsize,
+    counter: LimitCounter,
 }
 
 impl ConcurrencyLimitLayer {
     /// Create a concurrency limiting layer.
-    pub fn new(limit: NonZeroUsize) -> Self {
-        Self { limit }
+    ///
+    /// The `scope` parameter is used to tag concurrency limiting metrics. For limiting incoming
+    /// requests from the network, the recommended scope name is "server". Other limit scope names
+    /// are up to developer discretion.
+    pub fn new(scope: &str, limit: NonZeroUsize) -> Self {
+        Self {
+            counter: LimitCounter::new("concurrency", scope),
+            limit,
+        }
     }
 }
 
@@ -70,20 +79,25 @@ impl<S> Layer<S> for ConcurrencyLimitLayer {
     fn layer(&self, inner: S) -> Self::Service {
         // We can use Tower's built-in global concurrency limit, and just apply custom error
         // handling.
-        ConcurrencyLimit::new(GlobalConcurrencyLimitLayer::new(self.limit.get()).layer(inner))
+        ConcurrencyLimit::new(
+            self.counter.clone(),
+            GlobalConcurrencyLimitLayer::new(self.limit.get()).layer(inner),
+        )
     }
 }
 
 /// Service that rejects requests when the inner (concurrency-limited) service is not ready.
 pub struct ConcurrencyLimit<S> {
     inner: S,
+    counter: LimitCounter,
     is_ready: bool,
 }
 
 impl<S> ConcurrencyLimit<S> {
-    fn new(inner: S) -> Self {
+    fn new(counter: LimitCounter, inner: S) -> Self {
         Self {
             inner,
+            counter,
             is_ready: false,
         }
     }
@@ -93,6 +107,7 @@ impl<S: Clone> Clone for ConcurrencyLimit<S> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
+            counter: self.counter.clone(),
             is_ready: false,
         }
     }
@@ -119,9 +134,11 @@ where
     }
 
     fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
+        let metric_guard = self.counter.request_guard();
         if std::mem::replace(&mut self.is_ready, false) {
             ResponseFuture::inner(self.inner.call(req))
         } else {
+            metric_guard.reject();
             ResponseFuture::error(QosError::Overloaded.into())
         }
     }
@@ -186,8 +203,9 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let service = ConcurrencyLimitLayer::new(NonZeroUsize::new(expected_calls).unwrap())
-            .layer(mock_service);
+        let service =
+            ConcurrencyLimitLayer::new("server", NonZeroUsize::new(expected_calls).unwrap())
+                .layer(mock_service);
 
         let responses = join_all(
             (0..expected_calls * 2).map(async |_| service.clone().oneshot(req.clone()).await),
@@ -239,8 +257,9 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let service = ConcurrencyLimitLayer::new(NonZeroUsize::new(expected_calls).unwrap())
-            .layer(mock_service);
+        let service =
+            ConcurrencyLimitLayer::new("server", NonZeroUsize::new(expected_calls).unwrap())
+                .layer(mock_service);
 
         let req = Request::get("/")
             .header(http::header::ACCEPT, "application/json")
@@ -299,8 +318,8 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let mut service =
-            ConcurrencyLimitLayer::new(NonZeroUsize::new(10).unwrap()).layer(mock_service);
+        let mut service = ConcurrencyLimitLayer::new("server", NonZeroUsize::new(10).unwrap())
+            .layer(mock_service);
         let readied = service.ready().await.unwrap();
         let mut unready = readied.clone();
 
@@ -337,7 +356,10 @@ mod tests {
 
         let service = ServiceBuilder::new()
             .layer(ErrorLayer::new())
-            .layer(ConcurrencyLimitLayer::new(NonZeroUsize::new(1).unwrap()))
+            .layer(ConcurrencyLimitLayer::new(
+                "server",
+                NonZeroUsize::new(1).unwrap(),
+            ))
             .service(mock_service);
 
         let json_request = Request::get("/")

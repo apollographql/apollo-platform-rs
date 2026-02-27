@@ -6,20 +6,18 @@
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
 use crate::error::QosError;
+use crate::metrics::LimitCounter;
 use crate::rate_limit::key::ExtractKey;
 use crate::rate_limit::key::KeyFromExtension;
 use crate::rate_limit::key::KeyFromFn;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
-use apollo_opentelemetry::default_instrumentation_scope;
 use governor::Quota;
 use governor::RateLimiter;
 use governor::clock::DefaultClock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
-use opentelemetry::KeyValue;
-use opentelemetry::metrics::Counter;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,73 +25,6 @@ use tower::BoxError;
 use tower::Service;
 
 pub mod key;
-
-const STATUS_ACCEPTED: &str = "accepted";
-const STATUS_REJECTED: &str = "rejected";
-
-#[derive(Clone)]
-struct RateLimitCounter {
-    counter: Counter<u64>,
-    scope: Arc<str>,
-}
-
-impl RateLimitCounter {
-    fn new(scope: &str) -> Self {
-        let counter =
-            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
-                .u64_counter("apollo.platform.qos.rate_limit.requests")
-                .with_description("The number of requests processed by rate limiting layer")
-                .with_unit("{request}")
-                .build();
-
-        let scope = Arc::from(scope);
-
-        Self { counter, scope }
-    }
-
-    fn request_guard(&self) -> RateLimitCountGuard<'_> {
-        RateLimitCountGuard::new(&self.counter, &self.scope)
-    }
-}
-
-/// A handle that, on drop, increments the counter, recording the status as an attribute.
-///
-/// By using this, all exit paths from the rate limit layer's `call()` function are guaranteed to
-/// increment the counter.
-struct RateLimitCountGuard<'a> {
-    counter: &'a Counter<u64>,
-    status: &'static str,
-    scope: &'a Arc<str>,
-}
-
-impl<'a> RateLimitCountGuard<'a> {
-    fn new(counter: &'a Counter<u64>, scope: &'a Arc<str>) -> Self {
-        Self {
-            counter,
-            status: STATUS_ACCEPTED,
-            scope,
-        }
-    }
-
-    /// Mark the metric status as rejected.
-    fn reject(mut self) {
-        self.status = STATUS_REJECTED;
-
-        // Drop `self` to record the addition.
-    }
-}
-
-impl Drop for RateLimitCountGuard<'_> {
-    fn drop(&mut self) {
-        self.counter.add(
-            1,
-            &[
-                KeyValue::new("rate_limit.scope", self.scope.clone()),
-                KeyValue::new("rate_limit.status", self.status),
-            ],
-        );
-    }
-}
 
 /// Configuration for rate limiting requests.
 ///
@@ -201,7 +132,7 @@ where
 {
     governor: Governor<RateLimitKey, C>,
     extractor: K,
-    counter: RateLimitCounter,
+    counter: LimitCounter,
 }
 
 impl<C, K> RateLimitLayer<C, K>
@@ -216,7 +147,7 @@ where
         let state = Default::default();
         let governor = Arc::new(RateLimiter::new(quota, state, clock));
 
-        let counter = RateLimitCounter::new(scope);
+        let counter = LimitCounter::new("rate", scope);
 
         Self {
             governor,
@@ -291,7 +222,7 @@ where
 {
     governor: Governor<RateLimitKey, C>,
     extractor: K,
-    counter: RateLimitCounter,
+    counter: LimitCounter,
     inner: S,
 }
 
@@ -494,19 +425,21 @@ mod tests {
         handle_task.await.unwrap();
 
         assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.rate_limit.requests
+        - name: apollo.platform.qos.limits.requests
           description: The number of requests processed by rate limiting layer
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  rate_limit.scope: server
-                  rate_limit.status: accepted
+                  limit.kind: rate
+                  limit.scope: server
+                  limit.status: accepted
                 value: 10
               - attributes:
-                  rate_limit.scope: server
-                  rate_limit.status: rejected
+                  limit.kind: rate
+                  limit.scope: server
+                  limit.status: rejected
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -894,9 +827,9 @@ mod tests {
         expect_rate_limit_err(service.clone().oneshot(req).await);
         assert_metric!(
             ctx,
-            "apollo.platform.qos.rate_limit.requests",
-            "rate_limit.scope" = "client",
-            "rate_limit.status" = "rejected",
+            "apollo.platform.qos.limits.requests",
+            "limit.scope" = "client",
+            "limit.status" = "rejected",
         );
 
         // Hits the `server` rate limit
@@ -904,9 +837,9 @@ mod tests {
         expect_rate_limit_err(service.clone().oneshot(req).await);
         assert_metric!(
             ctx,
-            "apollo.platform.qos.rate_limit.requests",
-            "rate_limit.scope" = "server",
-            "rate_limit.status" = "rejected",
+            "apollo.platform.qos.limits.requests",
+            "limit.scope" = "server",
+            "limit.status" = "rejected",
         );
 
         drop(service);
@@ -915,27 +848,31 @@ mod tests {
 
         // Also do a snapshot check to make sure all the counts are correct
         assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.rate_limit.requests
+        - name: apollo.platform.qos.limits.requests
           description: The number of requests processed by rate limiting layer
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  rate_limit.scope: client
-                  rate_limit.status: accepted
+                  limit.kind: rate
+                  limit.scope: client
+                  limit.status: accepted
                 value: 1
               - attributes:
-                  rate_limit.scope: client
-                  rate_limit.status: rejected
+                  limit.kind: rate
+                  limit.scope: client
+                  limit.status: rejected
                 value: 1
               - attributes:
-                  rate_limit.scope: server
-                  rate_limit.status: accepted
+                  limit.kind: rate
+                  limit.scope: server
+                  limit.status: accepted
                 value: 2
               - attributes:
-                  rate_limit.scope: server
-                  rate_limit.status: rejected
+                  limit.kind: rate
+                  limit.scope: server
+                  limit.status: rejected
                 value: 1
             is_monotonic: true
             temporality: Cumulative
