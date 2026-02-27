@@ -210,11 +210,8 @@ pub struct HistogramPoint {
 /// A metric value.
 ///
 /// This value supports equality comparison and ordering. The order is _deterministic_, but not
-/// guaranteed to be sensible. Floating point comparison is different than usual in Rust: all NaN
-/// values are considered equal to each other and larger than all other values, similar to the
-/// [ordered_float] crate.
-///
-/// [ordered_float]: https://docs.rs/ordered-float/5.1.0/ordered_float/struct.OrderedFloat.html
+/// guaranteed to be sensible. For floating point values, all NaN values are considered equal to
+/// each other and larger than all other values.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(untagged)]
 pub enum Value {
