@@ -103,6 +103,49 @@ fn test_snapshot_inline() {
     "#);
 }
 
+#[test]
+fn test_snapshot_multiple_attribute_values_deterministic() {
+    let ctx = TelemetryContext::new();
+    record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
+    record_counter("http-requests", 2, &[KeyValue::new("method", "POST")]);
+    assert_metrics_snapshot!(ctx, @r"
+    - name: http-requests
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              method: GET
+            value: 1
+          - attributes:
+              method: POST
+            value: 2
+        is_monotonic: true
+        temporality: Cumulative
+    ");
+
+    // Create a new context, record metrics in a different order, and check that the snapshot is
+    // the same
+    drop(ctx);
+    let ctx = TelemetryContext::new();
+
+    record_counter("http-requests", 2, &[KeyValue::new("method", "POST")]);
+    record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
+    assert_metrics_snapshot!(ctx, @r"
+    - name: http-requests
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              method: GET
+            value: 1
+          - attributes:
+              method: POST
+            value: 2
+        is_monotonic: true
+        temporality: Cumulative
+    ");
+}
+
 // --- Isolation tests ---
 
 #[test]
