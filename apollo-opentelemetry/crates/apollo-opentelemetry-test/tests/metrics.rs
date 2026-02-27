@@ -26,6 +26,19 @@ async fn test_capture_tokio_runtime() {
     assert_eq!(ctx.metrics().len(), 1);
 }
 
+#[tokio::test]
+async fn test_metrics_call_is_side_effect_free() {
+    let ctx = TelemetryContext::new();
+    record_counter("test-counter", 1, &[]);
+
+    // We had an issue where calling `ctx.metrics()` caused a clone of each metric to be added.
+    // This especially interfered with cases where `assert_metrics_snapshot!` was used together
+    // with other metrics assertions.
+    assert_eq!(ctx.metrics().len(), 1);
+    assert_eq!(ctx.metrics().len(), 1);
+    assert_eq!(ctx.metrics().len(), 1);
+}
+
 // --- assert_metric! tests ---
 
 #[test]
