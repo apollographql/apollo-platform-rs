@@ -1,9 +1,5 @@
 //! Metric types for snapshot testing.
 
-use std::cmp::Eq;
-use std::cmp::Ord;
-use std::cmp::PartialEq;
-use std::cmp::PartialOrd;
 use std::collections::BTreeMap;
 
 use opentelemetry_sdk::metrics::data::{
