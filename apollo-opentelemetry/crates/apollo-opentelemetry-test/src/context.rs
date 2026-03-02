@@ -230,6 +230,8 @@ pub struct TelemetryContext {
 
 impl std::fmt::Debug for TelemetryContext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // XXX(@goto-bus-stop): this does _a lot_ of work under the hood actually, is that a
+        // problem?
         f.debug_struct("TelemetryContext")
             .field("span_count", &self.spans().len())
             .field("log_count", &self.logs().len())
