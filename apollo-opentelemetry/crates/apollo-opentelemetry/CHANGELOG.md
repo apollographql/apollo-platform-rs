@@ -5,6 +5,32 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0]
+
+### ✨ Features
+
+#### add support for dynamic span names in the span macro ([#292](https://github.com/apollographql/apollo-platform-rs/pull/292)) by @BrynCooke
+
+The `span!` macro now accepts expressions (variables, function calls, `format!`, etc.)
+in addition to string literals for span names. This enables runtime-determined span names
+for use cases like including request IDs or other dynamic identifiers.
+
+When using an explicit scope, wrap expression names in parentheses to disambiguate
+from attribute patterns: `span!(scope, (name_expr))`.
+
+#### add YAML configuration support for OpenTelemetry metric views ([#291](https://github.com/apollographql/apollo-platform-rs/pull/291)) by @BrynCooke
+
+Metric views can now be configured via YAML to customize how metrics are
+aggregated and exported. Views allow you to:
+
+- Drop unwanted metrics by name pattern (e.g., `internal.*`)
+- Rename metrics and update descriptions
+- Customize histogram bucket boundaries
+- Filter which attributes are included in metric streams
+- Set cardinality limits per metric
+
+
+
 ## [0.2.0]
 
 ### 💥 Breaking Changes
