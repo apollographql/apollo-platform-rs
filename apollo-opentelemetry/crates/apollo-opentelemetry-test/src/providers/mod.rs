@@ -137,6 +137,10 @@ impl TestProviders {
 
     /// Collect metrics from this test's meter provider.
     pub(crate) fn collect_metrics(&self) -> Vec<ResourceMetrics> {
+        // `force_flush` will export all metrics again, which would result in duplicates. By
+        // clearing the in-memory exporter first we just get the most recent values for all metrics.
+        self.metric_exporter.reset();
+
         let _ = self.meter_provider.force_flush();
         self.metric_exporter
             .get_finished_metrics()
