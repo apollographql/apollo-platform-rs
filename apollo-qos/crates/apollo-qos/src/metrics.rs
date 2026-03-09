@@ -37,7 +37,7 @@ impl LimitCounter {
     /// Return a guard that increments the counter when dropped. When using this, all code paths
     /// are guaranteed to actually increment the counter.
     pub(crate) fn request_guard(&self) -> LimitMetricGuard<'_> {
-        LimitMetricGuard::new(&self.counter, &self.kind, &self.scope)
+        LimitMetricGuard::new(&self.counter, self.kind, &self.scope)
     }
 }
 
