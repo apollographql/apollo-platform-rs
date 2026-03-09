@@ -73,6 +73,7 @@ pub struct TelemetryBuilder {
     tracer_builder: Option<TracerProviderBuilder>,
     meter_builder: Option<MeterProviderBuilder>,
     logger_builder: Option<LoggerProviderBuilder>,
+    install_global: bool,
 }
 
 impl TelemetryBuilder {
@@ -90,7 +91,38 @@ impl TelemetryBuilder {
             tracer_builder: None,
             meter_builder: None,
             logger_builder: None,
+            #[cfg(test)]
+            install_global: false,
+            #[cfg(not(test))]
+            install_global: true,
         }
+    }
+
+    /// Suppress installing any global providers, typically in a test setting.
+    ///
+    /// This is enabled by default, but disabled in cfg(test) settings.
+    ///
+    /// When disabled, you cannot obtain global providers in your application.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    /// use opentelemetry::global;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
+    ///     .without_globals()
+    ///     .build()?;
+    ///
+    /// // This will fail!
+    /// let tracer = global::tracer("my-component");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn without_globals(mut self) -> Self {
+        self.install_global = false;
+        self
     }
 
     /// Register the tracer provider as the global tracer provider.
@@ -468,8 +500,7 @@ impl TelemetryBuilder {
             providers::logs::build_logger_provider(&self.config, resource, builder)?;
 
         // In tests we do not set the global providers to avoid polluting the global state
-        #[cfg(not(test))]
-        {
+        if self.install_global {
             // Set global providers if requested and track ownership
             if self.set_global_tracer {
                 global::set_tracer_provider(tracer_provider.clone());
