@@ -4,9 +4,7 @@
 //! automatically create the RC and final branches and open the PR.
 
 use crate::commits::BumpLevel;
-use crate::release_plan::{
-    ReleaseReason, create_release_plan, create_release_plan_with_additions,
-};
+use crate::release_plan::{ReleaseReason, create_release_plan, create_release_plan_with_additions};
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
 use crate::version::bump_version;
@@ -307,9 +305,7 @@ impl StartCmd {
                     let cascade_crates: Vec<&str> = plan
                         .releases
                         .iter()
-                        .filter(|r| {
-                            matches!(r.reason, ReleaseReason::Pre1MinorDependency { .. })
-                        })
+                        .filter(|r| matches!(r.reason, ReleaseReason::Pre1MinorDependency { .. }))
                         .map(|r| r.name.as_str())
                         .collect();
 

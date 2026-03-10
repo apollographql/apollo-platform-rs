@@ -342,9 +342,7 @@ pub fn pre1_patch_no_cascade() -> Workspace {
     Workspace::from_crates(
         "https://github.com/test/repo",
         vec![
-            CrateBuilder::new("crate-a")
-                .commit(fix("bug fix"))
-                .build(),
+            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
             CrateBuilder::new("crate-b")
                 .pinned_dep("crate-a", "crate-a@0.1.0")
                 .build(),
@@ -359,9 +357,7 @@ pub fn pre1_minor_cascade_transitive() -> Workspace {
     Workspace::from_crates(
         "https://github.com/test/repo",
         vec![
-            CrateBuilder::new("crate-a")
-                .commit(feat("new API"))
-                .build(),
+            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
             CrateBuilder::new("crate-b")
                 .pinned_dep("crate-a", "crate-a@0.1.0")
                 .commit(feat("use new API")) // Has changes -> minor bump -> cascades
@@ -381,9 +377,7 @@ pub fn pre1_minor_cascade_stops_at_patch() -> Workspace {
     Workspace::from_crates(
         "https://github.com/test/repo",
         vec![
-            CrateBuilder::new("crate-a")
-                .commit(feat("new API"))
-                .build(),
+            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
             CrateBuilder::new("crate-b")
                 .pinned_dep("crate-a", "crate-a@0.1.0")
                 // No changes - gets patch bump, doesn't cascade
