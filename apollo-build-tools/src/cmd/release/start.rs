@@ -4,7 +4,9 @@
 //! automatically create the RC and final branches and open the PR.
 
 use crate::commits::BumpLevel;
-use crate::release_plan::{create_release_plan, create_release_plan_with_additions};
+use crate::release_plan::{
+    ReleaseReason, create_release_plan, create_release_plan_with_additions,
+};
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
 use crate::version::bump_version;
@@ -286,6 +288,9 @@ impl StartCmd {
             // Collect version overrides for each crate
             let release_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
 
+            // Track if we've shown the cascade message
+            let mut shown_cascade_message = false;
+
             for crate_name in &release_names {
                 let release = plan
                     .releases
@@ -295,6 +300,33 @@ impl StartCmd {
                 let suggested_bump = release.actual_bump();
                 let current_version = release.current_version.clone();
                 let is_primary = crate_name == &plan.primary_crate;
+
+                // Show cascade message before first non-primary crate
+                if !is_primary && !shown_cascade_message {
+                    // Check if any crates are included due to pre-1.0 minor cascade
+                    let cascade_crates: Vec<&str> = plan
+                        .releases
+                        .iter()
+                        .filter(|r| {
+                            matches!(r.reason, ReleaseReason::Pre1MinorDependency { .. })
+                        })
+                        .map(|r| r.name.as_str())
+                        .collect();
+
+                    if !cascade_crates.is_empty() {
+                        println!();
+                        log::remark(format!(
+                            "Pre-1.0 minor bump cascades to {} dependent crate(s):",
+                            cascade_crates.len()
+                        ))
+                        .into_diagnostic()?;
+                        for name in &cascade_crates {
+                            println!("   • {}", name);
+                        }
+                        println!();
+                    }
+                    shown_cascade_message = true;
+                }
 
                 // Build options with version previews
                 let bump_options: Vec<(BumpLevel, String, String)> =
@@ -531,6 +563,9 @@ impl StartCmd {
                 }
                 ReleaseReason::UnpinnedDependency { dependency } => {
                     println!("      • dependency update: {}", dependency);
+                }
+                ReleaseReason::Pre1MinorDependency { dependency } => {
+                    println!("      • pre-1.0 minor bump: {}", dependency);
                 }
             }
             println!();

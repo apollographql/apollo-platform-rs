@@ -302,6 +302,9 @@ impl PlanCmd {
                 ReleaseReason::UnpinnedDependency { dependency } => {
                     println!("      • dependency update: {}", dependency);
                 }
+                ReleaseReason::Pre1MinorDependency { dependency } => {
+                    println!("      • pre-1.0 minor bump: {}", dependency);
+                }
             }
             println!();
         }

@@ -11,7 +11,7 @@ use crate::commits::BumpLevel;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
 use miette::{Result, bail};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Create a release plan for the given crate
 ///
@@ -52,7 +52,12 @@ pub(crate) fn create_release_plan_with_additions(
     let primary_last_tag = primary_info.last_tag.clone();
 
     // Build the release set
-    let release_set = build_release_set(workspace, primary_crate, additional_crates)?;
+    let mut release_set = build_release_set(workspace, primary_crate, additional_crates)?;
+
+    // Expand release set for pre-1.0 minor bump cascading
+    // When a pre-1.0 crate gets a minor bump, all its dependents must also release
+    // so users can get the updated dependency version
+    let pre1_triggers = expand_for_pre1_minor_bumps(workspace, &mut release_set, primary_crate);
 
     // Validate: binaries cannot have unpinned dependencies
     for name in &release_set {
@@ -82,7 +87,7 @@ pub(crate) fn create_release_plan_with_additions(
     // Create release items with calculated version bumps
     let mut releases = Vec::new();
     for name in sorted {
-        let release = create_crate_release(workspace, &name, &release_set, false)?;
+        let release = create_crate_release(workspace, &name, &release_set, &pre1_triggers, false)?;
         releases.push(release);
     }
 
@@ -182,15 +187,99 @@ fn add_unpinned_dependencies(
     }
 }
 
+/// Expand release set to include dependents of pre-1.0 crates getting minor bumps
+///
+/// For pre-1.0 crates (major == 0), minor bumps are semver-breaking: a dependency
+/// on `"0.1"` won't accept `0.2.0`. Dependents must release with updated version
+/// requirements so users can get the new dependency version.
+///
+/// The `primary_crate` is always considered for cascading if it's pre-1.0, even
+/// if it has no changes. This handles `--force` releases where the user can
+/// select a minor bump interactively.
+///
+/// Returns a map of crate_name -> triggering_dependency for crates added due to
+/// this expansion (used to set the correct ReleaseReason).
+fn expand_for_pre1_minor_bumps(
+    workspace: &Workspace,
+    release_set: &mut HashSet<String>,
+    primary_crate: &str,
+) -> HashMap<String, String> {
+    let mut pre1_triggers: HashMap<String, String> = HashMap::new();
+
+    loop {
+        let mut new_additions: Vec<(String, String)> = Vec::new();
+
+        // Find crates in the release set that will get a pre-1.0 minor bump
+        for crate_name in release_set.iter() {
+            let Some(crate_info) = workspace.get_crate(crate_name) else {
+                continue;
+            };
+
+            // Skip if not pre-1.0
+            if crate_info.version.major != 0 {
+                continue;
+            }
+
+            // Skip first releases - they're establishing the initial version
+            if crate_info.is_first_release() {
+                continue;
+            }
+
+            // Calculate what bump this crate will get
+            let is_minor_bump = if crate_info.has_changes() {
+                let bump = crate_info.calculate_bump();
+                // For pre-1.0: Major becomes Minor (breaking), Minor stays Minor (feature)
+                matches!(bump, BumpLevel::Major | BumpLevel::Minor)
+            } else if crate_name == primary_crate {
+                // Primary crate with no changes (--force): user can select any bump level
+                // We cascade its dependents so they're included if user selects minor
+                true
+            } else {
+                // Non-primary with no changes = patch bump, doesn't cascade
+                false
+            };
+
+            if !is_minor_bump {
+                continue;
+            }
+
+            // Find all crates that depend on this one and aren't already in the release set
+            for (other_name, other_info) in &workspace.crates {
+                if release_set.contains(other_name) {
+                    continue;
+                }
+                if other_info.internal_deps.contains_key(crate_name) {
+                    new_additions.push((other_name.clone(), crate_name.clone()));
+                }
+            }
+        }
+
+        if new_additions.is_empty() {
+            break;
+        }
+
+        for (crate_name, trigger) in new_additions {
+            release_set.insert(crate_name.clone());
+            pre1_triggers.insert(crate_name, trigger);
+        }
+    }
+
+    pre1_triggers
+}
+
 /// Create a release entry for a single crate
 ///
 /// When `use_current_version` is true (publish mode), the version from Cargo.toml
 /// is used directly without bumping. This is for re-running publish after the
 /// release branch was already prepared with the correct versions.
+///
+/// `pre1_triggers` maps crate names to the dependency that triggered their inclusion
+/// due to pre-1.0 minor bump cascading. This is used to set the correct ReleaseReason.
 fn create_crate_release(
     workspace: &Workspace,
     crate_name: &str,
     release_set: &HashSet<String>,
+    pre1_triggers: &HashMap<String, String>,
     use_current_version: bool,
 ) -> Result<CrateRelease> {
     let crate_info = workspace
@@ -220,6 +309,14 @@ fn create_crate_release(
             .collect();
         let bump = crate_info.calculate_bump();
         (ReleaseReason::HasChanges { commits }, bump)
+    } else if let Some(trigger) = pre1_triggers.get(crate_name) {
+        // Added due to pre-1.0 minor bump cascade
+        (
+            ReleaseReason::Pre1MinorDependency {
+                dependency: trigger.clone(),
+            },
+            BumpLevel::Patch,
+        )
     } else {
         // No direct changes, must be due to unpinned dependency
         let triggering_dep = crate_info
@@ -664,18 +761,21 @@ mod tests {
     }
 
     #[test]
-    fn test_unpinned_dependent_not_released() {
+    fn test_unpinned_dependent_released_with_pre1_minor() {
+        // With pre-1.0 minor cascade: when crate-a gets a minor bump,
+        // crate-b (which depends on it) must also release
         let workspace = fixtures::two_crates_unpinned();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Only crate-a releases; crate-b has unpinned dep but is not released
-        assert_eq!(plan.releases.len(), 1);
-        assert_eq!(plan.releases[0].name, "crate-a");
+        // Both crates release due to pre-1.0 minor cascade
+        assert_eq!(plan.releases.len(), 2);
 
-        // crate-b should have a repin action instead
-        assert_eq!(plan.repin_only.len(), 1);
-        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
-        assert_eq!(plan.repin_only[0].dependency, "crate-a");
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+
+        // No repin actions needed - both are released
+        assert!(plan.repin_only.is_empty());
     }
 
     #[test]
@@ -693,40 +793,41 @@ mod tests {
     }
 
     #[test]
-    fn test_transitive_dependents_get_repin() {
+    fn test_transitive_dependents_released_with_pre1_minor() {
+        // With pre-1.0 minor cascade: all crates with feat commits get minor bumps,
+        // which cascade transitively
         let workspace = fixtures::three_crates_transitive();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Only crate-a releases
-        assert_eq!(plan.releases.len(), 1);
-        assert_eq!(plan.releases[0].name, "crate-a");
+        // All three crates release due to pre-1.0 minor cascade
+        assert_eq!(plan.releases.len(), 3);
 
-        // crate-b depends on crate-a (unpinned), so gets repin
-        // crate-c depends on crate-b (unpinned), but crate-b is not being released
-        // so crate-c doesn't need repin for this release
-        assert_eq!(plan.repin_only.len(), 1);
-        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+        assert!(names.contains(&"crate-c"));
+
+        // No repin actions - all are released
+        assert!(plan.repin_only.is_empty());
     }
 
     #[test]
-    fn test_diamond_dependency_only_primary_releases() {
+    fn test_diamond_dependency_all_release_with_pre1_minor() {
+        // With pre-1.0 minor cascade: all crates with feat commits cascade
         let workspace = fixtures::diamond_dependency();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Only crate-a releases
-        assert_eq!(plan.releases.len(), 1);
-        assert_eq!(plan.releases[0].name, "crate-a");
+        // All four crates release due to pre-1.0 minor cascade
+        assert_eq!(plan.releases.len(), 4);
 
-        // B and C depend on A (unpinned), so they get repin actions
-        // D depends on B and C, but B and C are not being released
-        let repin_crates: HashSet<_> = plan
-            .repin_only
-            .iter()
-            .map(|r| r.crate_name.as_str())
-            .collect();
-        assert!(repin_crates.contains("crate-b"));
-        assert!(repin_crates.contains("crate-c"));
-        assert!(!repin_crates.contains("crate-d")); // D's deps aren't being released
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+        assert!(names.contains(&"crate-c"));
+        assert!(names.contains(&"crate-d"));
+
+        // No repin actions - all are released
+        assert!(plan.repin_only.is_empty());
     }
 
     #[test]
@@ -757,15 +858,15 @@ mod tests {
     }
 
     #[test]
-    fn test_repin_actions_for_dependents() {
-        // When releasing a crate, dependents with unpinned deps get repin actions
-        let workspace = fixtures::two_crates_unpinned();
+    fn test_repin_actions_for_dependents_patch_only() {
+        // When releasing with a patch bump, dependents just get repin actions (no cascade)
+        let workspace = fixtures::two_crates_unpinned_no_b_changes();
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
-        // Only crate-a releases
+        // Only crate-a releases (fix commit = patch bump, doesn't cascade)
         assert_eq!(plan.releases.len(), 1);
 
-        // crate-b has unpinned dep to crate-a, so gets a repin action
+        // crate-b has dep to crate-a, so gets a repin action
         assert_eq!(plan.repin_only.len(), 1);
         assert_eq!(plan.repin_only[0].crate_name, "crate-b");
     }
@@ -1110,5 +1211,152 @@ mod tests {
         // crate-b should show up in dependency_pins instead
         assert_eq!(plan.dependency_pins.len(), 1);
         assert_eq!(plan.dependency_pins[0].dependency, "crate-b");
+    }
+
+    // ==========================================================================
+    // Pre-1.0 minor bump cascade tests
+    // ==========================================================================
+
+    #[test]
+    fn test_pre1_minor_cascades_to_pinned_dependents() {
+        // When a pre-1.0 crate gets a minor bump, dependents must also release
+        let workspace = fixtures::pre1_minor_cascade_pinned();
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Both crates should be released
+        assert_eq!(plan.releases.len(), 2);
+
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+
+        // crate-a gets minor bump (feat commit)
+        let release_a = plan.releases.iter().find(|r| r.name == "crate-a").unwrap();
+        assert_eq!(release_a.new_version, Version::new(0, 2, 0));
+
+        // crate-b gets patch bump (no changes, just cascade)
+        let release_b = plan.releases.iter().find(|r| r.name == "crate-b").unwrap();
+        assert_eq!(release_b.new_version, Version::new(0, 1, 1));
+        assert!(matches!(
+            release_b.reason,
+            ReleaseReason::Pre1MinorDependency { .. }
+        ));
+    }
+
+    #[test]
+    fn test_pre1_patch_does_not_cascade() {
+        // Patch bumps don't cascade - users can get patch updates without releasing dependents
+        let workspace = fixtures::pre1_patch_no_cascade();
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+
+        // crate-b gets repin action, not release
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
+    }
+
+    #[test]
+    fn test_pre1_minor_cascade_transitive() {
+        // A (minor) -> B (has changes, minor) -> C (no changes, patch)
+        let workspace = fixtures::pre1_minor_cascade_transitive();
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // All three crates should be released
+        assert_eq!(plan.releases.len(), 3);
+
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+        assert!(names.contains(&"crate-c"));
+
+        // crate-b gets minor (has its own changes)
+        let release_b = plan.releases.iter().find(|r| r.name == "crate-b").unwrap();
+        assert_eq!(release_b.new_version, Version::new(0, 2, 0));
+
+        // crate-c gets patch (added due to cascade, no changes)
+        let release_c = plan.releases.iter().find(|r| r.name == "crate-c").unwrap();
+        assert_eq!(release_c.new_version, Version::new(0, 1, 1));
+    }
+
+    #[test]
+    fn test_pre1_minor_cascade_stops_at_patch() {
+        // A (minor) -> B (no changes, patch) -> C (not cascaded)
+        let workspace = fixtures::pre1_minor_cascade_stops_at_patch();
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only A and B release, not C
+        assert_eq!(plan.releases.len(), 2);
+
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+        assert!(!names.contains(&"crate-c"));
+
+        // crate-c gets repin action (for crate-b being released)
+        let repin_crates: Vec<&str> = plan
+            .repin_only
+            .iter()
+            .map(|r| r.crate_name.as_str())
+            .collect();
+        assert!(repin_crates.contains(&"crate-c"));
+    }
+
+    #[test]
+    fn test_post1_minor_does_not_cascade() {
+        // Post-1.0 minor bumps don't cascade (semver allows "1.x" to accept "1.y")
+        let workspace = fixtures::post1_minor_no_cascade();
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only crate-a releases
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+        assert_eq!(plan.releases[0].new_version, Version::new(1, 1, 0));
+
+        // crate-b just gets repin action
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
+    }
+
+    #[test]
+    fn test_pre1_minor_cascade_reason_description() {
+        let reason = ReleaseReason::Pre1MinorDependency {
+            dependency: "my-dep".to_string(),
+        };
+        assert_eq!(reason.description(), "pre-1.0 minor bump (my-dep)");
+    }
+
+    #[test]
+    fn test_pre1_force_release_cascades_dependents() {
+        // When using --force on a pre-1.0 crate with no changes,
+        // direct dependents should be included (user can select minor)
+        let workspace = fixtures::pre1_force_release_cascade();
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // crate-a and crate-b should be in the release
+        // crate-c is NOT included because crate-b has no changes (patch bump, doesn't cascade)
+        assert_eq!(plan.releases.len(), 2);
+
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+        assert!(!names.contains(&"crate-c")); // Not cascaded because crate-b gets patch
+
+        // crate-a has no changes, so it defaults to patch (can be overridden by user to minor)
+        let release_a = plan.releases.iter().find(|r| r.name == "crate-a").unwrap();
+        assert_eq!(release_a.bump_type, BumpLevel::Patch);
+
+        // crate-b is added due to cascade
+        let release_b = plan.releases.iter().find(|r| r.name == "crate-b").unwrap();
+        assert!(matches!(
+            release_b.reason,
+            ReleaseReason::Pre1MinorDependency { .. }
+        ));
+
+        // crate-c gets a repin action (crate-b is being released)
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-c");
     }
 }
