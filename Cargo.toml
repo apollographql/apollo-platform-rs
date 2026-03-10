@@ -44,7 +44,7 @@ futures = "0.3"
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-serde_yaml = "=0.9.33" # Final version pre-deprecation
+serde_yaml = "0.9"
 
 # Compression
 flate2 = "1.0"
