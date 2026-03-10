@@ -459,6 +459,7 @@ fn yaml_to_json<'a, 'b>(
     })
 }
 
+#[derive(Debug, PartialEq)]
 struct YamlLocationData {
     source_code: Option<Arc<str>>,
     marked_yaml: MarkedYamlOwned,
@@ -467,12 +468,15 @@ struct YamlLocationData {
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
         let source_code = Arc::from(text);
-        let marked_yaml = MarkedYamlOwned::load_from_str(&source_code)?.remove(0);
+        let mut loaded = MarkedYamlOwned::load_from_str(&source_code)?;
 
-        Ok(Self {
-            source_code: Some(source_code),
-            marked_yaml,
-        })
+        match loaded.len() {
+            0 => Ok(Self::empty()),
+            _ => Ok(Self {
+                source_code: Some(source_code),
+                marked_yaml: loaded.remove(0),
+            }),
+        }
     }
 
     fn empty() -> Self {
@@ -655,6 +659,14 @@ mod tests {
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(2)),
             None,
+        );
+    }
+
+    #[test]
+    fn empty_yaml_string_empty_yaml_location_data() {
+        assert_eq!(
+            YamlLocationData::parse("").unwrap(),
+            YamlLocationData::empty()
         );
     }
 }
