@@ -41,6 +41,7 @@ use crate::config::OpenTelemetryConfig;
 use crate::config::propagator::PropagatorConfig;
 use crate::{InitError, providers};
 use opentelemetry::propagation::TextMapCompositePropagator;
+use tokio::runtime::RuntimeFlavor;
 
 /// Builder for configuring and creating a [`Telemetry`] instance.
 ///
@@ -722,39 +723,45 @@ impl Telemetry {
     /// After calling `shutdown()`, the providers are no longer available
     /// and subsequent calls to `tracer_provider()`, `meter_provider()`,
     /// and `logger_provider()` will return `None`.
+    ///
+    /// Note that in single threaded Tokio runtimes it is not guaranteed that shutdown
+    /// is complete before returning.
     pub fn shutdown(&mut self) {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            // Tokio runtime detected. Otel shutdown may block. Therefore we use block_in_place
-            // to ensure that the current task is not blocked.
-            // If `shutdown` is called explicitly or `Telemetry` is dropped, the
-            // current task will be blocked. And if this is in a tokio task bad things happen.
-            tokio::task::block_in_place(|| {
-                // Shutdown order: traces first, then metrics, then logs
-                if let Some(provider) = self.tracer_provider.take() {
-                    let _ = provider.shutdown();
-                }
+        // Take providers before any closure to avoid borrowing issues
+        let tracer_provider = self.tracer_provider.take();
+        let meter_provider = self.meter_provider.take();
+        let logger_provider = self.logger_provider.take();
 
-                if let Some(provider) = self.meter_provider.take() {
-                    let _ = provider.shutdown();
-                }
+        // Shutdown order: traces first, then metrics, then logs
+        let shutdown = move || {
+            if let Some(provider) = tracer_provider {
+                let _ = provider.shutdown();
+            }
+            if let Some(provider) = meter_provider {
+                let _ = provider.shutdown();
+            }
+            if let Some(provider) = logger_provider {
+                let _ = provider.shutdown();
+            }
+        };
 
-                if let Some(provider) = self.logger_provider.take() {
-                    let _ = provider.shutdown();
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            // Tokio runtime detected. Otel shutdown may block on drop
+            match rt.runtime_flavor() {
+                RuntimeFlavor::CurrentThread => {
+                    // Single-thread runtime detected. This is likely in a test environment, so we spawn a blocking task to shutdown preventing a potential hang on drop.
+                    tokio::task::spawn_blocking(shutdown);
                 }
-            })
+                RuntimeFlavor::MultiThread => {
+                    // Multi-thread runtime detected. We can block in place to ensure shutdown completes before returning.
+                    tokio::task::block_in_place(shutdown);
+                }
+                _ => {
+                    panic!("Unknown tokio runtime flavor");
+                }
+            }
         } else {
-            // Shutdown order: traces first, then metrics, then logs
-            if let Some(provider) = self.tracer_provider.take() {
-                let _ = provider.shutdown();
-            }
-
-            if let Some(provider) = self.meter_provider.take() {
-                let _ = provider.shutdown();
-            }
-
-            if let Some(provider) = self.logger_provider.take() {
-                let _ = provider.shutdown();
-            }
+            shutdown();
         }
     }
 }
