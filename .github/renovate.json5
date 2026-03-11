@@ -6,14 +6,12 @@
     ':preserveSemverRanges',
   ],
   packageRules: [
-    // serde-yaml is deprecated, so we won't update to the deprecated version.
-    // In the future we can hopefully use a different package.
-    // See: https://github.com/dtolnay/serde-yaml/releases/tag/0.9.34
+    // serde_yaml 0.9.34+ prints deprecation warnings. We use 0.9 in Cargo.toml
+    // to allow downstream users flexibility, but pin the lockfile to 0.9.33.
     {
       matchManagers: ['cargo'],
       matchPackageNames: ['serde_yaml'],
-      dependencyDashboardApproval: true,
-      automerge: false,
+      enabled: false,
     },
     // Handle exact version pins (versions starting with =) in Cargo.toml files
     // separately. Put them in individual PRs and require dashboard approval
