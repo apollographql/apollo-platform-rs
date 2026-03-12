@@ -1,6 +1,6 @@
 [package]
 name = "apollo-qos"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 license.workspace = true
 description = "Quality of Service layers for Apollo platform - timeout, retry, rate limiting"
