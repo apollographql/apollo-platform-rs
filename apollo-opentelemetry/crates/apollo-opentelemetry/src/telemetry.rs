@@ -723,9 +723,6 @@ impl Telemetry {
     /// After calling `shutdown()`, the providers are no longer available
     /// and subsequent calls to `tracer_provider()`, `meter_provider()`,
     /// and `logger_provider()` will return `None`.
-    ///
-    /// Note that in single threaded Tokio runtimes it is not guaranteed that shutdown
-    /// is complete before returning.
     pub fn shutdown(&mut self) {
         // Take providers before any closure to avoid borrowing issues
         let tracer_provider = self.tracer_provider.take();
@@ -745,25 +742,20 @@ impl Telemetry {
             }
         };
 
-        if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            // OTel's BatchSpanProcessor::shutdown uses futures_executor::block_on() internally,
-            // which blocks the current thread waiting for the background export task to respond.
-            // In a current_thread runtime, this deadlocks because the blocked thread is also
-            // the tokio executor thread that needs to run the background task.
-            // See: https://github.com/open-telemetry/opentelemetry-rust/blob/d91b847f2b0382ac8ae72c08cb636b03873e62a3/opentelemetry-sdk/src/trace/span_processor_with_async_runtime.rs#L25-L44
-            match rt.runtime_flavor() {
-                RuntimeFlavor::CurrentThread => {
-                    // Move shutdown to a separate thread to avoid deadlock.
-                    tokio::task::spawn_blocking(shutdown);
-                }
-                RuntimeFlavor::MultiThread => {
-                    // block_in_place moves blocking work off the async worker thread.
-                    tokio::task::block_in_place(shutdown);
-                }
-                _ => {
-                    panic!("Unknown tokio runtime flavor");
-                }
-            }
+        // In a multi-thread tokio runtime, use block_in_place to move blocking work off the
+        // async worker thread. This prevents blocking the executor while waiting for shutdown.
+        //
+        // For current_thread runtimes or non-tokio contexts, call shutdown directly. The non-async
+        // BatchSpanProcessor we use runs on a dedicated OS thread, so blocking here is safe.
+        //
+        // TODO: When switching to the async BatchSpanProcessor (span_processor_with_async_runtime),
+        // detect runtime flavor at construction time and pass `TokioCurrentThread` for current_thread
+        // or `Tokio` for multi_thread. This handles threading correctly from the start.
+        // See: https://github.com/open-telemetry/opentelemetry-rust/blob/main/opentelemetry-sdk/src/runtime.rs
+        if let Ok(rt) = tokio::runtime::Handle::try_current()
+            && rt.runtime_flavor() == RuntimeFlavor::MultiThread
+        {
+            tokio::task::block_in_place(shutdown);
         } else {
             shutdown();
         }
