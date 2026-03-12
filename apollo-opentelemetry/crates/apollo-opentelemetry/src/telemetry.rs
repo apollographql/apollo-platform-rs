@@ -41,6 +41,7 @@ use crate::config::OpenTelemetryConfig;
 use crate::config::propagator::PropagatorConfig;
 use crate::{InitError, providers};
 use opentelemetry::propagation::TextMapCompositePropagator;
+use tokio::runtime::RuntimeFlavor;
 
 /// Builder for configuring and creating a [`Telemetry`] instance.
 ///
@@ -757,38 +758,40 @@ impl Telemetry {
     /// and subsequent calls to `tracer_provider()`, `meter_provider()`,
     /// and `logger_provider()` will return `None`.
     pub fn shutdown(&mut self) {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            // Tokio runtime detected. Otel shutdown may block. Therefore we use block_in_place
-            // to ensure that the current task is not blocked.
-            // If `shutdown` is called explicitly or `Telemetry` is dropped, the
-            // current task will be blocked. And if this is in a tokio task bad things happen.
-            tokio::task::block_in_place(|| {
-                // Shutdown order: traces first, then metrics, then logs
-                if let Some(provider) = self.tracer_provider.take() {
-                    let _ = provider.shutdown();
-                }
+        // Take providers before any closure to avoid borrowing issues
+        let tracer_provider = self.tracer_provider.take();
+        let meter_provider = self.meter_provider.take();
+        let logger_provider = self.logger_provider.take();
 
-                if let Some(provider) = self.meter_provider.take() {
-                    let _ = provider.shutdown();
-                }
+        // Shutdown order: traces first, then metrics, then logs
+        let shutdown = move || {
+            if let Some(provider) = tracer_provider {
+                let _ = provider.shutdown();
+            }
+            if let Some(provider) = meter_provider {
+                let _ = provider.shutdown();
+            }
+            if let Some(provider) = logger_provider {
+                let _ = provider.shutdown();
+            }
+        };
 
-                if let Some(provider) = self.logger_provider.take() {
-                    let _ = provider.shutdown();
-                }
-            })
+        // In a multi-thread tokio runtime, use block_in_place to move blocking work off the
+        // async worker thread. This prevents blocking the executor while waiting for shutdown.
+        //
+        // For current_thread runtimes or non-tokio contexts, call shutdown directly. The non-async
+        // BatchSpanProcessor we use runs on a dedicated OS thread, so blocking here is safe.
+        //
+        // TODO: When switching to the async BatchSpanProcessor (span_processor_with_async_runtime),
+        // detect runtime flavor at construction time and pass `TokioCurrentThread` for current_thread
+        // or `Tokio` for multi_thread. This handles threading correctly from the start.
+        // See: https://github.com/open-telemetry/opentelemetry-rust/blob/v0.31.0/opentelemetry-sdk/src/runtime.rs
+        if let Ok(rt) = tokio::runtime::Handle::try_current()
+            && rt.runtime_flavor() == RuntimeFlavor::MultiThread
+        {
+            tokio::task::block_in_place(shutdown);
         } else {
-            // Shutdown order: traces first, then metrics, then logs
-            if let Some(provider) = self.tracer_provider.take() {
-                let _ = provider.shutdown();
-            }
-
-            if let Some(provider) = self.meter_provider.take() {
-                let _ = provider.shutdown();
-            }
-
-            if let Some(provider) = self.logger_provider.take() {
-                let _ = provider.shutdown();
-            }
+            shutdown();
         }
     }
 }
@@ -1102,6 +1105,16 @@ mod tests {
             "Timer should have run during shutdown (got {} ticks)",
             final_count
         );
+    }
+
+    // Verify shutdown works in a single-threaded tokio runtime using spawn_blocking.
+    #[tokio::test(flavor = "current_thread")]
+    async fn shutdown_in_single_threaded_runtime() {
+        let config = OpenTelemetryConfig::default();
+        let mut telemetry = Telemetry::builder(config).build().unwrap();
+
+        // This should not panic
+        telemetry.shutdown();
     }
 
     #[test]
