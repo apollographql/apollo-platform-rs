@@ -93,6 +93,24 @@ impl TelemetryBuilder {
         }
     }
 
+    fn tracer_builder(&mut self) -> TracerProviderBuilder {
+        self.tracer_builder
+            .take()
+            .unwrap_or_else(SdkTracerProvider::builder)
+    }
+
+    fn meter_builder(&mut self) -> MeterProviderBuilder {
+        self.meter_builder
+            .take()
+            .unwrap_or_else(SdkMeterProvider::builder)
+    }
+
+    fn logger_builder(&mut self) -> LoggerProviderBuilder {
+        self.logger_builder
+            .take()
+            .unwrap_or_else(SdkLoggerProvider::builder)
+    }
+
     /// Register the tracer provider as the global tracer provider.
     ///
     /// This is enabled by default. Call this method explicitly for clarity
@@ -262,11 +280,7 @@ impl TelemetryBuilder {
     /// This is added in addition to any processors configured via the
     /// configuration file.
     pub fn with_span_processor<T: SpanProcessor + 'static>(mut self, processor: T) -> Self {
-        let builder = self
-            .tracer_builder
-            .take()
-            .unwrap_or_else(SdkTracerProvider::builder);
-        self.tracer_builder = Some(builder.with_span_processor(processor));
+        self.tracer_builder = Some(self.tracer_builder().with_span_processor(processor));
         self
     }
 
@@ -297,11 +311,7 @@ impl TelemetryBuilder {
     ///     .unwrap();
     /// ```
     pub fn with_batch_span_exporter<T: SpanExporter + 'static>(mut self, exporter: T) -> Self {
-        let builder = self
-            .tracer_builder
-            .take()
-            .unwrap_or_else(SdkTracerProvider::builder);
-        self.tracer_builder = Some(builder.with_batch_exporter(exporter));
+        self.tracer_builder = Some(self.tracer_builder().with_batch_exporter(exporter));
         self
     }
 
@@ -314,11 +324,7 @@ impl TelemetryBuilder {
     /// This is added in addition to any exporters configured via the
     /// configuration file.
     pub fn with_simple_span_exporter<T: SpanExporter + 'static>(mut self, exporter: T) -> Self {
-        let builder = self
-            .tracer_builder
-            .take()
-            .unwrap_or_else(SdkTracerProvider::builder);
-        self.tracer_builder = Some(builder.with_simple_exporter(exporter));
+        self.tracer_builder = Some(self.tracer_builder().with_simple_exporter(exporter));
         self
     }
 
@@ -357,11 +363,47 @@ impl TelemetryBuilder {
     where
         F: Fn(&Instrument) -> Option<Stream> + Send + Sync + 'static,
     {
-        let builder = self
-            .meter_builder
-            .take()
-            .unwrap_or_else(SdkMeterProvider::builder);
-        self.meter_builder = Some(builder.with_view(view));
+        self.meter_builder = Some(self.meter_builder().with_view(view));
+        self
+    }
+
+    /// Add a periodic reader for push-based metric export.
+    ///
+    /// A [`PeriodicReader`] collects metrics at regular intervals and pushes
+    /// them to the configured exporter. Use [`PeriodicReaderBuilder`] for
+    /// custom interval and timeout settings.
+    ///
+    /// This is added in addition to any readers configured via the
+    /// configuration file.
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    /// use opentelemetry_sdk::metrics::PeriodicReader;
+    /// use opentelemetry_otlp::MetricExporter;
+    /// use std::time::Duration;
+    ///
+    /// let exporter = MetricExporter::builder().with_http().build()?;
+    /// let reader = PeriodicReader::builder(exporter)
+    ///     .with_interval(Duration::from_secs(30))
+    ///     .build();
+    ///
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
+    ///     .with_periodic_reader(reader)
+    ///     .build()?;
+    /// ```
+    ///
+    /// [`PeriodicReader`]: opentelemetry_sdk::metrics::PeriodicReader
+    /// [`PeriodicReaderBuilder`]: opentelemetry_sdk::metrics::PeriodicReaderBuilder
+    pub fn with_periodic_reader<E>(
+        mut self,
+        reader: opentelemetry_sdk::metrics::PeriodicReader<E>,
+    ) -> Self
+    where
+        E: opentelemetry_sdk::metrics::exporter::PushMetricExporter,
+    {
+        self.meter_builder = Some(self.meter_builder().with_reader(reader));
         self
     }
 
@@ -378,11 +420,7 @@ impl TelemetryBuilder {
     where
         T: opentelemetry_sdk::logs::LogExporter + 'static,
     {
-        let builder = self
-            .logger_builder
-            .take()
-            .unwrap_or_else(SdkLoggerProvider::builder);
-        self.logger_builder = Some(builder.with_batch_exporter(exporter));
+        self.logger_builder = Some(self.logger_builder().with_batch_exporter(exporter));
         self
     }
 
@@ -397,11 +435,7 @@ impl TelemetryBuilder {
     where
         T: opentelemetry_sdk::logs::LogExporter + 'static,
     {
-        let builder = self
-            .logger_builder
-            .take()
-            .unwrap_or_else(SdkLoggerProvider::builder);
-        self.logger_builder = Some(builder.with_simple_exporter(exporter));
+        self.logger_builder = Some(self.logger_builder().with_simple_exporter(exporter));
         self
     }
 
@@ -1163,6 +1197,31 @@ mod tests {
         let meter = telemetry.meter_provider().unwrap().meter("test");
         let counter = meter.u64_counter("test_counter").build();
         counter.add(1, &[]);
+    }
+
+    #[test]
+    fn builder_with_periodic_reader() {
+        use opentelemetry::metrics::MeterProvider;
+        use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader};
+
+        let exporter = InMemoryMetricExporter::default();
+        let reader = PeriodicReader::builder(exporter.clone()).build();
+
+        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let telemetry = Telemetry::builder(config)
+            .with_periodic_reader(reader)
+            .build()
+            .unwrap();
+
+        let meter_provider = telemetry.meter_provider().unwrap();
+        let meter = meter_provider.meter("test");
+        let counter = meter.u64_counter("test_counter").build();
+        counter.add(42, &[]);
+
+        meter_provider.force_flush().unwrap();
+
+        let metrics = exporter.get_finished_metrics().unwrap();
+        assert!(!metrics.is_empty(), "expected metrics to be exported");
     }
 
     #[test]
