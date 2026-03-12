@@ -746,14 +746,18 @@ impl Telemetry {
         };
 
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            // Tokio runtime detected. Otel shutdown may block on drop
+            // OTel's BatchSpanProcessor::shutdown uses futures_executor::block_on() internally,
+            // which blocks the current thread waiting for the background export task to respond.
+            // In a current_thread runtime, this deadlocks because the blocked thread is also
+            // the tokio executor thread that needs to run the background task.
+            // See: https://github.com/open-telemetry/opentelemetry-rust/blob/d91b847f2b0382ac8ae72c08cb636b03873e62a3/opentelemetry-sdk/src/trace/span_processor_with_async_runtime.rs#L25-L44
             match rt.runtime_flavor() {
                 RuntimeFlavor::CurrentThread => {
-                    // Single-thread runtime detected. This is likely in a test environment, so we spawn a blocking task to shutdown preventing a potential hang on drop.
+                    // Move shutdown to a separate thread to avoid deadlock.
                     tokio::task::spawn_blocking(shutdown);
                 }
                 RuntimeFlavor::MultiThread => {
-                    // Multi-thread runtime detected. We can block in place to ensure shutdown completes before returning.
+                    // block_in_place moves blocking work off the async worker thread.
                     tokio::task::block_in_place(shutdown);
                 }
                 _ => {
