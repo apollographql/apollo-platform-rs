@@ -11,6 +11,7 @@ use crate::commits::BumpLevel;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
 use miette::{Result, bail};
+use semver::Version;
 use std::collections::{HashMap, HashSet};
 
 /// Create a release plan for the given crate
@@ -265,6 +266,136 @@ fn expand_for_pre1_minor_bumps(
     }
 
     pre1_triggers
+}
+
+/// Expand the release plan when a version override triggers pre-1.0 minor cascading
+///
+/// When the user selects a minor bump for a pre-1.0 crate that was originally going
+/// to get a patch bump, dependents need to be added to the release set.
+///
+/// This function:
+/// 1. Updates the version for the specified crate
+/// 2. Checks if this triggers a new pre-1.0 minor cascade
+/// 3. Adds dependent crates to the release plan if needed
+///
+/// Returns the names of crates that were added due to this cascade.
+pub(crate) fn expand_plan_for_version_override(
+    workspace: &Workspace,
+    plan: &mut ReleasePlan,
+    crate_name: &str,
+    new_version: Version,
+) -> Result<Vec<String>> {
+    // Get the current version from the release entry
+    let current_version = plan
+        .releases
+        .iter()
+        .find(|r| r.name == crate_name)
+        .map(|r| r.current_version.clone())
+        .ok_or_else(|| miette::miette!("Crate '{}' not found in release plan", crate_name))?;
+
+    // Update the version in the plan
+    plan.override_crate_version(crate_name, new_version.clone());
+
+    // Check if this is a pre-1.0 minor bump
+    let is_pre1_minor_bump =
+        current_version.major == 0 && new_version.minor > current_version.minor;
+
+    if !is_pre1_minor_bump {
+        return Ok(vec![]);
+    }
+
+    // Find all crates currently in the release set
+    let release_set: HashSet<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
+
+    // Iteratively find dependents that need to be added
+    let mut added_crates: Vec<String> = Vec::new();
+    let mut crates_to_check: Vec<String> = vec![crate_name.to_string()];
+
+    while let Some(trigger_crate) = crates_to_check.pop() {
+        // Find all workspace crates that depend on this crate
+        for (other_name, other_info) in &workspace.crates {
+            // Skip if already in the release set or already added
+            if release_set.contains(other_name) || added_crates.contains(other_name) {
+                continue;
+            }
+
+            // Check if this crate depends on the trigger crate
+            if other_info.internal_deps.contains_key(&trigger_crate) {
+                added_crates.push(other_name.clone());
+
+                // Check if the added crate would also cascade (if it has changes -> minor)
+                if other_info.has_changes() {
+                    let bump = other_info.calculate_bump();
+                    if matches!(bump, BumpLevel::Major | BumpLevel::Minor)
+                        && other_info.version.major == 0
+                    {
+                        // This crate will also get a minor bump, so check its dependents
+                        crates_to_check.push(other_name.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    if added_crates.is_empty() {
+        return Ok(vec![]);
+    }
+
+    // Sort the added crates in topological order
+    let all_crates: Vec<&str> = plan
+        .releases
+        .iter()
+        .map(|r| r.name.as_str())
+        .chain(added_crates.iter().map(|s| s.as_str()))
+        .collect();
+    let sorted = workspace.topological_sort(&all_crates)?;
+
+    // Create release entries for the newly added crates and insert them in order
+    for name in &sorted {
+        if !added_crates.contains(name) {
+            continue;
+        }
+
+        let crate_info = workspace
+            .get_crate(name)
+            .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", name))?;
+
+        // Determine the triggering dependency (find which crate in release set it depends on)
+        let trigger = crate_info
+            .internal_deps
+            .keys()
+            .find(|dep| {
+                release_set.contains(*dep) || added_crates.iter().any(|a| a == *dep && a != name)
+            })
+            .cloned()
+            .unwrap_or_else(|| crate_name.to_string());
+
+        let release = CrateRelease {
+            name: name.clone(),
+            current_version: crate_info.version.clone(),
+            new_version: bump_version(&crate_info.version, BumpLevel::Patch),
+            bump_type: BumpLevel::Patch,
+            reason: ReleaseReason::Pre1MinorDependency {
+                dependency: trigger,
+            },
+        };
+
+        // Find the correct insertion position (after all dependencies)
+        let pos = plan
+            .releases
+            .iter()
+            .rposition(|r| crate_info.internal_deps.contains_key(&r.name))
+            .map(|i| i + 1)
+            .unwrap_or(plan.releases.len());
+
+        plan.releases.insert(pos, release);
+    }
+
+    // Update repin_only: remove entries for crates that are now being released
+    plan.repin_only
+        .retain(|r| !added_crates.contains(&r.crate_name));
+
+    Ok(added_crates)
 }
 
 /// Create a release entry for a single crate
@@ -1358,5 +1489,157 @@ mod tests {
         // crate-c gets a repin action (crate-b is being released)
         assert_eq!(plan.repin_only.len(), 1);
         assert_eq!(plan.repin_only[0].crate_name, "crate-c");
+    }
+
+    // ==========================================================================
+    // expand_plan_for_version_override tests
+    // ==========================================================================
+
+    #[test]
+    fn test_expand_plan_no_expansion_for_patch_bump() {
+        // When user selects patch, no cascade should occur
+        let workspace = fixtures::pre1_patch_no_cascade();
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // crate-a has fix commit -> patch bump, no dependents added initially
+        assert_eq!(plan.releases.len(), 1);
+
+        // User confirms patch (same as suggested) - no expansion
+        let new_crates = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 1, 1), // Patch bump
+        )
+        .unwrap();
+
+        assert!(new_crates.is_empty());
+        assert_eq!(plan.releases.len(), 1);
+    }
+
+    #[test]
+    fn test_expand_plan_no_expansion_for_post_1_0() {
+        // Post-1.0 minor bumps don't cascade
+        let workspace = fixtures::post1_minor_no_cascade();
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        assert_eq!(plan.releases.len(), 1);
+
+        // User selects minor for post-1.0 crate - no cascade
+        let new_crates = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(1, 1, 0), // Minor bump for 1.0.0
+        )
+        .unwrap();
+
+        assert!(new_crates.is_empty());
+        assert_eq!(plan.releases.len(), 1);
+    }
+
+    #[test]
+    fn test_expand_plan_cascades_on_pre1_minor_override() {
+        // When user selects minor for pre-1.0 crate that was suggested patch,
+        // dependents should be added
+        let workspace = fixtures::pre1_patch_no_cascade();
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Initially only crate-a (fix commit -> patch bump)
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.repin_only.len(), 1);
+        assert_eq!(plan.repin_only[0].crate_name, "crate-b");
+
+        // User overrides to minor bump
+        let new_crates = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 2, 0), // Minor bump
+        )
+        .unwrap();
+
+        // crate-b should be added due to cascade
+        assert_eq!(new_crates, vec!["crate-b"]);
+        assert_eq!(plan.releases.len(), 2);
+
+        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"crate-a"));
+        assert!(names.contains(&"crate-b"));
+
+        // crate-b should have Pre1MinorDependency reason
+        let release_b = plan.releases.iter().find(|r| r.name == "crate-b").unwrap();
+        assert!(matches!(
+            release_b.reason,
+            ReleaseReason::Pre1MinorDependency { .. }
+        ));
+
+        // repin_only should no longer contain crate-b
+        assert!(plan.repin_only.is_empty());
+    }
+
+    #[test]
+    fn test_expand_plan_transitive_cascade() {
+        use crate::workspace::fixtures::{CrateBuilder, fix};
+
+        // A -> B -> C, all pre-1.0
+        // A has fix (patch), B has feat (minor), C has no changes
+        // When user overrides A to minor:
+        // - B is added (depends on A)
+        // - C is added (B has feat -> minor, cascades)
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+                CrateBuilder::new("crate-b")
+                    .pinned_dep("crate-a", "crate-a@0.1.0")
+                    .commit(fixtures::feat("new feature")) // Has changes -> minor
+                    .build(),
+                CrateBuilder::new("crate-c")
+                    .pinned_dep("crate-b", "crate-b@0.1.0")
+                    // No changes
+                    .build(),
+            ],
+        );
+
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Initially only crate-a (fix -> patch, no cascade)
+        assert_eq!(plan.releases.len(), 1);
+
+        // User overrides to minor
+        let new_crates = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 2, 0),
+        )
+        .unwrap();
+
+        // Both B and C should be added
+        // B because it depends on A (which got minor bump)
+        // C because B has feat commit -> will get minor bump -> cascades
+        assert_eq!(new_crates.len(), 2);
+        assert!(new_crates.contains(&"crate-b".to_string()));
+        assert!(new_crates.contains(&"crate-c".to_string()));
+
+        assert_eq!(plan.releases.len(), 3);
+    }
+
+    #[test]
+    fn test_expand_plan_version_is_updated() {
+        let workspace = fixtures::pre1_patch_no_cascade();
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Initial version should be patch bump
+        assert_eq!(plan.releases[0].new_version, Version::new(0, 1, 1));
+
+        // Override to minor
+        expand_plan_for_version_override(&workspace, &mut plan, "crate-a", Version::new(0, 2, 0))
+            .unwrap();
+
+        // Version should be updated
+        let release_a = plan.releases.iter().find(|r| r.name == "crate-a").unwrap();
+        assert_eq!(release_a.new_version, Version::new(0, 2, 0));
     }
 }
