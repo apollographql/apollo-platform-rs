@@ -751,7 +751,7 @@ impl Telemetry {
         // TODO: When switching to the async BatchSpanProcessor (span_processor_with_async_runtime),
         // detect runtime flavor at construction time and pass `TokioCurrentThread` for current_thread
         // or `Tokio` for multi_thread. This handles threading correctly from the start.
-        // See: https://github.com/open-telemetry/opentelemetry-rust/blob/main/opentelemetry-sdk/src/runtime.rs
+        // See: https://github.com/open-telemetry/opentelemetry-rust/blob/v0.31.0/opentelemetry-sdk/src/runtime.rs
         if let Ok(rt) = tokio::runtime::Handle::try_current()
             && rt.runtime_flavor() == RuntimeFlavor::MultiThread
         {
