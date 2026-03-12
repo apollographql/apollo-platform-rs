@@ -1076,7 +1076,7 @@ mod tests {
     // Verify shutdown works in a single-threaded tokio runtime using spawn_blocking.
     #[tokio::test(flavor = "current_thread")]
     async fn shutdown_in_single_threaded_runtime() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config = OpenTelemetryConfig::default();
         let mut telemetry = Telemetry::builder(config).build().unwrap();
 
         // This should not panic
