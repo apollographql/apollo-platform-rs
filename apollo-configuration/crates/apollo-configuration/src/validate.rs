@@ -9,6 +9,7 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use std::fmt::Display;
+use std::sync::Arc;
 
 /// Error collector for custom validation rules.
 ///
@@ -184,7 +185,7 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
         Ok(value)
     } else {
         Err(ValidationErrors {
-            source_code: None,
+            source_code: Arc::from(""),
             errors,
         })
     }

@@ -406,7 +406,7 @@ fn yaml_to_json<'a, 'b>(
     location: LazyLocation<'a, 'b>,
     yaml: serde_yaml::Value,
 ) -> Result<serde_json::Value, YamlToJsonError> {
-    let source_code = location_data.source_code.clone().unwrap();
+    let source_code = location_data.source_code.clone();
     let make_span = || {
         location_data
             .resolve_instance_span(&(&location).into())
@@ -461,7 +461,7 @@ fn yaml_to_json<'a, 'b>(
 
 #[derive(Debug, PartialEq)]
 struct YamlLocationData {
-    source_code: Option<Arc<str>>,
+    source_code: Arc<str>,
     marked_yaml: MarkedYamlOwned,
 }
 
@@ -473,7 +473,7 @@ impl YamlLocationData {
         match loaded.len() {
             0 => Ok(Self::empty()),
             _ => Ok(Self {
-                source_code: Some(source_code),
+                source_code: source_code,
                 marked_yaml: loaded.remove(0),
             }),
         }
@@ -481,7 +481,7 @@ impl YamlLocationData {
 
     fn empty() -> Self {
         Self {
-            source_code: None,
+            source_code: Arc::from(""),
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
         }
     }
@@ -588,8 +588,11 @@ pub fn parse_yaml<T: Configuration>(
     let location_data = YamlLocationData::parse(text)?;
 
     let instance = serde_yaml::from_str(text)?;
-    let mut instance: serde_json::Value =
-        yaml_to_json(&location_data, LazyLocation::new(), instance)?;
+    let mut instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
+        serde_json::Value::Object(Default::default())
+    } else {
+        yaml_to_json(&location_data, LazyLocation::new(), instance)?
+    };
 
     if let Some(variables) = options.variables.as_deref() {
         expansion::expand(&mut instance, variables, Some(&location_data))?;

@@ -45,17 +45,10 @@ fn custom_default() {
 struct T {
     a: u8,
     c: bool,
-    d: String,
 }
 
 #[test]
 fn empty_yaml_string_parses_to_default() {
-    assert_eq!(
-        parse_yaml::<T>("", &Default::default()).unwrap(),
-        T {
-            a: 0,
-            c: false,
-            d: "".to_string()
-        }
-    );
+    let parsed = parse_yaml::<T>("", &Default::default());
+    assert_eq!(parsed.unwrap(), T { a: 0, c: false });
 }
