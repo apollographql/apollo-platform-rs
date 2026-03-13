@@ -630,7 +630,8 @@ pub fn parse_yaml<T: Configuration>(
 
 #[cfg(test)]
 mod tests {
-    use crate::YamlLocationData;
+    use crate::{YamlLocationData, parse_yaml};
+    use apollo_configuration_macros::configuration;
     use jsonschema::paths::Location;
 
     #[test]
