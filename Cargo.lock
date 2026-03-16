@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "apollo-configuration-macros",
  "apollo-errors",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cors"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "anyhow",
  "apollo-configuration",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "apollo-errors-derive",
  "apollo-redaction",
@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-test"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "apollo-opentelemetry-stdout",
  "ctor",
@@ -496,6 +496,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-appender-log",
  "opentelemetry_sdk",
+ "ordered-float",
  "owo-colors",
  "regex",
  "serde",
@@ -544,16 +545,19 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
  "apollo-errors",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
  "client-ip",
  "futures",
  "governor",
  "http",
  "http-body-util",
+ "opentelemetry",
  "pin-project-lite",
  "serde",
  "serde_json",
@@ -4001,6 +4005,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f4779c6901a562440c3786d08192c6fbda7c1c2060edd10006b05ee35d10f2d"
 dependencies = [
  "num-traits",
+ "rand 0.8.5",
+ "serde",
 ]
 
 [[package]]
@@ -4335,6 +4341,7 @@ dependencies = [
  "libc",
  "rand_chacha 0.3.1",
  "rand_core 0.6.4",
+ "serde",
 ]
 
 [[package]]
@@ -4374,6 +4381,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
 dependencies = [
  "getrandom 0.2.16",
+ "serde",
 ]
 
 [[package]]

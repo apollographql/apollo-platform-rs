@@ -149,7 +149,7 @@ impl RateLimitKey {
     ///     }))
     ///     // <- Here, you can insert any other layers that may override the rate limit key, such
     ///     //    as user extensibility layers.
-    ///     .layer(RateLimitLayer::new(config))
+    ///     .layer(RateLimitLayer::new("server", config))
     ///     .service(service);
     /// ```
     pub fn provide<F, K, KeyErr, ReqBody>(key_fn: F) -> ProvideRateLimitKeyLayer<KeyFromFn<F>>

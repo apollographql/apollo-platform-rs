@@ -44,7 +44,7 @@ pub struct ExpandError {
     // fields are pub(crate) so we can construct these
     // and inspect the fields in unit tests
     #[source_code]
-    pub(crate) source_code: Option<Arc<str>>,
+    pub(crate) source_code: Arc<str>,
     #[related]
     pub(crate) errors: Vec<ExpandErrorKind>,
 }
@@ -65,7 +65,7 @@ pub struct ValidationError {
 #[diagnostic(code(apollo::configuration::schema))]
 pub struct ValidationErrors {
     #[source_code]
-    pub(crate) source_code: Option<Arc<str>>,
+    pub(crate) source_code: Arc<str>,
     #[related]
     pub(crate) errors: Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
 }
