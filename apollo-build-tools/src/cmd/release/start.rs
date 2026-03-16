@@ -4,7 +4,9 @@
 //! automatically create the RC and final branches and open the PR.
 
 use crate::commits::BumpLevel;
-use crate::release_plan::{create_release_plan, create_release_plan_with_additions};
+use crate::release_plan::{
+    create_release_plan, create_release_plan_with_additions, expand_plan_for_version_override,
+};
 use crate::services::{Context, GitOps};
 use crate::support::interactive;
 use crate::version::bump_version;
@@ -13,6 +15,7 @@ use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
 use semver::Version;
+use std::collections::{HashSet, VecDeque};
 use std::io::IsTerminal;
 
 /// Information parsed from a release branch name
@@ -283,57 +286,154 @@ impl StartCmd {
 
         // Prompt for version bump for each crate (only if not already specified via CLI)
         if self.version.is_none() {
-            // Collect version overrides for each crate
-            let release_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
+            // Use a dynamic queue to handle cascades from version overrides
+            let mut pending: VecDeque<String> =
+                plan.releases.iter().map(|r| r.name.clone()).collect();
+            let mut processed: HashSet<String> = HashSet::new();
 
-            for crate_name in &release_names {
+            while let Some(crate_name) = pending.pop_front() {
+                if processed.contains(&crate_name) {
+                    continue;
+                }
+                processed.insert(crate_name.clone());
+
                 let release = plan
                     .releases
                     .iter()
-                    .find(|r| &r.name == crate_name)
+                    .find(|r| r.name == crate_name)
                     .expect("crate should be in releases");
                 let suggested_bump = release.actual_bump();
                 let current_version = release.current_version.clone();
-                let is_primary = crate_name == &plan.primary_crate;
+                let is_primary = crate_name == plan.primary_crate;
 
                 // Build options with version previews
-                let bump_options: Vec<(BumpLevel, String, String)> =
-                    [BumpLevel::Patch, BumpLevel::Minor, BumpLevel::Major]
-                        .into_iter()
-                        .map(|level| {
-                            let new_ver = bump_version(&current_version, level);
-                            let label = match level {
-                                BumpLevel::Major => "Major",
-                                BumpLevel::Minor => "Minor",
-                                BumpLevel::Patch => "Patch",
-                                BumpLevel::None => "None",
-                            };
-                            let hint = format!("{} → {}", current_version, new_ver);
-                            (level, label.to_string(), hint)
-                        })
-                        .collect();
-
+                // Use Option<BumpLevel> to allow Skip (None) for non-primary crates
                 let prompt = if is_primary {
                     format!("{} (primary)", crate_name)
                 } else {
                     crate_name.clone()
                 };
 
+                let is_first_release = matches!(
+                    release.reason,
+                    crate::release_plan::ReleaseReason::FirstRelease { .. }
+                );
+
                 let mut selector = cliclack::select(prompt);
 
-                for (level, label, hint) in &bump_options {
-                    selector = selector.item(*level, label, hint);
+                // For first releases of non-primary crates, show Skip first as the default
+                if !is_primary && is_first_release {
+                    selector = selector.item(None, "Skip", "Don't release this crate");
                 }
 
-                let selected_bump: BumpLevel = selector
-                    .initial_value(suggested_bump)
+                for level in [BumpLevel::Patch, BumpLevel::Minor, BumpLevel::Major] {
+                    let new_ver = bump_version(&current_version, level);
+                    let label = match level {
+                        BumpLevel::Major => "Major",
+                        BumpLevel::Minor => "Minor",
+                        BumpLevel::Patch => "Patch",
+                        BumpLevel::None => "None",
+                    };
+                    let hint = format!("{} → {}", current_version, new_ver);
+                    selector = selector.item(Some(level), label, hint);
+                }
+
+                // Add Skip option at the end for non-primary crates that have been released before
+                if !is_primary && !is_first_release {
+                    selector = selector.item(None, "Skip", "Don't release this crate");
+                }
+
+                // Default to Skip for first releases, otherwise use suggested bump
+                let default_value = if !is_primary && is_first_release {
+                    None
+                } else {
+                    Some(suggested_bump)
+                };
+
+                let selected: Option<BumpLevel> = selector
+                    .initial_value(default_value)
                     .interact()
                     .into_diagnostic()?;
 
-                // Apply if different from calculated
-                if selected_bump != suggested_bump {
-                    let new_version = bump_version(&current_version, selected_bump);
-                    plan.override_crate_version(crate_name, new_version);
+                // Handle Skip selection
+                let Some(selected_bump) = selected else {
+                    // Remove from release plan
+                    plan.releases.retain(|r| r.name != crate_name);
+                    log::info(format!("Skipped {} (removed from release)", crate_name))
+                        .into_diagnostic()?;
+                    continue;
+                };
+
+                // Apply version and check for cascade expansion
+                // expand_plan_for_version_override updates the version and adds dependents if needed
+                let new_version = bump_version(&current_version, selected_bump);
+                let new_crates = expand_plan_for_version_override(
+                    &workspace,
+                    &mut plan,
+                    &crate_name,
+                    new_version,
+                )?;
+
+                // Show feedback for newly expanded crates
+                if !new_crates.is_empty() {
+                    show_cascade_feedback(&plan, &new_crates)?;
+
+                    // Add newly cascaded crates to the pending queue
+                    for name in new_crates {
+                        pending.push_back(name);
+                    }
+                }
+
+                // For primary crate: show remaining crates in release plan
+                // This helps the user understand what's included and why
+                if is_primary && plan.releases.len() > 1 {
+                    let remaining: Vec<_> = plan
+                        .releases
+                        .iter()
+                        .filter(|r| r.name != plan.primary_crate)
+                        .collect();
+
+                    if !remaining.is_empty() {
+                        println!();
+                        log::remark(format!(
+                            "Release includes {} additional crate(s):",
+                            remaining.len()
+                        ))
+                        .into_diagnostic()?;
+
+                        for release in &remaining {
+                            let reason_str = match &release.reason {
+                                crate::release_plan::ReleaseReason::HasChanges { commits } => {
+                                    if commits.is_empty() {
+                                        "has changes".to_string()
+                                    } else {
+                                        format!("{} commit(s)", commits.len())
+                                    }
+                                }
+                                crate::release_plan::ReleaseReason::FirstRelease { .. } => {
+                                    "first release".to_string()
+                                }
+                                crate::release_plan::ReleaseReason::UnpinnedDependency {
+                                    dependency,
+                                } => {
+                                    format!("unpinned dep: {}", dependency)
+                                }
+                                crate::release_plan::ReleaseReason::Pre1MinorDependency {
+                                    dependency,
+                                } => {
+                                    format!("pre-1.0 cascade: {}", dependency)
+                                }
+                            };
+                            println!(
+                                "   • {} {} → {} ({})",
+                                release.name,
+                                release.current_version,
+                                release.new_version,
+                                reason_str
+                            );
+                        }
+                        println!();
+                    }
                 }
             }
         }
@@ -532,6 +632,9 @@ impl StartCmd {
                 ReleaseReason::UnpinnedDependency { dependency } => {
                     println!("      • dependency update: {}", dependency);
                 }
+                ReleaseReason::Pre1MinorDependency { dependency } => {
+                    println!("      • pre-1.0 minor bump: {}", dependency);
+                }
             }
             println!();
         }
@@ -539,6 +642,41 @@ impl StartCmd {
         println!("   Branch: {}", plan.branch_name());
         println!();
     }
+}
+
+/// Show feedback about crates added due to pre-1.0 minor cascade
+fn show_cascade_feedback(
+    plan: &crate::release_plan::ReleasePlan,
+    crate_names: &[String],
+) -> Result<()> {
+    use cliclack::log;
+
+    println!();
+    log::remark(format!(
+        "Pre-1.0 minor bump cascades to {} additional crate(s):",
+        crate_names.len()
+    ))
+    .into_diagnostic()?;
+
+    for name in crate_names {
+        if let Some(release) = plan.releases.iter().find(|r| &r.name == name) {
+            let trigger = match &release.reason {
+                crate::release_plan::ReleaseReason::Pre1MinorDependency { dependency } => {
+                    dependency.as_str()
+                }
+                _ => "unknown",
+            };
+            println!(
+                "   • {} {} → {} (via {})",
+                name, release.current_version, release.new_version, trigger
+            );
+        } else {
+            println!("   • {}", name);
+        }
+    }
+    println!();
+
+    Ok(())
 }
 
 #[cfg(test)]

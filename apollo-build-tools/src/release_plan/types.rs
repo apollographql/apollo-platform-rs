@@ -63,6 +63,15 @@ pub(crate) enum ReleaseReason {
         /// Commits included in this first release
         commits: Vec<Commit>,
     },
+    /// A pre-1.0 dependency got a minor bump, requiring this crate to release
+    ///
+    /// For pre-1.0 crates, minor bumps are semver-breaking (0.1 -> 0.2 breaks
+    /// `"0.1"` requirements). Dependents must release with updated requirements
+    /// so users can get the new dependency version.
+    Pre1MinorDependency {
+        /// The pre-1.0 dependency that got a minor bump
+        dependency: String,
+    },
 }
 
 impl ReleaseReason {
@@ -92,6 +101,9 @@ impl ReleaseReason {
             }
             ReleaseReason::UnpinnedDependency { dependency } => {
                 format!("dependency update ({})", dependency)
+            }
+            ReleaseReason::Pre1MinorDependency { dependency } => {
+                format!("pre-1.0 minor bump ({})", dependency)
             }
             ReleaseReason::FirstRelease { commits } => {
                 if commits.is_empty() {
@@ -213,7 +225,8 @@ impl ReleasePlan {
                         release.new_version = new_version.clone();
                     }
                     // For dependency-only releases, use the same version as primary
-                    ReleaseReason::UnpinnedDependency { .. } => {
+                    ReleaseReason::UnpinnedDependency { .. }
+                    | ReleaseReason::Pre1MinorDependency { .. } => {
                         release.new_version = new_version.clone();
                     }
                     // For crates with their own changes, keep their calculated version

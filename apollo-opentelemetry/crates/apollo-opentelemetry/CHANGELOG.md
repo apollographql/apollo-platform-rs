@@ -5,6 +5,34 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### ✨ Features
+
+#### add `with_periodic_reader` to TelemetryBuilder ([#308](https://github.com/apollographql/apollo-platform-rs/pull/308)) by @BrynCooke
+
+Enables push-based metric export by allowing users to add a `PeriodicReader` to the telemetry configuration programmatically.
+
+For example:
+
+```
+let telemetry = Telemetry::builder(config)                                                                                                                                                                                                                                                              
+    .with_periodic_reader(reader)                                                                                                                                                                                                                                                                       
+    .build()                                                                                                                                                                                                                                                                                            
+    .unwrap();
+```
+
+
+### 🐛 Bug Fixes
+
+#### handle telemetry shutdown correctly in single-threaded tokio runtimes ([#307](https://github.com/apollographql/apollo-platform-rs/pull/307)) by @BrynCooke
+
+Previously, calling `shutdown()` in a single-threaded tokio runtime (common in
+test environments) could panic because `block_in_place` is not supported in that
+context. Now the shutdown logic detects the runtime flavor and does not use `block_in_place` within a current thread runtime.
+
+
+
 ## [0.3.0]
 
 ### ✨ Features

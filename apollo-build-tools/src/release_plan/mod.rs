@@ -10,5 +10,6 @@ mod types;
 
 pub(crate) use plan::{
     create_release_plan, create_release_plan_from_git, create_release_plan_with_additions,
+    expand_plan_for_version_override,
 };
 pub(crate) use types::{CrateRelease, ReleasePlan, ReleaseReason};

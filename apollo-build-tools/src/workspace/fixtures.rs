@@ -92,6 +92,8 @@ impl CrateBuilder {
 
     pub fn version(mut self, version: &str) -> Self {
         self.version = Version::parse(version).expect("Invalid version");
+        // Update last_tag to match the new version
+        self.last_tag = Some(format!("{}@{}", self.name, self.version));
         self
     }
 
@@ -309,6 +311,117 @@ pub fn binary_with_unpinned_dep() -> Workspace {
                 .binary()
                 .unpinned_dep("lib-a")
                 .commit(feat("use lib"))
+                .build(),
+        ],
+    )
+}
+
+/// Pre-1.0 minor cascade: B (pinned) depends on A (feat -> minor)
+///
+/// When A gets a pre-1.0 minor bump, B must also release so users can
+/// get the new A version (semver: "0.1" won't accept "0.2")
+pub fn pre1_minor_cascade_pinned() -> Workspace {
+    Workspace::from_crates(
+        "https://github.com/test/repo",
+        vec![
+            CrateBuilder::new("crate-a")
+                .commit(feat("new feature"))
+                .build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                // No changes - will get patch bump due to cascade
+                .build(),
+        ],
+    )
+}
+
+/// Pre-1.0 minor cascade: patch bump does NOT cascade
+///
+/// A has fix (patch), B depends on A. Patch bumps don't cascade.
+pub fn pre1_patch_no_cascade() -> Workspace {
+    Workspace::from_crates(
+        "https://github.com/test/repo",
+        vec![
+            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                .build(),
+        ],
+    )
+}
+
+/// Pre-1.0 minor cascade: transitive C -> B -> A
+///
+/// A gets minor bump -> B is added -> B has changes (minor) -> C is added
+pub fn pre1_minor_cascade_transitive() -> Workspace {
+    Workspace::from_crates(
+        "https://github.com/test/repo",
+        vec![
+            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                .commit(feat("use new API")) // Has changes -> minor bump -> cascades
+                .build(),
+            CrateBuilder::new("crate-c")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
+                // No changes - will get patch bump
+                .build(),
+        ],
+    )
+}
+
+/// Pre-1.0 minor cascade stops at patch: C -> B -> A
+///
+/// A gets minor bump -> B is added -> B has NO changes (patch) -> cascade stops
+pub fn pre1_minor_cascade_stops_at_patch() -> Workspace {
+    Workspace::from_crates(
+        "https://github.com/test/repo",
+        vec![
+            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                // No changes - gets patch bump, doesn't cascade
+                .build(),
+            CrateBuilder::new("crate-c")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
+                .build(),
+        ],
+    )
+}
+
+/// Post-1.0 minor does NOT cascade (semver allows "1.x" to accept "1.y")
+pub fn post1_minor_no_cascade() -> Workspace {
+    Workspace::from_crates(
+        "https://github.com/test/repo",
+        vec![
+            CrateBuilder::new("crate-a")
+                .version("1.0.0")
+                .commit(feat("new feature"))
+                .build(),
+            CrateBuilder::new("crate-b")
+                .version("1.0.0")
+                .pinned_dep("crate-a", "crate-a@1.0.0")
+                .build(),
+        ],
+    )
+}
+
+/// Pre-1.0 force release: primary has no changes but should still cascade
+///
+/// When using --force on a crate with no changes, the user can select
+/// a minor bump. Dependents must be included in the release set.
+pub fn pre1_force_release_cascade() -> Workspace {
+    Workspace::from_crates(
+        "https://github.com/test/repo",
+        vec![
+            CrateBuilder::new("crate-a")
+                // No commits - simulates --force release
+                .build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                .build(),
+            CrateBuilder::new("crate-c")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
                 .build(),
         ],
     )

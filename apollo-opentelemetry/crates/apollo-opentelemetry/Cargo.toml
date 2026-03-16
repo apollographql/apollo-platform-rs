@@ -1,6 +1,6 @@
 [package]
 name = "apollo-opentelemetry"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 license.workspace = true
 description = "OpenTelemetry configuration types for Apollo platform"
@@ -62,6 +62,7 @@ apollo-opentelemetry-test = { workspace = true }
 apollo-errors = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower-test = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
