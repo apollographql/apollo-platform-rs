@@ -917,4 +917,204 @@ mod tests {
         "#);
     }
 
+    // ============ Explicit parent context tests ============
+
+    #[test]
+    fn test_span_with_explicit_parent_return_form() {
+        use opentelemetry::Context;
+        use opentelemetry::trace::TraceContextExt;
+
+        let ctx = TelemetryContext::new();
+
+        // Create a parent span and capture its context
+        let parent_span = span!("parent");
+        let parent_cx = Context::current_with_span(parent_span);
+
+        // Create a child span with explicit parent
+        drop(span!("child", parent: &parent_cx));
+
+        // Drop the parent context to end the parent span
+        drop(parent_cx);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: child
+          span_kind: Internal
+          has_parent: true
+          is_sampled: true
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_explicit_parent_closure() {
+        use opentelemetry::Context;
+        use opentelemetry::trace::TraceContextExt;
+
+        let ctx = TelemetryContext::new();
+
+        let parent_span = span!("parent");
+        let parent_cx = Context::current_with_span(parent_span);
+
+        span!("child", parent: &parent_cx, || {
+            // work
+        });
+
+        drop(parent_cx);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: child
+          span_kind: Internal
+          has_parent: true
+          is_sampled: true
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_explicit_parent_and_kind() {
+        use opentelemetry::Context;
+        use opentelemetry::trace::TraceContextExt;
+
+        let ctx = TelemetryContext::new();
+
+        let parent_span = span!("parent");
+        let parent_cx = Context::current_with_span(parent_span);
+
+        drop(span!("child", parent: &parent_cx, kind: SpanKind::Client));
+        drop(parent_cx);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: child
+          span_kind: Client
+          has_parent: true
+          is_sampled: true
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_explicit_parent_and_attributes() {
+        use opentelemetry::Context;
+        use opentelemetry::trace::TraceContextExt;
+
+        let ctx = TelemetryContext::new();
+
+        let parent_span = span!("parent");
+        let parent_cx = Context::current_with_span(parent_span);
+
+        drop(span!("child", parent: &parent_cx, "key" = "value"));
+        drop(parent_cx);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: child
+          span_kind: Internal
+          has_parent: true
+          is_sampled: true
+          attributes:
+            key: value
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[test]
+    fn test_span_with_explicit_parent_kind_and_attributes() {
+        use opentelemetry::Context;
+        use opentelemetry::trace::TraceContextExt;
+
+        let ctx = TelemetryContext::new();
+
+        let parent_span = span!("parent");
+        let parent_cx = Context::current_with_span(parent_span);
+
+        span!(
+            "child",
+            parent: &parent_cx,
+            kind: SpanKind::Server,
+            "http.method" = "GET",
+            || {
+                // work
+            }
+        );
+        drop(parent_cx);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: child
+          span_kind: Server
+          has_parent: true
+          is_sampled: true
+          attributes:
+            http.method: GET
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_span_with_explicit_parent_async() {
+        use opentelemetry::Context;
+        use opentelemetry::trace::TraceContextExt;
+
+        let ctx = TelemetryContext::new();
+
+        let parent_span = span!("parent");
+        let parent_cx = Context::current_with_span(parent_span);
+
+        span!("child", parent: &parent_cx, async {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        })
+        .await;
+
+        drop(parent_cx);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: child
+          span_kind: Internal
+          has_parent: true
+          is_sampled: true
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[tokio::test]
+    async fn test_span_with_explicit_parent_spawned_task() {
+        use opentelemetry::Context;
+        use opentelemetry::trace::TraceContextExt;
+
+        let ctx = TelemetryContext::new();
+
+        // Create parent span and capture context BEFORE spawning
+        let parent_span = span!("parent");
+        let parent_cx = Context::current_with_span(parent_span);
+
+        // Spawn a task with explicit parent - useful when the parent
+        // context needs to be passed across task boundaries
+        tokio::spawn(span!("spawned-child", parent: &parent_cx, async move {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }))
+        .await
+        .unwrap();
+
+        drop(parent_cx);
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: spawned-child
+          span_kind: Internal
+          has_parent: true
+          is_sampled: true
+        - name: parent
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
 }

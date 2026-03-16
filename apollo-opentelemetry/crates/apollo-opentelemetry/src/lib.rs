@@ -83,17 +83,18 @@ pub use macros::traced;
 /// Creates a new span using OpenTelemetry.
 ///
 /// This macro provides a concise syntax for creating spans with optional
-/// attributes, span kind, and body (closure or async block).
+/// attributes, span kind, parent context, and body (closure or async block).
 ///
 /// # Syntax
 ///
 /// ```text
-/// span!([scope,] name [, kind: K] [, attrs...] [, body])
+/// span!([scope,] name [, parent: cx] [, kind: K] [, attrs...] [, body])
 /// ```
 ///
 /// Where:
 /// - `scope` - Optional instrumentation scope. If omitted, uses calling crate's scope.
 /// - `name` - Span name (string literal or expression)
+/// - `parent: cx` - Optional parent context. If omitted, uses `Context::current()`.
 /// - `kind: K` - Optional span kind (e.g., `kind: SpanKind::Server`)
 /// - `attrs...` - Optional attributes as `"key" = value` pairs
 /// - `body` - Optional body: `|| { }`, `move || { }`, `async { }`, or `async move { }`
@@ -191,6 +192,22 @@ pub use macros::traced;
 ///         Ok(())
 ///     })
 /// }
+/// ```
+///
+/// # Explicit Parent Context
+///
+/// Use `parent:` to create a span with a specific parent context:
+///
+/// ```
+/// use apollo_opentelemetry::span;
+/// use opentelemetry::Context;
+/// use opentelemetry::trace::TraceContextExt;
+///
+/// # fn example(parent_cx: &Context) {
+/// span!("child", parent: parent_cx, || {
+///     // This span's parent comes from parent_cx
+/// });
+/// # }
 /// ```
 pub use apollo_opentelemetry_macros::span;
 

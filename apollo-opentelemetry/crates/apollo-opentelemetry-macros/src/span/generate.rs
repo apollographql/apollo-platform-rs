@@ -56,24 +56,19 @@ fn generate_span_build(args: &SpanArgs, tracer: &TokenStream) -> TokenStream {
 
     let builder = generate_span_builder(&name_tokens, args.kind.as_ref(), &args.attributes);
 
-    if args.kind.is_none() && args.attributes.is_empty() {
-        // start() is more efficient when no builder configuration is needed
-        quote! {{
-            let __tracer = #tracer;
-            ::apollo_opentelemetry::__private::opentelemetry::trace::Tracer::start(
-                &__tracer,
-                #name_tokens
-            )
-        }}
-    } else {
-        quote! {{
-            let __tracer = #tracer;
-            ::apollo_opentelemetry::__private::opentelemetry::trace::Tracer::build(
-                &__tracer,
-                #builder
-            )
-        }}
-    }
+    let cx = match &args.parent {
+        Some(parent_expr) => quote! { #parent_expr },
+        None => quote! { &::apollo_opentelemetry::__private::opentelemetry::Context::current() },
+    };
+
+    quote! {{
+        let __tracer = #tracer;
+        ::apollo_opentelemetry::__private::opentelemetry::trace::Tracer::build_with_context(
+            &__tracer,
+            #builder,
+            #cx
+        )
+    }}
 }
 
 /// Generates the SpanBuilder with optional kind and attributes.

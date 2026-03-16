@@ -2,9 +2,10 @@
 //!
 //! Supports flexible syntax:
 //! - `span!("name")`
+//! - `span!("name", parent: &cx)`
 //! - `span!("name", kind: SpanKind::Server)`
 //! - `span!("name", "key" = value)`
-//! - `span!("name", kind: K, "key" = value, || body)`
+//! - `span!("name", parent: &cx, kind: K, "key" = value, || body)`
 //! - `span!("name", async { body })`
 //! - `span!(scope, "name", ...)` - explicit scope expression
 //! - `span!(name_expr, ...)` - dynamic name expression
@@ -23,6 +24,8 @@ pub struct SpanArgs {
     pub scope: Option<Expr>,
     /// Span name - either a literal or an expression.
     pub name: SpanName,
+    /// Parent context expression.
+    pub parent: Option<Expr>,
     /// Span kind expression (e.g., `SpanKind::Server`).
     pub kind: Option<Expr>,
     /// Span attributes (key-value pairs).
@@ -65,6 +68,7 @@ impl Parse for SpanArgs {
         let mut args = SpanArgs {
             scope: None,
             name: SpanName::Literal(String::new()), // placeholder
+            parent: None,
             kind: None,
             attributes: Vec::new(),
             body: None,
@@ -133,6 +137,11 @@ impl Parse for SpanArgs {
                 let ident_str = ident.to_string();
 
                 match ident_str.as_str() {
+                    "parent" => {
+                        input.parse::<Token![:]>()?;
+                        let expr: Expr = input.parse()?;
+                        args.parent = Some(expr);
+                    }
                     "kind" => {
                         input.parse::<Token![:]>()?;
                         let expr: Expr = input.parse()?;
@@ -142,7 +151,7 @@ impl Parse for SpanArgs {
                         return Err(syn::Error::new(
                             ident.span(),
                             format!(
-                                "unexpected identifier `{ident}`, expected `kind` or a string literal attribute"
+                                "unexpected identifier `{ident}`, expected `parent`, `kind`, or a string literal attribute"
                             ),
                         ));
                     }
@@ -163,7 +172,7 @@ impl Parse for SpanArgs {
             }
 
             return Err(input.error(
-                "expected `kind:`, `\"key\" = value`, `||`, `move ||`, `async { }`, or `async move { }`",
+                "expected `parent:`, `kind:`, `\"key\" = value`, `||`, `move ||`, `async { }`, or `async move { }`",
             ));
         }
 
@@ -242,7 +251,7 @@ mod tests {
         let err = parse(quote::quote! { "name", foo: bar }).unwrap_err();
         assert!(
             err.to_string()
-                .contains("unexpected identifier `foo`, expected `kind` or a string literal attribute"),
+                .contains("unexpected identifier `foo`, expected `parent`, `kind`, or a string literal attribute"),
             "got: {err}"
         );
     }
@@ -250,7 +259,7 @@ mod tests {
     #[test]
     fn unexpected_token_gives_helpful_error() {
         let err = parse(quote::quote! { "name", 123 }).unwrap_err();
-        assert!(err.to_string().contains("expected `kind:`"), "got: {err}");
+        assert!(err.to_string().contains("expected `parent:`"), "got: {err}");
     }
 
     #[test]
@@ -266,9 +275,17 @@ mod tests {
         let args = parse(quote::quote! { "simple" }).unwrap();
         assert!(matches!(args.name, SpanName::Literal(s) if s == "simple"));
         assert!(args.scope.is_none());
+        assert!(args.parent.is_none());
         assert!(args.kind.is_none());
         assert!(args.attributes.is_empty());
         assert!(args.body.is_none());
+    }
+
+    #[test]
+    fn parses_name_with_parent() {
+        let args = parse(quote::quote! { "name", parent: &cx }).unwrap();
+        assert!(matches!(args.name, SpanName::Literal(s) if s == "name"));
+        assert!(args.parent.is_some());
     }
 
     #[test]
@@ -353,6 +370,7 @@ mod tests {
         let args = parse(quote::quote! {
             scope,
             "operation",
+            parent: &parent_cx,
             kind: SpanKind::Server,
             "http.method" = "GET",
             "http.url" = url,
@@ -362,6 +380,7 @@ mod tests {
 
         assert!(args.scope.is_some());
         assert!(matches!(args.name, SpanName::Literal(s) if s == "operation"));
+        assert!(args.parent.is_some());
         assert!(args.kind.is_some());
         assert_eq!(args.attributes.len(), 2);
         assert!(matches!(args.body, Some(SpanBody::AsyncMove { .. })));
