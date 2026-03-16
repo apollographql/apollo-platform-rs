@@ -4,4 +4,4 @@ description: remove `HeaderName` and `Method` types in favour of shared types fr
 
 ---
 
-`apollo_cors::HeaderName` and `apollo_cors::Method` have been removed from the public API. Use `apollo_configuration::types::HeaderName` and `apollo_configuration::types::Method` instead.
+`apollo_cors::HeaderName` and `apollo_cors::Method` are now reexports of `apollo_configuration::types::HeaderName` and `apollo_configuration::types::Method`.

@@ -13,6 +13,8 @@ mod config;
 mod layer;
 mod types;
 
+pub use apollo_configuration::types::HeaderName;
+pub use apollo_configuration::types::Method;
 pub use config::CorsConfig;
 pub use config::PolicyConfig;
 pub use config::PrivateNetworkAccessPolicyConfig;
