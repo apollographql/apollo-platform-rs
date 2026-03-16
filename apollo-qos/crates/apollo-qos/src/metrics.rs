@@ -11,13 +11,13 @@ const STATUS_REJECTED: &str = "rejected";
 pub(crate) struct LimitCounter {
     counter: Counter<u64>,
     kind: &'static str,
-    scope: Arc<str>,
+    name: Arc<str>,
 }
 
 impl LimitCounter {
-    /// Create a limit counter instrument with the given kind (eg: "rate", "concurrency") and scope
+    /// Create a limit counter instrument with the given kind (eg: "rate", "concurrency") and name
     /// (a user-provided label).
-    pub(crate) fn new(kind: &'static str, scope: &str) -> Self {
+    pub(crate) fn new(kind: &'static str, name: &str) -> Self {
         let counter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
                 .u64_counter("apollo.platform.qos.limits.requests")
@@ -25,19 +25,19 @@ impl LimitCounter {
                 .with_unit("{request}")
                 .build();
 
-        let scope = Arc::from(scope);
+        let name = Arc::from(name);
 
         Self {
             counter,
             kind,
-            scope,
+            name,
         }
     }
 
     /// Return a guard that increments the counter when dropped. When using this, all code paths
     /// are guaranteed to actually increment the counter.
     pub(crate) fn request_guard(&self) -> LimitMetricGuard<'_> {
-        LimitMetricGuard::new(&self.counter, self.kind, &self.scope)
+        LimitMetricGuard::new(&self.counter, self.kind, &self.name)
     }
 }
 
@@ -48,16 +48,16 @@ impl LimitCounter {
 pub(crate) struct LimitMetricGuard<'a> {
     counter: &'a Counter<u64>,
     kind: &'static str,
-    scope: &'a Arc<str>,
+    name: &'a Arc<str>,
     status: &'static str,
 }
 
 impl<'a> LimitMetricGuard<'a> {
-    fn new(counter: &'a Counter<u64>, kind: &'static str, scope: &'a Arc<str>) -> Self {
+    fn new(counter: &'a Counter<u64>, kind: &'static str, name: &'a Arc<str>) -> Self {
         Self {
             counter,
             kind,
-            scope,
+            name,
             status: STATUS_ACCEPTED,
         }
     }
@@ -76,7 +76,7 @@ impl Drop for LimitMetricGuard<'_> {
             1,
             &[
                 KeyValue::new("limit.kind", self.kind),
-                KeyValue::new("limit.scope", self.scope.clone()),
+                KeyValue::new("limit.name", self.name.clone()),
                 KeyValue::new("limit.status", self.status),
             ],
         );

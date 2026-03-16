@@ -140,14 +140,14 @@ where
     C: governor::clock::Clock,
 {
     /// Create a rate limiting layer with a custom clock, pub(crate) for tests.
-    pub(crate) fn with_clock(scope: &str, config: RateLimitConfig, clock: C, extractor: K) -> Self {
+    pub(crate) fn with_clock(name: &str, config: RateLimitConfig, clock: C, extractor: K) -> Self {
         let quota = Quota::with_period(*config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();
         let governor = Arc::new(RateLimiter::new(quota, state, clock));
 
-        let counter = LimitCounter::new("rate", scope);
+        let counter = LimitCounter::new("rate", name);
 
         Self {
             governor,
@@ -164,17 +164,17 @@ impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
     /// extensions, which is the *default key function* used by [`RateLimitLayer::new`]. You should
     /// only use `with_key` if you do _not_ want this.
     ///
-    /// The `scope` parameter is used to tag rate limiting metrics. For rate limiting incoming
-    /// requests from the network, the recommended scope name is "server". Other limit scope names
-    /// are up to developer discretion.
+    /// The `name` parameter is used to tag rate limiting metrics. For rate limiting incoming
+    /// requests from the network, the recommended name is "server". Other limit names are up
+    /// to developer discretion.
     ///
     /// # Errors
     /// When the key function returns an error, it's returned as an error from the tower service,
     /// not as an error _response_. Such errors can be turned into a response with
     /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
     /// for any errors you return.
-    pub fn with_key(scope: &str, config: RateLimitConfig, key_fn: F) -> Self {
-        Self::with_clock(scope, config, DefaultClock::default(), KeyFromFn(key_fn))
+    pub fn with_key(name: &str, config: RateLimitConfig, key_fn: F) -> Self {
+        Self::with_clock(name, config, DefaultClock::default(), KeyFromFn(key_fn))
     }
 }
 
@@ -186,11 +186,11 @@ impl RateLimitLayer<DefaultClock, KeyFromExtension> {
     /// If the request does not have a [`RateLimitKey`] in extensions, an internal server error is
     /// returned.
     ///
-    /// The `scope` parameter is used to tag rate limiting metrics. For rate limiting incoming
-    /// requests from the network, the recommended scope name is "server". Other limit scope names
-    /// are up to developer discretion.
-    pub fn new(scope: &str, config: RateLimitConfig) -> Self {
-        Self::with_clock(scope, config, DefaultClock::default(), KeyFromExtension)
+    /// The `name` parameter is used to tag rate limiting metrics. For rate limiting incoming
+    /// requests from the network, the recommended name is "server". Other limit names are up
+    /// to developer discretion.
+    pub fn new(name: &str, config: RateLimitConfig) -> Self {
+        Self::with_clock(name, config, DefaultClock::default(), KeyFromExtension)
     }
 }
 
@@ -433,12 +433,12 @@ mod tests {
             data_points:
               - attributes:
                   limit.kind: rate
-                  limit.scope: server
+                  limit.name: server
                   limit.status: accepted
                 value: 10
               - attributes:
                   limit.kind: rate
-                  limit.scope: server
+                  limit.name: server
                   limit.status: rejected
                 value: 1
             is_monotonic: true
@@ -771,7 +771,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_multiple_rate_limit_scopes() {
+    async fn test_multiple_rate_limit_names() {
         let ctx = TelemetryContext::new();
         let (mock_service, mut handle) = mock::pair();
 
@@ -828,7 +828,7 @@ mod tests {
         assert_metric!(
             ctx,
             "apollo.platform.qos.limits.requests",
-            "limit.scope" = "client",
+            "limit.name" = "client",
             "limit.status" = "rejected",
         );
 
@@ -838,7 +838,7 @@ mod tests {
         assert_metric!(
             ctx,
             "apollo.platform.qos.limits.requests",
-            "limit.scope" = "server",
+            "limit.name" = "server",
             "limit.status" = "rejected",
         );
 
@@ -856,22 +856,22 @@ mod tests {
             data_points:
               - attributes:
                   limit.kind: rate
-                  limit.scope: client
+                  limit.name: client
                   limit.status: accepted
                 value: 1
               - attributes:
                   limit.kind: rate
-                  limit.scope: client
+                  limit.name: client
                   limit.status: rejected
                 value: 1
               - attributes:
                   limit.kind: rate
-                  limit.scope: server
+                  limit.name: server
                   limit.status: accepted
                 value: 2
               - attributes:
                   limit.kind: rate
-                  limit.scope: server
+                  limit.name: server
                   limit.status: rejected
                 value: 1
             is_monotonic: true

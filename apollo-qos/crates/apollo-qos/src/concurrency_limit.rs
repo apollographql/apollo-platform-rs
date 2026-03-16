@@ -62,12 +62,12 @@ pub struct ConcurrencyLimitLayer {
 impl ConcurrencyLimitLayer {
     /// Create a concurrency limiting layer.
     ///
-    /// The `scope` parameter is used to tag concurrency limiting metrics. For limiting incoming
-    /// requests from the network, the recommended scope name is "server". Other limit scope names
-    /// are up to developer discretion.
-    pub fn new(scope: &str, limit: NonZeroUsize) -> Self {
+    /// The `name` parameter is used to tag concurrency limiting metrics. For limiting incoming
+    /// requests from the network, the recommended name is "server". Other limit names are up
+    /// to developer discretion.
+    pub fn new(name: &str, limit: NonZeroUsize) -> Self {
         Self {
-            counter: LimitCounter::new("concurrency", scope),
+            counter: LimitCounter::new("concurrency", name),
             limit,
         }
     }
