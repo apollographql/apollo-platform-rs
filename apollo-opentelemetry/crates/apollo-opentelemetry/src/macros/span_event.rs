@@ -77,6 +77,7 @@ macro_rules! span_event {
 #[cfg(test)]
 mod tests {
     use crate::span;
+
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
     use opentelemetry::Context;
     use opentelemetry::trace::{FutureExt as _, TraceContextExt};
