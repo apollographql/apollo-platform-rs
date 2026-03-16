@@ -18,6 +18,12 @@ pub struct Origin(String);
 
 impl Validate for Origin {
     fn validate(&self, mut errors: apollo_configuration::ErrorCollector<'_>) {
+        if self.0 == WILDCARD {
+            let span = errors.span();
+            errors.report(CorsConfigError::WildcardInList { label: span });
+            return;
+        }
+
         if self.0.ends_with('/') {
             let span = errors.span();
             errors.report(CorsConfigError::TrailingSlashInOrigin { label: span });
@@ -227,7 +233,7 @@ where
 
 impl<T> Validate for ListOrAny<T>
 where
-    T: Validate + PartialEq<str>,
+    T: Validate,
 {
     fn validate(&self, mut errors: ErrorCollector<'_>) {
         let ListOrAny::Allowlist(values) = self else {
@@ -235,14 +241,7 @@ where
         };
 
         for (index, value) in values.iter().enumerate() {
-            let mut errors = errors.nest(index);
-
-            if value == WILDCARD {
-                let span = errors.span();
-                errors.report(CorsConfigError::WildcardInList { label: span });
-            }
-
-            value.validate(errors);
+            value.validate(errors.nest(index));
         }
     }
 }
