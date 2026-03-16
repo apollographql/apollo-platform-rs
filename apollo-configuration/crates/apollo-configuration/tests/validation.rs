@@ -35,6 +35,96 @@ struct ApqSubgraphConfig {
 }
 
 #[test]
+fn incorrect_type_raises_error() {
+    // Test that an incorrect YAML type gives a helpful error
+    let err = parse_yaml::<ApqSubgraphConfig>("{ enabled: 1, cache_size: 1 }", &Default::default())
+        .expect_err("should be error");
+    insta::assert_snapshot!(print_miette(&err), @r#"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × 1 is not of type "boolean"
+       ╭────
+     1 │ { enabled: 1, cache_size: 1 }
+       ·            ┬
+       ·            ╰── 1 is not of type "boolean"
+       ╰────
+    "#);
+}
+
+#[test]
+fn correct_schema_type_but_not_deserializable() {
+    /// A configuration type that's a number in the schema,
+    /// but always fails to deserialize in practice.
+    #[derive(Debug, Clone)]
+    struct Oops;
+
+    impl JsonSchema for Oops {
+        fn schema_id() -> std::borrow::Cow<'static, str> {
+            "oops".into()
+        }
+        fn schema_name() -> std::borrow::Cow<'static, str> {
+            "Oops".into()
+        }
+        fn inline_schema() -> bool {
+            true
+        }
+        fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+            schemars::json_schema!({ "type": "number" })
+        }
+    }
+
+    impl Validate for Oops {}
+
+    impl<'de> Deserialize<'de> for Oops {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            struct Visitor;
+            impl<'de> serde::de::Visitor<'de> for Visitor {
+                type Value = Oops;
+                fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    write!(formatter, "")
+                }
+                fn visit_u64<E>(self, _v: u64) -> Result<Self::Value, E>
+                where
+                    E: serde::de::Error,
+                {
+                    Err(E::custom("always fails"))
+                }
+            }
+            deserializer.deserialize_u64(Visitor)
+        }
+    }
+
+    // Test that a value that is valid according to the schema, but can't be deserialized gives a
+    // helpful error
+    #[configuration]
+    struct NonZeroConfig {
+        #[config(default = Oops)]
+        value: Oops,
+    }
+
+    let err = parse_yaml::<NonZeroConfig>("{ value: 0 }", &Default::default())
+        .expect_err("should be error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::parse
+
+      × failed to parse value: always fails
+       ╭────
+     1 │ { value: 0 }
+       ·          ┬
+       ·          ╰── this value could not be parsed
+       ╰────
+    ");
+}
+
+#[test]
 fn nan_is_not_supported() {
     // Test that a value that's not representable in the Rust struct gives a helpful error
     let err =
@@ -44,6 +134,7 @@ fn nan_is_not_supported() {
     apollo::configuration::invalid_number
 
       × unsupported value
+      ╰─▶ unsupported value
        ╭────
      1 │ { enabled: true, cache_size: .nan }
        ·                              ──┬─
@@ -62,6 +153,7 @@ fn infinity_is_not_supported() {
     apollo::configuration::invalid_number
 
       × unsupported value
+      ╰─▶ unsupported value
        ╭────
      1 │ { enabled: true, cache_size: .inf }
        ·                              ──┬─
@@ -77,7 +169,10 @@ fn unrepresentable_value_raises_validation_error() {
         parse_yaml::<ApqSubgraphConfig>("{ enabled: true, cache_size: -1 }", &Default::default())
             .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -99,7 +194,10 @@ fn out_of_range_value_raises_validation_error() {
     )
     .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -121,7 +219,10 @@ fn additional_properties_not_allowed() {
     )
     .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -173,7 +274,10 @@ fn custom_type_validation() {
     let err = parse_yaml::<Config>("alpha: abcd!f123", &Default::default())
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -220,7 +324,10 @@ nested:
     )
     .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -276,7 +383,10 @@ alpha:
     )
     .expect_err("should report a validation error in the global part");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -301,7 +411,10 @@ alpha:
     )
     .expect_err("should report a validation error in the overrides part");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -357,7 +470,10 @@ other_nested: { a: 1, b: 2 }
     )
     .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: test::conflicting_nested
 
@@ -430,7 +546,10 @@ e: { invalid: { erroring_field: 0 } }
     // Must produce validation errors for both `erroring_field`s,
     // but not for the yaml objects around them
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 
@@ -495,7 +614,10 @@ e: { invalid: { erroring_field: 0 } }
     // Must produce validation errors for both `erroring_field`s,
     // but not for the yaml objects around them
     insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
       × schema validation error
+      ╰─▶ schema validation error
 
     Error: apollo::configuration::validation
 

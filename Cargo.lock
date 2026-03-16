@@ -333,6 +333,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "serde_yaml",
  "shellexpand",
  "thiserror 2.0.17",

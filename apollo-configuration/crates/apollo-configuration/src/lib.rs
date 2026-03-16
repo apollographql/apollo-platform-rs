@@ -420,16 +420,17 @@ fn yaml_to_json<'a, 'b>(
             serde_json::Value::Number(if let Some(inner) = value.as_i64() {
                 inner.into()
             } else if let Some(inner) = value.as_f64() {
-                serde_json::Number::from_f64(inner).ok_or_else(|| InvalidNumberError {
-                    source_code: source_code.clone(),
-                    label: make_span(),
+                serde_json::Number::from_f64(inner).ok_or_else(|| {
+                    YamlToJsonError::InvalidNumberError {
+                        source_code: source_code.clone(),
+                        label: make_span(),
+                    }
                 })?
             } else {
-                return Err(InvalidNumberError {
+                return Err(YamlToJsonError::InvalidNumberError {
                     source_code: source_code.clone(),
                     label: make_span(),
-                }
-                .into());
+                });
             })
         }
         serde_yaml::Value::String(value) => serde_json::Value::String(value),
@@ -438,10 +439,12 @@ fn yaml_to_json<'a, 'b>(
             value
                 .into_iter()
                 .map(|(key, value)| {
-                    let key = key.as_str().ok_or_else(|| InvalidMappingError {
-                        source_code: source_code.clone(),
-                        label: make_span(),
-                    })?;
+                    let key = key
+                        .as_str()
+                        .ok_or_else(|| YamlToJsonError::InvalidMappingError {
+                            source_code: source_code.clone(),
+                            label: make_span(),
+                        })?;
                     Ok::<_, YamlToJsonError>((
                         key.to_string(),
                         yaml_to_json(location_data, location.push(key), value)?,
@@ -520,6 +523,26 @@ impl YamlLocationData {
             }
         }
         None
+    }
+
+    fn resolve_error_path(&self, path: &serde_path_to_error::Path) -> Option<miette::SourceSpan> {
+        let mut element = &self.marked_yaml;
+        for segment in path.iter() {
+            match segment {
+                serde_path_to_error::Segment::Unknown => return None,
+                serde_path_to_error::Segment::Seq { index } => {
+                    element = element.data.as_sequence_get(*index)?;
+                }
+                serde_path_to_error::Segment::Map { key } => {
+                    element = element.data.as_mapping_get(key)?;
+                }
+                serde_path_to_error::Segment::Enum { variant } => {
+                    element = element.data.as_mapping_get(variant)?;
+                }
+            }
+        }
+
+        Some(to_miette_span(element.span))
     }
 }
 
@@ -617,7 +640,16 @@ pub fn parse_yaml<T: Configuration>(
     }
 
     // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
-    let instance: T = serde_json::from_value(instance)?;
+    let instance: T = match serde_path_to_error::deserialize(&instance) {
+        Ok(instance) => instance,
+        Err(err) => {
+            return Err(ConfigError::InvalidValue {
+                source_code: location_data.source_code.clone(),
+                label: location_data.resolve_error_path(err.path()),
+                error: err.into_inner(),
+            });
+        }
+    };
 
     let mut errors = vec![];
     instance.validate(ErrorCollector::new(&location_data, &mut errors));

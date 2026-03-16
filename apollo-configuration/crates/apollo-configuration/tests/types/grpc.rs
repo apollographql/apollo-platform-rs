@@ -36,7 +36,10 @@ fn metadata_key_error_message() {
 
     let result = parse_yaml::<MetadataKeyOnly>("key: \"invalid key\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid metadata key");
-    assert_eq!(format!("{err}"), "invalid gRPC metadata key name");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: invalid gRPC metadata key name"
+    );
 }
 
 #[test]
@@ -50,7 +53,10 @@ fn metadata_value_error_message() {
     let result =
         parse_yaml::<MetadataValueOnly>("value: \"invalid\\x00value\"", &Default::default());
     let err = result.expect_err("should fail to parse invalid metadata value");
-    assert_eq!(format!("{err}"), "failed to parse metadata value");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: failed to parse metadata value"
+    );
 }
 
 #[derive(Debug, Deserialize, Serialize)]

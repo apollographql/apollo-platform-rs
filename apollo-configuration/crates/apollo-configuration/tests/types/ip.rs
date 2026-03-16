@@ -47,7 +47,10 @@ fn ip_address_error_message() {
         &Default::default(),
     );
     let err = result.expect_err("should fail to parse invalid IP");
-    assert_eq!(format!("{err}"), "invalid IP address syntax");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: invalid IP address syntax"
+    );
 }
 
 #[derive(Debug, Deserialize, Serialize)]

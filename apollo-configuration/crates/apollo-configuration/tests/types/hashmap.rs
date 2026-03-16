@@ -53,7 +53,10 @@ fn hashmap_value_error_message() {
         &Default::default(),
     );
     let err = result.expect_err("should fail to parse invalid URL");
-    assert_eq!(format!("{err}"), "relative URL without a base");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: relative URL without a base"
+    );
 }
 
 #[configuration]

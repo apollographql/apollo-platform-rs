@@ -22,7 +22,7 @@ fn regex_error_message() {
     let err = result.expect_err("should reject invalid regex");
     assert_eq!(
         format!("{err}"),
-        "regex parse error:\n    [badpattern\n    ^\nerror: unclosed character class"
+        "failed to parse value: regex parse error:\n    [badpattern\n    ^\nerror: unclosed character class"
     );
 }
 

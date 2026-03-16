@@ -271,7 +271,8 @@ mod tests {
 
           × could not expand configuration values
 
-        Error: 
+        Error: apollo::configuration::env_invalid
+
           × invalid bare expansion
            ╭─[2:13]
          1 │ 
@@ -281,7 +282,8 @@ mod tests {
          3 │           - works: ${env.REPLACE}
            ╰────
 
-        Error: 
+        Error: apollo::configuration::env_missing
+
           × environment variable not present
            ╭─[4:23]
          3 │           - works: ${env.REPLACE}

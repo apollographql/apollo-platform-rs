@@ -1,23 +1,26 @@
+use apollo_errors::Error;
 use miette::Diagnostic;
 use miette::SourceSpan;
 use std::sync::Arc;
-use thiserror::Error;
 
 #[derive(Debug, Diagnostic, Error)]
 #[diagnostic()]
 pub(crate) enum ExpandErrorKind {
     #[error("environment variable not present")]
+    #[diagnostic(code(apollo::configuration::env_missing))]
     NotPresent {
         #[label("environment variable not present")]
         span: SourceSpan,
     },
     #[error("invalid expansion kind")]
+    #[diagnostic(code(apollo::configuration::env_invalid))]
     #[diagnostic(help("only `env.` expansions are supported"))]
     InvalidExpansion {
         #[label("invalid expansion kind")]
         span: SourceSpan,
     },
     #[error("expanded value contains invalid characters")]
+    #[diagnostic(code(apollo::configuration::env_invalid))]
     #[diagnostic(help(
         "environment variables must contain UTF-8 values to be used in configuration"
     ))]
@@ -26,6 +29,7 @@ pub(crate) enum ExpandErrorKind {
         span: SourceSpan,
     },
     #[error("invalid bare expansion")]
+    #[diagnostic(code(apollo::configuration::env_invalid))]
     UnprefixedExpansion {
         #[label("change this to `${{env.{name}}}`")]
         span: SourceSpan,
@@ -58,7 +62,7 @@ pub struct ValidationError {
 /// A list of JSON schema validation errors.
 #[derive(Debug, Error, Diagnostic)]
 #[error("schema validation error")]
-#[diagnostic()]
+#[diagnostic(code(apollo::configuration::schema))]
 pub struct ValidationErrors {
     #[source_code]
     pub(crate) source_code: Arc<str>,
@@ -66,64 +70,71 @@ pub struct ValidationErrors {
     pub(crate) errors: Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
 }
 
-/// Error raised when NaN/Infinity are used in YAML values.
-///
-/// NaN/Infinity are supported in YAML, but not in JSON schema. apollo-configuration rejects those
-/// values.
-#[derive(Debug, Error, Diagnostic)]
-#[error("unsupported value")]
-#[diagnostic(code(apollo::configuration::invalid_number))]
-pub struct InvalidNumberError {
-    #[source_code]
-    pub(crate) source_code: Arc<str>,
-    #[label("NaN/Infinity are not suported in configuration")]
-    pub(crate) label: SourceSpan,
-}
-
-/// Error raised when an object with non-string keys appears in a YAML value.
-///
-/// YAML supports any type of key value in mappings, but JSON schema does not. apollo-configuration
-/// rejects such values.
-#[derive(Debug, Error, Diagnostic)]
-#[error("unsupported key")]
-#[diagnostic(code(apollo::configuration::invalid_mapping))]
-pub struct InvalidMappingError {
-    #[source_code]
-    pub(crate) source_code: Arc<str>,
-    #[label("non-string mapping keys are not supported in configuration")]
-    pub(crate) label: SourceSpan,
-}
-
 /// Errors that can occur when transforming the YAML input to a JSON-compatible value.
 ///
 /// Not all values that YAML can represent are supported in apollo-configuration.
 #[derive(Debug, Error, Diagnostic)]
 pub enum YamlToJsonError {
-    #[error(transparent)]
-    #[diagnostic(transparent)]
-    InvalidNumber(#[from] InvalidNumberError),
+    /// Error raised when NaN/Infinity are used in YAML values.
+    ///
+    /// NaN/Infinity are supported in YAML, but not in JSON schema. apollo-configuration rejects those
+    /// values.
+    #[error("unsupported value")]
+    #[diagnostic(code(apollo::configuration::invalid_number))]
+    InvalidNumberError {
+        #[source_code]
+        source_code: Arc<str>,
+        #[label("NaN/Infinity are not suported in configuration")]
+        label: SourceSpan,
+    },
 
-    #[error(transparent)]
-    #[diagnostic(transparent)]
-    InvalidMapping(#[from] InvalidMappingError),
+    /// Error raised when an object with non-string keys appears in a YAML value.
+    ///
+    /// YAML supports any type of key value in mappings, but JSON schema does not. apollo-configuration
+    /// rejects such values.
+    #[error("unsupported key")]
+    #[diagnostic(code(apollo::configuration::invalid_mapping))]
+    InvalidMappingError {
+        #[source_code]
+        source_code: Arc<str>,
+        #[label("non-string mapping keys are not supported in configuration")]
+        label: SourceSpan,
+    },
 }
 
 /// Top-level error type.
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum ConfigError {
-    #[error(transparent)]
+    #[error("{error}")]
     #[diagnostic(code(apollo::configuration::parse))]
-    ParseError(#[from] serde_yaml::Error),
+    ParseError {
+        #[from]
+        error: serde_yaml::Error,
+    },
 
-    #[error(transparent)]
+    #[error("{error}")]
     #[diagnostic(code(apollo::configuration::parse))]
     // TODO: Split this between parse error and JsonConversionError?
-    ParseError2(#[from] saphyr::ScanError),
+    ParseError2 {
+        #[from]
+        error: saphyr::ScanError,
+    },
 
-    #[error(transparent)]
+    // XXX(@goto-bus-stop): I don't love the way this looks in CLI error reports. There is a
+    // tension between providing useful enough context in the main message in text formats like
+    // JSON, and putting information in the most relevant place in CLI diagnostics.
+    #[error("failed to parse value: {error}")]
     #[diagnostic(code(apollo::configuration::parse))]
-    StructureError(#[from] serde_json::Error),
+    InvalidValue {
+        #[source_code]
+        source_code: Arc<str>,
+        #[label("this value could not be parsed")]
+        label: Option<SourceSpan>,
+        // XXX(@goto-bus-stop): this should really be annotated with `#[source]`, but then it
+        // looks a bit crap in CLI error reports!
+        error: serde_json::Error,
+    },
 
     #[error(transparent)]
     #[diagnostic(transparent)]
