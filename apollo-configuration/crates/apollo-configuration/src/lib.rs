@@ -473,7 +473,7 @@ impl YamlLocationData {
         match loaded.len() {
             0 => Ok(Self::empty()),
             _ => Ok(Self {
-                source_code: source_code,
+                source_code,
                 marked_yaml: loaded.remove(0),
             }),
         }
@@ -633,8 +633,7 @@ pub fn parse_yaml<T: Configuration>(
 
 #[cfg(test)]
 mod tests {
-    use crate::{YamlLocationData, parse_yaml};
-    use apollo_configuration_macros::configuration;
+    use crate::YamlLocationData;
     use jsonschema::paths::Location;
 
     #[test]
