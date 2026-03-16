@@ -3,7 +3,7 @@ name = "apollo-errors"
 edition.workspace = true
 license.workspace = true
 description = "Structured error handling with automatic format conversion"
-version = "0.4.0"
+version = "0.5.0"
 
 [dependencies]
 apollo-errors-derive = { workspace = true }
