@@ -128,7 +128,7 @@ pub enum ConfigError {
     #[diagnostic(code(apollo::configuration::parse))]
     InvalidValue {
         #[source_code]
-        source_code: Option<Arc<str>>,
+        source_code: Arc<str>,
         #[label("this value could not be parsed")]
         label: Option<SourceSpan>,
         // XXX(@goto-bus-stop): this should really be annotated with `#[source]`, but then it
