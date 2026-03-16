@@ -41,7 +41,7 @@
 //!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
 //!     )
 //!     .option_layer(
-//!         config.concurrency.map(ConcurrencyLimitLayer::new),
+//!         config.concurrency.map(|config| ConcurrencyLimitLayer::new("server", config)),
 //!     )
 //!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
 //!     .layer(RateLimitKey::provide(|req: &http::Request<()>| {
@@ -49,7 +49,7 @@
 //!             .map(|ip| ip.to_string())
 //!     }))
 //!     .option_layer(
-//!         config.rate_limit.map(RateLimitLayer::new),
+//!         config.rate_limit.map(|config| RateLimitLayer::new("server", config)),
 //!     )
 //!     .service(service);
 //! ```
@@ -67,6 +67,7 @@ use apollo_configuration::configuration;
 
 pub mod concurrency_limit;
 mod error;
+mod metrics;
 pub mod rate_limit;
 mod response;
 pub mod timeout;

@@ -194,14 +194,12 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
                 .timeout
                 .map(|duration| apollo_qos::timeout::TimeoutLayer::new(*duration)),
         )
-        .option_layer(
-            config
-                .qos
-                .concurrency
-                .map(apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new),
-        )
+        .option_layer(config.qos.concurrency.map(|config| {
+            apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new("server", config)
+        }))
         .option_layer(config.qos.rate_limit.as_ref().map(|rate_limit_config| {
             apollo_qos::rate_limit::RateLimitLayer::with_key(
+                "server",
                 rate_limit_config.clone(),
                 |req: &http::Request<axum::body::Body>| {
                     Ok::<_, std::convert::Infallible>(

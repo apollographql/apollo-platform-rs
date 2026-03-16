@@ -6,6 +6,7 @@
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
 use crate::error::QosError;
+use crate::metrics::LimitCounter;
 use crate::rate_limit::key::ExtractKey;
 use crate::rate_limit::key::KeyFromExtension;
 use crate::rate_limit::key::KeyFromFn;
@@ -112,7 +113,7 @@ pub use key::RateLimitKey;
 /// let service = ServiceBuilder::new()
 ///     // Return errors as HTML, JSON, etc responses depending on `Accept` header
 ///     .layer(ErrorLayer::new())
-///     .layer(RateLimitLayer::with_key(config, |req: &Request<()>| {
+///     .layer(RateLimitLayer::with_key("server", config, |req: &Request<()>| {
 ///         // Key by client IP as specified in the X-Forwarded-For header
 ///         client_ip::rightmost_x_forwarded_for(req.headers())
 ///             .map(|ip| ip.to_string())
@@ -131,6 +132,7 @@ where
 {
     governor: Governor<RateLimitKey, C>,
     extractor: K,
+    counter: LimitCounter,
 }
 
 impl<C, K> RateLimitLayer<C, K>
@@ -138,16 +140,19 @@ where
     C: governor::clock::Clock,
 {
     /// Create a rate limiting layer with a custom clock, pub(crate) for tests.
-    pub(crate) fn with_clock(config: RateLimitConfig, clock: C, extractor: K) -> Self {
+    pub(crate) fn with_clock(name: &str, config: RateLimitConfig, clock: C, extractor: K) -> Self {
         let quota = Quota::with_period(*config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();
         let governor = Arc::new(RateLimiter::new(quota, state, clock));
 
+        let counter = LimitCounter::new("rate", name);
+
         Self {
             governor,
             extractor,
+            counter,
         }
     }
 }
@@ -159,13 +164,17 @@ impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
     /// extensions, which is the *default key function* used by [`RateLimitLayer::new`]. You should
     /// only use `with_key` if you do _not_ want this.
     ///
+    /// The `name` parameter is used to tag rate limiting metrics. For rate limiting incoming
+    /// requests from the network, the recommended name is "server". Other limit names are up
+    /// to developer discretion.
+    ///
     /// # Errors
     /// When the key function returns an error, it's returned as an error from the tower service,
     /// not as an error _response_. Such errors can be turned into a response with
     /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
     /// for any errors you return.
-    pub fn with_key(config: RateLimitConfig, key_fn: F) -> Self {
-        Self::with_clock(config, DefaultClock::default(), KeyFromFn(key_fn))
+    pub fn with_key(name: &str, config: RateLimitConfig, key_fn: F) -> Self {
+        Self::with_clock(name, config, DefaultClock::default(), KeyFromFn(key_fn))
     }
 }
 
@@ -176,8 +185,12 @@ impl RateLimitLayer<DefaultClock, KeyFromExtension> {
     ///
     /// If the request does not have a [`RateLimitKey`] in extensions, an internal server error is
     /// returned.
-    pub fn new(config: RateLimitConfig) -> Self {
-        Self::with_clock(config, DefaultClock::default(), KeyFromExtension)
+    ///
+    /// The `name` parameter is used to tag rate limiting metrics. For rate limiting incoming
+    /// requests from the network, the recommended name is "server". Other limit names are up
+    /// to developer discretion.
+    pub fn new(name: &str, config: RateLimitConfig) -> Self {
+        Self::with_clock(name, config, DefaultClock::default(), KeyFromExtension)
     }
 }
 
@@ -192,6 +205,7 @@ where
         RateLimitService {
             governor: self.governor.clone(),
             extractor: self.extractor.clone(),
+            counter: self.counter.clone(),
             inner,
         }
     }
@@ -208,6 +222,7 @@ where
 {
     governor: Governor<RateLimitKey, C>,
     extractor: K,
+    counter: LimitCounter,
     inner: S,
 }
 
@@ -234,12 +249,17 @@ where
     fn call(&mut self, req: Req) -> Self::Future {
         let key = match self.extractor.extract(&req) {
             Ok(key) => key,
+            // If key extraction fails, we do not check the rate limit, so we return early without
+            // recording the metric for it.
             Err(err) => return ResponseFuture::error(err),
         };
 
+        let metric_guard = self.counter.request_guard();
         match self.governor.check_key(&key) {
             Ok(_) => ResponseFuture::inner(self.inner.call(req)),
             Err(not_until) => {
+                metric_guard.reject();
+
                 // With the default governor RateLimitingMiddleware, we only get a timestamp for
                 // when we can receive a request again. This is the most important for clients, but
                 // we could consider writing our own middleware in future to eg. send in a header
@@ -268,6 +288,9 @@ mod tests {
     use apollo_configuration::ParseYamlOptions;
     use apollo_errors::Error;
     use apollo_errors::tower_http::ErrorLayer;
+    use apollo_opentelemetry_test::TelemetryContext;
+    use apollo_opentelemetry_test::assert_metric;
+    use apollo_opentelemetry_test::assert_metrics_snapshot;
     use governor::clock::FakeRelativeClock;
     use http::HeaderName;
     use http::Request;
@@ -306,6 +329,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_missing_key() {
+        let ctx = TelemetryContext::new();
         let (mock_service, mut handle) = mock::pair::<_, Response<()>>();
 
         let handle_task = tokio::spawn(async move {
@@ -324,7 +348,7 @@ mod tests {
         .expect("valid config");
 
         let service = ServiceBuilder::new()
-            .layer(RateLimitLayer::new(config))
+            .layer(RateLimitLayer::new("server", config))
             .service(mock_service);
 
         let req = Request::get("/").body(()).unwrap();
@@ -342,10 +366,15 @@ mod tests {
         );
 
         handle_task.await.unwrap();
+
+        // If the key function errors, we do not record a metric, as we didn't actually check the
+        // rate limit
+        assert_metrics_snapshot!(ctx, @r"[]");
     }
 
     #[tokio::test]
     async fn test_burst_rate_limited() {
+        let ctx = TelemetryContext::new();
         let (mock_service, mut handle) = mock::pair();
 
         // 10 requests should reach the inner service,
@@ -375,7 +404,7 @@ mod tests {
 
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
-            .layer(RateLimitLayer::new(config))
+            .layer(RateLimitLayer::new("server", config))
             .service(mock_service);
 
         for _ in 0..10 {
@@ -394,6 +423,27 @@ mod tests {
         drop(service);
 
         handle_task.await.unwrap();
+
+        assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: accepted
+                value: 10
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: rejected
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
     }
 
     #[tokio::test]
@@ -429,7 +479,7 @@ mod tests {
             .layer(RateLimitKey::provide(|req| {
                 client_ip::rightmost_x_forwarded_for(req.headers()).map(|ip| ip.to_string())
             }))
-            .layer(RateLimitLayer::new(config))
+            .layer(RateLimitLayer::new("server", config))
             .service(mock_service);
 
         const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
@@ -495,9 +545,11 @@ mod tests {
         .expect("valid config");
 
         let service = ServiceBuilder::new()
-            .layer(RateLimitLayer::with_key(config, |req: &Request<()>| {
-                Ok::<_, BoxError>(req.uri().to_string())
-            }))
+            .layer(RateLimitLayer::with_key(
+                "server",
+                config,
+                |req: &Request<()>| Ok::<_, BoxError>(req.uri().to_string()),
+            ))
             .service(mock_service);
 
         for _ in 0..3 {
@@ -561,6 +613,7 @@ mod tests {
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
             .layer(RateLimitLayer::with_clock(
+                "server",
                 config,
                 clock.clone(),
                 KeyFromExtension,
@@ -631,6 +684,7 @@ mod tests {
             .layer(ErrorLayer::new())
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
             .layer(RateLimitLayer::with_clock(
+                "server",
                 config,
                 clock.clone(),
                 KeyFromExtension,
@@ -714,5 +768,114 @@ mod tests {
         drop(service);
 
         handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_multiple_rate_limit_names() {
+        let ctx = TelemetryContext::new();
+        let (mock_service, mut handle) = mock::pair();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+
+            // We need to await the next request, so that the mock service can still be readied,
+            // but we also assert that there is no next request
+            assert!(handle.next_request().await.is_none());
+        });
+
+        // We'll prepare two separate rate limits, one stricter than the other, to test that
+        // metrics are tagged correctly
+
+        let server_config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 2
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let client_config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 1
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
+            .layer(RateLimitLayer::new("server", server_config))
+            .layer(RateLimitLayer::new("client", client_config))
+            .service(mock_service);
+
+        for _ in 0..1 {
+            let req = Request::get("/").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        // Hits the `client` rate limit
+        let req = Request::get("/").body(()).unwrap();
+        expect_rate_limit_err(service.clone().oneshot(req).await);
+        assert_metric!(
+            ctx,
+            "apollo.platform.qos.limits.requests",
+            "limit.name" = "client",
+            "limit.status" = "rejected",
+        );
+
+        // Hits the `server` rate limit
+        let req = Request::get("/").body(()).unwrap();
+        expect_rate_limit_err(service.clone().oneshot(req).await);
+        assert_metric!(
+            ctx,
+            "apollo.platform.qos.limits.requests",
+            "limit.name" = "server",
+            "limit.status" = "rejected",
+        );
+
+        drop(service);
+
+        handle_task.await.unwrap();
+
+        // Also do a snapshot check to make sure all the counts are correct
+        assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: rate
+                  limit.name: client
+                  limit.status: accepted
+                value: 1
+              - attributes:
+                  limit.kind: rate
+                  limit.name: client
+                  limit.status: rejected
+                value: 1
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: accepted
+                value: 2
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: rejected
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
     }
 }
