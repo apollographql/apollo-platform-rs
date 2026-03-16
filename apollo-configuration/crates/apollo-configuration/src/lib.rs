@@ -406,7 +406,7 @@ fn yaml_to_json<'a, 'b>(
     location: LazyLocation<'a, 'b>,
     yaml: serde_yaml::Value,
 ) -> Result<serde_json::Value, YamlToJsonError> {
-    let source_code = location_data.source_code.clone().unwrap();
+    let source_code = location_data.source_code.clone();
     let make_span = || {
         location_data
             .resolve_instance_span(&(&location).into())
@@ -459,25 +459,29 @@ fn yaml_to_json<'a, 'b>(
     })
 }
 
+#[derive(Debug, PartialEq)]
 struct YamlLocationData {
-    source_code: Option<Arc<str>>,
+    source_code: Arc<str>,
     marked_yaml: MarkedYamlOwned,
 }
 
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
         let source_code = Arc::from(text);
-        let marked_yaml = MarkedYamlOwned::load_from_str(&source_code)?.remove(0);
+        let mut loaded = MarkedYamlOwned::load_from_str(&source_code)?;
 
-        Ok(Self {
-            source_code: Some(source_code),
-            marked_yaml,
-        })
+        match loaded.len() {
+            0 => Ok(Self::empty()),
+            _ => Ok(Self {
+                source_code,
+                marked_yaml: loaded.remove(0),
+            }),
+        }
     }
 
     fn empty() -> Self {
         Self {
-            source_code: None,
+            source_code: Arc::from(""),
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
         }
     }
@@ -584,8 +588,11 @@ pub fn parse_yaml<T: Configuration>(
     let location_data = YamlLocationData::parse(text)?;
 
     let instance = serde_yaml::from_str(text)?;
-    let mut instance: serde_json::Value =
-        yaml_to_json(&location_data, LazyLocation::new(), instance)?;
+    let mut instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
+        serde_json::Value::Object(Default::default())
+    } else {
+        yaml_to_json(&location_data, LazyLocation::new(), instance)?
+    };
 
     if let Some(variables) = options.variables.as_deref() {
         expansion::expand(&mut instance, variables, Some(&location_data))?;
@@ -655,6 +662,14 @@ mod tests {
         assert_eq!(
             yaml.resolve_instance_span(&Location::new().join("core").join(2)),
             None,
+        );
+    }
+
+    #[test]
+    fn empty_yaml_string_empty_yaml_location_data() {
+        assert_eq!(
+            YamlLocationData::parse("").unwrap(),
+            YamlLocationData::empty()
         );
     }
 }

@@ -9,6 +9,7 @@ use miette::SourceSpan;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::env::VarError;
+use std::sync::Arc;
 
 /// Trait for resolving `${env.VAR_NAME}` style expansions.
 pub trait VariableProvider {
@@ -129,7 +130,9 @@ pub(crate) fn expand(
         Ok(())
     } else {
         Err(ExpandError {
-            source_code: location_data.and_then(|data| data.source_code.clone()),
+            source_code: location_data
+                .map(|data| data.source_code.clone())
+                .unwrap_or_else(|| Arc::from("")),
             errors,
         })
     }
