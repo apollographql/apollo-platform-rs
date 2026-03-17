@@ -7,7 +7,9 @@ use serde::Serialize;
 use std::fmt;
 use std::fmt::Display;
 use std::marker::PhantomData;
-use std::str::FromStr as _;
+
+pub use apollo_configuration::types::HeaderName;
+pub use apollo_configuration::types::Method;
 
 /// An Origin configuration value.
 ///
@@ -49,80 +51,6 @@ impl From<String> for Origin {
 }
 
 impl From<&str> for Origin {
-    fn from(value: &str) -> Self {
-        Self::from(value.to_string())
-    }
-}
-
-/// An HTTP method configuration value.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-pub struct Method(String);
-
-impl Validate for Method {
-    fn validate(&self, mut errors: apollo_configuration::ErrorCollector<'_>) {
-        if http::Method::from_str(&self.0).is_err() {
-            let span = errors.span();
-            errors.report(CorsConfigError::InvalidMethod { label: span });
-        }
-    }
-}
-
-impl PartialEq<str> for Method {
-    fn eq(&self, other: &str) -> bool {
-        self.0 == other
-    }
-}
-
-impl Display for Method {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl From<String> for Method {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
-
-impl From<&str> for Method {
-    fn from(value: &str) -> Self {
-        Self::from(value.to_string())
-    }
-}
-
-/// An HTTP header name configuration value.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-pub struct HeaderName(String);
-
-impl Validate for HeaderName {
-    fn validate(&self, mut errors: apollo_configuration::ErrorCollector<'_>) {
-        if http::HeaderName::from_str(&self.0).is_err() {
-            let span = errors.span();
-            errors.report(CorsConfigError::InvalidHeaderName { label: span });
-        }
-    }
-}
-
-impl PartialEq<str> for HeaderName {
-    fn eq(&self, other: &str) -> bool {
-        self.0 == other
-    }
-}
-
-impl Display for HeaderName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl From<String> for HeaderName {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
-
-impl From<&str> for HeaderName {
     fn from(value: &str) -> Self {
         Self::from(value.to_string())
     }

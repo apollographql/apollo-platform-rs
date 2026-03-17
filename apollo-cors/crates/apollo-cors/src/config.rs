@@ -167,7 +167,12 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
 }
 
 fn default_cors_methods() -> ListOrAny<Method> {
-    vec!["GET".into(), "POST".into(), "OPTIONS".into()].into()
+    vec![
+        Method::from(http::Method::GET),
+        Method::from(http::Method::POST),
+        Method::from(http::Method::OPTIONS),
+    ]
+    .into()
 }
 
 /// Cross origin request configuration.
@@ -203,18 +208,6 @@ pub(crate) enum CorsConfigError {
     #[diagnostic(code(cors::config::allow_origins))]
     InvalidOrigin {
         #[label("not a valid header value")]
-        label: miette::SourceSpan,
-    },
-    #[error(r#"Method could not be parsed."#)]
-    #[diagnostic(code(cors::config::method_name))]
-    InvalidMethod {
-        #[label("not a valid method name")]
-        label: miette::SourceSpan,
-    },
-    #[error(r#"Header name configuration value could not be parsed as a header name."#)]
-    #[diagnostic(code(cors::config::header_name))]
-    InvalidHeaderName {
-        #[label("not a valid header name")]
         label: miette::SourceSpan,
     },
     #[error(r#"wildcard "*" value not allowed in a list"#)]
@@ -385,19 +378,14 @@ mod tests {
           - allow_headers:
             - "bad\nname"
         "#, @r#"
-        apollo::configuration::schema
+        apollo::configuration::parse
 
-          × schema validation error
-          ╰─▶ schema validation error
-
-        Error: cors::config::header_name
-
-          × Header name configuration value could not be parsed as a header name.
+          × failed to parse value: invalid HTTP header name
            ╭─[3:7]
          2 │   - allow_headers:
          3 │     - "bad\nname"
            ·       ─────┬─────
-           ·            ╰── not a valid header name
+           ·            ╰── this value could not be parsed
            ╰────
         "#);
     }
@@ -422,19 +410,14 @@ mod tests {
           - allow_methods:
             - "bad\nname"
         "#, @r#"
-        apollo::configuration::schema
+        apollo::configuration::parse
 
-          × schema validation error
-          ╰─▶ schema validation error
-
-        Error: cors::config::method_name
-
-          × Method could not be parsed.
+          × failed to parse value: invalid HTTP method
            ╭─[3:7]
          2 │   - allow_methods:
          3 │     - "bad\nname"
            ·       ─────┬─────
-           ·            ╰── not a valid method name
+           ·            ╰── this value could not be parsed
            ╰────
         "#);
     }
@@ -511,6 +494,81 @@ mod tests {
           × wildcard "*" value not allowed in a list
            ╭─[3:7]
          2 │   - allow_origins:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
+    }
+
+    #[test]
+    fn test_wildcard_in_allow_headers_list_rejected() {
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_headers:
+            - "*"
+        "#, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: cors::config::wildcard
+
+          × wildcard "*" value not allowed in a list
+           ╭─[3:7]
+         2 │   - allow_headers:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
+    }
+
+    #[test]
+    fn test_wildcard_in_allow_methods_list_rejected() {
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_methods:
+            - "*"
+        "#, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: cors::config::wildcard
+
+          × wildcard "*" value not allowed in a list
+           ╭─[3:7]
+         2 │   - allow_methods:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
+    }
+
+    #[test]
+    fn test_wildcard_in_expose_headers_list_rejected() {
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - expose_headers:
+            - "*"
+        "#, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: cors::config::wildcard
+
+          × wildcard "*" value not allowed in a list
+           ╭─[3:7]
+         2 │   - expose_headers:
          3 │     - "*"
            ·       ─┬─
            ·        ╰── wildcard value not allowed
@@ -694,19 +752,14 @@ mod tests {
         policies:
           - expose_headers: ["invalid\nheader"]
         "#, @r#"
-        apollo::configuration::schema
+        apollo::configuration::parse
 
-          × schema validation error
-          ╰─▶ schema validation error
-
-        Error: cors::config::header_name
-
-          × Header name configuration value could not be parsed as a header name.
+          × failed to parse value: invalid HTTP header name
            ╭─[2:22]
          1 │ policies:
          2 │   - expose_headers: ["invalid\nheader"]
            ·                      ────────┬────────
-           ·                              ╰── not a valid header name
+           ·                              ╰── this value could not be parsed
            ╰────
         "#);
     }

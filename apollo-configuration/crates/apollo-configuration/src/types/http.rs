@@ -50,6 +50,12 @@ impl JsonSchema for HeaderName {
 
 impl Validate for HeaderName {}
 
+impl PartialEq<str> for HeaderName {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
 // =============================================================================
 // HeaderValue
 // =============================================================================
@@ -134,6 +140,12 @@ impl JsonSchema for Method {
 }
 
 impl Validate for Method {}
+
+impl PartialEq<str> for Method {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
 
 // =============================================================================
 // Uri

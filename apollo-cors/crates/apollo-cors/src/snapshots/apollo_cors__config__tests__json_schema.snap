@@ -5,11 +5,9 @@ expression: "apollo_configuration::export_json_schema::<CorsConfig>()"
 {
   "$defs": {
     "HeaderName": {
-      "description": "An HTTP header name configuration value.",
       "type": "string"
     },
     "Method": {
-      "description": "An HTTP method configuration value.",
       "type": "string"
     },
     "Origin": {
