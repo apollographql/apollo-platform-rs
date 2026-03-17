@@ -92,8 +92,8 @@ pub use macros::traced;
 /// ```
 ///
 /// Where:
-/// - `scope: expr` - Optional instrumentation scope. If omitted, uses calling crate's scope.
 /// - `name` - Span name (string literal or expression)
+/// - `scope: expr` - Optional instrumentation scope. If omitted, uses calling crate's scope.
 /// - `parent: cx` - Optional parent context. If omitted, uses `Context::current()`.
 /// - `kind: K` - Optional span kind (e.g., `kind: SpanKind::Server`)
 /// - `attrs...` - Optional attributes as `"key" = value` pairs
