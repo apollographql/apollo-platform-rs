@@ -1,6 +1,6 @@
 ---
-type: feat!
-description: generalise `ConcurrencyLimitLayer` request/response type
+type: feat
+description: generalize `ConcurrencyLimitLayer` request/response type
 ---
 
 The `ConcurrencyLimitLayer` previously required the inner service to accept
