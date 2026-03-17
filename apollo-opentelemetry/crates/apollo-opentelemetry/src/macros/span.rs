@@ -254,24 +254,6 @@ mod tests {
         &SCOPE
     }
 
-    #[test]
-    fn test_span_with_explicit_scope() {
-        let ctx = TelemetryContext::new();
-        drop(span!(
-            "explicit",
-            scope: test_scope(),
-            kind: SpanKind::Internal,
-            "key" = "value"
-        ));
-        assert_spans_snapshot!(ctx, @r#"
-        - name: explicit
-          span_kind: Internal
-          is_sampled: true
-          attributes:
-            key: value
-        "#);
-    }
-
     #[tokio::test]
     async fn test_span_in_async() {
         let ctx = TelemetryContext::new();
@@ -975,57 +957,7 @@ mod tests {
     }
 
     #[test]
-    fn test_span_with_explicit_parent_and_kind() {
-        use opentelemetry::Context;
-        use opentelemetry::trace::TraceContextExt;
-
-        let ctx = TelemetryContext::new();
-
-        let parent_span = span!("parent");
-        let parent_cx = Context::current_with_span(parent_span);
-
-        drop(span!("child", parent: &parent_cx, kind: SpanKind::Client));
-        drop(parent_cx);
-
-        assert_spans_snapshot!(ctx, @r#"
-        - name: child
-          span_kind: Client
-          has_parent: true
-          is_sampled: true
-        - name: parent
-          span_kind: Internal
-          is_sampled: true
-        "#);
-    }
-
-    #[test]
-    fn test_span_with_explicit_parent_and_attributes() {
-        use opentelemetry::Context;
-        use opentelemetry::trace::TraceContextExt;
-
-        let ctx = TelemetryContext::new();
-
-        let parent_span = span!("parent");
-        let parent_cx = Context::current_with_span(parent_span);
-
-        drop(span!("child", parent: &parent_cx, "key" = "value"));
-        drop(parent_cx);
-
-        assert_spans_snapshot!(ctx, @r#"
-        - name: child
-          span_kind: Internal
-          has_parent: true
-          is_sampled: true
-          attributes:
-            key: value
-        - name: parent
-          span_kind: Internal
-          is_sampled: true
-        "#);
-    }
-
-    #[test]
-    fn test_span_with_explicit_parent_kind_and_attributes() {
+    fn test_span_with_explicit_parent_kind_attributes_and_scope() {
         use opentelemetry::Context;
         use opentelemetry::trace::TraceContextExt;
 
@@ -1036,6 +968,7 @@ mod tests {
 
         span!(
             "child",
+            scope: test_scope(),
             parent: &parent_cx,
             kind: SpanKind::Server,
             "http.method" = "GET",
@@ -1056,6 +989,10 @@ mod tests {
           span_kind: Internal
           is_sampled: true
         "#);
+
+        let spans = ctx.spans();
+        let child = spans.iter().find(|s| s.name == "child").unwrap();
+        assert_eq!(child.instrumentation_scope.name(), "my-component");
     }
 
     #[tokio::test]
