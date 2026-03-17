@@ -98,6 +98,20 @@ fn header_value_error_message() {
     );
 }
 
+#[test]
+fn header_name_partial_eq_str() {
+    let name: HeaderName = serde_yaml::from_str("content-type").unwrap();
+    assert!(name == *"content-type");
+    assert!(name != *"accept");
+}
+
+#[test]
+fn method_partial_eq_str() {
+    let method: Method = serde_yaml::from_str("POST").unwrap();
+    assert!(method == *"POST");
+    assert!(method != *"GET");
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct SerializableHttpConfig {
     method: Method,
