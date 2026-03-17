@@ -502,6 +502,81 @@ mod tests {
         "#);
     }
 
+    #[test]
+    fn test_wildcard_in_allow_headers_list_rejected() {
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_headers:
+            - "*"
+        "#, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: cors::config::wildcard
+
+          × wildcard "*" value not allowed in a list
+           ╭─[3:7]
+         2 │   - allow_headers:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
+    }
+
+    #[test]
+    fn test_wildcard_in_allow_methods_list_rejected() {
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - allow_methods:
+            - "*"
+        "#, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: cors::config::wildcard
+
+          × wildcard "*" value not allowed in a list
+           ╭─[3:7]
+         2 │   - allow_methods:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
+    }
+
+    #[test]
+    fn test_wildcard_in_expose_headers_list_rejected() {
+        assert_diagnostic!(CorsConfig, r#"
+        policies:
+          - expose_headers:
+            - "*"
+        "#, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: cors::config::wildcard
+
+          × wildcard "*" value not allowed in a list
+           ╭─[3:7]
+         2 │   - expose_headers:
+         3 │     - "*"
+           ·       ─┬─
+           ·        ╰── wildcard value not allowed
+           ╰────
+          help: replace the list by the single string value "*"
+        "#);
+    }
+
     // Test that `allow_origins: *` with credentials is rejected
     // This is forbidden by the CORS spec and prevents security issues
     #[test]
