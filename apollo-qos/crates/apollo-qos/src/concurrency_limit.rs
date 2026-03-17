@@ -1,7 +1,5 @@
 //! Provides a global concurrency limiting tower layer.
 
-use http::Request;
-use http::Response;
 use std::num::NonZeroUsize;
 use std::task::Poll;
 use tower::BoxError;
@@ -113,12 +111,12 @@ impl<S: Clone> Clone for ConcurrencyLimit<S> {
     }
 }
 
-impl<S, ReqBody, RespBody> Service<Request<ReqBody>> for ConcurrencyLimit<S>
+impl<S, Req> Service<Req> for ConcurrencyLimit<S>
 where
-    S: Service<Request<ReqBody>, Response = Response<RespBody>>,
+    S: Service<Req>,
     S::Error: Into<BoxError>,
 {
-    type Response = Response<RespBody>;
+    type Response = S::Response;
     type Error = BoxError;
     type Future = ResponseFuture<S::Future>;
 
@@ -133,7 +131,7 @@ where
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, req: Request<ReqBody>) -> Self::Future {
+    fn call(&mut self, req: Req) -> Self::Future {
         let metric_guard = self.counter.request_guard();
         if std::mem::replace(&mut self.is_ready, false) {
             ResponseFuture::inner(self.inner.call(req))
