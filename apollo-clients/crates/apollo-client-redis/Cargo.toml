@@ -6,6 +6,8 @@ license.workspace = true
 description = "Redis client for Apollo platform"
 
 [dependencies]
+apollo-opentelemetry = { workspace = true }
+opentelemetry = { workspace = true }
 redis = { workspace = true }
 tower = { workspace = true }
 async-trait = { workspace = true }
@@ -14,6 +16,7 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 apollo-qos = { workspace = true }
+apollo-opentelemetry-test = { workspace = true }
 redis = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true }

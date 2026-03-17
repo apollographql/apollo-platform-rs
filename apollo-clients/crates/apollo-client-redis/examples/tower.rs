@@ -1,4 +1,6 @@
 use apollo_client_redis::RedisService;
+use apollo_opentelemetry_test::TelemetryContext;
+use apollo_opentelemetry_test::assert_spans_snapshot;
 use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
 use apollo_qos::timeout::TimeoutLayer;
 use std::num::NonZeroUsize;
@@ -9,6 +11,8 @@ use tower::ServiceExt as _;
 
 #[tokio::main]
 async fn main() {
+    let cx = TelemetryContext::new();
+
     let client = redis::Client::open("redis://127.0.0.1/").unwrap();
     let connection = client.get_multiplexed_async_connection().await.unwrap();
 
@@ -37,4 +41,6 @@ async fn main() {
     }
 
     dbg!(set.join_all().await);
+
+    assert_spans_snapshot!(cx, @r#""#);
 }

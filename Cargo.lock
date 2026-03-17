@@ -251,8 +251,11 @@ dependencies = [
 name = "apollo-client-redis"
 version = "0.1.0"
 dependencies = [
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
  "apollo-qos",
  "async-trait",
+ "opentelemetry",
  "redis",
  "serde",
  "serde_json",
