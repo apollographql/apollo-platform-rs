@@ -13,4 +13,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+apollo-qos = { workspace = true }
+redis = { workspace = true }
 tokio = { workspace = true }
+tower = { workspace = true }

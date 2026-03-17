@@ -8,29 +8,63 @@
 //! - Cluster support
 
 #![forbid(unsafe_code)]
-#![warn(missing_docs)]
+// #![warn(missing_docs)]
 
-/// Redis client implementation
-pub mod client {
-    // TODO: Implement Redis client
+use redis::Cmd;
+use redis::Pipeline;
+use redis::RedisError;
+use redis::Value;
+use redis::aio::MultiplexedConnection;
+use std::pin::Pin;
+
+#[derive(Clone)]
+pub struct RedisService {
+    connection: MultiplexedConnection,
 }
 
-/// Command execution
-pub mod commands {
-    // TODO: Implement Redis commands
+impl RedisService {
+    pub fn new(connection: MultiplexedConnection) -> Self {
+        Self { connection }
+    }
 }
 
-/// Pub/sub support
-pub mod pubsub {
-    // TODO: Implement pub/sub
+pub enum RedisRequest {
+    Cmd(Cmd),
+    Pipeline(Pipeline),
 }
 
-/// Connection pooling
-pub mod pool {
-    // TODO: Implement connection pooling
+impl From<Cmd> for RedisRequest {
+    fn from(value: Cmd) -> Self {
+        Self::Cmd(value)
+    }
 }
 
-/// Configuration
-pub mod config {
-    // TODO: Implement client configuration
+impl From<Pipeline> for RedisRequest {
+    fn from(value: Pipeline) -> Self {
+        Self::Pipeline(value)
+    }
+}
+
+impl tower::Service<RedisRequest> for RedisService {
+    type Error = RedisError;
+    type Response = Value;
+    type Future =
+        Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send + 'static>>;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: RedisRequest) -> Self::Future {
+        let mut connection = self.connection.clone();
+        Box::pin(async move {
+            match req {
+                RedisRequest::Cmd(cmd) => cmd.query_async(&mut connection).await,
+                RedisRequest::Pipeline(pipeline) => pipeline.query_async(&mut connection).await,
+            }
+        })
+    }
 }

@@ -1,0 +1,40 @@
+use apollo_client_redis::RedisService;
+use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
+use apollo_qos::timeout::TimeoutLayer;
+use std::num::NonZeroUsize;
+use std::time::Duration;
+use tower::Service as _;
+use tower::ServiceBuilder;
+use tower::ServiceExt as _;
+
+#[tokio::main]
+async fn main() {
+    let client = redis::Client::open("redis://127.0.0.1/").unwrap();
+    let connection = client.get_multiplexed_async_connection().await.unwrap();
+
+    let concurrency_limit = NonZeroUsize::new(5).unwrap();
+
+    let mut redis = ServiceBuilder::new()
+        .layer(ConcurrencyLimitLayer::new("redis", concurrency_limit))
+        .layer(TimeoutLayer::new(Duration::from_millis(50)))
+        .service(RedisService::new(connection));
+
+    redis
+        .ready()
+        .await
+        .unwrap()
+        .call(redis::Cmd::set("arbitrary-key", "arbitrary-value").into())
+        .await
+        .unwrap();
+
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..12 {
+        set.spawn(
+            redis
+                .clone()
+                .oneshot(redis::Cmd::get("arbitrary-key").into()),
+        );
+    }
+
+    dbg!(set.join_all().await);
+}
