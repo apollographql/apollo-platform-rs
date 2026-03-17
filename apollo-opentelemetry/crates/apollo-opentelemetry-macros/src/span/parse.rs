@@ -4,17 +4,16 @@
 //! - `span!("name")`
 //! - `span!("name", parent: &cx)`
 //! - `span!("name", kind: SpanKind::Server)`
+//! - `span!("name", scope: my_scope)`
 //! - `span!("name", "key" = value)`
 //! - `span!("name", parent: &cx, kind: K, "key" = value, || body)`
 //! - `span!("name", async { body })`
-//! - `span!(scope, "name", ...)` - explicit scope expression
 //! - `span!(name_expr, ...)` - dynamic name expression
 
 use proc_macro2::TokenStream;
 use syn::{
     Expr, Ident, LitStr, Token,
     parse::{Parse, ParseStream},
-    token,
 };
 
 /// Parsed arguments from `span!(...)`.
@@ -22,8 +21,8 @@ use syn::{
 pub struct SpanArgs {
     /// Custom instrumentation scope expression (defaults to `default_instrumentation_scope!()`).
     pub scope: Option<Expr>,
-    /// Span name - either a literal or an expression.
-    pub name: SpanName,
+    /// Span name expression (string literal or dynamic expression).
+    pub name: Expr,
     /// Parent context expression.
     pub parent: Option<Expr>,
     /// Span kind expression (e.g., `SpanKind::Server`).
@@ -32,13 +31,6 @@ pub struct SpanArgs {
     pub attributes: Vec<SpanAttribute>,
     /// Optional body (closure or async block).
     pub body: Option<SpanBody>,
-}
-
-/// Span name - can be a literal string or a dynamic expression.
-#[derive(Debug)]
-pub enum SpanName {
-    Literal(String),
-    Expr(Expr),
 }
 
 /// A span attribute key-value pair.
@@ -67,22 +59,15 @@ pub enum SpanBody {
 
 impl Parse for SpanArgs {
     fn parse(input: ParseStream) -> syn::Result<Self> {
+        let name: Expr = input.parse()?;
         let mut args = SpanArgs {
             scope: None,
-            name: SpanName::Literal(String::new()), // placeholder
+            name,
             parent: None,
             kind: None,
             attributes: Vec::new(),
             body: None,
         };
-
-        // First, determine if we have a scope or just a name
-        // Scope is present if: first token is an expression that's NOT a string literal,
-        // AND there's a comma followed by something that looks like a name
-
-        let (scope, name) = parse_scope_and_name(input)?;
-        args.scope = scope;
-        args.name = name;
 
         // Parse remaining comma-separated items
         while input.peek(Token![,]) {
@@ -120,6 +105,11 @@ impl Parse for SpanArgs {
                 let ident_str = ident.to_string();
 
                 match ident_str.as_str() {
+                    "scope" => {
+                        input.parse::<Token![:]>()?;
+                        let expr: Expr = input.parse()?;
+                        args.scope = Some(expr);
+                    }
                     "parent" => {
                         input.parse::<Token![:]>()?;
                         let expr: Expr = input.parse()?;
@@ -134,7 +124,7 @@ impl Parse for SpanArgs {
                         return Err(syn::Error::new(
                             ident.span(),
                             format!(
-                                "unexpected identifier `{ident}`, expected `parent`, `kind`, or a string literal attribute"
+                                "unexpected identifier `{ident}`, expected `scope`, `parent`, `kind`, or a string literal attribute"
                             ),
                         ));
                     }
@@ -155,68 +145,12 @@ impl Parse for SpanArgs {
             }
 
             return Err(input.error(
-                "expected `parent:`, `kind:`, `\"key\" = value`, `||`, `move ||`, `async { }`, or `async move { }`",
+                "expected `scope:`, `parent:`, `kind:`, `\"key\" = value`, `||`, `move ||`, `async { }`, or `async move { }`",
             ));
         }
 
         Ok(args)
     }
-}
-
-/// Parses the optional scope and required name from the beginning of the input.
-///
-/// Returns (scope, name) where scope is Some if an explicit scope was provided.
-fn parse_scope_and_name(input: ParseStream) -> syn::Result<(Option<Expr>, SpanName)> {
-    // Case 1: String literal - it's the name (no scope)
-    if input.peek(LitStr) {
-        let lit: LitStr = input.parse()?;
-        return Ok((None, SpanName::Literal(lit.value())));
-    }
-
-    // Case 2: Expression - could be scope or dynamic name
-    // We need to look ahead to determine which:
-    // - If followed by `, "string"` -> it's a scope, string is name
-    // - If followed by `, ("expr")` -> it's a scope, expr in parens is name
-    // - Otherwise -> it's a dynamic name expression
-
-    // Parse the first expression
-    let first_expr: Expr = input.parse()?;
-
-    // Check if there's a comma followed by a string literal (scope case)
-    if input.peek(Token![,]) {
-        // Look ahead: is there a string literal after the comma?
-        let lookahead = input.fork();
-        lookahead.parse::<Token![,]>()?;
-
-        if lookahead.peek(LitStr) {
-            // Could be scope + name OR dynamic-name + attribute
-            // Look further: if string is followed by `=`, it's an attribute
-            let _lit: LitStr = lookahead.parse()?;
-            if lookahead.peek(Token![=]) {
-                // It's "key" = value (attribute), so first_expr is the dynamic name
-                return Ok((None, SpanName::Expr(first_expr)));
-            }
-            // It's scope, string-name
-            input.parse::<Token![,]>()?;
-            let name_lit: LitStr = input.parse()?;
-            return Ok((Some(first_expr), SpanName::Literal(name_lit.value())));
-        }
-
-        if lookahead.peek(token::Paren) {
-            // It's scope, (name-expr)
-            input.parse::<Token![,]>()?;
-            let content;
-            syn::parenthesized!(content in input);
-            let name_expr: Expr = content.parse()?;
-            return Ok((Some(first_expr), SpanName::Expr(name_expr)));
-        }
-
-        // Not followed by string or paren - first_expr is the dynamic name
-        return Ok((None, SpanName::Expr(first_expr)));
-    }
-
-    // No comma - first_expr is the name (return-form span with just a name)
-    Ok((None, SpanName::Expr(first_expr)))
 }
 
 #[cfg(test)]
@@ -234,7 +168,7 @@ mod tests {
         let err = parse(quote::quote! { "name", foo: bar }).unwrap_err();
         assert!(
             err.to_string()
-                .contains("unexpected identifier `foo`, expected `parent`, `kind`, or a string literal attribute"),
+                .contains("unexpected identifier `foo`, expected `scope`, `parent`, `kind`, or a string literal attribute"),
             "got: {err}"
         );
     }
@@ -242,7 +176,7 @@ mod tests {
     #[test]
     fn unexpected_token_gives_helpful_error() {
         let err = parse(quote::quote! { "name", 123 }).unwrap_err();
-        assert!(err.to_string().contains("expected `parent:`"), "got: {err}");
+        assert!(err.to_string().contains("expected `scope:`"), "got: {err}");
     }
 
     #[test]
@@ -256,7 +190,6 @@ mod tests {
     #[test]
     fn parses_simple_name() {
         let args = parse(quote::quote! { "simple" }).unwrap();
-        assert!(matches!(args.name, SpanName::Literal(s) if s == "simple"));
         assert!(args.scope.is_none());
         assert!(args.parent.is_none());
         assert!(args.kind.is_none());
@@ -267,21 +200,18 @@ mod tests {
     #[test]
     fn parses_name_with_parent() {
         let args = parse(quote::quote! { "name", parent: &cx }).unwrap();
-        assert!(matches!(args.name, SpanName::Literal(s) if s == "name"));
         assert!(args.parent.is_some());
     }
 
     #[test]
     fn parses_name_with_kind() {
         let args = parse(quote::quote! { "name", kind: SpanKind::Server }).unwrap();
-        assert!(matches!(args.name, SpanName::Literal(s) if s == "name"));
         assert!(args.kind.is_some());
     }
 
     #[test]
     fn parses_name_with_attribute() {
         let args = parse(quote::quote! { "name", "key" = "value" }).unwrap();
-        assert!(matches!(args.name, SpanName::Literal(s) if s == "name"));
         assert_eq!(args.attributes.len(), 1);
         assert_eq!(args.attributes[0].key, "key");
     }
@@ -297,31 +227,20 @@ mod tests {
     #[test]
     fn parses_dynamic_name_expression() {
         let args = parse(quote::quote! { name_var }).unwrap();
-        assert!(matches!(args.name, SpanName::Expr(_)));
         assert!(args.scope.is_none());
     }
 
     #[test]
     fn parses_dynamic_name_with_attribute() {
-        // This tests the lookahead logic that distinguishes "key" = value from scope, "name"
         let args = parse(quote::quote! { name_var, "key" = "value" }).unwrap();
-        assert!(matches!(args.name, SpanName::Expr(_)));
         assert!(args.scope.is_none());
         assert_eq!(args.attributes.len(), 1);
     }
 
     #[test]
-    fn parses_scope_and_literal_name() {
-        let args = parse(quote::quote! { scope_expr, "name" }).unwrap();
+    fn parses_scope() {
+        let args = parse(quote::quote! { "name", scope: my_scope }).unwrap();
         assert!(args.scope.is_some());
-        assert!(matches!(args.name, SpanName::Literal(s) if s == "name"));
-    }
-
-    #[test]
-    fn parses_scope_and_expr_name_in_parens() {
-        let args = parse(quote::quote! { scope_expr, (name_expr) }).unwrap();
-        assert!(args.scope.is_some());
-        assert!(matches!(args.name, SpanName::Expr(_)));
     }
 
     #[test]
@@ -375,8 +294,8 @@ mod tests {
     #[test]
     fn parses_full_syntax() {
         let args = parse(quote::quote! {
-            scope,
             "operation",
+            scope: my_scope,
             parent: &parent_cx,
             kind: SpanKind::Server,
             "http.method" = "GET",
@@ -386,7 +305,6 @@ mod tests {
         .unwrap();
 
         assert!(args.scope.is_some());
-        assert!(matches!(args.name, SpanName::Literal(s) if s == "operation"));
         assert!(args.parent.is_some());
         assert!(args.kind.is_some());
         assert_eq!(args.attributes.len(), 2);

@@ -5,7 +5,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use super::parse::{SpanArgs, SpanBody, SpanName};
+use super::parse::{SpanArgs, SpanBody};
 
 pub fn generate(args: &SpanArgs) -> TokenStream {
     let tracer = generate_tracer(args.scope.as_ref());
@@ -49,12 +49,8 @@ fn generate_tracer(scope: Option<&syn::Expr>) -> TokenStream {
 
 /// Generates the span building code.
 fn generate_span_build(args: &SpanArgs, tracer: &TokenStream) -> TokenStream {
-    let name_tokens = match &args.name {
-        SpanName::Literal(s) => quote! { #s },
-        SpanName::Expr(e) => quote! { #e },
-    };
-
-    let builder = generate_span_builder(&name_tokens, args.kind.as_ref(), &args.attributes);
+    let name = &args.name;
+    let builder = generate_span_builder(&quote! { #name }, args.kind.as_ref(), &args.attributes);
 
     let cx = match &args.parent {
         Some(parent_expr) => quote! { #parent_expr },

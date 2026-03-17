@@ -258,8 +258,8 @@ mod tests {
     fn test_span_with_explicit_scope() {
         let ctx = TelemetryContext::new();
         drop(span!(
-            test_scope(),
             "explicit",
+            scope: test_scope(),
             kind: SpanKind::Internal,
             "key" = "value"
         ));

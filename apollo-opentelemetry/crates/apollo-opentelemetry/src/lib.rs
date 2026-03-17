@@ -88,11 +88,11 @@ pub use macros::traced;
 /// # Syntax
 ///
 /// ```text
-/// span!([scope,] name [, parent: cx] [, kind: K] [, attrs...] [, body])
+/// span!(name [, scope: expr] [, parent: cx] [, kind: K] [, attrs...] [, body])
 /// ```
 ///
 /// Where:
-/// - `scope` - Optional instrumentation scope. If omitted, uses calling crate's scope.
+/// - `scope: expr` - Optional instrumentation scope. If omitted, uses calling crate's scope.
 /// - `name` - Span name (string literal or expression)
 /// - `parent: cx` - Optional parent context. If omitted, uses `Context::current()`.
 /// - `kind: K` - Optional span kind (e.g., `kind: SpanKind::Server`)
