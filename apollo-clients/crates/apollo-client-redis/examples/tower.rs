@@ -42,5 +42,48 @@ async fn main() {
 
     dbg!(set.join_all().await);
 
-    assert_spans_snapshot!(cx, @r#""#);
+    assert_spans_snapshot!(cx, @r"
+    - name: SET
+      span_kind: Client
+      is_sampled: true
+      attributes:
+        db.operation.name: SET
+        db.system.name: redis
+      status: Ok
+    - name: GET
+      span_kind: Client
+      is_sampled: true
+      attributes:
+        db.operation.name: GET
+        db.system.name: redis
+      status: Ok
+    - name: GET
+      span_kind: Client
+      is_sampled: true
+      attributes:
+        db.operation.name: GET
+        db.system.name: redis
+      status: Ok
+    - name: GET
+      span_kind: Client
+      is_sampled: true
+      attributes:
+        db.operation.name: GET
+        db.system.name: redis
+      status: Ok
+    - name: GET
+      span_kind: Client
+      is_sampled: true
+      attributes:
+        db.operation.name: GET
+        db.system.name: redis
+      status: Ok
+    - name: GET
+      span_kind: Client
+      is_sampled: true
+      attributes:
+        db.operation.name: GET
+        db.system.name: redis
+      status: Ok
+    ");
 }
