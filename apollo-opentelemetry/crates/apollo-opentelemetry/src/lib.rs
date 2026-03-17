@@ -194,6 +194,19 @@ pub use macros::traced;
 /// }
 /// ```
 ///
+/// ## Custom Instrumentation Scope
+///
+/// Use `scope:` to override the instrumentation scope (library name and version
+/// reported in telemetry). If omitted, the calling crate's scope is used.
+///
+/// ```
+/// use apollo_opentelemetry::span;
+/// use opentelemetry::InstrumentationScope;
+///
+/// # fn my_scope() -> InstrumentationScope { InstrumentationScope::builder("example").build() }
+/// let _span = span!("my-operation", scope: my_scope());
+/// ```
+///
 /// # Explicit Parent Context
 ///
 /// Use `parent:` to create a span with a specific parent context:

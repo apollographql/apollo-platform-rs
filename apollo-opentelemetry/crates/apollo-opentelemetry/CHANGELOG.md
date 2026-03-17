@@ -5,6 +5,24 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### ⚠️ Breaking Changes
+
+#### `scope` in `span!` is now a named argument
+
+Previously, an explicit instrumentation scope was passed as the first positional argument:
+
+```rust
+span!(my_scope, "name", ...)
+```
+
+It is now a named keyword argument, consistent with `parent:` and `kind:`:
+
+```rust
+span!("name", scope: my_scope, ...)
+```
+
 ## [0.4.0]
 
 ### ✨ Features
