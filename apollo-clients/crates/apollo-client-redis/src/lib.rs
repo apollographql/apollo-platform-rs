@@ -21,6 +21,74 @@ use redis::aio::MultiplexedConnection;
 use std::pin::Pin;
 use std::task::Poll;
 
+pub use redis::AsyncCommands;
+pub use redis::AsyncTypedCommands;
+
+#[derive(Clone)]
+pub struct RedisClient {
+    connection: MultiplexedConnection,
+}
+
+impl RedisClient {
+    pub fn new(connection: MultiplexedConnection) -> Self {
+        Self { connection }
+    }
+}
+
+const SYSTEM_NAME: &str = "redis";
+
+fn operation_name(cmd: &Cmd) -> Option<String> {
+    cmd.args_iter()
+        .next()
+        .and_then(|value| {
+            let redis::Arg::Simple(value) = value else {
+                return None;
+            };
+            std::str::from_utf8(value).ok()
+        })
+        .map(ToString::to_string)
+}
+
+impl redis::aio::ConnectionLike for RedisClient {
+    fn get_db(&self) -> i64 {
+        self.connection.get_db()
+    }
+
+    fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> redis::RedisFuture<'a, Value> {
+        Box::pin(async move {
+            let operation_name = operation_name(cmd);
+            let span_name = operation_name.as_deref().unwrap_or(SYSTEM_NAME).to_string();
+
+            span!(
+                span_name,
+                kind: SpanKind::Client,
+                "db.operation.name" = operation_name,
+                "db.system.name" = SYSTEM_NAME,
+                async { self.connection.req_packed_command(cmd).await }
+            )
+            .await
+        })
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        pipeline: &'a Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> redis::RedisFuture<'a, Vec<Value>> {
+        Box::pin(async move {
+            span!(
+                "redis",
+                kind: SpanKind::Client,
+                "db.system.name" = SYSTEM_NAME,
+                "db.operation.batch.size" = pipeline.len(),
+                async { self.connection.req_packed_commands(pipeline, offset, count).await }
+            )
+            .await
+        })
+    }
+}
+
 #[derive(Clone)]
 pub struct RedisService {
     connection: MultiplexedConnection,
@@ -98,7 +166,8 @@ impl tower::Service<RedisRequest> for RedisService {
                     .await
                 }
                 RedisRequest::Pipeline(pipeline) => {
-                    span!("redis",
+                    span!(
+                        "redis",
                         kind: SpanKind::Client,
                         "db.system.name" = SYSTEM_NAME,
                         "db.operation.batch.size" = pipeline.len(),
