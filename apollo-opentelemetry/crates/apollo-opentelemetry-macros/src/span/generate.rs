@@ -117,49 +117,24 @@ fn generate_attr_array(attributes: &[super::parse::SpanAttribute]) -> TokenStrea
 /// Generates the body wrapper (closure or async block with context).
 fn generate_with_body(span: &TokenStream, body: &SpanBody) -> TokenStream {
     match body {
-        SpanBody::Closure { body } => {
+        SpanBody::Closure { move_token, body } => {
             quote! {{
                 let __span = #span;
                 let __cx = <::apollo_opentelemetry::__private::opentelemetry::Context as ::apollo_opentelemetry::__private::opentelemetry::trace::TraceContextExt>::current_with_span(__span);
                 let __guard = __cx.attach();
                 #[allow(clippy::redundant_closure_call)]
-                let __result = (|| #body)();
+                let __result = (#move_token || #body)();
                 ::apollo_opentelemetry::span_result!(__result);
                 __result
             }}
         }
-        SpanBody::MoveClosure { body } => {
-            quote! {{
-                let __span = #span;
-                let __cx = <::apollo_opentelemetry::__private::opentelemetry::Context as ::apollo_opentelemetry::__private::opentelemetry::trace::TraceContextExt>::current_with_span(__span);
-                let __guard = __cx.attach();
-                #[allow(clippy::redundant_closure_call)]
-                let __result = (move || #body)();
-                ::apollo_opentelemetry::span_result!(__result);
-                __result
-            }}
-        }
-        SpanBody::Async { body } => {
+        SpanBody::Async { move_token, body } => {
             quote! {{
                 let __span = #span;
                 let __cx = <::apollo_opentelemetry::__private::opentelemetry::Context as ::apollo_opentelemetry::__private::opentelemetry::trace::TraceContextExt>::current_with_span(__span);
                 ::apollo_opentelemetry::__private::opentelemetry::trace::FutureExt::with_context(
-                    async {
-                        let __result = async { #body }.await;
-                        ::apollo_opentelemetry::span_result!(__result);
-                        __result
-                    },
-                    __cx,
-                )
-            }}
-        }
-        SpanBody::AsyncMove { body } => {
-            quote! {{
-                let __span = #span;
-                let __cx = <::apollo_opentelemetry::__private::opentelemetry::Context as ::apollo_opentelemetry::__private::opentelemetry::trace::TraceContextExt>::current_with_span(__span);
-                ::apollo_opentelemetry::__private::opentelemetry::trace::FutureExt::with_context(
-                    async move {
-                        let __result = async move { #body }.await;
+                    async #move_token {
+                        let __result = async #move_token { #body }.await;
                         ::apollo_opentelemetry::span_result!(__result);
                         __result
                     },

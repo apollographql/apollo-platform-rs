@@ -53,14 +53,16 @@ pub struct SpanAttribute {
 /// The body of a span (closure or async block).
 #[derive(Debug)]
 pub enum SpanBody {
-    /// `|| expr` or `|| { ... }`
-    Closure { body: Expr },
-    /// `move || expr` or `move || { ... }`
-    MoveClosure { body: Expr },
-    /// `async { ... }`
-    Async { body: TokenStream },
-    /// `async move { ... }`
-    AsyncMove { body: TokenStream },
+    /// `|| expr`, `|| { ... }`, `move || expr`, or `move || { ... }`
+    Closure {
+        move_token: Option<Token![move]>,
+        body: Expr,
+    },
+    /// `async { ... }` or `async move { ... }`
+    Async {
+        move_token: Option<Token![move]>,
+        body: TokenStream,
+    },
 }
 
 impl Parse for SpanArgs {
@@ -91,43 +93,24 @@ impl Parse for SpanArgs {
             }
 
             // Check for body forms first (they terminate parsing)
-            if input.peek(Token![||]) {
-                // Closure: || expr
+            if input.peek(Token![||]) || (input.peek(Token![move]) && input.peek2(Token![||])) {
+                let move_token = input.parse::<Option<Token![move]>>()?;
                 input.parse::<Token![||]>()?;
                 let body: Expr = input.parse()?;
-                args.body = Some(SpanBody::Closure { body });
-                break;
-            }
-
-            if input.peek(Token![move]) && input.peek2(Token![||]) {
-                // Move closure: move || expr
-                input.parse::<Token![move]>()?;
-                input.parse::<Token![||]>()?;
-                let body: Expr = input.parse()?;
-                args.body = Some(SpanBody::MoveClosure { body });
+                args.body = Some(SpanBody::Closure { move_token, body });
                 break;
             }
 
             if input.peek(Token![async]) {
                 input.parse::<Token![async]>()?;
-
-                let is_move = if input.peek(Token![move]) {
-                    input.parse::<Token![move]>()?;
-                    true
-                } else {
-                    false
-                };
+                let move_token = input.parse::<Option<Token![move]>>()?;
 
                 // Parse the braced block content
                 let content;
                 syn::braced!(content in input);
                 let body: TokenStream = content.parse()?;
 
-                args.body = if is_move {
-                    Some(SpanBody::AsyncMove { body })
-                } else {
-                    Some(SpanBody::Async { body })
-                };
+                args.body = Some(SpanBody::Async { move_token, body });
                 break;
             }
 
@@ -344,25 +327,49 @@ mod tests {
     #[test]
     fn parses_closure_body() {
         let args = parse(quote::quote! { "name", || { work() } }).unwrap();
-        assert!(matches!(args.body, Some(SpanBody::Closure { .. })));
+        assert!(matches!(
+            args.body,
+            Some(SpanBody::Closure {
+                move_token: None,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn parses_move_closure_body() {
         let args = parse(quote::quote! { "name", move || { work() } }).unwrap();
-        assert!(matches!(args.body, Some(SpanBody::MoveClosure { .. })));
+        assert!(matches!(
+            args.body,
+            Some(SpanBody::Closure {
+                move_token: Some(_),
+                ..
+            })
+        ));
     }
 
     #[test]
     fn parses_async_body() {
         let args = parse(quote::quote! { "name", async { work().await } }).unwrap();
-        assert!(matches!(args.body, Some(SpanBody::Async { .. })));
+        assert!(matches!(
+            args.body,
+            Some(SpanBody::Async {
+                move_token: None,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn parses_async_move_body() {
         let args = parse(quote::quote! { "name", async move { work().await } }).unwrap();
-        assert!(matches!(args.body, Some(SpanBody::AsyncMove { .. })));
+        assert!(matches!(
+            args.body,
+            Some(SpanBody::Async {
+                move_token: Some(_),
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -383,7 +390,13 @@ mod tests {
         assert!(args.parent.is_some());
         assert!(args.kind.is_some());
         assert_eq!(args.attributes.len(), 2);
-        assert!(matches!(args.body, Some(SpanBody::AsyncMove { .. })));
+        assert!(matches!(
+            args.body,
+            Some(SpanBody::Async {
+                move_token: Some(_),
+                ..
+            })
+        ));
     }
 
     #[test]
