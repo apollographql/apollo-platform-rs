@@ -38,9 +38,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
-use crate::config::propagator::PropagatorConfig;
 use crate::{InitError, providers};
-use opentelemetry::propagation::TextMapCompositePropagator;
 use tokio::runtime::RuntimeFlavor;
 
 /// Builder for configuring and creating a [`Telemetry`] instance.
@@ -68,6 +66,7 @@ pub struct TelemetryBuilder {
     config: OpenTelemetryConfig,
     set_global_tracer: bool,
     set_global_meter: bool,
+    set_global_propagator: bool,
     enable_log_bridge: bool,
     enable_tracing_bridge: bool,
     resource_builder: Option<opentelemetry_sdk::resource::ResourceBuilder>,
@@ -85,6 +84,7 @@ impl TelemetryBuilder {
             config,
             set_global_tracer: true,
             set_global_meter: true,
+            set_global_propagator: false,
             enable_log_bridge: false,
             enable_tracing_bridge: false,
             resource_builder: None,
@@ -167,6 +167,15 @@ impl TelemetryBuilder {
     /// ```
     pub fn with_global_meter_provider(mut self) -> Self {
         self.set_global_meter = true;
+        self
+    }
+
+    /// Register the propagator configuration as the global text map propagator.
+    ///
+    /// When enabled, tower middleware such as `http_server_propagation()` and
+    /// `http_client_propagation()` automatically use the configured propagator.
+    pub fn with_global_propagator(mut self) -> Self {
+        self.set_global_propagator = true;
         self
     }
 
@@ -457,7 +466,6 @@ impl TelemetryBuilder {
                 tracer_provider: None,
                 meter_provider: None,
                 logger_provider: None,
-                propagator_config: self.config.propagator,
             });
         }
 
@@ -514,6 +522,14 @@ impl TelemetryBuilder {
                 global::set_meter_provider(meter_provider.clone());
             }
 
+            if self.set_global_propagator {
+                global::set_text_map_propagator(
+                    opentelemetry::propagation::TextMapCompositePropagator::from(
+                        &self.config.propagator,
+                    ),
+                );
+            }
+
             // Set up log bridge if requested
             if self.enable_log_bridge {
                 setup_log_bridge(&logger_provider)?;
@@ -529,7 +545,6 @@ impl TelemetryBuilder {
             tracer_provider: Some(tracer_provider),
             meter_provider: Some(meter_provider),
             logger_provider: Some(logger_provider),
-            propagator_config: self.config.propagator,
         })
     }
 }
@@ -619,7 +634,6 @@ pub struct Telemetry {
     tracer_provider: Option<SdkTracerProvider>,
     meter_provider: Option<SdkMeterProvider>,
     logger_provider: Option<SdkLoggerProvider>,
-    propagator_config: PropagatorConfig,
 }
 
 impl Telemetry {
@@ -638,7 +652,6 @@ impl Telemetry {
             tracer_provider: None,
             meter_provider: None,
             logger_provider: None,
-            propagator_config: PropagatorConfig { composite: vec![] },
         }
     }
 
@@ -709,6 +722,7 @@ impl Telemetry {
             .with_tracing_bridge()
             .with_global_meter_provider()
             .with_global_tracer_provider()
+            .with_global_propagator()
             .build()
     }
 
@@ -734,14 +748,6 @@ impl Telemetry {
     /// log exporters were added programmatically.
     pub fn logger_provider(&self) -> Option<&SdkLoggerProvider> {
         self.logger_provider.as_ref()
-    }
-
-    /// Returns a composite propagator configured from the telemetry settings.
-    ///
-    /// Use this for manual context extraction or injection, or to pass to
-    /// middleware that accepts a propagator.
-    pub fn propagator(&self) -> TextMapCompositePropagator {
-        TextMapCompositePropagator::from(&self.propagator_config)
     }
 
     /// Explicitly shut down all telemetry providers.
