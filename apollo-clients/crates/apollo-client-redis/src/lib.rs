@@ -20,6 +20,8 @@ use redis::Value;
 use redis::aio::MultiplexedConnection;
 use std::pin::Pin;
 use std::task::Poll;
+use tower::Service;
+use tower::ServiceExt;
 
 pub use redis::AsyncCommands;
 pub use redis::AsyncTypedCommands;
@@ -188,6 +190,85 @@ impl tower::Service<RedisRequest> for RedisService {
                     .await
                 }
             }
+        })
+    }
+}
+
+#[derive(Clone)]
+pub struct ServiceConnection<S> {
+    inner: S,
+}
+
+impl<S> ServiceConnection<S> {
+    pub fn new(inner: S) -> Self {
+        Self { inner }
+    }
+}
+
+impl<S> redis::aio::ConnectionLike for ServiceConnection<S>
+where
+    S: Service<RedisRequest, Response = Value> + Clone + Send + 'static,
+    S::Future: Send + 'static,
+    S::Error: Into<tower::BoxError>,
+{
+    fn get_db(&self) -> i64 {
+        0
+    }
+
+    fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> redis::RedisFuture<'a, Value> {
+        let cmd = cmd.clone();
+
+        Box::pin(async move {
+            let service = self.inner.ready().await.map_err(|err| {
+                RedisError::from((
+                    redis::ErrorKind::Client,
+                    "RedisService not ready",
+                    err.into().to_string(),
+                ))
+            })?;
+
+            service.call(cmd.into()).await.map_err(|err| {
+                match err.into().downcast::<RedisError>() {
+                    Ok(redis_err) => *redis_err,
+                    Err(err) => RedisError::from((
+                        redis::ErrorKind::Client,
+                        "RedisService failed",
+                        err.to_string(),
+                    )),
+                }
+            })
+        })
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        pipeline: &'a Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> redis::RedisFuture<'a, Vec<Value>> {
+        let pipeline = pipeline.clone();
+
+        Box::pin(async move {
+            let service = self.inner.ready().await.map_err(|err| {
+                RedisError::from((
+                    redis::ErrorKind::Client,
+                    "RedisService not ready",
+                    err.into().to_string(),
+                ))
+            })?;
+
+            service
+                .call(pipeline.into())
+                .await
+                .map(|_value| todo!("value should be vec"))
+                .map_err(|err| match err.into().downcast::<RedisError>() {
+                    Ok(redis_err) => *redis_err,
+                    Err(err) => RedisError::from((
+                        redis::ErrorKind::Client,
+                        "RedisService failed",
+                        err.to_string(),
+                    )),
+                })
         })
     }
 }

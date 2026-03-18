@@ -1,8 +1,11 @@
 use apollo_client_redis::RedisService;
+use apollo_client_redis::ServiceConnection;
 use apollo_opentelemetry_test::TelemetryContext;
 use apollo_opentelemetry_test::assert_spans_snapshot;
 use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
 use apollo_qos::timeout::TimeoutLayer;
+use redis::AsyncTypedCommands as _;
+use redis::FromRedisValue;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use tower::Service as _;
@@ -18,26 +21,38 @@ async fn main() {
 
     let concurrency_limit = NonZeroUsize::new(5).unwrap();
 
-    let mut redis = ServiceBuilder::new()
+    let mut service = ServiceBuilder::new()
         .layer(ConcurrencyLimitLayer::new("redis", concurrency_limit))
         .layer(TimeoutLayer::new(Duration::from_millis(50)))
         .service(RedisService::new(connection));
 
-    redis
-        .ready()
-        .await
-        .unwrap()
-        .call(redis::Cmd::set("arbitrary-key", "arbitrary-value").into())
-        .await
-        .unwrap();
+    let mut redis = ServiceConnection::new(service.clone());
+
+    redis.set("arbitrary-key", "arbitrary-value").await.unwrap();
 
     let mut set = tokio::task::JoinSet::new();
-    for _ in 0..12 {
-        set.spawn(
-            redis
-                .clone()
-                .oneshot(redis::Cmd::get("arbitrary-key").into()),
-        );
+    // Demonstrate explicitly readied service syntax
+    // AND the redis client syntax
+    for i in 0..12 {
+        if i % 2 == 0 {
+            let service = service.clone();
+            set.spawn(async move {
+                let value = service
+                    .oneshot(redis::Cmd::get("arbitrary-key").into())
+                    .await?;
+                let s = Option::<String>::from_redis_value(value)?;
+                Ok::<_, tower::BoxError>(s)
+            });
+        } else {
+            let mut redis = redis.clone();
+            set.spawn(async move {
+                redis
+                    .get("arbitrary-key")
+                    .await
+                    // Turn RedisError back into BoxError for compat w/ other branch
+                    .map_err(Into::into)
+            });
+        }
     }
 
     dbg!(set.join_all().await);
