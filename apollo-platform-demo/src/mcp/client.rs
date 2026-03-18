@@ -13,7 +13,7 @@
 //!
 //! // Create a reqwest client wrapped with tower middleware
 //! let client = ServiceBuilder::new()
-//!     .http_client_propagation(TraceContextPropagator::new())
+//!     .http_client_propagation()
 //!     .layer(HttpClientLayer)
 //!     .service(reqwest::Client::new());
 //!

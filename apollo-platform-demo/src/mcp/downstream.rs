@@ -7,7 +7,6 @@ use apollo_opentelemetry::tower::ServiceBuilderExt;
 use apollo_opentelemetry::{default_instrumentation_scope, span_attr, traced};
 use opentelemetry::KeyValue;
 use opentelemetry::trace::{SpanBuilder, SpanKind};
-use opentelemetry_sdk::propagation::TraceContextPropagator;
 use rmcp::{
     ClientHandler, Peer, RoleClient, RoleServer,
     model::{CallToolRequestParam, CallToolResult, ListToolsResult, Tool},
@@ -73,7 +72,7 @@ impl DownstreamConnection {
                 },
             )
             .record_result()
-            .http_client_propagation(TraceContextPropagator::new()) // @readme:client-propagation
+            .http_client_propagation() // @readme:client-propagation
             .layer(HttpClientLayer)
             .service(reqwest::Client::new());
 

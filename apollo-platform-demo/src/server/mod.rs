@@ -169,7 +169,7 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
     let middleware = ServiceBuilder::new()
         .set_x_request_id(MakeRequestUuid)
         .option_layer(request_duration_histogram.map(metrics::HttpMetricsLayer::new))
-        .http_server_propagation(telemetry.propagator()) // @readme:server-propagation
+        .http_server_propagation() // @readme:server-propagation
         .traced(
             default_instrumentation_scope!(),
             |req: &http::Request<axum::body::Body>| {
