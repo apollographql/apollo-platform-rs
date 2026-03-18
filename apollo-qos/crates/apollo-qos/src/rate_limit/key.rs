@@ -59,47 +59,62 @@ impl<R> ExtractKey<Request<R>> for KeyFromExtension {
 /// A rate limiting key inside request extensions. This is how [`RateLimitLayer`] knows what to key
 /// the rate limit by.
 ///
-/// This is a cheaply cloneable wrapper around a string value.
+/// Keys are cheaply cloneable. Most requests should have a [`Key`](Self::Key) variant containing
+/// the value to key the rate limit by (e.g. a client IP). Requests that should bypass rate
+/// limiting entirely can use the [`Exempt`](Self::Exempt) variant.
 ///
 /// [`RateLimitLayer`]: crate::rate_limit::RateLimitLayer
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
-pub struct RateLimitKey {
-    value: Arc<str>,
+pub enum RateLimitKey {
+    /// A rate limiting key value. Requests with the same key share a rate limit bucket.
+    Key(Arc<str>),
+    /// Exempt this request from rate limiting. The request will always be passed through.
+    Exempt,
 }
 
-impl<T> From<T> for RateLimitKey
-where
-    T: Into<Arc<str>>,
-{
-    fn from(value: T) -> Self {
-        Self {
-            value: value.into(),
+impl From<String> for RateLimitKey {
+    fn from(value: String) -> Self {
+        Self::Key(value.into())
+    }
+}
+
+impl From<&str> for RateLimitKey {
+    fn from(value: &str) -> Self {
+        Self::Key(value.into())
+    }
+}
+
+impl From<Arc<str>> for RateLimitKey {
+    fn from(value: Arc<str>) -> Self {
+        Self::Key(value)
+    }
+}
+
+impl<K: Into<RateLimitKey>> From<Option<K>> for RateLimitKey {
+    fn from(value: Option<K>) -> Self {
+        match value {
+            Some(key) => key.into(),
+            None => Self::Exempt,
         }
     }
 }
 
 impl RateLimitKey {
-    /// Return the key value as a string.
-    pub fn as_str(&self) -> &str {
-        self.value.as_ref()
-    }
-}
-
-impl AsRef<[u8]> for RateLimitKey {
-    fn as_ref(&self) -> &[u8] {
-        self.value.as_bytes()
-    }
-}
-
-impl AsRef<str> for RateLimitKey {
-    fn as_ref(&self) -> &str {
-        self.as_str()
+    /// Return the key value as a string, or `None` if the request is exempt.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Key(value) => Some(value.as_ref()),
+            Self::Exempt => None,
+        }
     }
 }
 
 impl Display for RateLimitKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.value)
+        match self {
+            Self::Key(value) => write!(f, "{value}"),
+            Self::Exempt => write!(f, "<exempt>"),
+        }
     }
 }
 
