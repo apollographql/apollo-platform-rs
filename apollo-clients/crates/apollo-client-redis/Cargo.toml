@@ -6,11 +6,19 @@ license.workspace = true
 description = "Redis client for Apollo platform"
 
 [dependencies]
-redis = { workspace = true }
+apollo-configuration = { workspace = true }
+apollo-errors = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+miette = { workspace = true }
+opentelemetry = { workspace = true }
+http = { workspace = true }
+redis = { workspace = true, features = ["cluster-async", "tokio-rustls-comp"] }
+thiserror = { workspace = true }
+tokio = { workspace = true }
 tower = { workspace = true }
-async-trait = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 
 [dev-dependencies]
+apollo-configuration = { workspace = true }
+testcontainers = { workspace = true }
+testcontainers-modules = { workspace = true }
 tokio = { workspace = true }

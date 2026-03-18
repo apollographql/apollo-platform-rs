@@ -111,6 +111,8 @@ anyhow = "1" # Crates should only use this in tests!
 
 # Testing
 insta = { version = "1.0", features = ["json", "yaml"] }
+testcontainers = "0.27"
+testcontainers-modules = { version = "0.15", features = ["redis"] }
 
 # Rate limiting
 governor = "0.10"

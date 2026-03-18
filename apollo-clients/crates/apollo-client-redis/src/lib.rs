@@ -1,36 +1,27 @@
 //! Redis client for Apollo platform.
 //!
-//! This crate provides:
-//! - Redis protocol communication
-//! - Connection pooling
-//! - Command execution
-//! - Pub/sub support
-//! - Cluster support
+//! Provides a named Redis connection configured via [`RedisConfig`], instrumented
+//! with OpenTelemetry DB semantic conventions, and usable with [`redis::AsyncCommands`]
+//! and the [`tower`] middleware ecosystem.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-/// Redis client implementation
-pub mod client {
-    // TODO: Implement Redis client
-}
+mod client;
+mod config;
+mod error;
+/// Extension traits for deriving OTel operation names from raw Redis types.
+pub mod ext;
+mod instruments;
+mod request;
+mod response;
+/// Test helpers for code that depends on [`RedisConnection`].
+pub mod testing;
 
-/// Command execution
-pub mod commands {
-    // TODO: Implement Redis commands
-}
-
-/// Pub/sub support
-pub mod pubsub {
-    // TODO: Implement pub/sub
-}
-
-/// Connection pooling
-pub mod pool {
-    // TODO: Implement connection pooling
-}
-
-/// Configuration
-pub mod config {
-    // TODO: Implement client configuration
-}
+pub use client::RedisConnection;
+pub use config::{ConnectionMode, RedisConfig, TlsConfig};
+pub use error::RedisError;
+pub use ext::{CmdExt, PipelineExt};
+pub use http::Extensions;
+pub use request::RedisRequest;
+pub use response::{RedisResponse, ResponseError};
