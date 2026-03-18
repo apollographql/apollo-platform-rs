@@ -76,9 +76,18 @@ impl redis::aio::ConnectionLike for RedisClient {
         offset: usize,
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<Value>> {
+        let mut operation_names = pipeline.cmd_iter().map(operation_name);
+        // Use operation name if all names are equal
+        let name = operation_names
+            .next()
+            .filter(|a| operation_names.all(|b| *a == b))
+            .flatten()
+            // Else use PIPELINE
+            .unwrap_or_else(|| "PIPELINE".to_string());
+
         Box::pin(async move {
             span!(
-                "redis",
+                name,
                 kind: SpanKind::Client,
                 "db.system.name" = SYSTEM_NAME,
                 "db.operation.batch.size" = pipeline.len(),
