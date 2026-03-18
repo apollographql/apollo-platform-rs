@@ -37,7 +37,8 @@ impl RedisClient {
 
 const SYSTEM_NAME: &str = "redis";
 
-fn operation_name(cmd: &Cmd) -> Option<String> {
+/// Return a value for use as the `db.operation.name` according to OTel semantic conventions.
+fn cmd_operation_name(cmd: &Cmd) -> Option<String> {
     cmd.args_iter()
         .next()
         .and_then(|value| {
@@ -49,6 +50,18 @@ fn operation_name(cmd: &Cmd) -> Option<String> {
         .map(ToString::to_string)
 }
 
+/// Return a value for use as the `db.operation.name` according to OTel semantic conventions:
+/// - A command name if all commands in the pipeline use the same command
+/// - "PIPELINE" if various commands are used
+fn pipeline_operation_name(pipeline: &Pipeline) -> String {
+    let mut operation_names = pipeline.cmd_iter().map(cmd_operation_name);
+    operation_names
+        .next()
+        .filter(|a| operation_names.all(|b| *a == b))
+        .flatten()
+        .unwrap_or_else(|| "PIPELINE".to_string())
+}
+
 impl redis::aio::ConnectionLike for RedisClient {
     fn get_db(&self) -> i64 {
         self.connection.get_db()
@@ -56,7 +69,7 @@ impl redis::aio::ConnectionLike for RedisClient {
 
     fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> redis::RedisFuture<'a, Value> {
         Box::pin(async move {
-            let operation_name = operation_name(cmd);
+            let operation_name = cmd_operation_name(cmd);
             let span_name = operation_name.as_deref().unwrap_or(SYSTEM_NAME).to_string();
 
             span!(
@@ -76,19 +89,13 @@ impl redis::aio::ConnectionLike for RedisClient {
         offset: usize,
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<Value>> {
-        let mut operation_names = pipeline.cmd_iter().map(operation_name);
-        // Use operation name if all names are equal
-        let name = operation_names
-            .next()
-            .filter(|a| operation_names.all(|b| *a == b))
-            .flatten()
-            // Else use PIPELINE
-            .unwrap_or_else(|| "PIPELINE".to_string());
+        let operation_name = pipeline_operation_name(pipeline);
 
         Box::pin(async move {
             span!(
-                name,
+                operation_name,
                 kind: SpanKind::Client,
+                "db.operation.name" = operation_name,
                 "db.system.name" = SYSTEM_NAME,
                 "db.operation.batch.size" = pipeline.len(),
                 async { self.connection.req_packed_commands(pipeline, offset, count).await }
@@ -147,16 +154,7 @@ impl tower::Service<RedisRequest> for RedisService {
         Box::pin(async move {
             match req {
                 RedisRequest::Cmd(cmd) => {
-                    let operation_name = cmd
-                        .args_iter()
-                        .next()
-                        .and_then(|value| {
-                            let redis::Arg::Simple(value) = value else {
-                                return None;
-                            };
-                            std::str::from_utf8(value).ok()
-                        })
-                        .map(ToString::to_string);
+                    let operation_name = cmd_operation_name(&cmd);
                     let span_name = operation_name.as_deref().unwrap_or(SYSTEM_NAME).to_string();
 
                     span!(
@@ -175,9 +173,12 @@ impl tower::Service<RedisRequest> for RedisService {
                     .await
                 }
                 RedisRequest::Pipeline(pipeline) => {
+                    let operation_name = pipeline_operation_name(&pipeline);
+
                     span!(
-                        "redis",
+                        operation_name,
                         kind: SpanKind::Client,
+                        "db.operation.name" = operation_name,
                         "db.system.name" = SYSTEM_NAME,
                         "db.operation.batch.size" = pipeline.len(),
                         async move {
