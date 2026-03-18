@@ -254,6 +254,7 @@ dependencies = [
  "apollo-configuration",
  "apollo-errors",
  "apollo-opentelemetry",
+ "apollo-qos",
  "http",
  "miette",
  "opentelemetry",

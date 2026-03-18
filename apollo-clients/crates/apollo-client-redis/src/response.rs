@@ -2,12 +2,14 @@ use apollo_errors::Error;
 use http::Extensions;
 use miette::Diagnostic;
 
+#[derive(Debug)]
 enum Body {
     Value(redis::Value),
     Pipeline(Vec<redis::Value>),
 }
 
 /// A Redis response: either a single value or a list of values from a pipeline.
+#[derive(Debug)]
 pub struct RedisResponse {
     /// Arbitrary typed data attached to this response, available to tower middleware layers.
     pub extensions: Extensions,

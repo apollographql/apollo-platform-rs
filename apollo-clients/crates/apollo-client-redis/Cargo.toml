@@ -19,6 +19,7 @@ tower = { workspace = true }
 
 [dev-dependencies]
 apollo-configuration = { workspace = true }
+apollo-qos = { workspace = true }
 testcontainers = { workspace = true }
 testcontainers-modules = { workspace = true }
 tokio = { workspace = true }
