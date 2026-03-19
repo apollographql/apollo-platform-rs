@@ -28,7 +28,7 @@ pub struct HttpServerPropagatorLayer {
 impl HttpServerPropagatorLayer {
     /// Creates a new `HttpServerPropagatorLayer`.
     pub fn new() -> Self {
-        Self
+        Self { _private: () }
     }
 }
 
@@ -77,7 +77,7 @@ pub struct HttpClientPropagatorLayer {
 impl HttpClientPropagatorLayer {
     /// Creates a new `HttpClientPropagatorLayer`.
     pub fn new() -> Self {
-        Self
+        Self { _private: () }
     }
 }
 
