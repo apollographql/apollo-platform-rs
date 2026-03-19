@@ -256,6 +256,7 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let key = match self.extractor.extract(&req) {
+            // Exempt requests skip rate limiting entirely and don't record metrics.
             Ok(RateLimitKey::Exempt) => return ResponseFuture::inner(self.inner.call(req)),
             Ok(key) => key,
             // If key extraction fails, we do not check the rate limit, so we return early without
@@ -918,7 +919,7 @@ mod tests {
         // Provide an Exempt key for every request.
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req: &Request<()>| {
-                Ok::<_, tower::BoxError>(RateLimitKey::Exempt)
+                RateLimitKey::Exempt
             }))
             .layer(RateLimitLayer::new("server", config))
             .service(mock_service);
@@ -940,60 +941,6 @@ mod tests {
         handle_task.await.unwrap();
 
         // Exempt requests should not record any metrics.
-        assert_metrics_snapshot!(ctx, @r"[]");
-    }
-
-    #[tokio::test]
-    async fn test_none_key_bypasses_rate_limit() {
-        let ctx = TelemetryContext::new();
-        let (mock_service, mut handle) = mock::pair();
-
-        // All 20 requests should reach the inner service because the key fn returns None.
-        let expected_calls = 20;
-
-        let handle_task = tokio::spawn(async move {
-            for _ in 0..expected_calls {
-                let (_request, send_response) =
-                    handle.next_request().await.expect("service not called");
-                send_response.send_response(ok_response());
-            }
-
-            assert!(handle.next_request().await.is_none());
-        });
-
-        let config = apollo_configuration::parse_yaml(
-            r#"
-            period: 1min
-            limit: 1
-        "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
-
-        // Key function returns None, meaning rate limiting does not apply.
-        let service = ServiceBuilder::new()
-            .layer(RateLimitLayer::with_key(
-                "server",
-                config,
-                |_req: &Request<()>| None::<String>,
-            ))
-            .service(mock_service);
-
-        for _ in 0..20 {
-            let req = Request::get("/").body(()).unwrap();
-            let res = service
-                .clone()
-                .oneshot(req)
-                .await
-                .expect("request with no key should bypass rate limit");
-            assert_eq!(res.status(), StatusCode::OK);
-        }
-
-        drop(service);
-
-        handle_task.await.unwrap();
-
-        // No-key requests should not record any metrics.
         assert_metrics_snapshot!(ctx, @r"[]");
     }
 
