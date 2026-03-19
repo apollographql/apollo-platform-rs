@@ -43,7 +43,7 @@ impl ClientArgs {
         let config = Config::load(&self.config)?;
 
         // Initialize telemetry with a different service name to distinguish from server
-        let telemetry = Telemetry::builder(config.telemetry.clone())
+        let _telemetry = Telemetry::builder(config.telemetry.clone())
             .with_resource_builder(Resource::builder().with_service_name("mcp-client-demo"))
             .with_log_bridge()
             .build()?;
@@ -73,7 +73,7 @@ impl ClientArgs {
                 },
             )
             .record_result()
-            .http_client_propagation(telemetry.propagator())
+            .http_client_propagation()
             .layer(HttpClientLayer)
             .service(reqwest::Client::new());
 

@@ -40,7 +40,6 @@ pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultServi
 pub use traced::{TracedFuture, TracedLayer, TracedService};
 
 use opentelemetry::InstrumentationScope;
-use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::SpanBuilder;
 use tower::ServiceBuilder;
 
@@ -55,52 +54,50 @@ mod private {
 pub trait ServiceBuilderExt<L>: private::Sealed {
     /// Adds a layer that extracts trace context from incoming HTTP request headers.
     ///
-    /// This should be placed at the outer edge of your service stack so the
-    /// extracted context is available to all inner layers and services.
+    /// Uses the globally registered text map propagator. This should be placed at
+    /// the outer edge of your service stack so the extracted context is available
+    /// to all inner layers and services.
     ///
     /// # Example
     ///
     /// ```
     /// use apollo_opentelemetry::{default_instrumentation_scope, tower::ServiceBuilderExt};
     /// use opentelemetry::trace::SpanBuilder;
-    /// use opentelemetry_sdk::propagation::TraceContextPropagator;
     /// use tower::ServiceBuilder;
     ///
     /// # fn wrap<S>(inner: S) -> impl tower::Service<http::Request<()>>
     /// # where S: tower::Service<http::Request<()>> {
     /// ServiceBuilder::new()
-    ///     .http_server_propagation(TraceContextPropagator::new())
+    ///     .http_server_propagation()
     ///     .traced(default_instrumentation_scope!(), |_req: &http::Request<()>| SpanBuilder::from_name("handle-request"))
     ///     .service(inner)
     /// # }
     /// ```
     fn http_server_propagation(
         self,
-        propagator: impl TextMapPropagator + Send + Sync + 'static,
     ) -> ServiceBuilder<tower::layer::util::Stack<HttpServerPropagatorLayer, L>>;
 
     /// Adds a layer that injects trace context into outgoing HTTP request headers.
     ///
-    /// This should be placed close to the inner HTTP client service so the
-    /// current trace context is injected into outgoing requests.
+    /// Uses the globally registered text map propagator. This should be placed
+    /// close to the inner HTTP client service so the current trace context is
+    /// injected into outgoing requests.
     ///
     /// # Example
     ///
     /// ```
     /// use apollo_opentelemetry::tower::ServiceBuilderExt;
-    /// use opentelemetry_sdk::propagation::TraceContextPropagator;
     /// use tower::ServiceBuilder;
     ///
     /// # fn wrap<S>(inner: S) -> impl tower::Service<http::Request<()>>
     /// # where S: tower::Service<http::Request<()>> + Clone {
     /// ServiceBuilder::new()
-    ///     .http_client_propagation(TraceContextPropagator::new())
+    ///     .http_client_propagation()
     ///     .service(inner)
     /// # }
     /// ```
     fn http_client_propagation(
         self,
-        propagator: impl TextMapPropagator + Send + Sync + 'static,
     ) -> ServiceBuilder<tower::layer::util::Stack<HttpClientPropagatorLayer, L>>;
 
     /// Adds a span layer that creates spans from requests.
@@ -163,16 +160,14 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
     fn http_server_propagation(
         self,
-        propagator: impl TextMapPropagator + Send + Sync + 'static,
     ) -> ServiceBuilder<tower::layer::util::Stack<HttpServerPropagatorLayer, L>> {
-        self.layer(HttpServerPropagatorLayer::new(propagator))
+        self.layer(HttpServerPropagatorLayer::new())
     }
 
     fn http_client_propagation(
         self,
-        propagator: impl TextMapPropagator + Send + Sync + 'static,
     ) -> ServiceBuilder<tower::layer::util::Stack<HttpClientPropagatorLayer, L>> {
-        self.layer(HttpClientPropagatorLayer::new(propagator))
+        self.layer(HttpClientPropagatorLayer::new())
     }
 
     fn traced<F, Req>(
@@ -197,7 +192,6 @@ mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
     use http::{Request, Response};
     use opentelemetry::KeyValue;
-    use opentelemetry_sdk::propagation::TraceContextPropagator;
 
     fn test_scope() -> &'static InstrumentationScope {
         static SCOPE: std::sync::LazyLock<InstrumentationScope> =
@@ -311,7 +305,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .http_server_propagation(TraceContextPropagator::new())
+                .http_server_propagation()
                 .traced(test_scope(), |_req: &Request<()>| {
                     SpanBuilder::from_name("server-handler")
                         .with_kind(opentelemetry::trace::SpanKind::Server)
@@ -346,7 +340,7 @@ mod tests {
 
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .http_client_propagation(TraceContextPropagator::new())
+                .http_client_propagation()
                 .service(inner)
         });
 

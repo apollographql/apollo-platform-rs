@@ -4,10 +4,8 @@
 //! propagating trace context in HTTP requests.
 
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::FutureExt as _;
 use opentelemetry::trace::WithContext;
 use opentelemetry_http::{HeaderExtractor, HeaderInjector};
@@ -19,17 +17,18 @@ use tower::{Layer, Service};
 /// This layer wraps services to extract OpenTelemetry trace context from
 /// request headers and set it as the current context for the duration of
 /// the request.
-#[derive(Debug, Clone)]
+///
+/// Uses the globally registered text map propagator (set via
+/// `opentelemetry::global::set_text_map_propagator`).
+#[derive(Debug, Clone, Default)]
 pub struct HttpServerPropagatorLayer {
-    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
+    _private: (),
 }
 
 impl HttpServerPropagatorLayer {
-    /// Creates a new `HttpServerPropagatorLayer` with the given propagator.
-    pub fn new(propagator: impl TextMapPropagator + Send + Sync + 'static) -> Self {
-        Self {
-            propagator: Arc::new(propagator),
-        }
+    /// Creates a new `HttpServerPropagatorLayer`.
+    pub fn new() -> Self {
+        Self { _private: () }
     }
 }
 
@@ -37,7 +36,7 @@ impl<S> Layer<S> for HttpServerPropagatorLayer {
     type Service = HttpServerPropagator<S>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        HttpServerPropagator::new(inner, self.propagator.clone())
+        HttpServerPropagator::new(inner)
     }
 }
 
@@ -47,6 +46,9 @@ impl<S> Layer<S> for HttpServerPropagatorLayer {
 /// into request headers (e.g., `traceparent`) before sending. This enables
 /// distributed tracing across service boundaries.
 ///
+/// Uses the globally registered text map propagator (set via
+/// `opentelemetry::global::set_text_map_propagator`).
+///
 /// # Layer Ordering
 ///
 /// Place this layer **inside** any tracing layers so the trace context includes
@@ -54,8 +56,8 @@ impl<S> Layer<S> for HttpServerPropagatorLayer {
 ///
 /// ```text
 /// ServiceBuilder::new()
-///     .traced(...)              // Creates span (outer)
-///     .http_client_propagation(...) // Injects span context (inner)
+///     .traced(...)             // Creates span (outer)
+///     .http_client_propagation() // Injects span context (inner)
 ///     .service(http_client)
 /// ```
 ///
@@ -67,17 +69,15 @@ impl<S> Layer<S> for HttpServerPropagatorLayer {
 /// The wrapped service must implement `Clone`. This is the same requirement as
 /// [`tower::retry::Retry`] and other middleware that may call the inner service
 /// multiple times or defer the call.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct HttpClientPropagatorLayer {
-    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
+    _private: (),
 }
 
 impl HttpClientPropagatorLayer {
-    /// Creates a new `HttpClientPropagatorLayer` with the given propagator.
-    pub fn new(propagator: impl TextMapPropagator + Send + Sync + 'static) -> Self {
-        Self {
-            propagator: Arc::new(propagator),
-        }
+    /// Creates a new `HttpClientPropagatorLayer`.
+    pub fn new() -> Self {
+        Self { _private: () }
     }
 }
 
@@ -85,7 +85,7 @@ impl<S> Layer<S> for HttpClientPropagatorLayer {
     type Service = HttpClientPropagator<S>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        HttpClientPropagator::new(inner, self.propagator.clone())
+        HttpClientPropagator::new(inner)
     }
 }
 
@@ -99,12 +99,11 @@ impl<S> Layer<S> for HttpClientPropagatorLayer {
 #[derive(Clone)]
 pub struct HttpServerPropagator<S> {
     inner: S,
-    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
 }
 
 impl<S> HttpServerPropagator<S> {
-    fn new(inner: S, propagator: Arc<dyn TextMapPropagator + Send + Sync>) -> Self {
-        Self { inner, propagator }
+    fn new(inner: S) -> Self {
+        Self { inner }
     }
 }
 
@@ -124,8 +123,9 @@ where
     }
 
     fn call(&mut self, req: http::Request<B>) -> Self::Future {
-        let propagator = &*self.propagator;
-        let cx = propagator.extract(&HeaderExtractor(req.headers()));
+        let cx = opentelemetry::global::get_text_map_propagator(|p| {
+            p.extract(&HeaderExtractor(req.headers()))
+        });
 
         // Don't attach context during call() - only set it up for the future.
         // This ensures spans are created with the extracted context only when
@@ -163,12 +163,11 @@ where
 #[derive(Clone)]
 pub struct HttpClientPropagator<S> {
     inner: S,
-    propagator: Arc<dyn TextMapPropagator + Send + Sync>,
 }
 
 impl<S> HttpClientPropagator<S> {
-    fn new(inner: S, propagator: Arc<dyn TextMapPropagator + Send + Sync>) -> Self {
-        Self { inner, propagator }
+    fn new(inner: S) -> Self {
+        Self { inner }
     }
 }
 
@@ -198,7 +197,6 @@ where
         HttpClientPropagatorFuture::Pending {
             service: Some(service),
             request: Some(req),
-            propagator: self.propagator.clone(),
         }
     }
 }
@@ -216,7 +214,6 @@ pin_project! {
         Pending {
             service: Option<S>,
             request: Option<http::Request<B>>,
-            propagator: Arc<dyn TextMapPropagator + Send + Sync>,
         },
         Active {
             #[pin]
@@ -233,15 +230,14 @@ where
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         // Handle state transition from Pending to Active
-        if let HttpClientPropagatorFutureProj::Pending {
-            service,
-            request,
-            propagator,
-        } = self.as_mut().project()
+        if let HttpClientPropagatorFutureProj::Pending { service, request } =
+            self.as_mut().project()
         {
             let mut svc = service.take().expect("polled after completion");
             let mut req = request.take().expect("polled after completion");
-            propagator.inject(&mut HeaderInjector(req.headers_mut()));
+            opentelemetry::global::get_text_map_propagator(|p| {
+                p.inject(&mut HeaderInjector(req.headers_mut()))
+            });
 
             self.set(HttpClientPropagatorFuture::Active {
                 future: svc.call(req),
@@ -264,7 +260,6 @@ mod tests {
     use http::{Request, Response};
     use opentelemetry::InstrumentationScope;
     use opentelemetry::trace::SpanBuilder;
-    use opentelemetry_sdk::propagation::TraceContextPropagator;
     use tower::ServiceBuilder;
     use tower::ServiceExt as _;
 
@@ -281,7 +276,7 @@ mod tests {
         // Create a service that extracts trace context and creates a child span
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .layer(HttpServerPropagatorLayer::new(TraceContextPropagator::new()))
+                .layer(HttpServerPropagatorLayer::new())
                 .traced(test_scope(), |_req: &Request<()>| {
                     SpanBuilder::from_name("server-span")
                         .with_kind(opentelemetry::trace::SpanKind::Server)
@@ -353,7 +348,7 @@ mod tests {
         }
 
         let mut service = ServiceBuilder::new()
-            .layer(HttpServerPropagatorLayer::new(TraceContextPropagator::new()))
+            .layer(HttpServerPropagatorLayer::new())
             .service(SpanInCallAndPoll);
 
         let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -382,11 +377,9 @@ mod tests {
     async fn test_client_propagator_injects_context() {
         let ctx = TelemetryContext::new();
 
-        let propagator = TraceContextPropagator::new();
-
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
-                .layer(HttpClientPropagatorLayer::new(propagator.clone()))
+                .layer(HttpClientPropagatorLayer::new())
                 .service(inner)
         });
 
@@ -434,8 +427,6 @@ mod tests {
     async fn test_server_and_client_propagation_roundtrip() {
         let ctx = TelemetryContext::new();
 
-        let propagator = TraceContextPropagator::new();
-
         // Capture the traceparent from the "subrequest"
         let captured_traceparent = std::sync::Arc::new(std::sync::Mutex::new(None));
         let captured_clone = captured_traceparent.clone();
@@ -452,7 +443,7 @@ mod tests {
 
         // Wrap with client propagator
         let subrequest_service = ServiceBuilder::new()
-            .layer(HttpClientPropagatorLayer::new(propagator.clone()))
+            .layer(HttpClientPropagatorLayer::new())
             .service(subrequest_service);
 
         // Service that makes a subrequest
@@ -470,7 +461,7 @@ mod tests {
 
         // Full server pipeline: extract context -> create span -> make subrequest
         let mut service = ServiceBuilder::new()
-            .layer(HttpServerPropagatorLayer::new(propagator))
+            .layer(HttpServerPropagatorLayer::new())
             .traced(test_scope(), |_req: &Request<()>| {
                 SpanBuilder::from_name("handle-request")
                     .with_kind(opentelemetry::trace::SpanKind::Server)
@@ -517,7 +508,6 @@ mod tests {
         // we inject context on first poll, not in call().
 
         let _ctx = TelemetryContext::new();
-        let propagator = TraceContextPropagator::new();
 
         // Stack: TracedLayer (lazy) -> HttpClientPropagatorLayer -> mock
         // The span is created on first poll, AFTER call() returns.
@@ -528,7 +518,7 @@ mod tests {
                     SpanBuilder::from_name("lazy-client-span")
                         .with_kind(opentelemetry::trace::SpanKind::Client)
                 })
-                .layer(HttpClientPropagatorLayer::new(propagator.clone()))
+                .layer(HttpClientPropagatorLayer::new())
                 .service(inner)
         });
 

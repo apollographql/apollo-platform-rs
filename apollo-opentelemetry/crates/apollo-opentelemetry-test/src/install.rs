@@ -13,11 +13,19 @@ use crate::providers::{
 ///
 /// This is called automatically via `ctor` when the crate is loaded.
 /// It sets up:
+/// - The W3C trace context propagator as the global text map propagator
 /// - A global tracer provider that dispatches to test contexts
 /// - A global meter provider that dispatches to test contexts
 /// - A global logger that dispatches to test contexts (via OpenTelemetry log bridge)
+///
+/// Only W3C trace context propagation (`traceparent`/`tracestate`) is configured.
 #[ctor::ctor]
 fn install_test_telemetry() {
+    // Install W3C trace context propagator globally so tower propagation middleware works
+    opentelemetry::global::set_text_map_propagator(
+        opentelemetry_sdk::propagation::TraceContextPropagator::new(),
+    );
+
     // Install runtime-aware tracer provider
     let tracer_provider = TestScopedTracerProvider::new();
     opentelemetry::global::set_tracer_provider(tracer_provider);

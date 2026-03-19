@@ -5,8 +5,13 @@
 //!
 //! # Quick Start
 //!
-//! Add this crate as a dev dependency. It automatically configures global
-//! OpenTelemetry providers and the `log` logger at startup.
+//! Add this crate as a dev dependency. It automatically configures the
+//! following globals at startup:
+//!
+//! - **Text map propagator**: W3C trace context only (`traceparent`/`tracestate`)
+//! - **Tracer provider**: dispatches to the current test context
+//! - **Meter provider**: dispatches to the current test context
+//! - **Logger**: dispatches to the current test context
 //!
 //! # Asserting Spans
 //!
