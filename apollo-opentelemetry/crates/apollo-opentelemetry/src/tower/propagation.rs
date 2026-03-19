@@ -70,7 +70,9 @@ impl<S> Layer<S> for HttpServerPropagatorLayer {
 /// [`tower::retry::Retry`] and other middleware that may call the inner service
 /// multiple times or defer the call.
 #[derive(Debug, Clone, Default)]
-pub struct HttpClientPropagatorLayer;
+pub struct HttpClientPropagatorLayer {
+    _private: (),
+}
 
 impl HttpClientPropagatorLayer {
     /// Creates a new `HttpClientPropagatorLayer`.
