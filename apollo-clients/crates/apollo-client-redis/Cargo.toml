@@ -6,7 +6,12 @@ license.workspace = true
 description = "Redis client for Apollo platform"
 
 [dependencies]
+apollo-configuration = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry-semantic-conventions = "0.31.0"
 redis = { workspace = true }
 
 [dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
 tokio = { workspace = true }

@@ -251,6 +251,11 @@ dependencies = [
 name = "apollo-client-redis"
 version = "0.0.0"
 dependencies = [
+ "apollo-configuration",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
+ "opentelemetry",
+ "opentelemetry-semantic-conventions",
  "redis",
  "tokio",
 ]
@@ -3977,6 +3982,12 @@ dependencies = [
  "tonic",
  "tonic-prost",
 ]
+
+[[package]]
+name = "opentelemetry-semantic-conventions"
+version = "0.31.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e62e29dfe041afb8ed2a6c9737ab57db4907285d999ef8ad3a59092a36bdc846"
 
 [[package]]
 name = "opentelemetry_sdk"

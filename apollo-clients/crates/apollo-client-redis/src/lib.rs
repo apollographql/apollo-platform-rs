@@ -1,36 +1,22 @@
-//! Redis client for Apollo platform.
-//!
-//! This crate provides:
-//! - Redis protocol communication
-//! - Connection pooling
-//! - Command execution
-//! - Pub/sub support
-//! - Cluster support
+//! Observability-enabled Redis/Valkey client utilities for Apollo platform.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-/// Redis client implementation
-pub mod client {
-    // TODO: Implement Redis client
-}
+mod config;
+mod semconv;
 
-/// Command execution
-pub mod commands {
-    // TODO: Implement Redis commands
-}
+/// The underlying redis client library.
+pub use redis;
 
-/// Pub/sub support
-pub mod pubsub {
-    // TODO: Implement pub/sub
-}
+pub use config::RedisConfig;
 
-/// Connection pooling
-pub mod pool {
-    // TODO: Implement connection pooling
-}
+/// A Redis client for any kind of Redis connection, including Cluster and Sentinel deployments.
+#[derive(Clone)]
+pub struct RedisClient {}
 
-/// Configuration
-pub mod config {
-    // TODO: Implement client configuration
+impl RedisClient {
+    pub fn new(config: RedisConfig) -> Self {
+        Self {}
+    }
 }
