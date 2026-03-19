@@ -79,6 +79,11 @@ pub use key::RateLimitKey;
 ///
 /// You can add a key to extensions in a custom layer, or using [`RateLimitKey::provide`].
 ///
+/// # Exemptions
+/// Key functions can return `Option<K>` instead of `Result<K, E>`. Returning `None` exempts the
+/// request from rate limiting entirely — it is passed through without consuming any quota. This is
+/// useful when certain requests (e.g. authenticated or internal traffic) should bypass limits.
+///
 /// # Layer placement
 /// Rate limiting is security-critical and should be placed towards the front of your layer stack.
 ///
@@ -167,6 +172,9 @@ impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
     /// The `name` parameter is used to tag rate limiting metrics. For rate limiting incoming
     /// requests from the network, the recommended name is "server". Other limit names are up
     /// to developer discretion.
+    ///
+    /// The key function can return `Result<K, E>` (fallible) or `Option<K>` (where `None` exempts
+    /// the request from rate limiting).
     ///
     /// # Errors
     /// When the key function returns an error, it's returned as an error from the tower service,

@@ -155,6 +155,9 @@ impl RateLimitKey {
     /// Returns a tower layer that stores a rate limit key on the request extensions, based on a
     /// custom key function.
     ///
+    /// The key function can return `Result<K, E>` (fallible) or `Option<K>` (where `None` exempts
+    /// the request from rate limiting).
+    ///
     /// # Async
     /// This layer only supports synchronous key functions. If you need to do an asynchronous
     /// lookup, like fetching data about a user, you have two options:
