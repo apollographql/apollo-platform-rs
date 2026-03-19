@@ -21,7 +21,9 @@ use tower::{Layer, Service};
 /// Uses the globally registered text map propagator (set via
 /// `opentelemetry::global::set_text_map_propagator`).
 #[derive(Debug, Clone, Default)]
-pub struct HttpServerPropagatorLayer;
+pub struct HttpServerPropagatorLayer {
+    _private: (),
+}
 
 impl HttpServerPropagatorLayer {
     /// Creates a new `HttpServerPropagatorLayer`.
