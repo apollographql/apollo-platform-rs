@@ -18,21 +18,70 @@ pub(crate) use tracer::TestScopedTracerProvider;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::fmt;
+use std::sync::{Arc, LazyLock, RwLock, Weak};
 use std::time::Duration;
 
 use apollo_opentelemetry_stdout::__private::{
     OutputFormat, SharedWriter, StdoutLogExporter, StdoutSpanExporter,
 };
+use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 
 use crate::processors::SyncLogProcessor;
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
+use opentelemetry_sdk::metrics::reader::MetricReader;
 use opentelemetry_sdk::metrics::{
-    InMemoryMetricExporter, Instrument, PeriodicReader, SdkMeterProvider, Stream,
+    Instrument, InstrumentKind, ManualReader, Pipeline, SdkMeterProvider, Stream, Temporality,
 };
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
+
+/// A cloneable wrapper around [`ManualReader`] that can be shared between the
+/// [`SdkMeterProvider`] (which takes ownership) and [`TestProviders`] (which needs to call
+/// [`collect`](ManualReader::collect) to retrieve metrics).
+#[derive(Clone)]
+struct SharedManualReader(Arc<ManualReader>);
+
+impl SharedManualReader {
+    fn new() -> Self {
+        Self(Arc::new(ManualReader::builder().build()))
+    }
+
+    fn collect(&self) -> ResourceMetrics {
+        let mut rm = ResourceMetrics::default();
+        let _ = self.0.collect(&mut rm);
+        rm
+    }
+}
+
+impl fmt::Debug for SharedManualReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SharedManualReader")
+    }
+}
+
+impl MetricReader for SharedManualReader {
+    fn register_pipeline(&self, pipeline: Weak<Pipeline>) {
+        self.0.register_pipeline(pipeline);
+    }
+
+    fn collect(&self, rm: &mut ResourceMetrics) -> OTelSdkResult {
+        self.0.collect(rm)
+    }
+
+    fn force_flush(&self) -> OTelSdkResult {
+        self.0.force_flush()
+    }
+
+    fn shutdown_with_timeout(&self, timeout: Duration) -> OTelSdkResult {
+        self.0.shutdown_with_timeout(timeout)
+    }
+
+    fn temporality(&self, kind: InstrumentKind) -> Temporality {
+        self.0.temporality(kind)
+    }
+}
 
 /// A boxed view function that can be stored and applied to a meter provider.
 pub(crate) type BoxedView = Box<dyn Fn(&Instrument) -> Option<Stream> + Send + Sync + 'static>;
@@ -53,7 +102,7 @@ pub(crate) struct TestProviders {
     pub(crate) tracer_provider: SdkTracerProvider,
     pub(crate) meter_provider: SdkMeterProvider,
     pub(crate) logger_provider: SdkLoggerProvider,
-    pub(crate) metric_exporter: InMemoryMetricExporter,
+    metric_reader: SharedManualReader,
     pub(crate) span_exporter: InMemorySpanExporter,
     pub(crate) log_exporter: InMemoryLogExporter,
     /// Runtime ID for async tests, used for cleanup.
@@ -82,12 +131,11 @@ impl TestProviders {
                 .build(),
         };
 
-        // Create meter provider with in-memory metric exporter
-        let metric_exporter = InMemoryMetricExporter::default();
-        let reader = PeriodicReader::builder(metric_exporter.clone())
-            .with_interval(Duration::from_millis(100))
-            .build();
-        let mut meter_builder = SdkMeterProvider::builder().with_reader(reader);
+        // ManualReader is used instead of PeriodicReader to avoid a race condition where the
+        // PeriodicReader background thread could fire between reset() and force_flush() in
+        // collect_metrics(), causing duplicate metric exports.
+        let metric_reader = SharedManualReader::new();
+        let mut meter_builder = SdkMeterProvider::builder().with_reader(metric_reader.clone());
         for view in options.views {
             meter_builder = meter_builder.with_view(view);
         }
@@ -116,7 +164,7 @@ impl TestProviders {
             tracer_provider,
             meter_provider,
             logger_provider,
-            metric_exporter,
+            metric_reader,
             span_exporter,
             log_exporter,
             runtime_id,
@@ -137,19 +185,12 @@ impl TestProviders {
 
     /// Collect metrics from this test's meter provider.
     pub(crate) fn collect_metrics(&self) -> Vec<ResourceMetrics> {
-        // `force_flush` will export all metrics again, which would result in duplicates. By
-        // clearing the in-memory exporter first we just get the most recent values for all metrics.
-        self.metric_exporter.reset();
-
-        let _ = self.meter_provider.force_flush();
-        self.metric_exporter
-            .get_finished_metrics()
-            .unwrap_or_default()
+        vec![self.metric_reader.collect()]
     }
 
     /// Shutdown the providers and remove from the global registry.
     pub(crate) fn shutdown(&self) {
-        // Shut down providers to stop background threads (e.g., PeriodicReader)
+        // Shut down providers to release resources
         let _ = self.tracer_provider.shutdown();
         let _ = self.meter_provider.shutdown();
         let _ = self.logger_provider.shutdown();
@@ -238,4 +279,26 @@ pub(crate) fn create_test_providers(options: TestProviderOptions) -> Arc<TestPro
     CURRENT_PROVIDERS.with(|p| *p.borrow_mut() = Some(Arc::clone(&providers)));
 
     providers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opentelemetry_sdk::metrics::reader::MetricReader;
+
+    #[test]
+    fn shared_manual_reader_metric_reader_impl() {
+        // Exercise the MetricReader trait impl so all delegation methods are covered.
+        // These methods are called by the SDK internally but not through our type's vtable
+        // in normal usage, so they wouldn't otherwise appear in coverage.
+        let reader = SharedManualReader::new();
+        let _provider = SdkMeterProvider::builder()
+            .with_reader(reader.clone())
+            .build();
+
+        let mut rm = ResourceMetrics::default();
+        assert!(MetricReader::collect(&reader, &mut rm).is_ok());
+        assert!(MetricReader::force_flush(&reader).is_ok());
+        assert!(MetricReader::shutdown_with_timeout(&reader, Duration::from_secs(1)).is_ok());
+    }
 }

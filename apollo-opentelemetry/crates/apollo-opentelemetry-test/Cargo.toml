@@ -8,7 +8,7 @@ description = "Test utilities for OpenTelemetry, including snapshot-based span a
 [dependencies]
 # OpenTelemetry
 opentelemetry = { workspace = true }
-opentelemetry_sdk = { workspace = true, features = ["testing"] }
+opentelemetry_sdk = { workspace = true, features = ["testing", "experimental_metrics_custom_reader"] }
 
 # Stdout exporters for pretty printing
 apollo-opentelemetry-stdout = { workspace = true, features = ["traces", "logs"] }
