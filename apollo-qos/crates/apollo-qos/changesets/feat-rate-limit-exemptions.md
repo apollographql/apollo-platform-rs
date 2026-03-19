@@ -3,6 +3,6 @@ type: feat!
 description: allow exempting requests from rate limits
 ---
 
-Adds a `RateLimitKey` variant, `Exempt`, which can be returned from the key
-function to exempt a request from rate limits. Additionally, requests can be
-exempted from rate limits by returning `None` from the key function.
+`RateLimitLayer` closures can now return an `Option<Key>`. Specifying `None` allows the limit to be bypassed completely.
+
+This is useful for instance if you have different limits for unauthenticated vs authenticated users.
