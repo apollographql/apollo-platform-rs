@@ -967,7 +967,7 @@ mod tests {
             .layer(RateLimitLayer::with_key(
                 "server",
                 config,
-                |_req: &Request<()>| Ok::<_, BoxError>(None::<String>),
+                |_req: &Request<()>| None::<String>,
             ))
             .service(mock_service);
 
@@ -1022,9 +1022,9 @@ mod tests {
                 config,
                 |req: &Request<()>| {
                     if req.headers().contains_key("x-exempt") {
-                        Ok::<_, BoxError>(None)
+                        None
                     } else {
-                        Ok(Some(String::from("client-a")))
+                        Some(String::from("client-a"))
                     }
                 },
             ))

@@ -9,7 +9,6 @@ use crate::error::QosError;
 use crate::response::ResponseFuture;
 use http::Request;
 use std::fmt::Display;
-use std::hash::Hash;
 use std::sync::Arc;
 use tower::BoxError;
 use tower::Service;
@@ -20,6 +19,41 @@ pub(crate) trait ExtractKey<R> {
     fn extract(&self, input: &R) -> Result<RateLimitKey, BoxError>;
 }
 
+/// Sealed trait for types that a key function closure can return.
+///
+/// Implemented for `Result<K, E>` (fallible) and `Option<K>` (infallible, where `None` signals
+/// that the request should be exempt from rate limiting). This allows key functions to return
+/// either type.
+pub trait IntoKeyResult: private::Sealed {
+    /// Convert this value into a rate limit key result.
+    fn into_key_result(self) -> Result<RateLimitKey, BoxError>;
+}
+
+mod private {
+    pub trait Sealed {}
+}
+
+impl<K: Into<RateLimitKey>, E: Into<BoxError>> private::Sealed for Result<K, E> {}
+impl<K: Into<RateLimitKey>, E: Into<BoxError>> IntoKeyResult for Result<K, E> {
+    fn into_key_result(self) -> Result<RateLimitKey, BoxError> {
+        self.map(Into::into).map_err(Into::into)
+    }
+}
+
+impl<K: Into<RateLimitKey>> private::Sealed for Option<K> {}
+impl<K: Into<RateLimitKey>> IntoKeyResult for Option<K> {
+    fn into_key_result(self) -> Result<RateLimitKey, BoxError> {
+        Ok(self.into())
+    }
+}
+
+impl private::Sealed for RateLimitKey {}
+impl IntoKeyResult for RateLimitKey {
+    fn into_key_result(self) -> Result<RateLimitKey, BoxError> {
+        Ok(self)
+    }
+}
+
 /// Type for extracting a rate limit key with a custom function. Not directly constructible, but
 /// used through [`RateLimitLayer::with_key`] or [`RateLimitKey::provide`].
 ///
@@ -27,14 +61,13 @@ pub(crate) trait ExtractKey<R> {
 #[derive(Clone)]
 pub struct KeyFromFn<F>(pub(crate) F);
 
-impl<R, K, E, F> ExtractKey<R> for KeyFromFn<F>
+impl<R, T, F> ExtractKey<R> for KeyFromFn<F>
 where
-    K: Into<RateLimitKey>,
-    E: Into<BoxError>,
-    F: Fn(&R) -> Result<K, E>,
+    T: IntoKeyResult,
+    F: Fn(&R) -> T,
 {
     fn extract(&self, input: &R) -> Result<RateLimitKey, BoxError> {
-        (self.0)(input).map(Into::into).map_err(Into::into)
+        (self.0)(input).into_key_result()
     }
 }
 
@@ -167,11 +200,10 @@ impl RateLimitKey {
     ///     .layer(RateLimitLayer::new("server", config))
     ///     .service(service);
     /// ```
-    pub fn provide<F, K, KeyErr, ReqBody>(key_fn: F) -> ProvideRateLimitKeyLayer<KeyFromFn<F>>
+    pub fn provide<F, T, ReqBody>(key_fn: F) -> ProvideRateLimitKeyLayer<KeyFromFn<F>>
     where
-        K: Into<Self>,
-        KeyErr: Into<BoxError>,
-        F: Fn(&Request<ReqBody>) -> Result<K, KeyErr> + 'static,
+        T: IntoKeyResult,
+        F: Fn(&Request<ReqBody>) -> T + 'static,
     {
         ProvideRateLimitKeyLayer::new(KeyFromFn(key_fn))
     }
