@@ -8,9 +8,10 @@ description = "Redis client for Apollo platform"
 [dependencies]
 apollo-configuration = { workspace = true }
 apollo-opentelemetry = { workspace = true }
+bb8 = "0.9.1"
 opentelemetry = { workspace = true }
 opentelemetry-semantic-conventions = "0.31.0"
-redis = { workspace = true }
+redis = { workspace = true, features = ["bb8"] }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
