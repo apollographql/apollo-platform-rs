@@ -79,6 +79,11 @@ pub use key::RateLimitKey;
 ///
 /// You can add a key to extensions in a custom layer, or using [`RateLimitKey::provide`].
 ///
+/// # Exemptions
+/// Key functions can return `Option<K>` instead of `Result<K, E>`. Returning `None` exempts the
+/// request from rate limiting entirely — it is passed through without consuming any quota. This is
+/// useful when certain requests (e.g. authenticated or internal traffic) should bypass limits.
+///
 /// # Layer placement
 /// Rate limiting is security-critical and should be placed towards the front of your layer stack.
 ///
@@ -168,6 +173,9 @@ impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
     /// requests from the network, the recommended name is "server". Other limit names are up
     /// to developer discretion.
     ///
+    /// The key function can return `Result<K, E>` (fallible) or `Option<K>` (where `None` exempts
+    /// the request from rate limiting).
+    ///
     /// # Errors
     /// When the key function returns an error, it's returned as an error from the tower service,
     /// not as an error _response_. Such errors can be turned into a response with
@@ -248,6 +256,8 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let key = match self.extractor.extract(&req) {
+            // Exempt requests skip rate limiting entirely and don't record metrics.
+            Ok(RateLimitKey::Exempt) => return ResponseFuture::inner(self.inner.call(req)),
             Ok(key) => key,
             // If key extraction fails, we do not check the rate limit, so we return early without
             // recording the metric for it.
@@ -877,5 +887,135 @@ mod tests {
             is_monotonic: true
             temporality: Cumulative
         "#);
+    }
+
+    #[tokio::test]
+    async fn test_exempt_key_bypasses_rate_limit() {
+        let ctx = TelemetryContext::new();
+        let (mock_service, mut handle) = mock::pair();
+
+        // All 20 requests should reach the inner service because they're exempt.
+        let expected_calls = 20;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 1
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        // Provide an Exempt key for every request.
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req: &Request<()>| {
+                RateLimitKey::Exempt
+            }))
+            .layer(RateLimitLayer::new("server", config))
+            .service(mock_service);
+
+        // With a limit of 1, normally only the first request would succeed.
+        // Because all requests are exempt, all 20 should pass.
+        for _ in 0..20 {
+            let req = Request::get("/").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("exempt request should not be rate limited");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        drop(service);
+
+        handle_task.await.unwrap();
+
+        // Exempt requests should not record any metrics.
+        assert_metrics_snapshot!(ctx, @r"[]");
+    }
+
+    #[tokio::test]
+    async fn test_exempt_mixed_with_keyed_requests() {
+        let (mock_service, mut handle) = mock::pair::<Request<()>, _>();
+
+        // 2 keyed requests pass + 10 exempt requests pass = 12 total
+        let expected_calls = 12;
+
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..expected_calls {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 2
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        // Requests with X-Exempt header bypass rate limiting; others are keyed by IP.
+        let service = ServiceBuilder::new()
+            .layer(RateLimitLayer::with_key(
+                "server",
+                config,
+                |req: &Request<()>| {
+                    if req.headers().contains_key("x-exempt") {
+                        None
+                    } else {
+                        Some(String::from("client-a"))
+                    }
+                },
+            ))
+            .service(mock_service);
+
+        // Use up the rate limit quota with keyed requests.
+        for _ in 0..2 {
+            let req = Request::get("/").body(()).unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("should return a response");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        // Next keyed request should be rate limited.
+        let req = Request::get("/").body(()).unwrap();
+        expect_rate_limit_err(service.clone().oneshot(req).await);
+
+        // Exempt requests should still pass through despite the exhausted quota.
+        for _ in 0..10 {
+            let req = Request::get("/")
+                .header("x-exempt", "true")
+                .body(())
+                .unwrap();
+            let res = service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("exempt request should bypass rate limit");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+
+        drop(service);
+
+        handle_task.await.unwrap();
     }
 }
