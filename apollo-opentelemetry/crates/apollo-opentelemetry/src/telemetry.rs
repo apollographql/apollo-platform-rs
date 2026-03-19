@@ -47,9 +47,9 @@ use tokio::runtime::RuntimeFlavor;
 /// customization. Exporters and processors added via the builder are used
 /// in addition to those specified in the configuration.
 ///
-/// By default, both the tracer and meter providers are registered globally,
-/// allowing use of `opentelemetry::global::tracer()` and `opentelemetry::global::meter()`
-/// anywhere in your application.
+/// By default, providers are **not** registered globally. Call
+/// [`with_global_tracer_provider()`](TelemetryBuilder::with_global_tracer_provider) and
+/// [`with_global_meter_provider()`](TelemetryBuilder::with_global_meter_provider) to opt in.
 ///
 /// # Example
 ///
@@ -78,12 +78,14 @@ pub struct TelemetryBuilder {
 impl TelemetryBuilder {
     /// Create a new builder with the given configuration.
     ///
-    /// By default, both tracer and meter providers will be registered globally.
+    /// By default, providers are not registered globally. Use
+    /// [`with_global_tracer_provider()`](Self::with_global_tracer_provider) and
+    /// [`with_global_meter_provider()`](Self::with_global_meter_provider) to opt in.
     pub fn new(config: OpenTelemetryConfig) -> Self {
         Self {
             config,
-            set_global_tracer: true,
-            set_global_meter: true,
+            set_global_tracer: false,
+            set_global_meter: false,
             set_global_propagator: false,
             enable_log_bridge: false,
             enable_tracing_bridge: false,
@@ -114,9 +116,6 @@ impl TelemetryBuilder {
 
     /// Register the tracer provider as the global tracer provider.
     ///
-    /// This is enabled by default. Call this method explicitly for clarity
-    /// or after calling other builder methods that may have changed the setting.
-    ///
     /// When enabled, you can use `opentelemetry::global::tracer()` to obtain
     /// tracers anywhere in your application.
     ///
@@ -142,9 +141,6 @@ impl TelemetryBuilder {
     }
 
     /// Register the meter provider as the global meter provider.
-    ///
-    /// This is enabled by default. Call this method explicitly for clarity
-    /// or after calling other builder methods that may have changed the setting.
     ///
     /// When enabled, you can use `opentelemetry::global::meter()` to obtain
     /// meters anywhere in your application.
