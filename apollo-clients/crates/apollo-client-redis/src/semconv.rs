@@ -7,9 +7,12 @@ use std::time::Instant;
 
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::span;
+use opentelemetry::Context;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Histogram;
 use opentelemetry::trace::Span;
+use opentelemetry::trace::SpanKind;
+use opentelemetry::trace::TraceContextExt;
 use opentelemetry_semantic_conventions::attribute;
 use opentelemetry_semantic_conventions::metric;
 use opentelemetry_semantic_conventions::trace;
@@ -17,6 +20,7 @@ use redis::Cmd;
 use redis::ErrorKind;
 use redis::Pipeline;
 use redis::RedisError;
+use redis::RedisResult;
 
 const SYSTEM_NAME: &str = "redis";
 
@@ -70,7 +74,11 @@ impl Metrics {
     }
 }
 
-/// A wrapper for redis connections that adds telemetry to submitted commands.
+/// A wrapper for redis connections that adds telemetry to submitted commands according to OTel
+/// semantic conventions.
+///
+/// Aborted commands (i.e. when the result future is dropped) produce incomplete spans and may not
+/// produce metrics.
 #[derive(Clone, Debug)]
 pub struct WithTelemetry<C> {
     inner: C,
@@ -157,28 +165,33 @@ where
         &'a mut self,
         cmd: &'a redis::Cmd,
     ) -> redis::RedisFuture<'a, redis::Value> {
-        Box::pin(async move {
-            let start = Instant::now();
-            let mut attrs = self.cmd_attributes(cmd);
+        let mut attrs = self.cmd_attributes(cmd);
 
-            let mut span = span!(operation_span_name(&attrs));
-            span.set_attributes(attrs.iter().cloned());
+        Box::pin(
+            span!(operation_span_name(&attrs), kind: SpanKind::Client, async move {
+                Context::current()
+                    .span()
+                    .set_attributes(attrs.iter().cloned());
 
-            let result = self.inner.req_packed_command(cmd).await;
-            let duration = start.elapsed().as_secs_f64();
+                let start = Instant::now();
+                let result = self.inner.req_packed_command(cmd).await;
+                let duration = start.elapsed().as_secs_f64();
 
-            if let Err(error) = &result {
-                // We have to record the attributes in two places!
-                attrs.extend(self.error_attributes(error));
-                span.set_attributes(self.error_attributes(error));
-            }
+                if let Err(error) = &result {
+                    // We have to record the attributes in two places!
+                    attrs.extend(self.error_attributes(error));
+                    Context::current()
+                        .span()
+                        .set_attributes(self.error_attributes(error));
+                }
 
-            self.metrics
-                .db_client_operation_duration
-                .record(duration, &attrs);
+                self.metrics
+                    .db_client_operation_duration
+                    .record(duration, &attrs);
 
-            result
-        })
+                result
+            }),
+        )
     }
 
     fn req_packed_commands<'a>(
@@ -187,31 +200,36 @@ where
         offset: usize,
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
-        Box::pin(async move {
-            let start = Instant::now();
-            let mut attrs = self.pipeline_attributes(pipeline);
+        let mut attrs = self.pipeline_attributes(pipeline);
 
-            let mut span = span!(operation_span_name(&attrs));
-            span.set_attributes(attrs.iter().cloned());
+        Box::pin(
+            span!(operation_span_name(&attrs), kind: SpanKind::Client, async move {
+                Context::current()
+                    .span()
+                    .set_attributes(attrs.iter().cloned());
 
-            let result = self
-                .inner
-                .req_packed_commands(pipeline, offset, count)
-                .await;
-            let duration = start.elapsed().as_secs_f64();
+                let start = Instant::now();
+                let result = self
+                    .inner
+                    .req_packed_commands(pipeline, offset, count)
+                    .await;
+                let duration = start.elapsed().as_secs_f64();
 
-            if let Err(error) = &result {
-                // We have to record the attributes in two places!
-                attrs.extend(self.error_attributes(error));
-                span.set_attributes(self.error_attributes(error));
-            }
+                if let Err(error) = &result {
+                    // We have to record the attributes in two places!
+                    attrs.extend(self.error_attributes(error));
+                    Context::current()
+                        .span()
+                        .set_attributes(self.error_attributes(error));
+                }
 
-            self.metrics
-                .db_client_operation_duration
-                .record(duration, &attrs);
+                self.metrics
+                    .db_client_operation_duration
+                    .record(duration, &attrs);
 
-            result
-        })
+                result
+            }),
+        )
     }
 }
 
@@ -353,13 +371,14 @@ mod tests {
 
         assert_spans_snapshot!(cx, @r#"
         - name: GET
-          span_kind: Internal
+          span_kind: Client
           is_sampled: true
           attributes:
             db.namespace: "0"
             db.operation.name: GET
             db.system.name: redis
             redis.client.library: "apollo-client-redis:0.0.0"
+          status: Ok
         "#);
     }
 
@@ -377,7 +396,7 @@ mod tests {
 
         assert_spans_snapshot!(cx, @r#"
         - name: GET
-          span_kind: Internal
+          span_kind: Client
           is_sampled: true
           attributes:
             db.namespace: "0"
@@ -386,6 +405,7 @@ mod tests {
             db.system.name: redis
             error.type: ReadOnly
             redis.client.library: "apollo-client-redis:0.0.0"
+          status: "Error { description: \"server error - Server(ReadOnly)\" }"
         "#);
     }
 }
