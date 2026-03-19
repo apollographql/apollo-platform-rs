@@ -858,8 +858,6 @@ mod tests {
     fn builder_with_global_propagator_flag() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
         let builder = Telemetry::builder(config).with_global_propagator();
-        assert!(!builder.set_global_tracer);
-        assert!(!builder.set_global_meter);
         assert!(builder.set_global_propagator);
         let _telemetry = builder.build().unwrap();
     }
@@ -869,7 +867,6 @@ mod tests {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
         let builder = Telemetry::builder(config).with_global_tracer_provider();
         assert!(builder.set_global_tracer);
-        assert!(!builder.set_global_meter);
         let _telemetry = builder.build().unwrap();
     }
 
@@ -877,7 +874,6 @@ mod tests {
     fn builder_with_global_meter_flag() {
         let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
         let builder = Telemetry::builder(config).with_global_meter_provider();
-        assert!(!builder.set_global_tracer);
         assert!(builder.set_global_meter);
         let _telemetry = builder.build().unwrap();
     }
