@@ -472,11 +472,21 @@ impl StartCmd {
             return Ok(());
         }
 
-        // Build releases list with crate@version pairs
-        let releases_list: Vec<String> = plan
-            .releases
-            .iter()
-            .map(|r| format!("{}@{}", r.name, r.new_version))
+        // Build releases list with crate@version pairs, primary crate first
+        // The workflow uses the first entry to name the release branch
+        let releases_list: Vec<String> = std::iter::once(&plan.primary_crate)
+            .chain(
+                plan.releases
+                    .iter()
+                    .map(|r| &r.name)
+                    .filter(|n| *n != &plan.primary_crate),
+            )
+            .filter_map(|name| {
+                plan.releases
+                    .iter()
+                    .find(|r| &r.name == name)
+                    .map(|r| format!("{}@{}", r.name, r.new_version))
+            })
             .collect();
         let releases_str = releases_list.join(",");
 
@@ -572,11 +582,21 @@ impl StartCmd {
             bail!("Release branch '{}' already exists.", release_branch);
         }
 
-        // Build releases list with crate@version pairs
-        let releases_list: Vec<String> = plan
-            .releases
-            .iter()
-            .map(|r| format!("{}@{}", r.name, r.new_version))
+        // Build releases list with crate@version pairs, primary crate first
+        // The workflow uses the first entry to name the release branch
+        let releases_list: Vec<String> = std::iter::once(&plan.primary_crate)
+            .chain(
+                plan.releases
+                    .iter()
+                    .map(|r| &r.name)
+                    .filter(|n| *n != &plan.primary_crate),
+            )
+            .filter_map(|name| {
+                plan.releases
+                    .iter()
+                    .find(|r| &r.name == name)
+                    .map(|r| format!("{}@{}", r.name, r.new_version))
+            })
             .collect();
         let releases_str = releases_list.join(",");
 
