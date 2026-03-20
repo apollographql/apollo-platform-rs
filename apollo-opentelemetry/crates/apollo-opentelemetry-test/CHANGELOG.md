@@ -7,16 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0]
 
-### 💥 Breaking Changes
+### 🐛 Bug Fixes
 
 #### replace `PeriodicReader` with `ManualReader` to fix flaky metrics in tests ([#325](https://github.com/apollographql/apollo-platform-rs/pull/325)) by @BrynCooke
 
 The `PeriodicReader` background thread could fire between the `reset()` and `force_flush()` calls in `collect_metrics()`, causing duplicate metric exports and intermittent test failures.
 
 `ManualReader` collects metrics on demand, eliminating this race condition entirely.
-
-
-### 🐛 Bug Fixes
 
 #### sort data points for metrics snapshots ([#325](https://github.com/apollographql/apollo-platform-rs/pull/325)) by @BrynCooke
 
