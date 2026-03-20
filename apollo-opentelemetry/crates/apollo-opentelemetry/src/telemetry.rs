@@ -17,10 +17,9 @@
 //! // Create from configuration
 //! let telemetry = Telemetry::new(OpenTelemetryConfig::default())?;
 //!
-//! // Or use builder for custom setup
+//! // Or use builder for custom setup with all global registrations
 //! let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
-//!     .with_global_tracer_provider()
-//!     .with_global_meter_provider()
+//!     .with_globals()
 //!     .build()?;
 //! # Ok(())
 //! # }
@@ -47,9 +46,14 @@ use tokio::runtime::RuntimeFlavor;
 /// customization. Exporters and processors added via the builder are used
 /// in addition to those specified in the configuration.
 ///
-/// By default, providers are **not** registered globally. Call
-/// [`with_global_tracer_provider()`](TelemetryBuilder::with_global_tracer_provider) and
-/// [`with_global_meter_provider()`](TelemetryBuilder::with_global_meter_provider) to opt in.
+/// You can register telemetry providers globally using:
+/// - [`with_global_tracer_provider()`](TelemetryBuilder::with_global_tracer_provider)
+/// - [`with_global_meter_provider()`](TelemetryBuilder::with_global_meter_provider)
+/// - [`with_log_bridge()`](TelemetryBuilder::with_log_bridge)
+/// - [`with_tracing_bridge()`](TelemetryBuilder::with_tracing_bridge)
+/// - [`with_global_propagator()`](TelemetryBuilder::with_global_propagator)
+///
+/// Or use [`with_globals()`](TelemetryBuilder::with_globals) to enable all of them at once.
 ///
 /// # Example
 ///
@@ -58,7 +62,7 @@ use tokio::runtime::RuntimeFlavor;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let config = OpenTelemetryConfig::default();
-/// let telemetry = Telemetry::builder(config).build()?;
+/// let telemetry = Telemetry::builder(config).with_globals().build()?;
 /// # Ok(())
 /// # }
 /// ```
@@ -78,9 +82,8 @@ pub struct TelemetryBuilder {
 impl TelemetryBuilder {
     /// Create a new builder with the given configuration.
     ///
-    /// By default, providers are not registered globally. Use
-    /// [`with_global_tracer_provider()`](Self::with_global_tracer_provider) and
-    /// [`with_global_meter_provider()`](Self::with_global_meter_provider) to opt in.
+    /// By default, nothing is registered globally. Use [`with_globals()`](Self::with_globals)
+    /// to opt in to all global registrations, or individual methods to opt in selectively.
     pub fn new(config: OpenTelemetryConfig) -> Self {
         Self {
             config,
@@ -173,6 +176,34 @@ impl TelemetryBuilder {
     pub fn with_global_propagator(mut self) -> Self {
         self.set_global_propagator = true;
         self
+    }
+
+    /// Enable all global registrations at once.
+    ///
+    /// Equivalent to calling [`with_global_tracer_provider()`](Self::with_global_tracer_provider),
+    /// [`with_global_meter_provider()`](Self::with_global_meter_provider),
+    /// [`with_log_bridge()`](Self::with_log_bridge),
+    /// [`with_tracing_bridge()`](Self::with_tracing_bridge), and
+    /// [`with_global_propagator()`](Self::with_global_propagator).
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let telemetry = Telemetry::builder(OpenTelemetryConfig::default())
+    ///     .with_globals()
+    ///     .build()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_globals(self) -> Self {
+        self.with_global_tracer_provider()
+            .with_global_meter_provider()
+            .with_log_bridge()
+            .with_tracing_bridge()
+            .with_global_propagator()
     }
 
     /// Enable the log bridge to route `log` crate macros to OpenTelemetry.
@@ -713,13 +744,7 @@ impl Telemetry {
     /// # }
     /// ```
     pub fn new(config: OpenTelemetryConfig) -> Result<Self, InitError> {
-        Self::builder(config)
-            .with_log_bridge()
-            .with_tracing_bridge()
-            .with_global_meter_provider()
-            .with_global_tracer_provider()
-            .with_global_propagator()
-            .build()
+        Self::builder(config).with_globals().build()
     }
 
     /// Get a reference to the tracer provider, if tracing is enabled.
