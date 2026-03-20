@@ -5,6 +5,34 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0]
+
+### 💥 Breaking Changes
+
+#### Report error location when value fails to deserialize ([#231](https://github.com/apollographql/apollo-platform-rs/pull/231)) by @goto-bus-stop
+
+One of the error cases when parsing a YAML configuration is a failure to deserialize a field value
+with `serde`. Unlike other error cases, this previously reported an error without location
+information. Now serde deserialization errors also point to the location in the YAML source where
+the offending value was found.
+
+**Breaking**: the shape of the `ConfigError` enum has changed.
+
+
+### ✨ Features
+
+#### implement `PartialEq<str>` for `HeaderName` and `Method` ([#312](https://github.com/apollographql/apollo-platform-rs/pull/312)) by @BrynCooke
+
+
+### 🐛 Bug Fixes
+
+#### fix panic when reading an empty document ([#304](https://github.com/apollographql/apollo-platform-rs/pull/304)) by @DavidSouther
+
+Previously, providing the empty string to `parse_yaml` caused a panic.
+Now it parses as an empty document and returns the default configuration values if possible, or validation errors if the configuration has required fields.
+
+
+
 ## [0.1.0]
 
 ### ✨ Features
