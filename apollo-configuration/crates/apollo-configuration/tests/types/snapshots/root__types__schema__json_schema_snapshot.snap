@@ -47,6 +47,9 @@ expression: schema
       ],
       "default": null
     },
+    "path_buf_field": {
+      "type": "string"
+    },
     "redacted_field": {
       "type": "string"
     },
@@ -106,6 +109,7 @@ expression: schema
     "usize_field",
     "string_field",
     "url_field",
+    "path_buf_field",
     "ip_addr_field",
     "ipv4_addr_field",
     "ipv6_addr_field",

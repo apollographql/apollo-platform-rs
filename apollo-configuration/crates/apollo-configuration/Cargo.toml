@@ -62,4 +62,5 @@ url = ["schemars/url2", "dep:url"]
 [dev-dependencies]
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
+tempfile = "3.27.0"
 tinystr = { version = "0.8.2", features = ["serde"] } # Just for a docs example!

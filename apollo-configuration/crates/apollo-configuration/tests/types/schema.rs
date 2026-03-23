@@ -28,6 +28,10 @@ struct AllTypesConfig {
     #[config(required)]
     url_field: Url,
 
+    // File path types
+    #[config(required)]
+    path_buf_field: std::path::PathBuf,
+
     // IP types
     #[config(required)]
     ip_addr_field: IpAddr,

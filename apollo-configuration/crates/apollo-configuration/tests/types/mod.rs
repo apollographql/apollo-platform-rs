@@ -6,6 +6,7 @@ mod hashmap;
 mod http;
 mod ip;
 mod option;
+mod path_buf;
 mod redacted;
 mod regex;
 mod schema;
