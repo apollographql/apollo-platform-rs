@@ -1,3 +1,4 @@
+use crate::semconv::OperationMetrics;
 use crate::semconv::WithOperationTelemetry;
 use apollo_opentelemetry::default_instrumentation_scope;
 use opentelemetry::KeyValue;
@@ -191,6 +192,7 @@ impl ConnectionMetrics {
 pub struct WithConnectionTelemetry<P> {
     inner: P,
     metrics: Arc<ConnectionMetrics>,
+    operation_metrics: Arc<OperationMetrics>,
 }
 
 impl<P> WithConnectionTelemetry<P> {
@@ -198,6 +200,7 @@ impl<P> WithConnectionTelemetry<P> {
         Self {
             inner,
             metrics: Arc::new(ConnectionMetrics::new()),
+            operation_metrics: Arc::new(OperationMetrics::new()),
         }
     }
 }
@@ -210,9 +213,10 @@ where
     type Error = P::Error;
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
-        // TODO: this should use a single Arc<OperationMetrics>
         let start = Instant::now();
-        let result = self.inner.connect().await.map(WithOperationTelemetry::new);
+        let result = self.inner.connect().await.map(|connection| {
+            WithOperationTelemetry::new(connection, self.operation_metrics.clone())
+        });
         let duration = start.elapsed().as_secs_f64();
 
         self.metrics

@@ -60,7 +60,7 @@ pub(crate) struct OperationMetrics {
 }
 
 impl OperationMetrics {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
 
@@ -88,11 +88,8 @@ pub struct WithOperationTelemetry<C> {
 }
 
 impl<C> WithOperationTelemetry<C> {
-    pub fn new(inner: C) -> Self {
-        Self {
-            inner,
-            metrics: Arc::new(OperationMetrics::new()),
-        }
+    pub(crate) fn new(inner: C, metrics: Arc<OperationMetrics>) -> Self {
+        Self { inner, metrics }
     }
 }
 
@@ -323,7 +320,8 @@ mod tests {
         let connection = MockConnection::new(vec![
             Ok(redis::Value::Int(67)), // GET
         ]);
-        let mut connection = WithOperationTelemetry::new(connection);
+        let mut connection =
+            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
 
         connection.get("key").await.expect("mocked response");
 
@@ -350,7 +348,8 @@ mod tests {
                 "client error",
             ))),
         ]);
-        let mut connection = WithOperationTelemetry::new(connection);
+        let mut connection =
+            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
 
         connection.set("key", 1).await.expect_err("mocked error");
         assert_metric!(
@@ -381,7 +380,8 @@ mod tests {
         let connection = MockConnection::new(vec![
             Ok(redis::Value::Int(67)), // GET
         ]);
-        let mut connection = WithOperationTelemetry::new(connection);
+        let mut connection =
+            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
 
         connection.get("key").await.expect("mocked response");
 
@@ -406,7 +406,8 @@ mod tests {
             redis::ErrorKind::Server(redis::ServerErrorKind::ReadOnly),
             "server error",
         )))]);
-        let mut connection = WithOperationTelemetry::new(connection);
+        let mut connection =
+            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
 
         connection.get("key").await.expect_err("mocked error");
 
