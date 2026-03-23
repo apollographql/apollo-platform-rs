@@ -73,6 +73,8 @@ mod to_value;
 #[cfg(feature = "tower")]
 pub mod tower;
 
+pub mod metrics;
+
 pub use config::OpenTelemetryConfig;
 pub use error::{InitError, RateLimitProcessorConfigError};
 pub use telemetry::{Telemetry, TelemetryBuilder};
