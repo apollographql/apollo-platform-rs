@@ -15,6 +15,6 @@ pub(crate) struct ConfigStructDefinition {
     // XXX(@goto-bus-stop): Only named fields are supported currently.
     pub(crate) fields: Vec<FieldDefinition>,
 
-    /// Path to a custom validation function for the whole struct.
-    pub(crate) validator: Option<syn::Path>,
+    /// Expression that evaluates to a validation function for the whole struct.
+    pub(crate) validator: Option<syn::Expr>,
 }

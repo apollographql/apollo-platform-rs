@@ -107,13 +107,16 @@
 //!
 //! Schema-level validation is also reflected in the generated JSON schema.
 //!
-//! Custom validation works by specifying a validation function in the `#[config(validate)]`
-//! attribute:
+//! Custom validation works by specifying a validation expression in the `#[config(validate)]`
+//! attribute. The expression must evaluate to a callable with signature
+//! `fn(&T, ErrorCollector<'_>)`. A bare function name, a factory call, or an inline closure
+//! are all accepted. Use [`all!`] to combine multiple validators on one field:
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
 //! use apollo_configuration::ErrorCollector;
 //!
+//! // Bare function name:
 //! #[configuration]
 //! struct Config {
 //!     #[config(validate = validate_div_by_3)]
@@ -124,6 +127,26 @@
 //!     if !magic_number.is_multiple_of(3) {
 //!         errors.report_simple("magic number must be divisible by 3");
 //!     }
+//! }
+//! ```
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::ErrorCollector;
+//!
+//! // Factory returning a configured validator:
+//! fn min_length(n: usize) -> impl Fn(&String, ErrorCollector<'_>) {
+//!     move |s, mut errors| {
+//!         if s.len() < n {
+//!             errors.report_simple(format!("must be at least {n} characters"));
+//!         }
+//!     }
+//! }
+//!
+//! #[configuration]
+//! struct Config {
+//!     #[config(required, validate = min_length(3))]
+//!     name: String,
 //! }
 //! ```
 //!
@@ -364,6 +387,30 @@ pub use overridable::Overridable;
 pub use validate::ErrorCollector;
 pub use validate::Validate;
 pub use validate::validate;
+
+/// Combines multiple validator expressions, running all of them against the same value.
+///
+/// Unlike passing an array of function pointers, `all!` accepts validators of different types —
+/// including factory function results and closures — because each expression is expanded inline.
+///
+/// ```rust
+/// use apollo_configuration::{all, configuration};
+/// use apollo_configuration::types::{has_extension, is_file};
+///
+/// #[configuration]
+/// struct TlsConfig {
+///     #[config(required, validate = all!(is_file, has_extension("pem")))]
+///     certificate: std::path::PathBuf,
+/// }
+/// ```
+#[macro_export]
+macro_rules! all {
+    ($($validator:expr),+ $(,)?) => {
+        |value, mut errors: $crate::ErrorCollector<'_>| {
+            $( ($validator)(value, errors.inner()); )+
+        }
+    };
+}
 
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
 /// documentation.

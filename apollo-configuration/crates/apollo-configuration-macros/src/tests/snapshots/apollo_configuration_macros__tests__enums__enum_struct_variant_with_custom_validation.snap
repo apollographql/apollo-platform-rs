@@ -1,5 +1,5 @@
 ---
-source: apollo-configuration/crates/apollo-configuration-macros/src/lib.rs
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/enums.rs
 expression: pretty_print(output)
 ---
 #[derive(
@@ -33,7 +33,7 @@ impl ::apollo_configuration::Validate for EnumConfig {
             }
             Self::Invalid { erroring_field } => {
                 let mut errors = errors.nest("invalid");
-                always_errors(erroring_field, errors.nest("erroring_field"));
+                (always_errors)(erroring_field, errors.nest("erroring_field"));
             }
         }
     }

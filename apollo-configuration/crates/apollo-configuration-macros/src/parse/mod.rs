@@ -45,7 +45,7 @@ pub(crate) fn partition_attrs(attrs: Vec<syn::Attribute>) -> PartitionedAttrs {
 /// The arguments to a `#[config]` field attribute.
 #[derive(Default)]
 pub(crate) struct ItemArgs {
-    pub(crate) validator: Option<syn::Path>,
+    pub(crate) validator: Option<syn::Expr>,
 }
 
 /// The arguments to a `#[config]` field attribute.
@@ -132,7 +132,7 @@ fn parse_config_attribute(attr: &Attribute) -> syn::Result<FieldArgs> {
             }
             "validate" => {
                 meta.input.parse::<Token![=]>()?;
-                args.validator = Some(FieldValidator::Custom(meta.input.parse()?));
+                args.validator = Some(FieldValidator::Custom(meta.input.parse::<syn::Expr>()?));
             }
             "skip_validate" => {
                 args.validator = Some(FieldValidator::Skip);
@@ -215,13 +215,13 @@ mod tests {
     #[test]
     fn custom_validator() {
         let args = parse_configuration_attribute(quote!(validate = validate_fn)).unwrap();
-        assert!(
-            args.validator
-                .is_some_and(|path| path.is_ident("validate_fn"))
-        );
+        assert!(args.validator.is_some());
 
         parse_configuration_attribute(quote!(validate = path::to::validate_fn))
             .expect("should parse a path");
+
+        parse_configuration_attribute(quote!(validate = factory(Flag::A | Flag::B)))
+            .expect("should parse a function call expression");
 
         let result = parse_configuration_attribute(quote!(validate));
         assert!(result.is_err(), "must fail parsing if no argument provided");

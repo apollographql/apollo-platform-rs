@@ -43,6 +43,6 @@ pub(crate) struct ConfigEnumDefinition {
 
     pub(crate) variants: Vec<VariantDefinition>,
 
-    /// Path to a custom validation function for the whole enum.
-    pub(crate) validator: Option<syn::Path>,
+    /// Expression that evaluates to a validation function for the whole enum.
+    pub(crate) validator: Option<syn::Expr>,
 }

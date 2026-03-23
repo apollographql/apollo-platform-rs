@@ -53,7 +53,7 @@ fn generate_default_impl<'a>(
 fn generate_validate_impl<'a>(
     ty: &syn::Ident,
     fields: impl Iterator<Item = &'a FieldDefinition>,
-    struct_validator: Option<syn::Path>,
+    struct_validator: Option<syn::Expr>,
 ) -> proc_macro2::TokenStream {
     let validate_fields = fields.flat_map(|field| {
         let name = &field.name;
@@ -65,9 +65,9 @@ fn generate_validate_impl<'a>(
 
         match &field.validator {
             Some(crate::ir::FieldValidator::Skip) => None,
-            Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+            Some(crate::ir::FieldValidator::Custom(validator)) => Some(quote! {
                 #( #cfg_attrs )*
-                #path(&self.#name, errors.nest(#serde_name));
+                (#validator)(&self.#name, errors.nest(#serde_name));
             }),
             None => Some(quote! {
                 #( #cfg_attrs )*
@@ -80,15 +80,15 @@ fn generate_validate_impl<'a>(
     };
 
     let body = match struct_validator {
-        // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+        // With `#[configuration(validate = ...)]`, the expression is called on the whole
         // structure after all fields are validated.
-        Some(path) => quote! {
+        Some(validator) => quote! {
             let pre_validate_len = errors.len();
 
             #validate_fields
 
             if errors.len() == pre_validate_len {
-                #path(self, errors);
+                (#validator)(self, errors);
             }
         },
         None => validate_fields,

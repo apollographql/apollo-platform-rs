@@ -195,7 +195,7 @@ fn generate_default_impl(
 fn generate_validate_impl<'a>(
     ty: &syn::Ident,
     variants: impl Iterator<Item = &'a VariantDefinition>,
-    enum_validator: Option<syn::Path>,
+    enum_validator: Option<syn::Expr>,
 ) -> proc_macro2::TokenStream {
     let branches = variants.map(|variant| {
         let name = &variant.name;
@@ -257,9 +257,9 @@ fn generate_validate_impl<'a>(
                     let serde_field_name = field.name.to_string().to_snake_case();
                     match &field.validator {
                         Some(crate::ir::FieldValidator::Skip) => None,
-                        Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
+                        Some(crate::ir::FieldValidator::Custom(validator)) => Some(quote! {
                             #( #field_cfg_attrs )*
-                            #path(#field_name, errors.nest(#serde_field_name));
+                            (#validator)(#field_name, errors.nest(#serde_field_name));
                         }),
                         None => Some(quote! {
                             #( #field_cfg_attrs )*
@@ -291,15 +291,15 @@ fn generate_validate_impl<'a>(
     };
 
     let body = match enum_validator {
-        // With `#[configuration(validate = validate_fn)]`, `validate_fn` is called on the whole
+        // With `#[configuration(validate = ...)]`, the expression is called on the whole
         // enum after all fields are validated.
-        Some(path) => quote! {
+        Some(validator) => quote! {
             let pre_validate_len = errors.len();
 
             #validate_branches
 
             if errors.len() == pre_validate_len {
-                #path(self, errors);
+                (#validator)(self, errors);
             }
         },
         None => validate_branches,

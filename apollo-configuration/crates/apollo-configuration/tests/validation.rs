@@ -631,3 +631,77 @@ e: { invalid: { erroring_field: 0 } }
        ╰────
     ");
 }
+
+#[test]
+fn validate_expression_function_call() {
+    // validate = accepts any expression, not just a bare path.
+    // Here a factory function returns a validator configured at compile time.
+    fn min_length(n: usize) -> impl Fn(&String, ErrorCollector<'_>) {
+        move |s, mut errors| {
+            if s.len() < n {
+                errors.report_simple(format!("must be at least {n} characters"));
+            }
+        }
+    }
+
+    #[configuration]
+    struct Config {
+        #[config(required, validate = min_length(3))]
+        name: String,
+    }
+
+    parse_yaml::<Config>("name: abc", &Default::default())
+        .expect("should accept long enough value");
+
+    let err = parse_yaml::<Config>("name: ab", &Default::default())
+        .expect_err("should reject too-short value");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × must be at least 3 characters
+       ╭────
+     1 │ name: ab
+       ·       ─┬
+       ·        ╰── must be at least 3 characters
+       ╰────
+    ");
+}
+
+#[test]
+fn validate_expression_closure() {
+    #[configuration]
+    struct Config {
+        #[config(required, validate = |v: &String, mut e: ErrorCollector<'_>| {
+            if v.contains(' ') {
+                e.report_simple("must not contain spaces");
+            }
+        })]
+        slug: String,
+    }
+
+    parse_yaml::<Config>("slug: hello-world", &Default::default())
+        .expect("should accept value without spaces");
+
+    let err = parse_yaml::<Config>("slug: hello world", &Default::default())
+        .expect_err("should reject value with spaces");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × must not contain spaces
+       ╭────
+     1 │ slug: hello world
+       ·       ─────┬─────
+       ·            ╰── must not contain spaces
+       ╰────
+    ");
+}

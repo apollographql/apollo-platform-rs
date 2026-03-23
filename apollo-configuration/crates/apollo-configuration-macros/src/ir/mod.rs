@@ -27,8 +27,8 @@ pub(crate) enum FieldValidator {
     /// This field is not validated. Note it must still pass JSON Schema validation and be able to
     /// be deserialized into the field's type.
     Skip,
-    /// Path to a validation function.
-    Custom(syn::Path),
+    /// Expression that evaluates to a validation function or closure.
+    Custom(syn::Expr),
 }
 
 /// A (named) field within a configuration structure or enum struct variant.
