@@ -1,15 +1,15 @@
 //! Resource attributes configuration.
 //!
-//! See the [resource specification](https://opentelemetry.io/docs/specs/otel/resource/sdk/)
-//! for details.
+//! See [`Resource`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#resource)
+//! in the declarative configuration schema.
 
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
 
 /// Configuration for resource attributes that identify the service.
 ///
-/// See the [resource specification](https://opentelemetry.io/docs/specs/otel/resource/sdk/)
-/// for details.
+/// See [`Resource`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#resource)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct ResourceConfig {
     /// Key-value pairs for resource attributes.

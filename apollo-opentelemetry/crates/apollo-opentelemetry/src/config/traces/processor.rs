@@ -1,7 +1,7 @@
 //! Span processor configuration.
 //!
-//! See the [OpenTelemetry Tracing SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/)
-//! for details on processor behavior and defaults.
+//! See [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor)
+//! in the declarative configuration schema.
 
 use apollo_configuration::configuration;
 
@@ -22,8 +22,8 @@ pub(crate) enum SpanProcessor {
 /// Batch span processor configuration.
 ///
 /// Batches spans and exports them periodically or when the batch reaches
-/// a size threshold. See the [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor)
-/// for details.
+/// a size threshold. See [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct BatchSpanProcessorConfig {
     #[config(required)]
@@ -31,25 +31,25 @@ pub(crate) struct BatchSpanProcessorConfig {
 
     /// Maximum time to wait before exporting a batch (in milliseconds).
     ///
-    /// Default: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 5000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 5000)]
     pub(crate) schedule_delay: u64,
 
     /// Maximum time to wait for export to complete (in milliseconds).
     ///
-    /// Default: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 30000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 30000)]
     pub(crate) export_timeout: u64,
 
     /// Maximum number of spans per batch.
     ///
-    /// Default: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 512 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 512)]
     pub(crate) max_export_batch_size: u32,
 
     /// Maximum queue size for pending spans.
     ///
-    /// Default: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 2048 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 2048)]
     pub(crate) max_queue_size: u32,
 }
@@ -120,25 +120,25 @@ pub(crate) struct RateLimitedSpanProcessorConfig {
 
     /// Maximum time to wait before exporting a batch (in milliseconds).
     ///
-    /// Default: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 5000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 5000)]
     pub(crate) schedule_delay: u64,
 
     /// Maximum time to wait for export to complete (in milliseconds).
     ///
-    /// Default: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 30000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 30000)]
     pub(crate) export_timeout: u64,
 
     /// Maximum number of spans per batch.
     ///
-    /// Default: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 512 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 512)]
     pub(crate) max_export_batch_size: u32,
 
     /// Maximum queue size for pending spans.
     ///
-    /// Default: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 2048 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).
     #[config(default = 2048)]
     pub(crate) max_queue_size: u32,
 }
@@ -187,14 +187,13 @@ impl RateLimitedProcessorConfig for RateLimitedSpanProcessorConfig {
 
 /// Span limits configuration.
 ///
-/// See the [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits)
-/// and [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits)
-/// for details.
+/// See [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct SpanLimitsConfig {
     /// Maximum number of attributes per span.
     ///
-    /// Default: 128 per [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits).
+    /// Default: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).
     #[config(default = 128)]
     pub(crate) attribute_count_limit: u32,
 
@@ -206,25 +205,25 @@ pub(crate) struct SpanLimitsConfig {
 
     /// Maximum number of events per span.
     ///
-    /// Default: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).
+    /// Default: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).
     #[config(default = 128)]
     pub(crate) event_count_limit: u32,
 
     /// Maximum number of links per span.
     ///
-    /// Default: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).
+    /// Default: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).
     #[config(default = 128)]
     pub(crate) link_count_limit: u32,
 
     /// Maximum number of attributes per event.
     ///
-    /// Default: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).
+    /// Default: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).
     #[config(default = 128)]
     pub(crate) event_attribute_count_limit: u32,
 
     /// Maximum number of attributes per link.
     ///
-    /// Default: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).
+    /// Default: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).
     #[config(default = 128)]
     pub(crate) link_attribute_count_limit: u32,
 }

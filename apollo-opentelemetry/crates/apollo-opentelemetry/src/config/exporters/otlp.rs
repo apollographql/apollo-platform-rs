@@ -1,7 +1,7 @@
 //! OTLP exporter configuration.
 //!
-//! See the [OTLP Exporter specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-//! for details on configuration options and defaults.
+//! See the [OTel declarative configuration schema](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)
+//! for the full field reference.
 
 use apollo_configuration::configuration;
 use apollo_configuration::types::{HeaderName, HeaderValue, Url};
@@ -10,30 +10,30 @@ use apollo_redaction::Redacted;
 /// OTLP HTTP exporter configuration.
 ///
 /// Exports telemetry data over HTTP using the OTLP protocol.
-/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-/// for details.
+/// See [`OtlpHttpExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)
+/// and [`OtlpHttpMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpmetricexporter)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct OtlpHttpExporterConfig {
     /// Endpoint URL. Signal-specific paths are appended automatically.
     ///
-    /// Default: `http://localhost:4318` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
-    /// Signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended.
+    /// Default: `http://localhost:4318` — signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended.
     #[config(default = "http://localhost:4318".parse::<url::Url>().unwrap().into())]
     pub(crate) endpoint: Url,
 
     /// Message encoding format.
     ///
-    /// Default: `protobuf` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: `protobuf`.
     pub(crate) encoding: OtlpEncoding,
 
     /// Compression algorithm.
     ///
-    /// Default: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: no compression.
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.
     ///
-    /// Default: 10000ms per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: 10000ms.
     #[config(default = 10000)]
     pub(crate) timeout: u64,
 
@@ -54,7 +54,7 @@ pub(crate) struct OtlpHttpExporterConfig {
     /// Controls whether metrics are reported as cumulative totals or delta changes.
     /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
     ///
-    /// Default: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
     pub(crate) temporality_preference: TemporalityPreference,
 
     /// Default histogram aggregation for metric exports.
@@ -62,31 +62,32 @@ pub(crate) struct OtlpHttpExporterConfig {
     /// Controls the aggregation used for histogram instruments when no explicit view is configured.
     /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
     ///
-    /// Default: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation).
     pub(crate) default_histogram_aggregation: DefaultHistogramAggregation,
 }
 
 /// OTLP gRPC exporter configuration.
 ///
 /// Exports telemetry data over gRPC using the OTLP protocol.
-/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-/// for details.
+/// See [`OtlpGrpcExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcexporter)
+/// and [`OtlpGrpcMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcmetricexporter)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct OtlpGrpcExporterConfig {
     /// Server address.
     ///
-    /// Default: `http://localhost:4317` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: `http://localhost:4317`.
     #[config(default = "http://localhost:4317".parse::<url::Url>().unwrap().into())]
     pub(crate) endpoint: Url,
 
     /// Compression algorithm.
     ///
-    /// Default: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: no compression.
     pub(crate) compression: Compression,
 
     /// Export timeout in milliseconds.
     ///
-    /// Default: 10000ms per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: 10000ms.
     #[config(default = 10000)]
     pub(crate) timeout: u64,
 
@@ -107,7 +108,7 @@ pub(crate) struct OtlpGrpcExporterConfig {
     /// Controls whether metrics are reported as cumulative totals or delta changes.
     /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
     ///
-    /// Default: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
     pub(crate) temporality_preference: TemporalityPreference,
 
     /// Default histogram aggregation for metric exports.
@@ -115,14 +116,14 @@ pub(crate) struct OtlpGrpcExporterConfig {
     /// Controls the aggregation used for histogram instruments when no explicit view is configured.
     /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
     ///
-    /// Default: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    /// Default: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation).
     pub(crate) default_histogram_aggregation: DefaultHistogramAggregation,
 }
 
 /// OTLP message encoding format.
 ///
-/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-/// for details on encoding options.
+/// See [`OtlpHttpEncoding`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpencoding)
+/// in the declarative configuration schema.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
 pub(crate) enum OtlpEncoding {
@@ -134,9 +135,6 @@ pub(crate) enum OtlpEncoding {
 }
 
 /// Compression algorithm for OTLP exports.
-///
-/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-/// for details.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
 pub(crate) enum Compression {
@@ -149,8 +147,8 @@ pub(crate) enum Compression {
 
 /// Temporality preference for OTLP metric exports.
 ///
-/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-/// for details.
+/// See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)
+/// in the declarative configuration schema.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
 pub(crate) enum TemporalityPreference {
@@ -165,8 +163,8 @@ pub(crate) enum TemporalityPreference {
 
 /// Default histogram aggregation for OTLP metric exports.
 ///
-/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-/// for details.
+/// See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)
+/// in the declarative configuration schema.
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
 pub(crate) enum DefaultHistogramAggregation {

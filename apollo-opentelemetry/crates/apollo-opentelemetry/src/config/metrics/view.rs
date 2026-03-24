@@ -1,7 +1,7 @@
 //! Metric view configuration.
 //!
-//! See the [view specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#view)
-//! for details.
+//! See [`View`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#view)
+//! in the declarative configuration schema.
 
 use apollo_configuration::configuration;
 use opentelemetry::Key;
@@ -9,8 +9,8 @@ use opentelemetry_sdk::metrics::{Aggregation, Instrument, InstrumentKind, Stream
 
 /// View configuration for customizing metric aggregation.
 ///
-/// See the [view specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#view)
-/// for details.
+/// See [`View`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#view)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct ViewConfig {
     /// Selector to match instruments.

@@ -1,7 +1,7 @@
 //! Metric reader configuration.
 //!
-//! See the [OpenTelemetry Metrics SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/)
-//! for details on reader behavior and defaults.
+//! See [`PeriodicMetricReader`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#periodicmetricreader)
+//! in the declarative configuration schema.
 
 use apollo_configuration::configuration;
 
@@ -18,9 +18,9 @@ pub(crate) enum MetricReader {
 
 /// Periodic metric reader configuration.
 ///
-/// Collects and exports metrics at regular intervals. See the
-/// [SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader)
-/// for details.
+/// Collects and exports metrics at regular intervals. See
+/// [`PeriodicMetricReader`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#periodicmetricreader)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct PeriodicMetricReaderConfig {
     /// Exporter configuration.
@@ -29,13 +29,13 @@ pub(crate) struct PeriodicMetricReaderConfig {
 
     /// Interval between exports (in milliseconds).
     ///
-    /// Default: 60000ms (1 minute) per [SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader).
+    /// Default: 60000ms (1 minute).
     #[config(default = 60000)]
     pub(crate) interval: u64,
 
     /// Export timeout (in milliseconds).
     ///
-    /// Default: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader).
+    /// Default: 30000ms.
     #[config(default = 30000)]
     pub(crate) timeout: u64,
 
@@ -67,8 +67,8 @@ pub(crate) struct PullMetricReaderConfig {
 /// Each field limits the number of distinct attribute value combinations tracked for that
 /// instrument type. Unset fields fall back to `default`.
 ///
-/// See the [Metrics SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#cardinality-limits)
-/// for details.
+/// See [`CardinalityLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#cardinalitylimits)
+/// in the declarative configuration schema.
 #[configuration]
 #[derive(Copy)]
 pub(crate) struct CardinalityLimitsConfig {

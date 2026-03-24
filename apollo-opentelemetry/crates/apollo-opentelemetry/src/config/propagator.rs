@@ -1,7 +1,7 @@
 //! Context propagation configuration.
 //!
-//! See the [propagator specification](https://opentelemetry.io/docs/specs/otel/context/api-propagators/)
-//! for details on context propagation.
+//! See [`Propagator`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#propagator)
+//! in the declarative configuration schema.
 
 use apollo_configuration::configuration;
 use opentelemetry::propagation::{TextMapCompositePropagator, TextMapPropagator};
@@ -18,9 +18,6 @@ pub struct PropagatorConfig {
 }
 
 /// Available propagator types.
-///
-/// See the [propagator specification](https://opentelemetry.io/docs/specs/otel/context/api-propagators/)
-/// for details.
 #[configuration]
 #[derive(PartialEq, Eq)]
 pub enum Propagator {

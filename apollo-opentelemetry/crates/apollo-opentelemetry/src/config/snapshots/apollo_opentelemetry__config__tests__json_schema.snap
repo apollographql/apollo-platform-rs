@@ -80,18 +80,18 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "AttributeLimitsConfig": {
       "additionalProperties": false,
-      "description": "Global limits for attributes across all signals.\n\nThese limits apply to spans, log records, and other telemetry data.\nSee the [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits)\nfor details.",
+      "description": "Global limits for attributes across all signals.\n\nThese limits apply to spans, log records, and other telemetry data.\nSee [`AttributeLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#attributelimits)\nin the declarative configuration schema.",
       "properties": {
         "attribute_count_limit": {
           "default": 128,
-          "description": "Maximum number of attributes per span, event, or link.\n\nDefault: 128 per [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits).",
+          "description": "Maximum number of attributes per span, event, or link.\n\nDefault: 128.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "attribute_value_length_limit": {
           "default": null,
-          "description": "Maximum length of string attribute values. Longer values will be truncated.\n\nPer the [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits),\nthere is no default length limit.",
+          "description": "Maximum length of string attribute values. Longer values will be truncated.\n\nNo default limit.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -174,11 +174,11 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "BatchLogRecordProcessorConfig": {
       "additionalProperties": false,
-      "description": "Batch log record processor configuration.\n\nBatches log records and exports them periodically or when the batch reaches\na size threshold. See the [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor)\nfor details (logs follow the same model as traces).",
+      "description": "Batch log record processor configuration.\n\nBatches log records and exports them periodically or when the batch reaches\na size threshold. See [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor)\nin the declarative configuration schema.",
       "properties": {
         "export_timeout": {
           "default": 30000,
-          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -188,21 +188,21 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "max_export_batch_size": {
           "default": 512,
-          "description": "Maximum number of log records per batch.\n\nDefault: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum number of log records per batch.\n\nDefault: 512 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "max_queue_size": {
           "default": 2048,
-          "description": "Maximum queue size for pending log records.\n\nDefault: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum queue size for pending log records.\n\nDefault: 2048 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "schedule_delay": {
           "default": 5000,
-          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -215,11 +215,11 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "BatchSpanProcessorConfig": {
       "additionalProperties": false,
-      "description": "Batch span processor configuration.\n\nBatches spans and exports them periodically or when the batch reaches\na size threshold. See the [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor)\nfor details.",
+      "description": "Batch span processor configuration.\n\nBatches spans and exports them periodically or when the batch reaches\na size threshold. See [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor)\nin the declarative configuration schema.",
       "properties": {
         "export_timeout": {
           "default": 30000,
-          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -229,21 +229,21 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "max_export_batch_size": {
           "default": 512,
-          "description": "Maximum number of spans per batch.\n\nDefault: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum number of spans per batch.\n\nDefault: 512 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "max_queue_size": {
           "default": 2048,
-          "description": "Maximum queue size for pending spans.\n\nDefault: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum queue size for pending spans.\n\nDefault: 2048 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "schedule_delay": {
           "default": 5000,
-          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -256,7 +256,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "CardinalityLimitsConfig": {
       "additionalProperties": false,
-      "description": "Per-instrument-type cardinality limits for a metric reader.\n\nEach field limits the number of distinct attribute value combinations tracked for that\ninstrument type. Unset fields fall back to `default`.\n\nSee the [Metrics SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#cardinality-limits)\nfor details.",
+      "description": "Per-instrument-type cardinality limits for a metric reader.\n\nEach field limits the number of distinct attribute value combinations tracked for that\ninstrument type. Unset fields fall back to `default`.\n\nSee [`CardinalityLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#cardinalitylimits)\nin the declarative configuration schema.",
       "properties": {
         "counter": {
           "default": null,
@@ -339,7 +339,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "type": "object"
     },
     "Compression": {
-      "description": "Compression algorithm for OTLP exports.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "Compression algorithm for OTLP exports.",
       "oneOf": [
         {
           "const": "none",
@@ -516,7 +516,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "type": "object"
     },
     "DefaultHistogramAggregation": {
-      "description": "Default histogram aggregation for OTLP metric exports.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "Default histogram aggregation for OTLP metric exports.\n\nSee [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)\nin the declarative configuration schema.",
       "oneOf": [
         {
           "const": "explicit_bucket_histogram",
@@ -912,11 +912,11 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "LogRecordLimitsConfig": {
       "additionalProperties": false,
-      "description": "Log record limits configuration.\n\nSee the [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits)\nfor details on limit behavior.",
+      "description": "Log record limits configuration.\n\nSee [`LogRecordLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#logrecordlimits)\nin the declarative configuration schema.",
       "properties": {
         "attribute_count_limit": {
           "default": 128,
-          "description": "Maximum number of attributes per log record.\n\nDefault: 128 per [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits).",
+          "description": "Maximum number of attributes per log record.\n\nDefault: 128 per [`LogRecordLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#logrecordlimits).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -1269,7 +1269,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "type": "object"
     },
     "OtlpEncoding": {
-      "description": "OTLP message encoding format.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details on encoding options.",
+      "description": "OTLP message encoding format.\n\nSee [`OtlpHttpEncoding`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpencoding)\nin the declarative configuration schema.",
       "oneOf": [
         {
           "const": "protobuf",
@@ -1285,20 +1285,20 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "OtlpGrpcExporterConfig": {
       "additionalProperties": false,
-      "description": "OTLP gRPC exporter configuration.\n\nExports telemetry data over gRPC using the OTLP protocol.\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "OTLP gRPC exporter configuration.\n\nExports telemetry data over gRPC using the OTLP protocol.\nSee [`OtlpGrpcExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcexporter)\nand [`OtlpGrpcMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcmetricexporter)\nin the declarative configuration schema.",
       "properties": {
         "compression": {
           "$ref": "#/$defs/Compression",
-          "description": "Compression algorithm.\n\nDefault: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Compression algorithm.\n\nDefault: no compression."
         },
         "default_histogram_aggregation": {
           "$ref": "#/$defs/DefaultHistogramAggregation",
-          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)."
         },
         "endpoint": {
           "$ref": "#/$defs/Url",
           "default": "http://localhost:4317/",
-          "description": "Server address.\n\nDefault: `http://localhost:4317` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Server address.\n\nDefault: `http://localhost:4317`."
         },
         "headers": {
           "description": "Custom headers as key-value pairs.",
@@ -1317,11 +1317,11 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",
-          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)."
         },
         "timeout": {
           "default": 10000,
-          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).",
+          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1342,24 +1342,24 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "OtlpHttpExporterConfig": {
       "additionalProperties": false,
-      "description": "OTLP HTTP exporter configuration.\n\nExports telemetry data over HTTP using the OTLP protocol.\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "OTLP HTTP exporter configuration.\n\nExports telemetry data over HTTP using the OTLP protocol.\nSee [`OtlpHttpExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)\nand [`OtlpHttpMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpmetricexporter)\nin the declarative configuration schema.",
       "properties": {
         "compression": {
           "$ref": "#/$defs/Compression",
-          "description": "Compression algorithm.\n\nDefault: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Compression algorithm.\n\nDefault: no compression."
         },
         "default_histogram_aggregation": {
           "$ref": "#/$defs/DefaultHistogramAggregation",
-          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)."
         },
         "encoding": {
           "$ref": "#/$defs/OtlpEncoding",
-          "description": "Message encoding format.\n\nDefault: `protobuf` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Message encoding format.\n\nDefault: `protobuf`."
         },
         "endpoint": {
           "$ref": "#/$defs/Url",
           "default": "http://localhost:4318/",
-          "description": "Endpoint URL. Signal-specific paths are appended automatically.\n\nDefault: `http://localhost:4318` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).\nSignal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended."
+          "description": "Endpoint URL. Signal-specific paths are appended automatically.\n\nDefault: `http://localhost:4318` — signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended."
         },
         "headers": {
           "description": "Custom headers as key-value pairs.",
@@ -1378,11 +1378,11 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",
-          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)."
         },
         "timeout": {
           "default": 10000,
-          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).",
+          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1484,7 +1484,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "PeriodicMetricReaderConfig": {
       "additionalProperties": false,
-      "description": "Periodic metric reader configuration.\n\nCollects and exports metrics at regular intervals. See the\n[SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader)\nfor details.",
+      "description": "Periodic metric reader configuration.\n\nCollects and exports metrics at regular intervals. See\n[`PeriodicMetricReader`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#periodicmetricreader)\nin the declarative configuration schema.",
       "properties": {
         "cardinality_limits": {
           "anyOf": [
@@ -1503,14 +1503,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "interval": {
           "default": 60000,
-          "description": "Interval between exports (in milliseconds).\n\nDefault: 60000ms (1 minute) per [SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader).",
+          "description": "Interval between exports (in milliseconds).\n\nDefault: 60000ms (1 minute).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "timeout": {
           "default": 30000,
-          "description": "Export timeout (in milliseconds).\n\nDefault: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader).",
+          "description": "Export timeout (in milliseconds).\n\nDefault: 30000ms.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1522,7 +1522,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "type": "object"
     },
     "Propagator": {
-      "description": "Available propagator types.\n\nSee the [propagator specification](https://opentelemetry.io/docs/specs/otel/context/api-propagators/)\nfor details.",
+      "description": "Available propagator types.",
       "oneOf": [
         {
           "const": "tracecontext",
@@ -1606,7 +1606,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "properties": {
         "export_timeout": {
           "default": 30000,
-          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1616,14 +1616,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "max_export_batch_size": {
           "default": 512,
-          "description": "Maximum number of log records per batch.\n\nDefault: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum number of log records per batch.\n\nDefault: 512 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "max_queue_size": {
           "default": 2048,
-          "description": "Maximum queue size for pending log records.\n\nDefault: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum queue size for pending log records.\n\nDefault: 2048 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -1637,7 +1637,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "schedule_delay": {
           "default": 5000,
-          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1654,7 +1654,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "properties": {
         "export_timeout": {
           "default": 30000,
-          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait for export to complete (in milliseconds).\n\nDefault: 30000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1664,14 +1664,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "max_export_batch_size": {
           "default": 512,
-          "description": "Maximum number of spans per batch.\n\nDefault: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum number of spans per batch.\n\nDefault: 512 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "max_queue_size": {
           "default": 2048,
-          "description": "Maximum queue size for pending spans.\n\nDefault: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum queue size for pending spans.\n\nDefault: 2048 per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -1685,7 +1685,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "schedule_delay": {
           "default": 5000,
-          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).",
+          "description": "Maximum time to wait before exporting a batch (in milliseconds).\n\nDefault: 5000ms per [`BatchSpanProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchspanprocessor).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1717,7 +1717,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "ResourceConfig": {
       "additionalProperties": false,
-      "description": "Configuration for resource attributes that identify the service.\n\nSee the [resource specification](https://opentelemetry.io/docs/specs/otel/resource/sdk/)\nfor details.",
+      "description": "Configuration for resource attributes that identify the service.\n\nSee [`Resource`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#resource)\nin the declarative configuration schema.",
       "properties": {
         "attributes": {
           "description": "Key-value pairs for resource attributes.\n\nCommon attributes include `service.name`, `service.version`, `deployment.environment`.",
@@ -2002,11 +2002,11 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "SpanLimitsConfig": {
       "additionalProperties": false,
-      "description": "Span limits configuration.\n\nSee the [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits)\nand [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits)\nfor details.",
+      "description": "Span limits configuration.\n\nSee [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits)\nin the declarative configuration schema.",
       "properties": {
         "attribute_count_limit": {
           "default": 128,
-          "description": "Maximum number of attributes per span.\n\nDefault: 128 per [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits).",
+          "description": "Maximum number of attributes per span.\n\nDefault: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -2023,28 +2023,28 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "event_attribute_count_limit": {
           "default": 128,
-          "description": "Maximum number of attributes per event.\n\nDefault: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).",
+          "description": "Maximum number of attributes per event.\n\nDefault: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "event_count_limit": {
           "default": 128,
-          "description": "Maximum number of events per span.\n\nDefault: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).",
+          "description": "Maximum number of events per span.\n\nDefault: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "link_attribute_count_limit": {
           "default": 128,
-          "description": "Maximum number of attributes per link.\n\nDefault: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).",
+          "description": "Maximum number of attributes per link.\n\nDefault: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "link_count_limit": {
           "default": 128,
-          "description": "Maximum number of links per span.\n\nDefault: 128 per [span limits specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-limits).",
+          "description": "Maximum number of links per span.\n\nDefault: 128 per [`SpanLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#spanlimits).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -2097,7 +2097,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       ]
     },
     "TemporalityPreference": {
-      "description": "Temporality preference for OTLP metric exports.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "Temporality preference for OTLP metric exports.\n\nSee [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)\nin the declarative configuration schema.",
       "oneOf": [
         {
           "const": "cumulative",
@@ -2199,7 +2199,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "ViewConfig": {
       "additionalProperties": false,
-      "description": "View configuration for customizing metric aggregation.\n\nSee the [view specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#view)\nfor details.",
+      "description": "View configuration for customizing metric aggregation.\n\nSee [`View`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#view)\nin the declarative configuration schema.",
       "properties": {
         "selector": {
           "$ref": "#/$defs/ViewSelectorConfig",

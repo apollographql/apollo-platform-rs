@@ -1,7 +1,7 @@
 //! Log record processor configuration.
 //!
-//! See the [OpenTelemetry Logs SDK specification](https://opentelemetry.io/docs/specs/otel/logs/sdk/)
-//! for details on processor behavior and defaults.
+//! See [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor)
+//! in the declarative configuration schema.
 
 use apollo_configuration::configuration;
 
@@ -22,8 +22,8 @@ pub(crate) enum LogRecordProcessor {
 /// Batch log record processor configuration.
 ///
 /// Batches log records and exports them periodically or when the batch reaches
-/// a size threshold. See the [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor)
-/// for details (logs follow the same model as traces).
+/// a size threshold. See [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct BatchLogRecordProcessorConfig {
     #[config(required)]
@@ -31,25 +31,25 @@ pub(crate) struct BatchLogRecordProcessorConfig {
 
     /// Maximum time to wait before exporting a batch (in milliseconds).
     ///
-    /// Default: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 5000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 5000)]
     pub(crate) schedule_delay: u64,
 
     /// Maximum time to wait for export to complete (in milliseconds).
     ///
-    /// Default: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 30000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 30000)]
     pub(crate) export_timeout: u64,
 
     /// Maximum number of log records per batch.
     ///
-    /// Default: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 512 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 512)]
     pub(crate) max_export_batch_size: u32,
 
     /// Maximum queue size for pending log records.
     ///
-    /// Default: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 2048 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 2048)]
     pub(crate) max_queue_size: u32,
 }
@@ -120,25 +120,25 @@ pub(crate) struct RateLimitedLogRecordProcessorConfig {
 
     /// Maximum time to wait before exporting a batch (in milliseconds).
     ///
-    /// Default: 5000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 5000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 5000)]
     pub(crate) schedule_delay: u64,
 
     /// Maximum time to wait for export to complete (in milliseconds).
     ///
-    /// Default: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 30000ms per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 30000)]
     pub(crate) export_timeout: u64,
 
     /// Maximum number of log records per batch.
     ///
-    /// Default: 512 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 512 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 512)]
     pub(crate) max_export_batch_size: u32,
 
     /// Maximum queue size for pending log records.
     ///
-    /// Default: 2048 per [SDK specification](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor).
+    /// Default: 2048 per [`BatchLogRecordProcessor`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#batchlogrecordprocessor).
     #[config(default = 2048)]
     pub(crate) max_queue_size: u32,
 }
@@ -187,13 +187,13 @@ impl RateLimitedProcessorConfig for RateLimitedLogRecordProcessorConfig {
 
 /// Log record limits configuration.
 ///
-/// See the [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits)
-/// for details on limit behavior.
+/// See [`LogRecordLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#logrecordlimits)
+/// in the declarative configuration schema.
 #[configuration]
 pub(crate) struct LogRecordLimitsConfig {
     /// Maximum number of attributes per log record.
     ///
-    /// Default: 128 per [attribute limits specification](https://opentelemetry.io/docs/specs/otel/common/#attribute-limits).
+    /// Default: 128 per [`LogRecordLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#logrecordlimits).
     #[config(default = 128)]
     pub(crate) attribute_count_limit: u32,
 
