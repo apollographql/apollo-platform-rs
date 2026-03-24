@@ -480,4 +480,57 @@ mod tests {
         let result = build_grpc_metadata(&headers, None);
         assert!(!result.is_empty());
     }
+
+    #[test]
+    fn test_build_grpc_metadata_with_headers_list() {
+        let result = build_grpc_metadata(&[], Some("x-api-key=secret,x-tenant=my-org"));
+        assert!(result.get("x-api-key").is_some());
+        assert!(result.get("x-tenant").is_some());
+    }
+
+    #[test]
+    fn temporality_preference_conversion() {
+        use opentelemetry_sdk::metrics::Temporality;
+        use crate::config::exporters::TemporalityPreference;
+
+        assert_eq!(Temporality::from(TemporalityPreference::Cumulative), Temporality::Cumulative);
+        assert_eq!(Temporality::from(TemporalityPreference::Delta), Temporality::Delta);
+        assert_eq!(Temporality::from(TemporalityPreference::LowMemory), Temporality::LowMemory);
+    }
+
+    #[test]
+    fn parse_headers_list_skips_entry_without_equals() {
+        let mut map = HashMap::new();
+        parse_headers_list("no-equals,x-key=value", &mut map);
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get("x-key"), Some(&"value".to_string()));
+    }
+
+    #[test]
+    fn parse_headers_list_skips_empty_name() {
+        let mut map = HashMap::new();
+        parse_headers_list("=value,x-key=ok", &mut map);
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get("x-key"), Some(&"ok".to_string()));
+    }
+
+    #[test]
+    fn parse_headers_list_value_containing_equals() {
+        // Values like base64 tokens may contain '='
+        let mut map = HashMap::new();
+        parse_headers_list("authorization=Basic dXNlcjpwYXNz", &mut map);
+        // split_once('=') splits on first '=', so value is "Basic dXNlcjpwYXNz"
+        assert_eq!(
+            map.get("authorization"),
+            Some(&"Basic dXNlcjpwYXNz".to_string())
+        );
+    }
+
+    #[test]
+    fn percent_decode_invalid_sequence_left_as_is() {
+        // %ZZ is not valid hex — should be left as-is
+        assert_eq!(percent_decode("%ZZtest"), "%ZZtest");
+        // Truncated at end — '%' with fewer than 2 chars following
+        assert_eq!(percent_decode("end%"), "end%");
+    }
 }

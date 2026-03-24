@@ -214,43 +214,120 @@ pub(crate) struct TlsConfig {
 mod tests {
     use apollo_configuration::parse_yaml;
 
+    use super::*;
     use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
 
-    #[test]
-    fn parse_otlp_http_exporter() {
+    fn parse_otlp_http(yaml: &str) -> OtlpHttpExporterConfig {
         let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318/v1/traces
-                            encoding: protobuf
-                            compression: gzip
-            "},
+            &format!(
+                "tracer_provider:\n  processors:\n    - batch:\n        exporter:\n          otlp_http:\n{yaml}"
+            ),
             &Default::default(),
         )
         .unwrap();
+        let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
+            panic!("expected Batch processor");
+        };
+        let SpanExporter::OtlpHttp(cfg) = &batch.exporter else {
+            panic!("expected OtlpHttp exporter");
+        };
+        cfg.clone()
+    }
 
-        assert_eq!(config.tracer_provider.processors.len(), 1);
+    fn parse_otlp_grpc(yaml: &str) -> OtlpGrpcExporterConfig {
+        let config: OpenTelemetryConfig = parse_yaml(
+            &format!(
+                "tracer_provider:\n  processors:\n    - batch:\n        exporter:\n          otlp_grpc:\n{yaml}"
+            ),
+            &Default::default(),
+        )
+        .unwrap();
+        let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
+            panic!("expected Batch processor");
+        };
+        let SpanExporter::OtlpGrpc(cfg) = &batch.exporter else {
+            panic!("expected OtlpGrpc exporter");
+        };
+        cfg.clone()
     }
 
     #[test]
-    fn parse_otlp_grpc_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          otlp_grpc:
-                            endpoint: http://localhost:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+    fn otlp_http_defaults() {
+        let cfg = parse_otlp_http("            {}");
+        assert_eq!(cfg.endpoint.as_str(), "http://localhost:4318/");
+        assert_eq!(cfg.timeout, 10000);
+        assert_eq!(cfg.encoding, OtlpEncoding::Protobuf);
+        assert_eq!(cfg.compression, Compression::None);
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+        assert_eq!(
+            cfg.default_histogram_aggregation,
+            DefaultHistogramAggregation::ExplicitBucketHistogram
+        );
+        assert!(cfg.headers.is_empty());
+        assert!(cfg.headers_list.is_none());
+        assert!(cfg.tls.is_none());
+    }
 
-        assert!(!config.tracer_provider.processors.is_empty());
+    #[test]
+    fn otlp_grpc_defaults() {
+        let cfg = parse_otlp_grpc("            {}");
+        assert_eq!(cfg.endpoint.as_str(), "http://localhost:4317/");
+        assert_eq!(cfg.timeout, 10000);
+        assert_eq!(cfg.compression, Compression::None);
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+        assert_eq!(
+            cfg.default_histogram_aggregation,
+            DefaultHistogramAggregation::ExplicitBucketHistogram
+        );
+        assert!(cfg.headers.is_empty());
+        assert!(cfg.headers_list.is_none());
+        assert!(cfg.tls.is_none());
+    }
+
+    #[test]
+    fn otlp_http_temporality_preference_all_variants() {
+        let cfg = parse_otlp_http("            temporality_preference: cumulative");
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+
+        let cfg = parse_otlp_http("            temporality_preference: delta");
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::Delta);
+
+        let cfg = parse_otlp_http("            temporality_preference: low_memory");
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::LowMemory);
+    }
+
+    #[test]
+    fn otlp_http_default_histogram_aggregation_all_variants() {
+        let cfg =
+            parse_otlp_http("            default_histogram_aggregation: explicit_bucket_histogram");
+        assert_eq!(
+            cfg.default_histogram_aggregation,
+            DefaultHistogramAggregation::ExplicitBucketHistogram
+        );
+
+        let cfg = parse_otlp_http(
+            "            default_histogram_aggregation: base2_exponential_bucket_histogram",
+        );
+        assert_eq!(
+            cfg.default_histogram_aggregation,
+            DefaultHistogramAggregation::Base2ExponentialBucketHistogram
+        );
+    }
+
+    #[test]
+    fn otlp_http_headers_list_stored() {
+        let cfg = parse_otlp_http("            headers_list: \"api-key=abc123,x-tenant=my-org\"");
+        assert_eq!(
+            cfg.headers_list.as_deref(),
+            Some("api-key=abc123,x-tenant=my-org")
+        );
+    }
+
+    #[test]
+    fn otlp_grpc_temporality_preference_delta() {
+        let cfg = parse_otlp_grpc("            temporality_preference: delta");
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::Delta);
     }
 }
