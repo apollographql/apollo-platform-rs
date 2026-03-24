@@ -1,4 +1,4 @@
-//! Implements OTel semantic conventions + Redis client extensions.
+//! Implements OTel semantic conventions + Redis client extensions for individual connections.
 //!
 //! Reference:
 //! - <https://opentelemetry.io/docs/specs/semconv/db/database-metrics/>
@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use apollo_opentelemetry::span;
-use opentelemetry::trace::SpanKind;
-use opentelemetry::trace::TraceContextExt;
 use opentelemetry::Context;
 use opentelemetry::KeyValue;
+use opentelemetry::trace::SpanKind;
+use opentelemetry::trace::TraceContextExt;
 use opentelemetry_semantic_conventions::attribute;
 use redis::Cmd;
 use redis::ErrorKind;
@@ -22,8 +22,6 @@ use redis::Pipeline;
 use redis::RedisError;
 
 use crate::metrics::Metrics;
-
-const SYSTEM_NAME: &str = "redis";
 
 /// Return the name for a command per OTel semantic conventions for `db.operation.name`.
 fn cmd_operation_name(cmd: &Cmd) -> Option<&str> {
@@ -45,12 +43,13 @@ fn pipeline_operation_name(pipeline: &Pipeline) -> &str {
         .unwrap_or("PIPELINE")
 }
 
+/// Return the name for a database operation span per OTel semantic conventions.
 fn operation_span_name(attributes: &[KeyValue]) -> String {
     attributes
         .iter()
         .find(|kv| kv.key.as_str() == attribute::DB_OPERATION_NAME)
         .map(|kv| kv.value.as_str().to_string())
-        .unwrap_or_else(|| SYSTEM_NAME.to_string())
+        .unwrap_or_else(|| crate::SYSTEM_NAME.to_string())
 }
 
 /// A wrapper for redis connections that adds telemetry to submitted commands according to OTel
@@ -217,9 +216,9 @@ where
 
 #[cfg(test)]
 mod tests {
+    use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_spans_snapshot;
-    use apollo_opentelemetry_test::TelemetryContext;
     use redis::AsyncTypedCommands;
 
     use crate::base_attributes;

@@ -1,6 +1,12 @@
+//! Implements OTel semantic conventions + Redis client extensions for connection pools.
+//!
+//! Reference:
+//! - <https://opentelemetry.io/docs/specs/semconv/db/database-metrics/>
+//! - <https://redis.io/docs/latest/develop/clients/observability/>
+
+use crate::connection::WithOperationTelemetry;
 use crate::metrics::Metrics;
 use crate::metrics::PoolMetricsGuard;
-use crate::semconv::WithOperationTelemetry;
 use std::ops::Deref;
 use std::ops::DerefMut;
 use std::sync::Arc;
@@ -8,7 +14,7 @@ use std::time::Instant;
 
 pub(crate) type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, M>>;
 
-/// A wrapper for [bb8] pools that emits connection pool metrics according to OTel semantic
+/// A wrapper for a [`bb8::Pool`] that emits connection pool metrics according to OTel semantic
 /// conventions.
 #[derive(Clone)]
 pub(crate) struct Pool<M>
@@ -78,9 +84,9 @@ where
     }
 }
 
-/// A wrapper for redis pools that adds telemetry according to OTel semantic conventions.
+/// A wrapper for using [`redis`] clients with [`bb8`] that adds telemetry according to OTel semantic conventions.
 #[derive(Clone, Debug)]
-pub(crate) struct WithConnectionTelemetry<P> {
+pub struct WithConnectionTelemetry<P> {
     inner: P,
     metrics: Arc<Metrics>,
 }
