@@ -21,7 +21,8 @@ mod semconv;
 
 use opentelemetry::KeyValue;
 use opentelemetry_semantic_conventions::attribute;
-/// The underlying redis client library.
+
+/// Expose the underlying redis client library.
 pub use redis;
 
 // XXX(@goto-bus-stop): or should this be redis-rs version?
@@ -143,7 +144,12 @@ pub struct RedisClient {
 
 impl RedisClient {
     /// Create a Redis client. This does *not* establish connections.
-    pub fn new(config: RedisConfig) -> Self {
+    ///
+    /// # Errors
+    /// This can return errors when the configuration is invalid. If the configuration is parsed
+    /// through apollo-configuration, it is guaranteed to be valid, so this constructor can only
+    /// fail if the configuration was created programmatically.
+    pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
         let pool_name = config.default_pool_name();
 
         let client = if config.is_cluster() {
@@ -155,18 +161,13 @@ impl RedisClient {
             } else {
                 builder
             };
-            let client = builder
-                .build()
-                .expect("TODO(@goto-bus-stop): error handling");
-
+            let client = builder.build()?;
             RedisClientManager::Cluster(client)
         } else if let Some(url) = config.url.as_deref() {
-            let client =
-                redis::Client::open(url.clone()).expect("TODO(@goto-bus-stop): error handling");
-
+            let client = redis::Client::open(url.clone())?;
             RedisClientManager::Single(client)
         } else {
-            panic!("no redis connection was configured");
+            return Err(redis::RedisError::from((redis::ErrorKind::InvalidClientConfig, "no connection URL was configured")));
         };
 
         let client = WithConnectionTelemetry::new(client);
@@ -180,7 +181,7 @@ impl RedisClient {
             ],
         );
 
-        Self { pool }
+        Ok(Self { pool })
     }
 
     /// Obtain a connection from the pool. See [bb8::Pool::get].
