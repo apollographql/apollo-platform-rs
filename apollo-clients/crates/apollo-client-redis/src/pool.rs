@@ -10,12 +10,12 @@ use std::ops::DerefMut;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, M>>;
+pub(crate) type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, M>>;
 
 /// A wrapper for [bb8] pools that emits connection pool metrics according to OTel semantic
 /// conventions.
 #[derive(Clone)]
-pub struct Pool<M>
+pub(crate) struct Pool<M>
 where
     M: bb8::ManageConnection,
 {
@@ -28,7 +28,7 @@ impl<M> Pool<M>
 where
     M: bb8::ManageConnection,
 {
-    pub fn new(pool: bb8::Pool<M>, name: &str, base_attrs: Vec<KeyValue>) -> Self {
+    pub(crate) fn new(pool: bb8::Pool<M>, name: &str, base_attrs: Vec<KeyValue>) -> Self {
         let metrics = PoolMetrics::new(pool.clone(), name);
         // TODO(@goto-bus-stop): don't create multiple of these
         let connection_metrics = ConnectionMetrics::new();
@@ -57,7 +57,7 @@ where
     }
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get].
-    pub async fn get(&self) -> Result<PooledConnection<'_, M>, bb8::RunError<M::Error>> {
+    pub(crate) async fn get(&self) -> Result<PooledConnection<'_, M>, bb8::RunError<M::Error>> {
         self.pool
             .get()
             .await
@@ -66,22 +66,12 @@ where
     }
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get_owned].
-    pub async fn get_owned(&self) -> Result<PooledConnection<'static, M>, bb8::RunError<M::Error>> {
+    pub(crate) async fn get_owned(&self) -> Result<PooledConnection<'static, M>, bb8::RunError<M::Error>> {
         self.pool
             .get_owned()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
             .map(|conn| WithUseTime::new(conn, self.connection_metrics.clone()))
-    }
-
-    /// Create a new, *unpooled* connection, with telemetry. See [bb8::Pool::dedicated_connection].
-    pub async fn dedicated_connection(&self) -> Result<M::Connection, M::Error> {
-        self.pool.dedicated_connection().await
-    }
-
-    /// Add a connection to the pool, with telemetry. See [bb8::Pool::add].
-    fn add(&self, conn: M::Connection) -> Result<(), bb8::AddError<M::Connection>> {
-        self.pool.add(conn)
     }
 }
 
