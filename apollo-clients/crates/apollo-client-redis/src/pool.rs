@@ -6,10 +6,11 @@ use opentelemetry::metrics::Counter;
 use opentelemetry::metrics::Histogram;
 use opentelemetry::metrics::ObservableGauge;
 use std::ops::Deref;
+use std::ops::DerefMut;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub type PooledConnection<'a, M> = bb8::PooledConnection<'a, M>;
+pub type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, M>>;
 
 /// A wrapper for [bb8] pools that emits connection pool metrics according to OTel semantic
 /// conventions.
@@ -20,6 +21,7 @@ where
 {
     pool: bb8::Pool<M>,
     metrics: Arc<PoolMetrics>,
+    connection_metrics: Arc<ConnectionMetrics>,
 }
 
 impl<M> Pool<M>
@@ -28,6 +30,8 @@ where
 {
     pub fn new(pool: bb8::Pool<M>, name: &str, base_attrs: Vec<KeyValue>) -> Self {
         let metrics = PoolMetrics::new(pool.clone(), name);
+        // TODO(@goto-bus-stop): don't create multiple of these
+        let connection_metrics = ConnectionMetrics::new();
 
         // XXX(@goto-bus-stop): Use later
         _ = base_attrs;
@@ -35,6 +39,7 @@ where
         Self {
             pool,
             metrics: Arc::new(metrics),
+            connection_metrics: Arc::new(connection_metrics),
         }
     }
 }
@@ -57,6 +62,7 @@ where
             .get()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
+            .map(|conn| WithUseTime::new(conn, self.connection_metrics.clone()))
     }
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get_owned].
@@ -65,6 +71,7 @@ where
             .get_owned()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
+            .map(|conn| WithUseTime::new(conn, self.connection_metrics.clone()))
     }
 
     /// Create a new, *unpooled* connection, with telemetry. See [bb8::Pool::dedicated_connection].
@@ -215,11 +222,11 @@ pub(crate) struct ConnectionMetrics {
     // TODO(@goto-bus-stop): implementing this requires wrapping Pool
     _db_client_connection_wait_time: Histogram<f64>,
     // TODO(@goto-bus-stop): this should be part of WithOperationTelemetry<T>
-    _db_client_connection_use_time: Histogram<f64>,
+    db_client_connection_use_time: Histogram<f64>,
 }
 
 impl ConnectionMetrics {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
 
@@ -234,7 +241,7 @@ impl ConnectionMetrics {
                 .with_description("The time it took to obtain an open connection from the pool")
                 .with_unit("s")
                 .build(),
-            _db_client_connection_use_time: meter
+            db_client_connection_use_time: meter
                 .f64_histogram("db.client.connection.use_time")
                 .with_description(
                     "The time between borrowing a connection and returning it to the pool",
@@ -290,6 +297,50 @@ where
 
     fn has_broken(&self, conn: &mut Self::Connection) -> bool {
         self.inner.has_broken(conn)
+    }
+}
+
+/// A wrapper for database pool connections that adds telemetry according to OTel semantic conventions.
+#[derive(Clone, Debug)]
+pub struct WithUseTime<T> {
+    inner: T,
+    metrics: Arc<ConnectionMetrics>,
+    // TODO(@goto-bus-stop): testable clock abstraction
+    acquired_at: Instant,
+}
+
+impl<T> WithUseTime<T> {
+    fn new(inner: T, metrics: Arc<ConnectionMetrics>) -> Self {
+        Self {
+            inner,
+            metrics,
+            acquired_at: Instant::now(),
+        }
+    }
+}
+
+impl<T> Drop for WithUseTime<T> {
+    fn drop(&mut self) {
+        let duration = self.acquired_at.elapsed().as_secs_f64();
+        // TODO(@goto-bus-stop): pool name attribute (need to create all the metrics things first
+        // thing)
+        self.metrics
+            .db_client_connection_use_time
+            .record(duration, &[]);
+    }
+}
+
+impl<T> Deref for WithUseTime<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl<T> DerefMut for WithUseTime<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
     }
 }
 
