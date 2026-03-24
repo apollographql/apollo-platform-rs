@@ -10,19 +10,18 @@ use std::ops::DerefMut;
 use std::sync::Arc;
 use std::time::Instant;
 
-use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::span;
-use opentelemetry::Context;
-use opentelemetry::KeyValue;
-use opentelemetry::metrics::Histogram;
 use opentelemetry::trace::SpanKind;
 use opentelemetry::trace::TraceContextExt;
+use opentelemetry::Context;
+use opentelemetry::KeyValue;
 use opentelemetry_semantic_conventions::attribute;
-use opentelemetry_semantic_conventions::metric;
 use redis::Cmd;
 use redis::ErrorKind;
 use redis::Pipeline;
 use redis::RedisError;
+
+use crate::metrics::Metrics;
 
 const SYSTEM_NAME: &str = "redis";
 
@@ -54,28 +53,6 @@ fn operation_span_name(attributes: &[KeyValue]) -> String {
         .unwrap_or_else(|| SYSTEM_NAME.to_string())
 }
 
-#[derive(Debug)]
-pub(crate) struct OperationMetrics {
-    db_client_operation_duration: Histogram<f64>,
-}
-
-impl OperationMetrics {
-    pub(crate) fn new() -> Self {
-        let meter =
-            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
-
-        Self {
-            db_client_operation_duration: meter
-                .f64_histogram(metric::DB_CLIENT_OPERATION_DURATION)
-                .with_description(
-                    "Command duration from the application's point of view (includes retries)",
-                )
-                .with_unit("s")
-                .build(),
-        }
-    }
-}
-
 /// A wrapper for redis connections that adds telemetry to submitted commands according to OTel
 /// semantic conventions.
 ///
@@ -84,11 +61,11 @@ impl OperationMetrics {
 #[derive(Clone, Debug)]
 pub struct WithOperationTelemetry<C> {
     inner: C,
-    metrics: Arc<OperationMetrics>,
+    metrics: Arc<Metrics>,
 }
 
 impl<C> WithOperationTelemetry<C> {
-    pub(crate) fn new(inner: C, metrics: Arc<OperationMetrics>) -> Self {
+    pub(crate) fn new(inner: C, metrics: Arc<Metrics>) -> Self {
         Self { inner, metrics }
     }
 }
@@ -111,18 +88,9 @@ impl<C> WithOperationTelemetry<C>
 where
     C: redis::aio::ConnectionLike,
 {
-    fn connection_attributes(&self) -> Vec<KeyValue> {
-        let library = format!("{}:{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
-
-        vec![
-            KeyValue::new("redis.client.library", library),
-            KeyValue::new(attribute::DB_SYSTEM_NAME, SYSTEM_NAME),
-            KeyValue::new(attribute::DB_NAMESPACE, self.inner.get_db()),
-        ]
-    }
-
     fn cmd_attributes(&self, cmd: &Cmd) -> Vec<KeyValue> {
-        let mut attrs = self.connection_attributes();
+        let mut attrs = self.metrics.attributes.to_vec();
+        attrs.push(KeyValue::new(attribute::DB_NAMESPACE, self.inner.get_db()));
         if let Some(operation_name) = cmd_operation_name(cmd) {
             attrs.push(KeyValue::new(
                 attribute::DB_OPERATION_NAME,
@@ -134,7 +102,8 @@ where
     }
 
     fn pipeline_attributes(&self, pipeline: &Pipeline) -> Vec<KeyValue> {
-        let mut attrs = self.connection_attributes();
+        let mut attrs = self.metrics.attributes.to_vec();
+        attrs.push(KeyValue::new(attribute::DB_NAMESPACE, self.inner.get_db()));
         attrs.push(KeyValue::new(
             attribute::DB_OPERATION_BATCH_SIZE,
             pipeline.len() as i64,
@@ -248,10 +217,12 @@ where
 
 #[cfg(test)]
 mod tests {
-    use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_spans_snapshot;
+    use apollo_opentelemetry_test::TelemetryContext;
     use redis::AsyncTypedCommands;
+
+    use crate::base_attributes;
 
     use super::*;
 
@@ -317,11 +288,11 @@ mod tests {
     async fn db_client_operation_duration_metric() {
         let cx = TelemetryContext::new();
 
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
         let connection = MockConnection::new(vec![
             Ok(redis::Value::Int(67)), // GET
         ]);
-        let mut connection =
-            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
 
         connection.get("key").await.expect("mocked response");
 
@@ -330,7 +301,6 @@ mod tests {
             "db.client.operation.duration",
             "db.system.name" = "redis",
             "db.operation.name" = "GET",
-            "db.namespace" = 0,
         );
     }
 
@@ -338,6 +308,7 @@ mod tests {
     async fn db_client_operation_duration_metric_error() {
         let cx = TelemetryContext::new();
 
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
         let connection = MockConnection::new(vec![
             Err(redis::RedisError::from((
                 redis::ErrorKind::Server(redis::ServerErrorKind::ReadOnly),
@@ -348,8 +319,7 @@ mod tests {
                 "client error",
             ))),
         ]);
-        let mut connection =
-            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
 
         connection.set("key", 1).await.expect_err("mocked error");
         assert_metric!(
@@ -357,7 +327,6 @@ mod tests {
             "db.client.operation.duration",
             "db.system.name" = "redis",
             "db.operation.name" = "SET",
-            "db.namespace" = 0,
             "db.response.status_code" = "READONLY",
             "error.type" = "ReadOnly",
         );
@@ -368,7 +337,6 @@ mod tests {
             "db.client.operation.duration",
             "db.system.name" = "redis",
             "db.operation.name" = "SET",
-            "db.namespace" = 0,
             "error.type" = "Client",
         );
     }
@@ -377,11 +345,11 @@ mod tests {
     async fn db_client_operation_span() {
         let cx = TelemetryContext::new();
 
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
         let connection = MockConnection::new(vec![
             Ok(redis::Value::Int(67)), // GET
         ]);
-        let mut connection =
-            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
 
         connection.get("key").await.expect("mocked response");
 
@@ -390,6 +358,7 @@ mod tests {
           span_kind: Client
           is_sampled: true
           attributes:
+            db.connection.pool.name: test_pool
             db.namespace: "0"
             db.operation.name: GET
             db.system.name: redis
@@ -402,12 +371,12 @@ mod tests {
     async fn db_client_operation_span_error() {
         let cx = TelemetryContext::new();
 
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
         let connection = MockConnection::new(vec![Err(redis::RedisError::from((
             redis::ErrorKind::Server(redis::ServerErrorKind::ReadOnly),
             "server error",
         )))]);
-        let mut connection =
-            WithOperationTelemetry::new(connection, Arc::new(OperationMetrics::new()));
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
 
         connection.get("key").await.expect_err("mocked error");
 
@@ -416,6 +385,7 @@ mod tests {
           span_kind: Client
           is_sampled: true
           attributes:
+            db.connection.pool.name: test_pool
             db.namespace: "0"
             db.operation.name: GET
             db.response.status_code: READONLY

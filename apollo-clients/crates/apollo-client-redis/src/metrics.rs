@@ -1,0 +1,177 @@
+use apollo_opentelemetry::default_instrumentation_scope;
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::Counter;
+use opentelemetry::metrics::Histogram;
+use opentelemetry::metrics::ObservableGauge;
+use opentelemetry_semantic_conventions::metric;
+use std::sync::Arc;
+
+/// Contains OTel instruments and attributes for database clients.
+///
+/// Where possible, use the methods to record values, as these will automatically report pool
+/// attributes; where not possible, make sure you include the `attributes` from this struct.
+#[derive(Debug)]
+pub(crate) struct Metrics {
+    pub(crate) attributes: Arc<[KeyValue]>,
+
+    pub(crate) db_client_connection_timeouts: Counter<u64>,
+    pub(crate) db_client_connection_create_time: Histogram<f64>,
+    pub(crate) db_client_connection_use_time: Histogram<f64>,
+    pub(crate) db_client_operation_duration: Histogram<f64>,
+}
+
+impl Metrics {
+    pub(crate) fn new(attributes: Arc<[KeyValue]>) -> Self {
+        let meter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
+
+        Self {
+            attributes,
+
+            db_client_connection_timeouts: meter
+                .u64_counter("db.client.connection.timeouts")
+                .with_description(
+                    "The number of connection timeouts that have occurred trying to obtain a connection from the pool"
+                )
+                .with_unit("{timeout}")
+                .build(),
+            db_client_connection_create_time: meter
+                .f64_histogram("db.client.connection.create_time")
+                .with_description("The time it took to create a new connection")
+                .with_unit("s")
+                .build(),
+            db_client_connection_use_time: meter
+                .f64_histogram("db.client.connection.use_time")
+                .with_description(
+                    "The time between borrowing a connection and returning it to the pool",
+                )
+                .with_unit("s")
+                .build(),
+            db_client_operation_duration: meter
+                .f64_histogram(metric::DB_CLIENT_OPERATION_DURATION)
+                .with_description(
+                    "Command duration from the application's point of view (includes retries)",
+                )
+                .with_unit("s")
+                .build(),
+        }
+    }
+
+    /// Start recording pool config and statistics metrics.
+    pub(crate) fn pool_metrics<M>(&self, pool: bb8::Pool<M>) -> Arc<PoolMetricsGuard>
+    where
+        M: bb8::ManageConnection,
+    {
+        Arc::new(PoolMetricsGuard::new(pool, self.attributes.clone()))
+    }
+
+    pub(crate) fn record_connection_timeout(&self) {
+        self.db_client_connection_timeouts.add(1, &self.attributes);
+    }
+
+    pub(crate) fn record_connection_use_time(&self, duration: f64) {
+        self.db_client_connection_use_time
+            .record(duration, &self.attributes);
+    }
+}
+
+/// Contains gauges for bb8 pool metrics.
+#[derive(Debug)]
+pub(crate) struct PoolMetricsGuard {
+    _db_client_connection_count: ObservableGauge<u64>,
+    _db_client_connection_idle_max: ObservableGauge<u64>,
+    _db_client_connection_idle_min: ObservableGauge<u64>,
+    _db_client_connection_max: ObservableGauge<u64>,
+    _db_client_connection_pending_requests: ObservableGauge<u64>,
+}
+
+impl PoolMetricsGuard {
+    pub(crate) fn new<M>(pool: bb8::Pool<M>, attributes: Arc<[KeyValue]>) -> Self
+    where
+        M: bb8::ManageConnection,
+    {
+        let meter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
+
+        let mut live_attrs = attributes.to_vec();
+        live_attrs.push(KeyValue::new("db.client.connection.state", "live"));
+
+        let mut idle_attrs = attributes.to_vec();
+        idle_attrs.push(KeyValue::new("db.client.connection.state", "idle"));
+
+        Self {
+            _db_client_connection_count: meter
+                .u64_observable_gauge("db.client.connection.count")
+                .with_description("Current connections by state")
+                .with_unit("{connection}")
+                .with_callback({
+                    let pool = pool.clone();
+                    move |instrument| {
+                        let bb8::State {
+                            connections,
+                            idle_connections,
+                            ..
+                        } = pool.state();
+
+                        let live_connections = u64::from(connections - idle_connections);
+                        instrument.observe(live_connections, &live_attrs);
+
+                        let idle_connections = u64::from(idle_connections);
+                        instrument.observe(idle_connections, &idle_attrs);
+                    }
+                })
+                .build(),
+            _db_client_connection_idle_max: meter
+                .u64_observable_gauge("db.client.connection.idle.max")
+                .with_description("The maximum number of idle open connections allowed")
+                .with_unit("{connection}")
+                .with_callback({
+                    let pool = pool.clone();
+                    let attributes = attributes.clone();
+                    move |instrument| {
+                        let max_idle = u64::from(pool.config().max_size);
+                        instrument.observe(max_idle, &attributes);
+                    }
+                })
+                .build(),
+            _db_client_connection_idle_min: meter
+                .u64_observable_gauge("db.client.connection.idle.min")
+                .with_description("The minimum number of idle open connections allowed")
+                .with_unit("{connection}")
+                .with_callback({
+                    let pool = pool.clone();
+                    let attributes = attributes.clone();
+                    move |instrument| {
+                        let min_idle = u64::from(pool.config().min_idle.unwrap_or(0));
+                        instrument.observe(min_idle, &attributes);
+                    }
+                })
+                .build(),
+            _db_client_connection_max: meter
+                .u64_observable_gauge("db.client.connection.max")
+                .with_description("The maximum number of open connections allowed")
+                .with_unit("{connection}")
+                .with_callback({
+                    let pool = pool.clone();
+                    let attributes = attributes.clone();
+                    move |instrument| {
+                        let max = u64::from(pool.config().max_size);
+                        instrument.observe(max, &attributes);
+                    }
+                })
+                .build(),
+            _db_client_connection_pending_requests: meter
+                .u64_observable_gauge("db.client.connection.pending_requests")
+                .with_description("Current pending requests for an open connection")
+                .with_unit("{request}")
+                .with_callback({
+                    let pool = pool.clone();
+                    move |instrument| {
+                        let pending_requests = pool.state().statistics.pending_gets();
+                        instrument.observe(pending_requests, &attributes);
+                    }
+                })
+                .build(),
+        }
+    }
+}

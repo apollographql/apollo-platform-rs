@@ -35,10 +35,12 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 
 use crate::config::RedisConfig;
+use crate::metrics::Metrics;
 use crate::pool::Pool;
 use crate::pool::WithConnectionTelemetry;
 
 pub mod config;
+mod metrics;
 mod pool;
 mod semconv;
 
@@ -56,6 +58,14 @@ static LIBRARY_NAME: LazyLock<Arc<str>> = LazyLock::new(|| {
         env!("CARGO_PKG_VERSION")
     ))
 });
+
+fn base_attributes(pool_name: impl Into<Arc<str>>) -> Arc<[KeyValue]> {
+    Arc::from(vec![
+        KeyValue::new("db.connection.pool.name", pool_name.into()),
+        KeyValue::new("redis.client.library", LIBRARY_NAME.clone()),
+        KeyValue::new(attribute::DB_SYSTEM_NAME, "redis"),
+    ])
+}
 
 /// Any kind of Redis connection: either to a single server or to a cluster.
 ///
@@ -196,16 +206,11 @@ impl RedisClient {
             )));
         };
 
-        let client = WithConnectionTelemetry::new(client);
+        let metrics = Arc::new(Metrics::new(base_attributes(pool_name)));
 
-        let pool = Pool::new(
-            bb8::Pool::builder().build_unchecked(client),
-            &pool_name,
-            vec![
-                KeyValue::new("redis.client.library", LIBRARY_NAME.clone()),
-                KeyValue::new(attribute::DB_SYSTEM_NAME, "redis"),
-            ],
-        );
+        let client = WithConnectionTelemetry::new(client, metrics.clone());
+
+        let pool = Pool::new(bb8::Pool::builder().build_unchecked(client), metrics);
 
         Ok(Self { pool })
     }
