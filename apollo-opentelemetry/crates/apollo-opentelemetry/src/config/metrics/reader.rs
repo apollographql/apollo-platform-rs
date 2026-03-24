@@ -67,7 +67,7 @@ pub(crate) struct PullMetricReaderConfig {
 /// Each field limits the number of distinct attribute value combinations tracked for that
 /// instrument type. Unset fields fall back to `default`.
 ///
-/// See the [OpenTelemetry specification](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/)
+/// See the [Metrics SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#cardinality-limits)
 /// for details.
 #[configuration]
 #[derive(Copy)]

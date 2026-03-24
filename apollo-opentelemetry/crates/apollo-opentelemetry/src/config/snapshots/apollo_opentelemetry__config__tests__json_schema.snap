@@ -256,7 +256,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "CardinalityLimitsConfig": {
       "additionalProperties": false,
-      "description": "Per-instrument-type cardinality limits for a metric reader.\n\nEach field limits the number of distinct attribute value combinations tracked for that\ninstrument type. Unset fields fall back to `default`.\n\nSee the [OpenTelemetry specification](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/)\nfor details.",
+      "description": "Per-instrument-type cardinality limits for a metric reader.\n\nEach field limits the number of distinct attribute value combinations tracked for that\ninstrument type. Unset fields fall back to `default`.\n\nSee the [Metrics SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#cardinality-limits)\nfor details.",
       "properties": {
         "counter": {
           "default": null,
