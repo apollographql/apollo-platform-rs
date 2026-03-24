@@ -85,7 +85,7 @@ impl RedisConfig {
         } else if let Some(info) = self
             .cluster
             .urls
-            .get(0)
+            .first()
             .and_then(|url| (**url).clone().into_connection_info().ok())
         {
             format!("{}/{}", info.addr(), info.redis_settings().db())
