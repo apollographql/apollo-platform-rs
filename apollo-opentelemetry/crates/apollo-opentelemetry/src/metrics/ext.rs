@@ -70,21 +70,14 @@ impl<T> HistogramExt<T> for Histogram<T> {
 ///
 /// Import this trait to use [`add_on_drop`](CounterExt::add_on_drop) directly on counter instruments.
 pub trait CounterExt<T> {
-    /// Adds `value` to the counter on drop. The value can be updated via [`AddValueGuard::value`]
-    /// or suppressed via [`AddValueGuard::cancel`].
-    fn add_on_drop<const N: usize>(
-        self,
-        value: T,
-        attributes: [KeyValue; N],
-    ) -> AddValueGuard<T, N>;
+    /// Adds `value` to the counter on drop. The value can be updated via [`AddValueGuard::value`],
+    /// attributes can be added or updated via [`AddValueGuard::set`], and recording can be
+    /// suppressed via [`AddValueGuard::cancel`].
+    fn add_on_drop<const N: usize>(self, value: T, attributes: [KeyValue; N]) -> AddValueGuard<T>;
 }
 
 impl<T> CounterExt<T> for Counter<T> {
-    fn add_on_drop<const N: usize>(
-        self,
-        value: T,
-        attributes: [KeyValue; N],
-    ) -> AddValueGuard<T, N> {
+    fn add_on_drop<const N: usize>(self, value: T, attributes: [KeyValue; N]) -> AddValueGuard<T> {
         AddValueGuard::new(self, value, attributes)
     }
 }

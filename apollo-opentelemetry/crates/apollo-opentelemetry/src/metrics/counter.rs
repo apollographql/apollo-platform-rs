@@ -5,6 +5,7 @@ use opentelemetry::metrics::Counter;
 ///
 /// Ensures the counter is incremented at the end of an operation even if the future is cancelled.
 /// The value can be updated via [`value`](Self::value) or suppressed via [`cancel`](Self::cancel).
+/// Attributes can be added or updated via [`set`](Self::set).
 ///
 /// # Example
 ///
@@ -20,19 +21,41 @@ use opentelemetry::metrics::Counter;
 /// # fn main() {}
 /// ```
 #[must_use]
-pub struct AddValueGuard<T, const N: usize> {
+pub struct AddValueGuard<T> {
     counter: Counter<T>,
     value: Option<T>,
-    attributes: [KeyValue; N],
+    attributes: Vec<KeyValue>,
 }
 
-impl<T, const N: usize> AddValueGuard<T, N> {
+impl<T> AddValueGuard<T> {
     /// Create a new guard. `value` will be added to the counter on drop.
-    pub fn new(counter: Counter<T>, value: T, attributes: [KeyValue; N]) -> Self {
+    pub fn new<const N: usize>(counter: Counter<T>, value: T, attributes: [KeyValue; N]) -> Self {
         Self {
             counter,
             value: Some(value),
-            attributes,
+            attributes: attributes.into(),
+        }
+    }
+
+    /// Add or update an attribute that will be included when the value is added.
+    ///
+    /// If an attribute with the same key already exists, it is replaced.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use opentelemetry::global;
+    /// # use opentelemetry::KeyValue;
+    /// # use apollo_opentelemetry::metrics::CounterExt;
+    /// # let counter = global::meter_provider().meter("example").u64_counter("bytes.sent").build();
+    /// let mut guard = counter.add_on_drop(512, []);
+    /// guard.set(KeyValue::new("route", "/api/v1/data"));
+    /// ```
+    pub fn set(&mut self, kv: KeyValue) {
+        if let Some(existing) = self.attributes.iter_mut().find(|a| a.key == kv.key) {
+            *existing = kv;
+        } else {
+            self.attributes.push(kv);
         }
     }
 
@@ -69,7 +92,7 @@ impl<T, const N: usize> AddValueGuard<T, N> {
     }
 }
 
-impl<T, const N: usize> Drop for AddValueGuard<T, N> {
+impl<T> Drop for AddValueGuard<T> {
     fn drop(&mut self) {
         if let Some(value) = self.value.take() {
             self.counter.add(value, &self.attributes);
@@ -127,6 +150,32 @@ mod tests {
             type: Sum
             data_points:
               - value: 42
+            is_monotonic: true
+            temporality: Cumulative
+        ");
+    }
+
+    #[test]
+    fn set_deduplicates_attribute_by_key() {
+        let ctx = TelemetryContext::new();
+        let counter = global::meter_provider()
+            .meter("test")
+            .u64_counter("test.requests")
+            .build();
+
+        let mut guard = AddValueGuard::new(counter, 1, []);
+        guard.set(opentelemetry::KeyValue::new("route", "/a"));
+        guard.set(opentelemetry::KeyValue::new("route", "/b"));
+        drop(guard);
+
+        assert_metrics_snapshot!(ctx, @r"
+        - name: test.requests
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  route: /b
+                value: 1
             is_monotonic: true
             temporality: Cumulative
         ");
