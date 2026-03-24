@@ -1307,6 +1307,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           },
           "type": "array"
         },
+        "headers_list": {
+          "default": null,
+          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers_list` entries are appended after `headers` entries.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",
           "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
@@ -1359,6 +1367,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "$ref": "#/$defs/Header"
           },
           "type": "array"
+        },
+        "headers_list": {
+          "default": null,
+          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers_list` entries are appended after `headers` entries.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",

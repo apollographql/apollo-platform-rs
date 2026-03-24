@@ -31,9 +31,50 @@ const DEFAULT_OTLP_HTTP_LOGS_ENDPOINT: &str = "http://localhost:4318/v1/logs";
 /// Default OTLP HTTP endpoint for metrics.
 const DEFAULT_OTLP_HTTP_METRICS_ENDPOINT: &str = "http://localhost:4318/v1/metrics";
 
+/// Parses `headers_list` (comma-separated `name=value` pairs with percent-encoded values)
+/// and appends to `map`. Invalid or malformed entries are silently skipped.
+fn parse_headers_list(list: &str, map: &mut HashMap<String, String>) {
+    for entry in list.split(',') {
+        let entry = entry.trim();
+        if let Some((name, value)) = entry.split_once('=') {
+            let name = name.trim().to_string();
+            let value = percent_decode(value.trim());
+            if !name.is_empty() {
+                map.insert(name, value);
+            }
+        }
+    }
+}
+
+/// Percent-decodes a string, leaving non-encoded characters as-is.
+fn percent_decode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '%' {
+            let hi = chars.next();
+            let lo = chars.next();
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                if let Ok(byte) = u8::from_str_radix(&format!("{hi}{lo}"), 16) {
+                    out.push(byte as char);
+                    continue;
+                }
+                out.push('%');
+                out.push(hi);
+                out.push(lo);
+            } else {
+                out.push('%');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Build HTTP headers from config as HashMap.
-fn build_http_headers(headers: &[Header]) -> HashMap<String, String> {
-    headers
+fn build_http_headers(headers: &[Header], headers_list: Option<&str>) -> HashMap<String, String> {
+    let mut map: HashMap<String, String> = headers
         .iter()
         .filter_map(|h| {
             h.value
@@ -42,11 +83,18 @@ fn build_http_headers(headers: &[Header]) -> HashMap<String, String> {
                 .ok()
                 .map(|v| (h.name.to_string(), v.to_string()))
         })
-        .collect()
+        .collect();
+    if let Some(list) = headers_list {
+        parse_headers_list(list, &mut map);
+    }
+    map
 }
 
 /// Build gRPC metadata from config headers.
-fn build_grpc_metadata(headers: &[Header]) -> tonic::metadata::MetadataMap {
+fn build_grpc_metadata(
+    headers: &[Header],
+    headers_list: Option<&str>,
+) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
     for header in headers {
         let Ok(value_str) = header.value.unredact().to_str() else {
@@ -60,6 +108,18 @@ fn build_grpc_metadata(headers: &[Header]) -> tonic::metadata::MetadataMap {
             value_str.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
         ) {
             metadata.insert(name, val);
+        }
+    }
+    if let Some(list) = headers_list {
+        let mut extra = HashMap::new();
+        parse_headers_list(list, &mut extra);
+        for (name, value) in extra {
+            if let (Ok(key), Ok(val)) = (
+                name.parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
+                value.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
+            ) {
+                metadata.insert(key, val);
+            }
         }
     }
     metadata
@@ -91,7 +151,7 @@ where
     builder = builder.with_endpoint(endpoint);
 
     // Set headers
-    let headers = build_http_headers(&config.headers);
+    let headers = build_http_headers(&config.headers, config.headers_list.as_deref());
     if !headers.is_empty() {
         builder = builder.with_headers(headers);
     }
@@ -108,7 +168,7 @@ where
     builder = builder.with_endpoint(config.endpoint.as_str());
 
     // Set metadata
-    let metadata = build_grpc_metadata(&config.headers);
+    let metadata = build_grpc_metadata(&config.headers, config.headers_list.as_deref());
     if !metadata.is_empty() {
         builder = builder.with_metadata(metadata);
     }
@@ -366,10 +426,44 @@ mod tests {
             },
         ];
 
-        let result = build_http_headers(&headers);
+        let result = build_http_headers(&headers, None);
         assert_eq!(result.len(), 2);
         assert_eq!(result.get("x-api-key"), Some(&"secret".to_string()));
         assert_eq!(result.get("x-tenant"), Some(&"tenant-1".to_string()));
+    }
+
+    #[test]
+    fn test_headers_list_parsed_and_merged() {
+        use apollo_configuration::types::{HeaderName, HeaderValue};
+
+        let headers = vec![crate::config::exporters::Header {
+            name: HeaderName::from("x-existing".parse::<http::HeaderName>().unwrap()),
+            value: apollo_redaction::Redacted::new(HeaderValue::from(
+                http::HeaderValue::from_static("from-headers"),
+            )),
+        }];
+
+        let result = build_http_headers(&headers, Some("x-api-key=secret123,x-tenant=my-org"));
+        assert_eq!(result.len(), 3);
+        assert_eq!(result.get("x-existing"), Some(&"from-headers".to_string()));
+        assert_eq!(result.get("x-api-key"), Some(&"secret123".to_string()));
+        assert_eq!(result.get("x-tenant"), Some(&"my-org".to_string()));
+    }
+
+    #[test]
+    fn test_percent_decode() {
+        assert_eq!(percent_decode("hello%20world"), "hello world");
+        assert_eq!(percent_decode("abc%3Ddef"), "abc=def");
+        assert_eq!(percent_decode("plain"), "plain");
+        assert_eq!(percent_decode(""), "");
+    }
+
+    #[test]
+    fn test_headers_list_percent_encoded_values() {
+        let mut map = HashMap::new();
+        parse_headers_list("x-value=hello%20world,x-eq=a%3Db", &mut map);
+        assert_eq!(map.get("x-value"), Some(&"hello world".to_string()));
+        assert_eq!(map.get("x-eq"), Some(&"a=b".to_string()));
     }
 
     #[test]
@@ -383,7 +477,7 @@ mod tests {
             )),
         }];
 
-        let result = build_grpc_metadata(&headers);
+        let result = build_grpc_metadata(&headers, None);
         assert!(!result.is_empty());
     }
 }

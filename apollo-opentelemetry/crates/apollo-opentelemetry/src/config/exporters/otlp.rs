@@ -40,6 +40,12 @@ pub(crate) struct OtlpHttpExporterConfig {
     /// Custom headers as key-value pairs.
     pub(crate) headers: Vec<Header>,
 
+    /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+    ///
+    /// Example: `"api-key=abc123,x-tenant=my-org"`.
+    /// Merged with `headers`; `headers_list` entries are appended after `headers` entries.
+    pub(crate) headers_list: Option<String>,
+
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
 
@@ -86,6 +92,12 @@ pub(crate) struct OtlpGrpcExporterConfig {
 
     /// Custom headers as key-value pairs.
     pub(crate) headers: Vec<Header>,
+
+    /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+    ///
+    /// Example: `"api-key=abc123,x-tenant=my-org"`.
+    /// Merged with `headers`; `headers_list` entries are appended after `headers` entries.
+    pub(crate) headers_list: Option<String>,
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
