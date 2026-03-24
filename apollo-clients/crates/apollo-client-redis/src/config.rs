@@ -1,3 +1,5 @@
+//! Configuration for connecting to Redis.
+
 use std::num::NonZeroUsize;
 
 use apollo_configuration::{ErrorCollector, configuration, types::Url};
@@ -14,6 +16,7 @@ pub struct PoolConfig {
     // make sure we understand the relation between bb8 timeouts and redis-rs timeouts.
 }
 
+/// Configuration for connecting to Redis Cluster.
 #[configuration]
 pub struct ClusterConfig {
     /// URLs of the servers in the cluster.

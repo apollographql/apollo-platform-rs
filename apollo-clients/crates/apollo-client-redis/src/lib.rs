@@ -13,12 +13,12 @@ use std::sync::LazyLock;
 
 use crate::pool::Pool;
 use crate::pool::WithConnectionTelemetry;
+use crate::config::RedisConfig;
 
-mod config;
+pub mod config;
 mod pool;
 mod semconv;
 
-pub use config::RedisConfig;
 use opentelemetry::KeyValue;
 use opentelemetry_semantic_conventions::attribute;
 /// The underlying redis client library.
@@ -39,10 +39,15 @@ static LIBRARY_NAME: LazyLock<Arc<str>> = LazyLock::new(|| {
 //     Cluster(redis::cluster_async::ClusterConnection<redis::aio::MultiplexedConnection>),
 // }
 
+type RedisClientManager = WithConnectionTelemetry<redis::Client>;
+
+/// A telemetry-enabled wrapper for [`bb8::PooledConnection`]s.
+pub type PooledConnection<'a> = pool::PooledConnection<'a, RedisClientManager>;
+
 /// A telemetry-enabled Redis client pool for any kind of Redis connection, including Cluster deployments.
 #[derive(Clone)]
 pub struct RedisClient {
-    pool: Pool<WithConnectionTelemetry<redis::Client>>,
+    pool: Pool<RedisClientManager>,
 }
 
 impl RedisClient {
@@ -80,4 +85,19 @@ impl RedisClient {
 
         Self { pool }
     }
+
+    /// Obtain a connection from the pool. See [bb8::Pool::get].
+    pub async fn get(&self) -> Result<PooledConnection<'_>, bb8::RunError<<RedisClientManager as bb8::ManageConnection>::Error>> {
+        self.pool.get().await
+    }
+
+    /// Obtain a connection from the pool. See [bb8::Pool::get_owned].
+    pub async fn get_owned(&self) -> Result<PooledConnection<'static>, bb8::RunError<<RedisClientManager as bb8::ManageConnection>::Error>> {
+        self.pool.get_owned().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // TODO(@goto-bus-stop): Use testcontainers?
 }
