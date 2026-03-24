@@ -11,9 +11,9 @@
 use std::sync::Arc;
 use std::sync::LazyLock;
 
+use crate::config::RedisConfig;
 use crate::pool::Pool;
 use crate::pool::WithConnectionTelemetry;
-use crate::config::RedisConfig;
 
 pub mod config;
 mod pool;
@@ -33,21 +33,112 @@ static LIBRARY_NAME: LazyLock<Arc<str>> = LazyLock::new(|| {
     ))
 });
 
-// TODO(@goto-bus-stop)
-// pub enum RedisConnection {
-//     Single(redis::aio::MultiplexedConnection),
-//     Cluster(redis::cluster_async::ClusterConnection<redis::aio::MultiplexedConnection>),
-// }
+/// Any kind of Redis connection: either to a single server or to a cluster.
+///
+/// You can use all the redis commands provided by redis-rs on this type through the redis-rs
+/// traits:
+/// - [redis::AsyncCommands]
+/// - [redis::AsyncTypedCommands]
+pub enum RedisConnection {
+    /// A connection to a single Redis server.
+    Single(redis::aio::MultiplexedConnection),
+    /// A connection to a Redis Cluster.
+    Cluster(redis::cluster_async::ClusterConnection<redis::aio::MultiplexedConnection>),
+}
 
-type RedisClientManager = WithConnectionTelemetry<redis::Client>;
+impl redis::aio::ConnectionLike for RedisConnection {
+    fn get_db(&self) -> i64 {
+        match self {
+            RedisConnection::Single(conn) => conn.get_db(),
+            RedisConnection::Cluster(conn) => conn.get_db(),
+        }
+    }
+
+    fn req_packed_command<'a>(
+        &'a mut self,
+        cmd: &'a redis::Cmd,
+    ) -> redis::RedisFuture<'a, redis::Value> {
+        match self {
+            RedisConnection::Single(conn) => conn.req_packed_command(cmd),
+            RedisConnection::Cluster(conn) => conn.req_packed_command(cmd),
+        }
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        pipeline: &'a redis::Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
+        match self {
+            RedisConnection::Single(conn) => conn.req_packed_commands(pipeline, offset, count),
+            RedisConnection::Cluster(conn) => conn.req_packed_commands(pipeline, offset, count),
+        }
+    }
+}
+
+/// A bb8 connection manager that for any kind of Redis client: a single server or a cluster.
+#[derive(Clone)]
+pub enum RedisClientManager {
+    /// A single-server redis client.
+    Single(redis::Client),
+    /// A redis cluster client.
+    Cluster(redis::cluster::ClusterClient),
+}
+
+impl bb8::ManageConnection for RedisClientManager {
+    type Error = <redis::Client as bb8::ManageConnection>::Error;
+    type Connection = RedisConnection;
+
+    async fn connect(&self) -> Result<Self::Connection, Self::Error> {
+        match self {
+            RedisClientManager::Single(client) => {
+                client.connect().await.map(RedisConnection::Single)
+            }
+            RedisClientManager::Cluster(client) => {
+                client.connect().await.map(RedisConnection::Cluster)
+            }
+        }
+    }
+
+    async fn is_valid(&self, conn: &mut Self::Connection) -> Result<(), Self::Error> {
+        match (self, conn) {
+            (RedisClientManager::Single(client), RedisConnection::Single(conn)) => {
+                client.is_valid(conn).await
+            }
+            (RedisClientManager::Cluster(client), RedisConnection::Cluster(conn)) => {
+                client.is_valid(conn).await
+            }
+            _ => unreachable!(
+                "tried to mismatch cluster/single client and cluster/single connection?"
+            ),
+        }
+    }
+
+    fn has_broken(&self, conn: &mut Self::Connection) -> bool {
+        match (self, conn) {
+            (RedisClientManager::Single(client), RedisConnection::Single(conn)) => {
+                client.has_broken(conn)
+            }
+            (RedisClientManager::Cluster(client), RedisConnection::Cluster(conn)) => {
+                client.has_broken(conn)
+            }
+            _ => unreachable!(
+                "tried to mismatch cluster/single client and cluster/single connection?"
+            ),
+        }
+    }
+}
+
+type InstrumentedRedisClient = WithConnectionTelemetry<RedisClientManager>;
 
 /// A telemetry-enabled wrapper for [`bb8::PooledConnection`]s.
-pub type PooledConnection<'a> = pool::PooledConnection<'a, RedisClientManager>;
+pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClient>;
 
 /// A telemetry-enabled Redis client pool for any kind of Redis connection, including Cluster deployments.
 #[derive(Clone)]
 pub struct RedisClient {
-    pool: Pool<RedisClientManager>,
+    pool: Pool<InstrumentedRedisClient>,
 }
 
 impl RedisClient {
@@ -64,10 +155,16 @@ impl RedisClient {
             } else {
                 builder
             };
-            let _client = builder.build().expect("TODO(@goto-bus-stop): error handling");
-            todo!("not really supported yet")
+            let client = builder
+                .build()
+                .expect("TODO(@goto-bus-stop): error handling");
+
+            RedisClientManager::Cluster(client)
         } else if let Some(url) = config.url.as_deref() {
-            redis::Client::open(url.clone()).expect("TODO(@goto-bus-stop): error handling")
+            let client =
+                redis::Client::open(url.clone()).expect("TODO(@goto-bus-stop): error handling");
+
+            RedisClientManager::Single(client)
         } else {
             panic!("no redis connection was configured");
         };
@@ -87,12 +184,22 @@ impl RedisClient {
     }
 
     /// Obtain a connection from the pool. See [bb8::Pool::get].
-    pub async fn get(&self) -> Result<PooledConnection<'_>, bb8::RunError<<RedisClientManager as bb8::ManageConnection>::Error>> {
+    pub async fn get(
+        &self,
+    ) -> Result<
+        PooledConnection<'_>,
+        bb8::RunError<<InstrumentedRedisClient as bb8::ManageConnection>::Error>,
+    > {
         self.pool.get().await
     }
 
     /// Obtain a connection from the pool. See [bb8::Pool::get_owned].
-    pub async fn get_owned(&self) -> Result<PooledConnection<'static>, bb8::RunError<<RedisClientManager as bb8::ManageConnection>::Error>> {
+    pub async fn get_owned(
+        &self,
+    ) -> Result<
+        PooledConnection<'static>,
+        bb8::RunError<<InstrumentedRedisClient as bb8::ManageConnection>::Error>,
+    > {
         self.pool.get_owned().await
     }
 }

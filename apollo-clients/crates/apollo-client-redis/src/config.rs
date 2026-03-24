@@ -11,7 +11,6 @@ pub struct PoolConfig {
     /// Maximum number of open connections in the pool.
     #[config(default = NonZeroUsize::new(10).unwrap())]
     pub max_size: NonZeroUsize,
-
     // ...other things like connection_timeout *could* be provided, but we should be careful to
     // make sure we understand the relation between bb8 timeouts and redis-rs timeouts.
 }
@@ -43,7 +42,6 @@ pub struct RedisConfig {
 
     // Note: these can also be specified in connection URLs. Should we support them as separate
     // fields?
-
     /// Username TODO(@goto-bus-stop): actually use this
     username: Option<String>,
     /// Password TODO(@goto-bus-stop): actually use this
