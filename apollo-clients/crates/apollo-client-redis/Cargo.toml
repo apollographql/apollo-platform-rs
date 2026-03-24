@@ -11,7 +11,7 @@ apollo-opentelemetry = { workspace = true }
 bb8 = "0.9.1"
 opentelemetry = { workspace = true }
 opentelemetry-semantic-conventions = "0.31.0"
-redis = { workspace = true, features = ["bb8"] }
+redis = { workspace = true, features = ["bb8", "cluster-async"] }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
