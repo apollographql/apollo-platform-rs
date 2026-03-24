@@ -11,7 +11,7 @@ use opentelemetry_sdk::metrics::{
 };
 
 use crate::InitError;
-use crate::config::{MetricExporter, MetricReader, OpenTelemetryConfig};
+use crate::config::{CardinalityLimitsConfig, MetricExporter, MetricReader, OpenTelemetryConfig};
 #[cfg(feature = "otlp")]
 use crate::config::exporters::DefaultHistogramAggregation;
 
@@ -27,8 +27,15 @@ pub(crate) fn build_meter_provider(
         builder = add_metric_reader(builder, reader_config)?;
     }
 
+    // User-defined views are registered first so they take priority over reader defaults.
     for view_config in &config.meter_provider.views {
         builder = builder.with_view(view_config.to_view());
+    }
+
+    // Reader-level defaults (default histogram aggregation, cardinality limits) are registered
+    // after user views so they only apply to instruments not covered by an explicit view.
+    for reader_config in &config.meter_provider.readers {
+        builder = add_reader_default_views(builder, reader_config);
     }
 
     Ok(builder.build())
@@ -63,11 +70,7 @@ fn add_periodic_reader(
             let reader = PeriodicReader::builder(exporter)
                 .with_interval(interval)
                 .build();
-            let mut builder = builder.with_reader(reader);
-            if let Some(view) = base2_exponential_histogram_view(config.default_histogram_aggregation) {
-                builder = builder.with_view(view);
-            }
-            Ok(builder)
+            Ok(builder.with_reader(reader))
         }
         #[cfg(feature = "otlp")]
         MetricExporter::OtlpGrpc(config) => {
@@ -75,11 +78,7 @@ fn add_periodic_reader(
             let reader = PeriodicReader::builder(exporter)
                 .with_interval(interval)
                 .build();
-            let mut builder = builder.with_reader(reader);
-            if let Some(view) = base2_exponential_histogram_view(config.default_histogram_aggregation) {
-                builder = builder.with_view(view);
-            }
-            Ok(builder)
+            Ok(builder.with_reader(reader))
         }
         #[cfg(feature = "honeycomb")]
         MetricExporter::HoneycombHttp(config) => {
@@ -153,35 +152,87 @@ fn add_periodic_reader(
     }
 }
 
-/// Returns a view that forces all histogram instruments to use base2 exponential histogram
-/// aggregation, if `agg` is `Base2ExponentialBucketHistogram`. Returns `None` otherwise
-/// (explicit bucket histogram is already the SDK default).
-#[cfg(feature = "otlp")]
-fn base2_exponential_histogram_view(
-    agg: DefaultHistogramAggregation,
-) -> Option<impl Fn(&Instrument) -> Option<Stream> + Send + Sync + 'static> {
+/// Applies reader-level default views (histogram aggregation and cardinality limits) to
+/// `builder`. These are registered after user-defined views so user views take priority.
+fn add_reader_default_views(
+    builder: MeterProviderBuilder,
+    reader: &MetricReader,
+) -> MeterProviderBuilder {
     use opentelemetry_sdk::metrics::InstrumentKind;
 
-    match agg {
-        DefaultHistogramAggregation::ExplicitBucketHistogram => None,
-        DefaultHistogramAggregation::Base2ExponentialBucketHistogram => {
-            Some(|instrument: &Instrument| {
-                if instrument.kind() == InstrumentKind::Histogram {
-                    Some(
-                        Stream::builder()
-                            .with_aggregation(Aggregation::Base2ExponentialHistogram {
-                                max_size: 160,
-                                max_scale: 20,
-                                record_min_max: true,
-                            })
-                            .build()
-                            .expect("valid stream configuration"),
-                    )
-                } else {
-                    None
-                }
-            })
+    let cardinality_limits = match reader {
+        MetricReader::Periodic(p) => p.cardinality_limits,
+        MetricReader::Pull(p) => p.cardinality_limits,
+    };
+
+    #[cfg(feature = "otlp")]
+    let histogram_agg: Option<DefaultHistogramAggregation> = {
+        let exporter = match reader {
+            MetricReader::Periodic(p) => &p.exporter,
+            MetricReader::Pull(p) => &p.exporter,
+        };
+        match exporter {
+            MetricExporter::OtlpHttp(c) => Some(c.default_histogram_aggregation),
+            MetricExporter::OtlpGrpc(c) => Some(c.default_histogram_aggregation),
+            _ => None,
         }
+    };
+    #[cfg(not(feature = "otlp"))]
+    let histogram_agg: Option<DefaultHistogramAggregation> = None;
+
+    let use_base2 = matches!(
+        histogram_agg,
+        Some(DefaultHistogramAggregation::Base2ExponentialBucketHistogram)
+    );
+    let has_cardinality = cardinality_limits.map(|l| !l.is_all_default()).unwrap_or(false);
+
+    if !use_base2 && !has_cardinality {
+        return builder;
+    }
+
+    let view = move |instrument: &Instrument| {
+        let mut b = Stream::builder();
+        let mut changed = false;
+
+        if let Some(limits) = cardinality_limits {
+            let limit = cardinality_for_kind(limits, instrument.kind());
+            if limit != 2000 {
+                b = b.with_cardinality_limit(limit);
+                changed = true;
+            }
+        }
+
+        if use_base2 && instrument.kind() == InstrumentKind::Histogram {
+            b = b.with_aggregation(Aggregation::Base2ExponentialHistogram {
+                max_size: 160,
+                max_scale: 20,
+                record_min_max: true,
+            });
+            changed = true;
+        }
+
+        if changed {
+            Some(b.build().expect("valid stream configuration"))
+        } else {
+            None
+        }
+    };
+
+    builder.with_view(view)
+}
+
+fn cardinality_for_kind(limits: CardinalityLimitsConfig, kind: opentelemetry_sdk::metrics::InstrumentKind) -> usize {
+    use opentelemetry_sdk::metrics::InstrumentKind;
+    match kind {
+        InstrumentKind::Counter => limits.counter.unwrap_or(limits.default),
+        InstrumentKind::Gauge => limits.gauge.unwrap_or(limits.default),
+        InstrumentKind::Histogram => limits.histogram.unwrap_or(limits.default),
+        InstrumentKind::ObservableCounter => limits.observable_counter.unwrap_or(limits.default),
+        InstrumentKind::ObservableGauge => limits.observable_gauge.unwrap_or(limits.default),
+        InstrumentKind::ObservableUpDownCounter => {
+            limits.observable_up_down_counter.unwrap_or(limits.default)
+        }
+        InstrumentKind::UpDownCounter => limits.up_down_counter.unwrap_or(limits.default),
     }
 }
 
@@ -270,6 +321,37 @@ mod tests {
             otlp_config.default_histogram_aggregation,
             DefaultHistogramAggregation::Base2ExponentialBucketHistogram
         );
+    }
+
+    #[test]
+    fn build_meter_provider_with_cardinality_limits() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          console: {}
+                        interval: 60000
+                        cardinality_limits:
+                          default: 500
+                          histogram: 100
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let MetricReader::Periodic(periodic) = &config.meter_provider.readers[0] else {
+            panic!("Expected Periodic reader");
+        };
+        let limits = periodic.cardinality_limits.unwrap();
+        assert_eq!(limits.default, 500);
+        assert_eq!(limits.histogram, Some(100));
+        assert_eq!(limits.counter, None);
+
+        let builder = SdkMeterProvider::builder();
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
+        assert!(result.is_ok());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 mod reader;
 mod view;
 
-pub(crate) use reader::MetricReader;
+pub(crate) use reader::{CardinalityLimitsConfig, MetricReader};
 pub(crate) use view::ViewConfig;
 
 use apollo_configuration::configuration;
