@@ -5,9 +5,14 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 use opentelemetry::metrics::Histogram;
 use opentelemetry::metrics::ObservableGauge;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Instant;
 
+pub type PooledConnection<'a, M> = bb8::PooledConnection<'a, M>;
+
+/// A wrapper for [bb8] pools that emits connection pool metrics according to OTel semantic
+/// conventions.
 #[derive(Clone)]
 pub struct Pool<M>
 where
@@ -34,13 +39,67 @@ where
     }
 }
 
+impl<M> Pool<M>
+where
+    M: bb8::ManageConnection,
+{
+    fn emit_err_metrics(&self, err: &bb8::RunError<M::Error>) {
+        if let bb8::RunError::TimedOut = err {
+            self.metrics
+                .db_client_connection_timeouts
+                .add(1, &self.metrics.name_attrs);
+        }
+    }
+
+    /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get].
+    pub async fn get(&self) -> Result<PooledConnection<'_, M>, bb8::RunError<M::Error>> {
+        self.pool
+            .get()
+            .await
+            .inspect_err(|err| self.emit_err_metrics(err))
+    }
+
+    /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get_owned].
+    pub async fn get_owned(&self) -> Result<PooledConnection<'static, M>, bb8::RunError<M::Error>> {
+        self.pool
+            .get_owned()
+            .await
+            .inspect_err(|err| self.emit_err_metrics(err))
+    }
+
+    /// Create a new, *unpooled* connection, with telemetry. See [bb8::Pool::dedicated_connection].
+    pub async fn dedicated_connection(&self) -> Result<M::Connection, M::Error> {
+        self.pool.dedicated_connection().await
+    }
+
+    /// Add a connection to the pool, with telemetry. See [bb8::Pool::add].
+    fn add(&self, conn: M::Connection) -> Result<(), bb8::AddError<M::Connection>> {
+        self.pool.add(conn)
+    }
+}
+
+/// Provide access to other Pool methods.
+impl<M> Deref for Pool<M>
+where
+    M: bb8::ManageConnection,
+{
+    type Target = bb8::Pool<M>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.pool
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct PoolMetrics {
+    name_attrs: Arc<[KeyValue]>,
     _db_client_connection_count: ObservableGauge<u64>,
     _db_client_connection_idle_max: ObservableGauge<u64>,
     _db_client_connection_idle_min: ObservableGauge<u64>,
     _db_client_connection_max: ObservableGauge<u64>,
     _db_client_connection_pending_requests: ObservableGauge<u64>,
+    // TODO(@goto-bus-stop): implementing this requires wrapping Pool
+    db_client_connection_timeouts: Counter<u64>,
 }
 
 impl PoolMetrics {
@@ -66,6 +125,7 @@ impl PoolMetrics {
         idle_attrs.push(KeyValue::new("db.client.connection.state", "idle"));
 
         Self {
+            name_attrs: name_attrs.clone(),
             _db_client_connection_count: meter
                 .u64_observable_gauge("db.client.connection.count")
                 .with_description("Current connections by state")
@@ -138,14 +198,19 @@ impl PoolMetrics {
                     }
                 })
                 .build(),
+            db_client_connection_timeouts: meter
+                .u64_counter("db.client.connection.timeouts")
+                .with_description(
+                    "The number of connection timeouts that have occurred trying to obtain a connection from the pool"
+                )
+                .with_unit("{timeout}")
+                .build(),
         }
     }
 }
 
 #[derive(Debug)]
 pub(crate) struct ConnectionMetrics {
-    // TODO(@goto-bus-stop): implementing this requires wrapping Pool
-    _db_client_connection_timeouts: Counter<u64>,
     db_client_connection_create_time: Histogram<f64>,
     // TODO(@goto-bus-stop): implementing this requires wrapping Pool
     _db_client_connection_wait_time: Histogram<f64>,
@@ -159,13 +224,6 @@ impl ConnectionMetrics {
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
 
         Self {
-            _db_client_connection_timeouts: meter
-                .u64_counter("db.client.connection.timeouts")
-                .with_description(
-                    "The number of connection timeouts that have occurred trying to obtain a connection from the pool"
-                )
-                .with_unit("{timeout}")
-                .build(),
             db_client_connection_create_time: meter
                 .f64_histogram("db.client.connection.create_time")
                 .with_description("The time it took to create a new connection")
@@ -179,7 +237,7 @@ impl ConnectionMetrics {
             _db_client_connection_use_time: meter
                 .f64_histogram("db.client.connection.use_time")
                 .with_description(
-                    "The time between borrowing a connection and returning it to the pool"
+                    "The time between borrowing a connection and returning it to the pool",
                 )
                 .with_unit("s")
                 .build(),
@@ -237,19 +295,44 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use apollo_opentelemetry_test::TelemetryContext;
+    use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_metrics_snapshot;
     use opentelemetry_semantic_conventions::attribute;
 
     struct MockConnection;
 
+    /// A noop connection manager that immediately returns a mock connection object.
     struct NoopManager;
     impl bb8::ManageConnection for NoopManager {
         type Connection = MockConnection;
         type Error = std::convert::Infallible;
 
         async fn connect(&self) -> Result<Self::Connection, Self::Error> {
+            Ok(MockConnection)
+        }
+
+        async fn is_valid(&self, _conn: &mut Self::Connection) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn has_broken(&self, _conn: &mut Self::Connection) -> bool {
+            false
+        }
+    }
+
+    /// A noop connection manager that waits the specified amount of time before returning a mock
+    /// connection object.
+    struct DelayNoopManager(Duration);
+    impl bb8::ManageConnection for DelayNoopManager {
+        type Connection = MockConnection;
+        type Error = std::convert::Infallible;
+
+        async fn connect(&self) -> Result<Self::Connection, Self::Error> {
+            tokio::time::sleep(self.0).await;
             Ok(MockConnection)
         }
 
@@ -331,5 +414,44 @@ mod tests {
                   db.client.connection.pool.name: test_pool
                 value: 0
         "#);
+    }
+
+    #[tokio::test]
+    async fn db_client_connection_pool_timeout_metrics() {
+        let cx = TelemetryContext::new();
+
+        let pool = Pool::new(
+            bb8::Pool::builder()
+                .connection_timeout(Duration::from_millis(1))
+                .build(DelayNoopManager(Duration::from_millis(20)))
+                .await
+                .unwrap(),
+            "test_pool",
+            vec![],
+        );
+
+        match pool.get().await {
+            Err(bb8::RunError::TimedOut) => {}
+            _ => unreachable!("expected a TimedOut error"),
+        }
+
+        // TODO(@goto-bus-stop): assert value = 1
+        assert_metric!(
+            cx,
+            "db.client.connection.timeouts",
+            "db.client.connection.pool.name" = "test_pool",
+        );
+
+        match pool.get_owned().await {
+            Err(bb8::RunError::TimedOut) => {}
+            _ => unreachable!("expected a TimedOut error"),
+        }
+
+        // TODO(@goto-bus-stop): assert value = 2
+        assert_metric!(
+            cx,
+            "db.client.connection.timeouts",
+            "db.client.connection.pool.name" = "test_pool",
+        );
     }
 }
