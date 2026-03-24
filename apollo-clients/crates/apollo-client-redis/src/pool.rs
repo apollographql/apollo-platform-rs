@@ -66,7 +66,9 @@ where
     }
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get_owned].
-    pub(crate) async fn get_owned(&self) -> Result<PooledConnection<'static, M>, bb8::RunError<M::Error>> {
+    pub(crate) async fn get_owned(
+        &self,
+    ) -> Result<PooledConnection<'static, M>, bb8::RunError<M::Error>> {
         self.pool
             .get_owned()
             .await

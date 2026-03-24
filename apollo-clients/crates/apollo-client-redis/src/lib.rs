@@ -4,6 +4,29 @@
 //! deployments, and that adds observability. It wraps a [bb8] connection pool, which is somewhat
 //! visible in the public API. bb8 could not be used directly because it does not support the
 //! required observability hooks (yet).
+//!
+//! # Telemetry
+//!
+//! The metrics and spans in this crate are based on the OTel semantic conventions and on what
+//! [Redis client libraries in other languages](https://redis.io/docs/latest/develop/clients/observability/)
+//! provide.
+//!
+//! This crate provides pool metrics:
+//!
+//! - `db.client.connection.pool.idle.min`, `db.client.connection.pool.idle.max`, and
+//!   `db.client.connection.max` report configuration values that your dashboards can use for
+//!   reference
+//! - `db.client.connection.count` - Current open connections by state (idle/live)
+//! - `db.client.connection.pending_requests` - Current pending requests for an open connection
+//! - `db.client.connection.timeouts` - The number of connection timeouts that have occurred trying
+//!   to obtain a connection from the pool
+//! - `db.client.connection.create_time` - The time it took to establish new connections
+//! - `db.client.connection.use_time` - The time between borrowing a connection and returning it
+//!   to the pool
+//!
+//! And an operation metric:
+//! - `db.client.operation.duration` - Command duration from the application's point of view (eg.
+//!   including retries).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -167,7 +190,10 @@ impl RedisClient {
             let client = redis::Client::open(url.clone())?;
             RedisClientManager::Single(client)
         } else {
-            return Err(redis::RedisError::from((redis::ErrorKind::InvalidClientConfig, "no connection URL was configured")));
+            return Err(redis::RedisError::from((
+                redis::ErrorKind::InvalidClientConfig,
+                "no connection URL was configured",
+            )));
         };
 
         let client = WithConnectionTelemetry::new(client);
