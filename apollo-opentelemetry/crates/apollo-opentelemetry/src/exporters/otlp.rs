@@ -4,9 +4,23 @@
 
 use std::collections::HashMap;
 
+use opentelemetry_sdk::metrics::Temporality;
+
 use crate::InitError;
-use crate::config::exporters::{Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig};
+use crate::config::exporters::{
+    Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
+};
 use crate::error::ExporterKind;
+
+impl From<TemporalityPreference> for Temporality {
+    fn from(value: TemporalityPreference) -> Self {
+        match value {
+            TemporalityPreference::Cumulative => Temporality::Cumulative,
+            TemporalityPreference::Delta => Temporality::Delta,
+            TemporalityPreference::LowMemory => Temporality::LowMemory,
+        }
+    }
+}
 
 /// Default OTLP HTTP endpoint for traces.
 const DEFAULT_OTLP_HTTP_TRACES_ENDPOINT: &str = "http://localhost:4318/v1/traces";
@@ -140,6 +154,7 @@ pub(crate) fn build_otlp_metric_exporter(
 
     let builder = MetricExporter::builder().with_http();
     let builder = configure_http_exporter(builder, config, DEFAULT_OTLP_HTTP_METRICS_ENDPOINT);
+    let builder = builder.with_temporality(config.temporality_preference.into());
 
     builder.build().map_err(|e| InitError::Exporter {
         exporter: ExporterKind::OtlpHttp,
@@ -185,6 +200,7 @@ pub(crate) fn build_otlp_grpc_metric_exporter(
 
     let builder = MetricExporter::builder().with_tonic();
     let builder = configure_grpc_exporter(builder, config);
+    let builder = builder.with_temporality(config.temporality_preference.into());
 
     builder.build().map_err(|e| InitError::Exporter {
         exporter: ExporterKind::OtlpGrpc,
@@ -261,6 +277,60 @@ mod tests {
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let crate::config::metrics::MetricReader::Periodic(periodic) =
+            &config.meter_provider.readers[0]
+        else {
+            panic!("Expected Periodic reader");
+        };
+        let crate::config::MetricExporter::OtlpHttp(otlp_config) = &periodic.exporter else {
+            panic!("Expected OtlpHttp exporter");
+        };
+        assert!(build_otlp_metric_exporter(otlp_config).is_ok());
+    }
+
+    #[test]
+    fn build_http_metric_exporter_with_temporality_delta() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+                            temporality_preference: delta
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let crate::config::metrics::MetricReader::Periodic(periodic) =
+            &config.meter_provider.readers[0]
+        else {
+            panic!("Expected Periodic reader");
+        };
+        let crate::config::MetricExporter::OtlpHttp(otlp_config) = &periodic.exporter else {
+            panic!("Expected OtlpHttp exporter");
+        };
+        assert!(build_otlp_metric_exporter(otlp_config).is_ok());
+    }
+
+    #[test]
+    fn build_http_metric_exporter_with_base2_exponential_histogram() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          otlp_http:
+                            endpoint: http://localhost:4318
+                            default_histogram_aggregation: base2_exponential_bucket_histogram
             "},
             &Default::default(),
         )

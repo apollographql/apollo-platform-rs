@@ -42,6 +42,22 @@ pub(crate) struct OtlpHttpExporterConfig {
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
+
+    /// Temporality preference for metric exports.
+    ///
+    /// Controls whether metrics are reported as cumulative totals or delta changes.
+    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
+    ///
+    /// Default: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    pub(crate) temporality_preference: TemporalityPreference,
+
+    /// Default histogram aggregation for metric exports.
+    ///
+    /// Controls the aggregation used for histogram instruments when no explicit view is configured.
+    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
+    ///
+    /// Default: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    pub(crate) default_histogram_aggregation: DefaultHistogramAggregation,
 }
 
 /// OTLP gRPC exporter configuration.
@@ -73,6 +89,22 @@ pub(crate) struct OtlpGrpcExporterConfig {
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
+
+    /// Temporality preference for metric exports.
+    ///
+    /// Controls whether metrics are reported as cumulative totals or delta changes.
+    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
+    ///
+    /// Default: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    pub(crate) temporality_preference: TemporalityPreference,
+
+    /// Default histogram aggregation for metric exports.
+    ///
+    /// Controls the aggregation used for histogram instruments when no explicit view is configured.
+    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
+    ///
+    /// Default: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+    pub(crate) default_histogram_aggregation: DefaultHistogramAggregation,
 }
 
 /// OTLP message encoding format.
@@ -101,6 +133,36 @@ pub(crate) enum Compression {
     None,
     /// Gzip compression.
     Gzip,
+}
+
+/// Temporality preference for OTLP metric exports.
+///
+/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
+/// for details.
+#[configuration]
+#[derive(Copy, PartialEq, Eq)]
+pub(crate) enum TemporalityPreference {
+    /// Report metrics as cumulative totals since the start of collection (default).
+    #[config(default)]
+    Cumulative,
+    /// Report metrics as delta changes since the last export.
+    Delta,
+    /// Use low-memory temporality, optimized for stateless clients.
+    LowMemory,
+}
+
+/// Default histogram aggregation for OTLP metric exports.
+///
+/// See the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
+/// for details.
+#[configuration]
+#[derive(Copy, PartialEq, Eq)]
+pub(crate) enum DefaultHistogramAggregation {
+    /// Explicit bucket histogram with predefined boundaries (default).
+    #[config(default)]
+    ExplicitBucketHistogram,
+    /// Base2 exponential bucket histogram.
+    Base2ExponentialBucketHistogram,
 }
 
 /// Custom header key-value pair.

@@ -431,6 +431,21 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       ],
       "type": "object"
     },
+    "DefaultHistogramAggregation": {
+      "description": "Default histogram aggregation for OTLP metric exports.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "oneOf": [
+        {
+          "const": "explicit_bucket_histogram",
+          "description": "Explicit bucket histogram with predefined boundaries (default).",
+          "type": "string"
+        },
+        {
+          "const": "base2_exponential_bucket_histogram",
+          "description": "Base2 exponential bucket histogram.",
+          "type": "string"
+        }
+      ]
+    },
     "EnvironmentResourceDetector": {
       "additionalProperties": false,
       "description": "Environment-based resource detector configuration.",
@@ -1192,6 +1207,10 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "$ref": "#/$defs/Compression",
           "description": "Compression algorithm.\n\nDefault: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
         },
+        "default_histogram_aggregation": {
+          "$ref": "#/$defs/DefaultHistogramAggregation",
+          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+        },
         "endpoint": {
           "$ref": "#/$defs/Url",
           "default": "http://localhost:4317/",
@@ -1203,6 +1222,10 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "$ref": "#/$defs/Header"
           },
           "type": "array"
+        },
+        "temporality_preference": {
+          "$ref": "#/$defs/TemporalityPreference",
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
         },
         "timeout": {
           "default": 10000,
@@ -1233,6 +1256,10 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "$ref": "#/$defs/Compression",
           "description": "Compression algorithm.\n\nDefault: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
         },
+        "default_histogram_aggregation": {
+          "$ref": "#/$defs/DefaultHistogramAggregation",
+          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+        },
         "encoding": {
           "$ref": "#/$defs/OtlpEncoding",
           "description": "Message encoding format.\n\nDefault: `protobuf` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
@@ -1248,6 +1275,10 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "$ref": "#/$defs/Header"
           },
           "type": "array"
+        },
+        "temporality_preference": {
+          "$ref": "#/$defs/TemporalityPreference",
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
         },
         "timeout": {
           "default": 10000,
@@ -1940,6 +1971,26 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "rate_limited"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "TemporalityPreference": {
+      "description": "Temporality preference for OTLP metric exports.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "oneOf": [
+        {
+          "const": "cumulative",
+          "description": "Report metrics as cumulative totals since the start of collection (default).",
+          "type": "string"
+        },
+        {
+          "const": "delta",
+          "description": "Report metrics as delta changes since the last export.",
+          "type": "string"
+        },
+        {
+          "const": "low_memory",
+          "description": "Use low-memory temporality, optimized for stateless clients.",
+          "type": "string"
         }
       ]
     },
