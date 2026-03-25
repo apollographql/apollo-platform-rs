@@ -347,33 +347,6 @@ mod tests {
     }
 
     #[test]
-    fn build_http_metric_exporter_with_base2_exponential_histogram() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-                meter_provider:
-                  readers:
-                    - periodic:
-                        exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318
-                            default_histogram_aggregation: base2_exponential_bucket_histogram
-            "},
-            &Default::default(),
-        )
-        .unwrap();
-
-        let crate::config::metrics::MetricReader::Periodic(periodic) =
-            &config.meter_provider.readers[0]
-        else {
-            panic!("Expected Periodic reader");
-        };
-        let crate::config::MetricExporter::OtlpHttp(otlp_config) = &periodic.exporter else {
-            panic!("Expected OtlpHttp exporter");
-        };
-        assert!(build_otlp_metric_exporter(otlp_config).is_ok());
-    }
-
-    #[test]
     fn test_build_http_headers() {
         use apollo_configuration::types::{HeaderName, HeaderValue};
 

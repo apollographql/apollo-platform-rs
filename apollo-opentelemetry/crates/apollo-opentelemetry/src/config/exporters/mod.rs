@@ -32,8 +32,7 @@ pub(crate) use new_relic::{NewRelicGrpcExporterConfig, NewRelicHttpExporterConfi
 pub(crate) use otlp::Header;
 #[cfg(feature = "otlp")]
 pub(crate) use otlp::{
-    DefaultHistogramAggregation, HeadersList, OtlpGrpcExporterConfig, OtlpHttpExporterConfig,
-    TemporalityPreference,
+    HeadersList, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
 };
 
 use apollo_configuration::configuration;

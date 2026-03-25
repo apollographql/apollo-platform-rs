@@ -60,14 +60,6 @@ pub(crate) struct OtlpHttpExporterConfig {
     ///
     /// Default: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
     pub(crate) temporality_preference: TemporalityPreference,
-
-    /// Default histogram aggregation for metric exports.
-    ///
-    /// Controls the aggregation used for histogram instruments when no explicit view is configured.
-    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
-    ///
-    /// Default: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation).
-    pub(crate) default_histogram_aggregation: DefaultHistogramAggregation,
 }
 
 /// OTLP gRPC exporter configuration.
@@ -114,14 +106,6 @@ pub(crate) struct OtlpGrpcExporterConfig {
     ///
     /// Default: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
     pub(crate) temporality_preference: TemporalityPreference,
-
-    /// Default histogram aggregation for metric exports.
-    ///
-    /// Controls the aggregation used for histogram instruments when no explicit view is configured.
-    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
-    ///
-    /// Default: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation).
-    pub(crate) default_histogram_aggregation: DefaultHistogramAggregation,
 }
 
 /// OTLP message encoding format.
@@ -163,20 +147,6 @@ pub(crate) enum TemporalityPreference {
     Delta,
     /// Use low-memory temporality, optimized for stateless clients.
     LowMemory,
-}
-
-/// Default histogram aggregation for OTLP metric exports.
-///
-/// See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)
-/// in the declarative configuration schema.
-#[configuration]
-#[derive(Copy, PartialEq, Eq)]
-pub(crate) enum DefaultHistogramAggregation {
-    /// Explicit bucket histogram with predefined boundaries (default).
-    #[config(default)]
-    ExplicitBucketHistogram,
-    /// Base2 exponential bucket histogram.
-    Base2ExponentialBucketHistogram,
 }
 
 /// Custom header key-value pair.
@@ -367,10 +337,6 @@ mod tests {
         assert_eq!(cfg.encoding, OtlpEncoding::Protobuf);
         assert_eq!(cfg.compression, Compression::None);
         assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
-        assert_eq!(
-            cfg.default_histogram_aggregation,
-            DefaultHistogramAggregation::ExplicitBucketHistogram
-        );
         assert!(cfg.headers.is_empty());
         assert!(cfg.headers_list.is_none());
         assert!(cfg.tls.is_none());
@@ -383,10 +349,6 @@ mod tests {
         assert_eq!(cfg.timeout, 10000);
         assert_eq!(cfg.compression, Compression::None);
         assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
-        assert_eq!(
-            cfg.default_histogram_aggregation,
-            DefaultHistogramAggregation::ExplicitBucketHistogram
-        );
         assert!(cfg.headers.is_empty());
         assert!(cfg.headers_list.is_none());
         assert!(cfg.tls.is_none());
@@ -402,24 +364,6 @@ mod tests {
 
         let cfg = parse_otlp_http("            temporality_preference: low_memory");
         assert_eq!(cfg.temporality_preference, TemporalityPreference::LowMemory);
-    }
-
-    #[test]
-    fn otlp_http_default_histogram_aggregation_all_variants() {
-        let cfg =
-            parse_otlp_http("            default_histogram_aggregation: explicit_bucket_histogram");
-        assert_eq!(
-            cfg.default_histogram_aggregation,
-            DefaultHistogramAggregation::ExplicitBucketHistogram
-        );
-
-        let cfg = parse_otlp_http(
-            "            default_histogram_aggregation: base2_exponential_bucket_histogram",
-        );
-        assert_eq!(
-            cfg.default_histogram_aggregation,
-            DefaultHistogramAggregation::Base2ExponentialBucketHistogram
-        );
     }
 
     #[test]

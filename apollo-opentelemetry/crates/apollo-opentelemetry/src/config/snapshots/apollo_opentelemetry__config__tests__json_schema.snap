@@ -515,21 +515,6 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       ],
       "type": "object"
     },
-    "DefaultHistogramAggregation": {
-      "description": "Default histogram aggregation for OTLP metric exports.\n\nSee [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)\nin the declarative configuration schema.",
-      "oneOf": [
-        {
-          "const": "explicit_bucket_histogram",
-          "description": "Explicit bucket histogram with predefined boundaries (default).",
-          "type": "string"
-        },
-        {
-          "const": "base2_exponential_bucket_histogram",
-          "description": "Base2 exponential bucket histogram.",
-          "type": "string"
-        }
-      ]
-    },
     "EnvironmentResourceDetector": {
       "additionalProperties": false,
       "description": "Environment-based resource detector configuration.",
@@ -1294,10 +1279,6 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "$ref": "#/$defs/Compression",
           "description": "Compression algorithm.\n\nDefault: no compression."
         },
-        "default_histogram_aggregation": {
-          "$ref": "#/$defs/DefaultHistogramAggregation",
-          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)."
-        },
         "endpoint": {
           "$ref": "#/$defs/Url",
           "default": "http://localhost:4317/",
@@ -1354,10 +1335,6 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         "compression": {
           "$ref": "#/$defs/Compression",
           "description": "Compression algorithm.\n\nDefault: no compression."
-        },
-        "default_histogram_aggregation": {
-          "$ref": "#/$defs/DefaultHistogramAggregation",
-          "description": "Default histogram aggregation for metric exports.\n\nControls the aggregation used for histogram instruments when no explicit view is configured.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `explicit_bucket_histogram`. See [`ExporterDefaultHistogramAggregation`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exporterdefaulthistogramaggregation)."
         },
         "encoding": {
           "$ref": "#/$defs/OtlpEncoding",
