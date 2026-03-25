@@ -101,7 +101,18 @@ fn test_assert_metric_histogram_sum() {
     histogram.record(1, &[]);
     histogram.record(2, &[]);
 
-    assert_metric!(ctx, "inline-histogram", sum: 3);
+    assert_metric!(ctx, "inline-histogram", sum: 3i64);
+}
+
+#[test]
+fn test_assert_metric_gauge_float() {
+    let ctx = TelemetryContext::new();
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+    let gauge = meter.f64_gauge("gauging").build();
+    gauge.record(12.34, &[]);
+
+    assert_metric!(ctx, "gauging", 12.34);
 }
 
 // --- Type mismatch error message tests ---
