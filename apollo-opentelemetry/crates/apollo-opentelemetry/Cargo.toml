@@ -54,6 +54,7 @@ tower = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true }
+percent-encoding = { workspace = true }
 pin-project-lite = { version = "0.2", optional = true }
 
 [dev-dependencies]

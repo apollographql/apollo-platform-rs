@@ -448,6 +448,7 @@ dependencies = [
  "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "percent-encoding",
  "pin-project-lite",
  "schemars",
  "serde",

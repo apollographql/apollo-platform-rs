@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 
 use apollo_configuration::Validate;
+use percent_encoding::percent_decode_str;
 use apollo_configuration::configuration;
 use apollo_configuration::types::{HeaderName, HeaderValue, Url};
 use apollo_redaction::Redacted;
@@ -196,7 +197,7 @@ impl HeadersList {
             if name.is_empty() {
                 return None;
             }
-            Some((name, percent_decode(value.trim())))
+            Some((name, percent_decode_str(value.trim()).decode_utf8_lossy().into_owned()))
         })
     }
 }
@@ -247,32 +248,6 @@ impl Validate for HeadersList {
             }
         }
     }
-}
-
-/// Percent-decodes a string, leaving non-encoded characters as-is.
-fn percent_decode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '%' {
-            let hi = chars.next();
-            let lo = chars.next();
-            if let (Some(hi), Some(lo)) = (hi, lo) {
-                if let Ok(byte) = u8::from_str_radix(&format!("{hi}{lo}"), 16) {
-                    out.push(byte as char);
-                    continue;
-                }
-                out.push('%');
-                out.push(hi);
-                out.push(lo);
-            } else {
-                out.push('%');
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// TLS configuration for OTLP connections.
@@ -455,6 +430,7 @@ mod tests {
 
     #[test]
     fn headers_list_iter_percent_decode_invalid_sequence_left_as_is() {
+        // percent_encoding::percent_decode_str preserves invalid sequences as literal bytes
         let pairs: Vec<_> = headers_list("x-a=%ZZtest,x-b=end%").iter().collect();
         assert!(pairs.contains(&("x-a".to_string(), "%ZZtest".to_string())));
         assert!(pairs.contains(&("x-b".to_string(), "end%".to_string())));

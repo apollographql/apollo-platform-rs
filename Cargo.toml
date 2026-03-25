@@ -120,6 +120,7 @@ simd-json = "0.14"
 
 # URL
 url = "2.5.8"
+percent-encoding = "2.3.2"
 
 # Internal crates - apollo-cache
 apollo-cache = { path = "apollo-cache/crates/apollo-cache" }
