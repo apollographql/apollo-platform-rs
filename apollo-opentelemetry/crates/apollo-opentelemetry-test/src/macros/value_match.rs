@@ -2,8 +2,8 @@
 
 use std::fmt::Debug;
 
-use opentelemetry::logs::AnyValue;
 use opentelemetry::Value;
+use opentelemetry::logs::AnyValue;
 use opentelemetry_sdk::metrics::data::{GaugeDataPoint, HistogramDataPoint, SumDataPoint};
 
 /// Trait for matching Rust values against OpenTelemetry attribute values.

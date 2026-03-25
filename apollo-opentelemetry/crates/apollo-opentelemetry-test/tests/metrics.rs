@@ -57,7 +57,9 @@ fn test_assert_metric_value() {
 }
 
 #[test]
-#[should_panic(expected = "metric \"my-counter\" found but value mismatch:\n  expected value 2, got I64(1)")]
+#[should_panic(
+    expected = "metric \"my-counter\" found but value mismatch:\n  expected value 2, got I64(1)"
+)]
 fn test_assert_metric_wrong_value() {
     let ctx = TelemetryContext::new();
     record_counter("my-counter", 1, &[]);

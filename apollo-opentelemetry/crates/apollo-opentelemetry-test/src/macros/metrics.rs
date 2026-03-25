@@ -3,8 +3,8 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
 
-use super::value_match::{describe_value, AggregatedValue, MatchMetricValue};
-use super::{format_attr_not_found, format_type_mismatch, ExpectedAttr};
+use super::value_match::{AggregatedValue, MatchMetricValue, describe_value};
+use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
 
 /// Iterate over all the metrics that were recorded.
 fn all_metrics(metrics: &[ResourceMetrics]) -> impl Iterator<Item = &Metric> {
