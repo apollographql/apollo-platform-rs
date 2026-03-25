@@ -237,8 +237,3 @@ impl RedisClient {
         self.pool.get_owned().await
     }
 }
-
-#[cfg(test)]
-mod tests {
-    // TODO(@goto-bus-stop): Use testcontainers?
-}

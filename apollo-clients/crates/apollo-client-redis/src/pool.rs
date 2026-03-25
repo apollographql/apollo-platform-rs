@@ -184,9 +184,9 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_metrics_snapshot;
-    use apollo_opentelemetry_test::TelemetryContext;
     use opentelemetry::KeyValue;
 
     struct MockConnection;

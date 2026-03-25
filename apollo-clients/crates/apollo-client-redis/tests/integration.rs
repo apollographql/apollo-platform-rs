@@ -1,0 +1,34 @@
+use apollo_client_redis::RedisClient;
+use apollo_client_redis::config::RedisConfig;
+use apollo_client_redis::redis::AsyncTypedCommands as _;
+use apollo_configuration::{ParseYamlOptions, expansion::MapVariables, parse_yaml};
+use std::collections::HashMap;
+use testcontainers_modules::redis::{REDIS_PORT, Redis};
+use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
+
+#[tokio::test]
+async fn test_single_redis_server() {
+    let instance = Redis::default().start().await.expect("should start");
+    let host_ip = instance.get_host().await.unwrap();
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+
+    let variables = HashMap::from([
+        ("HOST".to_string(), host_ip.to_string()),
+        ("PORT".to_string(), host_port.to_string()),
+    ]);
+    let config: RedisConfig = parse_yaml(
+        r#"
+            url: redis://${env.HOST}:${env.PORT}
+        "#,
+        &ParseYamlOptions::default().variables(MapVariables(variables)),
+    )
+    .expect("config should parse");
+
+    let client = RedisClient::new(config).expect("valid config");
+
+    let mut connection = client.get().await.expect("should have a connection");
+    connection
+        .client_id()
+        .await
+        .expect("should be able to talk to the server");
+}
