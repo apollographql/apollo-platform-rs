@@ -432,11 +432,20 @@ mod tests {
 
     #[test]
     fn temporality_preference_conversion() {
-        use opentelemetry_sdk::metrics::Temporality;
         use crate::config::exporters::TemporalityPreference;
+        use opentelemetry_sdk::metrics::Temporality;
 
-        assert_eq!(Temporality::from(TemporalityPreference::Cumulative), Temporality::Cumulative);
-        assert_eq!(Temporality::from(TemporalityPreference::Delta), Temporality::Delta);
-        assert_eq!(Temporality::from(TemporalityPreference::LowMemory), Temporality::LowMemory);
+        assert_eq!(
+            Temporality::from(TemporalityPreference::Cumulative),
+            Temporality::Cumulative
+        );
+        assert_eq!(
+            Temporality::from(TemporalityPreference::Delta),
+            Temporality::Delta
+        );
+        assert_eq!(
+            Temporality::from(TemporalityPreference::LowMemory),
+            Temporality::LowMemory
+        );
     }
 }

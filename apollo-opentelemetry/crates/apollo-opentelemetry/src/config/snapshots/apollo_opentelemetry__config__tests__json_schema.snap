@@ -1273,7 +1273,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "OtlpGrpcExporterConfig": {
       "additionalProperties": false,
-      "description": "OTLP gRPC exporter configuration.\n\nExports telemetry data over gRPC using the OTLP protocol.\nSee [`OtlpGrpcExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcexporter)\nand [`OtlpGrpcMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcmetricexporter)\nin the declarative configuration schema.",
+      "description": "OTLP gRPC exporter configuration.\n\nExports telemetry data over gRPC using the OTLP protocol.\nSee [`OtlpGrpcExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcexporter)\nand [`OtlpGrpcMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcmetricexporter)\nin the declarative configuration schema.\n\n## Unsupported fields\n\n`default_histogram_aggregation` is not supported — at the time of writing, only the Java SDK\nimplements it.",
       "properties": {
         "compression": {
           "$ref": "#/$defs/Compression",
@@ -1330,7 +1330,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "OtlpHttpExporterConfig": {
       "additionalProperties": false,
-      "description": "OTLP HTTP exporter configuration.\n\nExports telemetry data over HTTP using the OTLP protocol.\nSee [`OtlpHttpExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)\nand [`OtlpHttpMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpmetricexporter)\nin the declarative configuration schema.",
+      "description": "OTLP HTTP exporter configuration.\n\nExports telemetry data over HTTP using the OTLP protocol.\nSee [`OtlpHttpExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)\nand [`OtlpHttpMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpmetricexporter)\nin the declarative configuration schema.\n\n## Unsupported fields\n\n`default_histogram_aggregation` is not supported — at the time of writing, only the Java SDK\nimplements it.",
       "properties": {
         "compression": {
           "$ref": "#/$defs/Compression",

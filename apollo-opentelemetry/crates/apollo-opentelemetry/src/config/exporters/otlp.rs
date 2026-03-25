@@ -346,7 +346,10 @@ mod tests {
         assert_eq!(cfg.timeout, 10000);
         assert_eq!(cfg.encoding, OtlpEncoding::Protobuf);
         assert_eq!(cfg.compression, Compression::None);
-        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+        assert_eq!(
+            cfg.temporality_preference,
+            TemporalityPreference::Cumulative
+        );
         assert!(cfg.headers.is_empty());
         assert!(cfg.headers_list.is_none());
         assert!(cfg.tls.is_none());
@@ -358,7 +361,10 @@ mod tests {
         assert_eq!(cfg.endpoint.as_str(), "http://localhost:4317/");
         assert_eq!(cfg.timeout, 10000);
         assert_eq!(cfg.compression, Compression::None);
-        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+        assert_eq!(
+            cfg.temporality_preference,
+            TemporalityPreference::Cumulative
+        );
         assert!(cfg.headers.is_empty());
         assert!(cfg.headers_list.is_none());
         assert!(cfg.tls.is_none());
@@ -367,7 +373,10 @@ mod tests {
     #[test]
     fn otlp_http_temporality_preference_all_variants() {
         let cfg = parse_otlp_http("            temporality_preference: cumulative");
-        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+        assert_eq!(
+            cfg.temporality_preference,
+            TemporalityPreference::Cumulative
+        );
 
         let cfg = parse_otlp_http("            temporality_preference: delta");
         assert_eq!(cfg.temporality_preference, TemporalityPreference::Delta);
@@ -399,7 +408,9 @@ mod tests {
 
     #[test]
     fn headers_list_iter_basic() {
-        let pairs: Vec<_> = headers_list("x-api-key=secret,x-tenant=my-org").iter().collect();
+        let pairs: Vec<_> = headers_list("x-api-key=secret,x-tenant=my-org")
+            .iter()
+            .collect();
         assert_eq!(pairs.len(), 2);
         assert!(pairs.contains(&("x-api-key".to_string(), "secret".to_string())));
         assert!(pairs.contains(&("x-tenant".to_string(), "my-org".to_string())));
@@ -407,7 +418,9 @@ mod tests {
 
     #[test]
     fn headers_list_iter_percent_decoded() {
-        let pairs: Vec<_> = headers_list("x-value=hello%20world,x-eq=a%3Db").iter().collect();
+        let pairs: Vec<_> = headers_list("x-value=hello%20world,x-eq=a%3Db")
+            .iter()
+            .collect();
         assert_eq!(pairs.len(), 2);
         assert!(pairs.contains(&("x-value".to_string(), "hello world".to_string())));
         assert!(pairs.contains(&("x-eq".to_string(), "a=b".to_string())));
@@ -416,10 +429,15 @@ mod tests {
     #[test]
     fn headers_list_iter_value_containing_equals() {
         // split_once('=') splits on first '=', so base64 padding is preserved in value
-        let pairs: Vec<_> = headers_list("authorization=Basic dXNlcjpwYXNz").iter().collect();
+        let pairs: Vec<_> = headers_list("authorization=Basic dXNlcjpwYXNz")
+            .iter()
+            .collect();
         assert_eq!(
             pairs,
-            vec![("authorization".to_string(), "Basic dXNlcjpwYXNz".to_string())]
+            vec![(
+                "authorization".to_string(),
+                "Basic dXNlcjpwYXNz".to_string()
+            )]
         );
     }
 
@@ -457,7 +475,10 @@ mod tests {
         );
         assert!(result.is_err());
         let err = format!("{:?}", result.unwrap_err());
-        assert!(err.contains("missing '='"), "expected missing '=' error, got: {err}");
+        assert!(
+            err.contains("missing '='"),
+            "expected missing '=' error, got: {err}"
+        );
     }
 
     #[test]

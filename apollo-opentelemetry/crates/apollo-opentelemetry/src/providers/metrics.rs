@@ -161,7 +161,9 @@ fn add_reader_default_views(
         MetricReader::Pull(p) => p.cardinality_limits,
     };
 
-    let has_cardinality = cardinality_limits.map(|l| !l.is_all_default()).unwrap_or(false);
+    let has_cardinality = cardinality_limits
+        .map(|l| !l.is_all_default())
+        .unwrap_or(false);
 
     if !has_cardinality {
         return builder;
@@ -184,7 +186,10 @@ fn add_reader_default_views(
     builder.with_view(view)
 }
 
-fn cardinality_for_kind(limits: CardinalityLimitsConfig, kind: opentelemetry_sdk::metrics::InstrumentKind) -> usize {
+fn cardinality_for_kind(
+    limits: CardinalityLimitsConfig,
+    kind: opentelemetry_sdk::metrics::InstrumentKind,
+) -> usize {
     use opentelemetry_sdk::metrics::InstrumentKind;
     match kind {
         InstrumentKind::Counter => limits.counter.unwrap_or(limits.default),

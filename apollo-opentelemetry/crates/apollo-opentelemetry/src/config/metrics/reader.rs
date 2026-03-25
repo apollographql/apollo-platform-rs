@@ -207,13 +207,34 @@ mod tests {
     #[test]
     fn cardinality_limits_is_all_default_returns_false_for_any_instrument_override() {
         for limits in [
-            CardinalityLimitsConfig { counter: Some(100), ..Default::default() },
-            CardinalityLimitsConfig { gauge: Some(100), ..Default::default() },
-            CardinalityLimitsConfig { histogram: Some(100), ..Default::default() },
-            CardinalityLimitsConfig { observable_counter: Some(100), ..Default::default() },
-            CardinalityLimitsConfig { observable_gauge: Some(100), ..Default::default() },
-            CardinalityLimitsConfig { observable_up_down_counter: Some(100), ..Default::default() },
-            CardinalityLimitsConfig { up_down_counter: Some(100), ..Default::default() },
+            CardinalityLimitsConfig {
+                counter: Some(100),
+                ..Default::default()
+            },
+            CardinalityLimitsConfig {
+                gauge: Some(100),
+                ..Default::default()
+            },
+            CardinalityLimitsConfig {
+                histogram: Some(100),
+                ..Default::default()
+            },
+            CardinalityLimitsConfig {
+                observable_counter: Some(100),
+                ..Default::default()
+            },
+            CardinalityLimitsConfig {
+                observable_gauge: Some(100),
+                ..Default::default()
+            },
+            CardinalityLimitsConfig {
+                observable_up_down_counter: Some(100),
+                ..Default::default()
+            },
+            CardinalityLimitsConfig {
+                up_down_counter: Some(100),
+                ..Default::default()
+            },
         ] {
             assert!(!limits.is_all_default());
         }
