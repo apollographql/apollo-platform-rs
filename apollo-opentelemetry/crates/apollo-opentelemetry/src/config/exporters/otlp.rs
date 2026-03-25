@@ -20,9 +20,8 @@ use schemars::JsonSchema;
 ///
 /// ## Unsupported fields
 ///
-/// `default_histogram_aggregation` is not supported. The spec places this field on the exporter,
-/// but the SDK can only apply it as a global view across all metric readers — not per-exporter.
-/// Use `meter_provider.views` to configure histogram aggregation instead.
+/// `default_histogram_aggregation` is not supported — at the time of writing, only the Java SDK
+/// implements it.
 #[configuration]
 pub(crate) struct OtlpHttpExporterConfig {
     /// Endpoint URL. Signal-specific paths are appended automatically.
@@ -77,9 +76,8 @@ pub(crate) struct OtlpHttpExporterConfig {
 ///
 /// ## Unsupported fields
 ///
-/// `default_histogram_aggregation` is not supported. The spec places this field on the exporter,
-/// but the SDK can only apply it as a global view across all metric readers — not per-exporter.
-/// Use `meter_provider.views` to configure histogram aggregation instead.
+/// `default_histogram_aggregation` is not supported — at the time of writing, only the Java SDK
+/// implements it.
 #[configuration]
 pub(crate) struct OtlpGrpcExporterConfig {
     /// Server address.
