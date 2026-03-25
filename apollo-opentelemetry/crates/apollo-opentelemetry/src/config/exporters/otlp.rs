@@ -17,6 +17,12 @@ use schemars::JsonSchema;
 /// See [`OtlpHttpExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)
 /// and [`OtlpHttpMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpmetricexporter)
 /// in the declarative configuration schema.
+///
+/// ## Unsupported fields
+///
+/// `default_histogram_aggregation` is not supported. The spec places this field on the exporter,
+/// but the SDK can only apply it as a global view across all metric readers — not per-exporter.
+/// Use `meter_provider.views` to configure histogram aggregation instead.
 #[configuration]
 pub(crate) struct OtlpHttpExporterConfig {
     /// Endpoint URL. Signal-specific paths are appended automatically.
@@ -68,6 +74,12 @@ pub(crate) struct OtlpHttpExporterConfig {
 /// See [`OtlpGrpcExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcexporter)
 /// and [`OtlpGrpcMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcmetricexporter)
 /// in the declarative configuration schema.
+///
+/// ## Unsupported fields
+///
+/// `default_histogram_aggregation` is not supported. The spec places this field on the exporter,
+/// but the SDK can only apply it as a global view across all metric readers — not per-exporter.
+/// Use `meter_provider.views` to configure histogram aggregation instead.
 #[configuration]
 pub(crate) struct OtlpGrpcExporterConfig {
     /// Server address.
