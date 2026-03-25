@@ -16,7 +16,7 @@ async fn handle_request(
     duration: Histogram<f64>,
     response_body_size: Histogram<f64>,
 ) {
-    let _active = active_requests.add_active([]);
+    let _active = active_requests.track([]);
     let mut timer = duration.record_duration_on_drop([KeyValue::new("http.method", "GET")]);
     let mut size = response_body_size.record_on_drop(0.0, []);
 

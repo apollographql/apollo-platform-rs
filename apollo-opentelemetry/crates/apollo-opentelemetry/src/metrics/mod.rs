@@ -14,7 +14,7 @@
 //! use apollo_opentelemetry::metrics::{CounterExt, HistogramExt, UpDownCounterExt};
 //! ```
 //!
-//! - [`add_active`](UpDownCounterExt::add_active) — increments an `UpDownCounter` on entry and
+//! - [`track`](UpDownCounterExt::track) — increments an `UpDownCounter` on entry and
 //!   decrements it on drop. Use this to track concurrent operations such as active connections
 //!   or in-flight requests.
 //!
@@ -44,7 +44,7 @@
 //!     bytes_sent: Counter<u64>,
 //! ) {
 //!     // Increments immediately; decrements when this guard is dropped.
-//!     let _active = active_requests.add_active([KeyValue::new("service", "api")]);
+//!     let _active = active_requests.track([KeyValue::new("service", "api")]);
 //!
 //!     // Timer starts now; elapsed time is recorded when this guard is dropped.
 //!     let mut timer = request_duration.record_duration_on_drop([KeyValue::new("http.method", "GET")]);
@@ -136,4 +136,4 @@ pub use histogram::RecordValueGuard;
 /// // guard records 0.5s on drop
 /// ```
 pub use quanta::Clock;
-pub use up_down_counter::ActiveGuard;
+pub use up_down_counter::TrackGuard;

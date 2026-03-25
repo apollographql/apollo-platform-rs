@@ -2,7 +2,7 @@ use super::Clock;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram, UpDownCounter};
 
-use super::{ActiveGuard, AddValueGuard, RecordDurationGuard, RecordValueGuard};
+use super::{TrackGuard, AddValueGuard, RecordDurationGuard, RecordValueGuard};
 
 /// Extension methods on [`Histogram<T>`] for creating RAII recording guards.
 ///
@@ -71,14 +71,14 @@ impl<T> CounterExt<T> for Counter<T> {
 
 /// Extension methods on [`UpDownCounter<T>`] for creating RAII active guards.
 ///
-/// Import this trait to use [`add_active`](UpDownCounterExt::add_active) directly on up-down counter instruments.
+/// Import this trait to use [`track`](UpDownCounterExt::track) directly on up-down counter instruments.
 pub trait UpDownCounterExt<T: From<i8>> {
     /// Increments the counter immediately and decrements it on drop.
-    fn add_active(self, attributes: impl Into<Vec<KeyValue>>) -> ActiveGuard<T>;
+    fn track(self, attributes: impl Into<Vec<KeyValue>>) -> TrackGuard<T>;
 }
 
 impl<T: From<i8>> UpDownCounterExt<T> for UpDownCounter<T> {
-    fn add_active(self, attributes: impl Into<Vec<KeyValue>>) -> ActiveGuard<T> {
-        ActiveGuard::new(self, attributes)
+    fn track(self, attributes: impl Into<Vec<KeyValue>>) -> TrackGuard<T> {
+        TrackGuard::new(self, attributes)
     }
 }
