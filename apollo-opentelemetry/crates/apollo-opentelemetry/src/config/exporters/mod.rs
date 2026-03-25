@@ -32,7 +32,7 @@ pub(crate) use new_relic::{NewRelicGrpcExporterConfig, NewRelicHttpExporterConfi
 pub(crate) use otlp::Header;
 #[cfg(feature = "otlp")]
 pub(crate) use otlp::{
-    DefaultHistogramAggregation, OtlpGrpcExporterConfig, OtlpHttpExporterConfig,
+    DefaultHistogramAggregation, HeadersList, OtlpGrpcExporterConfig, OtlpHttpExporterConfig,
     TemporalityPreference,
 };
 

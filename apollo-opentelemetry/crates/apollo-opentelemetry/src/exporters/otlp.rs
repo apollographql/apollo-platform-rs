@@ -8,7 +8,7 @@ use opentelemetry_sdk::metrics::Temporality;
 
 use crate::InitError;
 use crate::config::exporters::{
-    Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
+    Header, HeadersList, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
 };
 use crate::error::ExporterKind;
 
@@ -31,50 +31,11 @@ const DEFAULT_OTLP_HTTP_LOGS_ENDPOINT: &str = "http://localhost:4318/v1/logs";
 /// Default OTLP HTTP endpoint for metrics.
 const DEFAULT_OTLP_HTTP_METRICS_ENDPOINT: &str = "http://localhost:4318/v1/metrics";
 
-/// Parses `headers_list` (comma-separated `name=value` pairs with percent-encoded values)
-/// and appends to `map`. Invalid or malformed entries are silently skipped.
-fn parse_headers_list(list: &str, map: &mut HashMap<String, String>) {
-    for entry in list.split(',') {
-        let entry = entry.trim();
-        if let Some((name, value)) = entry.split_once('=') {
-            let name = name.trim().to_string();
-            let value = percent_decode(value.trim());
-            if !name.is_empty() {
-                // `headers` takes priority over `headers_list` per the spec.
-                map.entry(name).or_insert(value);
-            }
-        }
-    }
-}
-
-/// Percent-decodes a string, leaving non-encoded characters as-is.
-fn percent_decode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '%' {
-            let hi = chars.next();
-            let lo = chars.next();
-            if let (Some(hi), Some(lo)) = (hi, lo) {
-                if let Ok(byte) = u8::from_str_radix(&format!("{hi}{lo}"), 16) {
-                    out.push(byte as char);
-                    continue;
-                }
-                out.push('%');
-                out.push(hi);
-                out.push(lo);
-            } else {
-                out.push('%');
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
 /// Build HTTP headers from config as HashMap.
-fn build_http_headers(headers: &[Header], headers_list: Option<&str>) -> HashMap<String, String> {
+fn build_http_headers(
+    headers: &[Header],
+    headers_list: Option<&HeadersList>,
+) -> HashMap<String, String> {
     let mut map: HashMap<String, String> = headers
         .iter()
         .filter_map(|h| {
@@ -86,7 +47,10 @@ fn build_http_headers(headers: &[Header], headers_list: Option<&str>) -> HashMap
         })
         .collect();
     if let Some(list) = headers_list {
-        parse_headers_list(list, &mut map);
+        for (name, value) in list.iter() {
+            // `headers` takes priority over `headers_list` per the spec.
+            map.entry(name).or_insert(value);
+        }
     }
     map
 }
@@ -94,7 +58,7 @@ fn build_http_headers(headers: &[Header], headers_list: Option<&str>) -> HashMap
 /// Build gRPC metadata from config headers.
 fn build_grpc_metadata(
     headers: &[Header],
-    headers_list: Option<&str>,
+    headers_list: Option<&HeadersList>,
 ) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
     for header in headers {
@@ -112,9 +76,7 @@ fn build_grpc_metadata(
         }
     }
     if let Some(list) = headers_list {
-        let mut extra = HashMap::new();
-        parse_headers_list(list, &mut extra);
-        for (name, value) in extra {
+        for (name, value) in list.iter() {
             if let (Ok(key), Ok(val)) = (
                 name.parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
                 value.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
@@ -155,7 +117,7 @@ where
     builder = builder.with_endpoint(endpoint);
 
     // Set headers
-    let headers = build_http_headers(&config.headers, config.headers_list.as_deref());
+    let headers = build_http_headers(&config.headers, config.headers_list.as_ref());
     if !headers.is_empty() {
         builder = builder.with_headers(headers);
     }
@@ -172,7 +134,7 @@ where
     builder = builder.with_endpoint(config.endpoint.as_str());
 
     // Set metadata
-    let metadata = build_grpc_metadata(&config.headers, config.headers_list.as_deref());
+    let metadata = build_grpc_metadata(&config.headers, config.headers_list.as_ref());
     if !metadata.is_empty() {
         builder = builder.with_metadata(metadata);
     }
@@ -447,7 +409,8 @@ mod tests {
             )),
         }];
 
-        let result = build_http_headers(&headers, Some("x-api-key=secret123,x-tenant=my-org"));
+        let list = HeadersList::new("x-api-key=secret123,x-tenant=my-org");
+        let result = build_http_headers(&headers, Some(&list));
         assert_eq!(result.len(), 3);
         assert_eq!(result.get("x-existing"), Some(&"from-headers".to_string()));
         assert_eq!(result.get("x-api-key"), Some(&"secret123".to_string()));
@@ -465,25 +428,10 @@ mod tests {
             )),
         }];
 
-        let result = build_http_headers(&headers, Some("x-api-key=from-headers-list"));
+        let list = HeadersList::new("x-api-key=from-headers-list");
+        let result = build_http_headers(&headers, Some(&list));
         assert_eq!(result.len(), 1);
         assert_eq!(result.get("x-api-key"), Some(&"from-headers".to_string()));
-    }
-
-    #[test]
-    fn test_percent_decode() {
-        assert_eq!(percent_decode("hello%20world"), "hello world");
-        assert_eq!(percent_decode("abc%3Ddef"), "abc=def");
-        assert_eq!(percent_decode("plain"), "plain");
-        assert_eq!(percent_decode(""), "");
-    }
-
-    #[test]
-    fn test_headers_list_percent_encoded_values() {
-        let mut map = HashMap::new();
-        parse_headers_list("x-value=hello%20world,x-eq=a%3Db", &mut map);
-        assert_eq!(map.get("x-value"), Some(&"hello world".to_string()));
-        assert_eq!(map.get("x-eq"), Some(&"a=b".to_string()));
     }
 
     #[test]
@@ -503,7 +451,8 @@ mod tests {
 
     #[test]
     fn test_build_grpc_metadata_with_headers_list() {
-        let result = build_grpc_metadata(&[], Some("x-api-key=secret,x-tenant=my-org"));
+        let list = HeadersList::new("x-api-key=secret,x-tenant=my-org");
+        let result = build_grpc_metadata(&[], Some(&list));
         assert!(result.get("x-api-key").is_some());
         assert!(result.get("x-tenant").is_some());
     }
@@ -516,41 +465,5 @@ mod tests {
         assert_eq!(Temporality::from(TemporalityPreference::Cumulative), Temporality::Cumulative);
         assert_eq!(Temporality::from(TemporalityPreference::Delta), Temporality::Delta);
         assert_eq!(Temporality::from(TemporalityPreference::LowMemory), Temporality::LowMemory);
-    }
-
-    #[test]
-    fn parse_headers_list_skips_entry_without_equals() {
-        let mut map = HashMap::new();
-        parse_headers_list("no-equals,x-key=value", &mut map);
-        assert_eq!(map.len(), 1);
-        assert_eq!(map.get("x-key"), Some(&"value".to_string()));
-    }
-
-    #[test]
-    fn parse_headers_list_skips_empty_name() {
-        let mut map = HashMap::new();
-        parse_headers_list("=value,x-key=ok", &mut map);
-        assert_eq!(map.len(), 1);
-        assert_eq!(map.get("x-key"), Some(&"ok".to_string()));
-    }
-
-    #[test]
-    fn parse_headers_list_value_containing_equals() {
-        // Values like base64 tokens may contain '='
-        let mut map = HashMap::new();
-        parse_headers_list("authorization=Basic dXNlcjpwYXNz", &mut map);
-        // split_once('=') splits on first '=', so value is "Basic dXNlcjpwYXNz"
-        assert_eq!(
-            map.get("authorization"),
-            Some(&"Basic dXNlcjpwYXNz".to_string())
-        );
-    }
-
-    #[test]
-    fn percent_decode_invalid_sequence_left_as_is() {
-        // %ZZ is not valid hex — should be left as-is
-        assert_eq!(percent_decode("%ZZtest"), "%ZZtest");
-        // Truncated at end — '%' with fewer than 2 chars following
-        assert_eq!(percent_decode("end%"), "end%");
     }
 }

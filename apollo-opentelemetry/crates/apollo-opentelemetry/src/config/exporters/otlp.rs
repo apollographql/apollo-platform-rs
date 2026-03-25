@@ -3,9 +3,13 @@
 //! See the [OTel declarative configuration schema](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)
 //! for the full field reference.
 
+use std::borrow::Cow;
+
+use apollo_configuration::Validate;
 use apollo_configuration::configuration;
 use apollo_configuration::types::{HeaderName, HeaderValue, Url};
 use apollo_redaction::Redacted;
+use schemars::JsonSchema;
 
 /// OTLP HTTP exporter configuration.
 ///
@@ -44,7 +48,7 @@ pub(crate) struct OtlpHttpExporterConfig {
     ///
     /// Example: `"api-key=abc123,x-tenant=my-org"`.
     /// Merged with `headers`; `headers` takes priority on duplicate keys.
-    pub(crate) headers_list: Option<String>,
+    pub(crate) headers_list: Option<HeadersList>,
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
@@ -98,7 +102,7 @@ pub(crate) struct OtlpGrpcExporterConfig {
     ///
     /// Example: `"api-key=abc123,x-tenant=my-org"`.
     /// Merged with `headers`; `headers` takes priority on duplicate keys.
-    pub(crate) headers_list: Option<String>,
+    pub(crate) headers_list: Option<HeadersList>,
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
@@ -185,6 +189,110 @@ pub(crate) struct Header {
     /// Header value (may contain sensitive data like API keys).
     #[config(required)]
     pub(crate) value: Redacted<HeaderValue>,
+}
+
+/// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+///
+/// Example: `"api-key=abc123,x-tenant=my%2Dorg"`.
+///
+/// `headers` takes priority over `headers_list` on duplicate keys.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HeadersList(String);
+
+impl HeadersList {
+    pub(crate) fn new(s: impl Into<String>) -> Self {
+        HeadersList(s.into())
+    }
+
+    /// Returns an iterator over `(name, decoded_value)` pairs.
+    ///
+    /// Entries with a missing `=` or an empty name are skipped; they are also
+    /// reported as validation errors when the config is parsed.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (String, String)> + '_ {
+        self.0.split(',').filter_map(|entry| {
+            let entry = entry.trim();
+            let (name, value) = entry.split_once('=')?;
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            Some((name, percent_decode(value.trim())))
+        })
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for HeadersList {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(HeadersList(String::deserialize(deserializer)?))
+    }
+}
+
+impl serde::Serialize for HeadersList {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl JsonSchema for HeadersList {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("HeadersList")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
+
+impl Validate for HeadersList {
+    fn validate(&self, mut errors: apollo_configuration::ErrorCollector<'_>) {
+        for entry in self.0.split(',') {
+            let entry = entry.trim();
+            if entry.is_empty() {
+                continue;
+            }
+            match entry.split_once('=') {
+                None => {
+                    errors.report_simple(format!("invalid header entry {entry:?}: missing '='"));
+                }
+                Some((name, _)) if name.trim().is_empty() => {
+                    errors.report_simple(format!(
+                        "invalid header entry {entry:?}: name must not be empty"
+                    ));
+                }
+                Some((name, _)) => {
+                    if name.trim().parse::<http::HeaderName>().is_err() {
+                        errors.report_simple(format!("invalid header name {name:?}"));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Percent-decodes a string, leaving non-encoded characters as-is.
+fn percent_decode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '%' {
+            let hi = chars.next();
+            let lo = chars.next();
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                if let Ok(byte) = u8::from_str_radix(&format!("{hi}{lo}"), 16) {
+                    out.push(byte as char);
+                    continue;
+                }
+                out.push('%');
+                out.push(hi);
+                out.push(lo);
+            } else {
+                out.push('%');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// TLS configuration for OTLP connections.
@@ -317,15 +425,105 @@ mod tests {
     #[test]
     fn otlp_http_headers_list_stored() {
         let cfg = parse_otlp_http("            headers_list: \"api-key=abc123,x-tenant=my-org\"");
-        assert_eq!(
-            cfg.headers_list.as_deref(),
-            Some("api-key=abc123,x-tenant=my-org")
-        );
+        let pairs: Vec<_> = cfg.headers_list.as_ref().unwrap().iter().collect();
+        assert_eq!(pairs.len(), 2);
+        assert!(pairs.contains(&("api-key".to_string(), "abc123".to_string())));
+        assert!(pairs.contains(&("x-tenant".to_string(), "my-org".to_string())));
     }
 
     #[test]
     fn otlp_grpc_temporality_preference_delta() {
         let cfg = parse_otlp_grpc("            temporality_preference: delta");
         assert_eq!(cfg.temporality_preference, TemporalityPreference::Delta);
+    }
+
+    // --- HeadersList unit tests ---
+
+    fn headers_list(s: &str) -> HeadersList {
+        HeadersList::new(s)
+    }
+
+    #[test]
+    fn headers_list_iter_basic() {
+        let pairs: Vec<_> = headers_list("x-api-key=secret,x-tenant=my-org").iter().collect();
+        assert_eq!(pairs.len(), 2);
+        assert!(pairs.contains(&("x-api-key".to_string(), "secret".to_string())));
+        assert!(pairs.contains(&("x-tenant".to_string(), "my-org".to_string())));
+    }
+
+    #[test]
+    fn headers_list_iter_percent_decoded() {
+        let pairs: Vec<_> = headers_list("x-value=hello%20world,x-eq=a%3Db").iter().collect();
+        assert_eq!(pairs.len(), 2);
+        assert!(pairs.contains(&("x-value".to_string(), "hello world".to_string())));
+        assert!(pairs.contains(&("x-eq".to_string(), "a=b".to_string())));
+    }
+
+    #[test]
+    fn headers_list_iter_value_containing_equals() {
+        // split_once('=') splits on first '=', so base64 padding is preserved in value
+        let pairs: Vec<_> = headers_list("authorization=Basic dXNlcjpwYXNz").iter().collect();
+        assert_eq!(
+            pairs,
+            vec![("authorization".to_string(), "Basic dXNlcjpwYXNz".to_string())]
+        );
+    }
+
+    #[test]
+    fn headers_list_iter_skips_entry_without_equals() {
+        let pairs: Vec<_> = headers_list("no-equals,x-key=value").iter().collect();
+        assert_eq!(pairs, vec![("x-key".to_string(), "value".to_string())]);
+    }
+
+    #[test]
+    fn headers_list_iter_skips_empty_name() {
+        let pairs: Vec<_> = headers_list("=value,x-key=ok").iter().collect();
+        assert_eq!(pairs, vec![("x-key".to_string(), "ok".to_string())]);
+    }
+
+    #[test]
+    fn headers_list_iter_percent_decode_invalid_sequence_left_as_is() {
+        let pairs: Vec<_> = headers_list("x-a=%ZZtest,x-b=end%").iter().collect();
+        assert!(pairs.contains(&("x-a".to_string(), "%ZZtest".to_string())));
+        assert!(pairs.contains(&("x-b".to_string(), "end%".to_string())));
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_entry_without_equals() {
+        let result = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            headers_list: \"no-equals\"
+            "},
+            &Default::default(),
+        );
+        assert!(result.is_err());
+        let err = format!("{:?}", result.unwrap_err());
+        assert!(err.contains("missing '='"), "expected missing '=' error, got: {err}");
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_invalid_header_name() {
+        let result = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            headers_list: \"inv alid name=value\"
+            "},
+            &Default::default(),
+        );
+        assert!(result.is_err());
+        let err = format!("{:?}", result.unwrap_err());
+        assert!(
+            err.contains("invalid header name"),
+            "expected invalid header name error, got: {err}"
+        );
     }
 }

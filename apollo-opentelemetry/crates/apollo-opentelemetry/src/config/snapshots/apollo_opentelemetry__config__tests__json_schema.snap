@@ -645,6 +645,9 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     "HeaderValue": {
       "type": "string"
     },
+    "HeadersList": {
+      "type": "string"
+    },
     "HoneycombGrpcExporterConfig": {
       "additionalProperties": false,
       "description": "Honeycomb gRPC exporter configuration.",
@@ -1308,12 +1311,16 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "type": "array"
         },
         "headers_list": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeadersList"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": null,
-          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers` takes priority on duplicate keys.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers` takes priority on duplicate keys."
         },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",
@@ -1369,12 +1376,16 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "type": "array"
         },
         "headers_list": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeadersList"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": null,
-          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers` takes priority on duplicate keys.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers` takes priority on duplicate keys."
         },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",
