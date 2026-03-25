@@ -298,6 +298,7 @@ mod tests {
         assert_metric!(
             cx,
             "db.client.operation.duration",
+            count: 1,
             "db.system.name" = "redis",
             "db.operation.name" = "GET",
         );
@@ -324,6 +325,7 @@ mod tests {
         assert_metric!(
             cx,
             "db.client.operation.duration",
+            count: 1,
             "db.system.name" = "redis",
             "db.operation.name" = "SET",
             "db.response.status_code" = "READONLY",
@@ -334,6 +336,7 @@ mod tests {
         assert_metric!(
             cx,
             "db.client.operation.duration",
+            count: 1,
             "db.system.name" = "redis",
             "db.operation.name" = "SET",
             "error.type" = "Client",

@@ -325,10 +325,10 @@ mod tests {
             _ => unreachable!("expected a TimedOut error"),
         }
 
-        // TODO(@goto-bus-stop): assert value = 1
         assert_metric!(
             cx,
             "db.client.connection.timeouts",
+            value: 1,
             "db.client.connection.pool.name" = "test_pool",
         );
 
@@ -337,10 +337,10 @@ mod tests {
             _ => unreachable!("expected a TimedOut error"),
         }
 
-        // TODO(@goto-bus-stop): assert value = 2
         assert_metric!(
             cx,
             "db.client.connection.timeouts",
+            value: 2,
             "db.client.connection.pool.name" = "test_pool",
         );
     }
@@ -364,11 +364,16 @@ mod tests {
         mock.increment(Duration::from_millis(750));
         drop(connection);
 
-        // TODO(@goto-bus-stop): assert count = 1
-        // TODO(@goto-bus-stop): assert sum = 0.75
         assert_metric!(
             cx,
             "db.client.connection.use_time",
+            count: 1,
+            "db.client.connection.pool.name" = "test_pool",
+        );
+        assert_metric!(
+            cx,
+            "db.client.connection.use_time",
+            sum: 0.75,
             "db.client.connection.pool.name" = "test_pool",
         );
     }
