@@ -98,6 +98,7 @@ impl RecordDurationGuard {
 impl Drop for RecordDurationGuard {
     fn drop(&mut self) {
         if !self.cancelled {
+            // Can't use `.elapsed()` because it will use the global clock
             let elapsed = (self.clock.now() - self.start).as_secs_f64();
             self.histogram.record(elapsed, &self.attributes);
         }
