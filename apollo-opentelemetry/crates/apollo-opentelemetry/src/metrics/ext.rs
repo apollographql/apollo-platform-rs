@@ -2,7 +2,7 @@ use super::Clock;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram, UpDownCounter};
 
-use super::{TrackGuard, AddValueGuard, RecordDurationGuard, RecordValueGuard};
+use super::{AddValueGuard, RecordDurationGuard, RecordValueGuard, TrackGuard};
 
 /// Extension methods on [`Histogram<T>`] for creating RAII recording guards.
 ///
