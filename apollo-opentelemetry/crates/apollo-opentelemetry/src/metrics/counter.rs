@@ -29,7 +29,7 @@ pub struct AddValueGuard<T> {
 
 impl<T> AddValueGuard<T> {
     /// Create a new guard. `value` will be added to the counter on drop.
-    pub fn new<const N: usize>(counter: Counter<T>, value: T, attributes: [KeyValue; N]) -> Self {
+    pub fn new(counter: Counter<T>, value: T, attributes: impl Into<Vec<KeyValue>>) -> Self {
         Self {
             counter,
             value: Some(value),

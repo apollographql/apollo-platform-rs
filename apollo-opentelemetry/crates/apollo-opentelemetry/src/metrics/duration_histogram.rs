@@ -34,17 +34,17 @@ pub struct RecordDurationGuard<C: Clock = WallClock> {
 
 impl RecordDurationGuard {
     /// Create a new timer using wall-clock time.
-    pub fn new<const N: usize>(histogram: Histogram<f64>, attributes: [KeyValue; N]) -> Self {
+    pub fn new(histogram: Histogram<f64>, attributes: impl Into<Vec<KeyValue>>) -> Self {
         Self::with_clock(histogram, WallClock::default(), attributes)
     }
 }
 
 impl<C: Clock> RecordDurationGuard<C> {
     /// Create a new timer with a custom clock.
-    pub fn with_clock<const N: usize>(
+    pub fn with_clock(
         histogram: Histogram<f64>,
         clock: C,
-        attributes: [KeyValue; N],
+        attributes: impl Into<Vec<KeyValue>>,
     ) -> Self {
         Self {
             histogram,

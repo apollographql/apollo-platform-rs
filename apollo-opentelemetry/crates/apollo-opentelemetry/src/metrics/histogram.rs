@@ -30,11 +30,7 @@ pub struct RecordValueGuard<T> {
 
 impl<T> RecordValueGuard<T> {
     /// Create a new guard. `value` will be recorded on drop.
-    pub fn new<const N: usize>(
-        histogram: Histogram<T>,
-        value: T,
-        attributes: [KeyValue; N],
-    ) -> Self {
+    pub fn new(histogram: Histogram<T>, value: T, attributes: impl Into<Vec<KeyValue>>) -> Self {
         Self {
             histogram,
             value: Some(value),

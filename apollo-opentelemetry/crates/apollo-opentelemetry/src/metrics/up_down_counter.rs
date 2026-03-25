@@ -19,14 +19,15 @@ use opentelemetry::metrics::UpDownCounter;
 /// # fn main() {}
 /// ```
 #[must_use]
-pub struct ActiveGuard<T: From<i8>, const N: usize> {
+pub struct ActiveGuard<T: From<i8>> {
     counter: UpDownCounter<T>,
-    attributes: [KeyValue; N],
+    attributes: Vec<KeyValue>,
 }
 
-impl<T: From<i8>, const N: usize> ActiveGuard<T, N> {
+impl<T: From<i8>> ActiveGuard<T> {
     /// Create a new guard, immediately incrementing the counter by 1.
-    pub fn new(counter: UpDownCounter<T>, attributes: [KeyValue; N]) -> Self {
+    pub fn new(counter: UpDownCounter<T>, attributes: impl Into<Vec<KeyValue>>) -> Self {
+        let attributes = attributes.into();
         counter.add(T::from(1_i8), &attributes);
         Self {
             counter,
@@ -35,7 +36,7 @@ impl<T: From<i8>, const N: usize> ActiveGuard<T, N> {
     }
 }
 
-impl<T: From<i8>, const N: usize> Drop for ActiveGuard<T, N> {
+impl<T: From<i8>> Drop for ActiveGuard<T> {
     fn drop(&mut self) {
         self.counter.add(T::from(-1_i8), &self.attributes);
     }
