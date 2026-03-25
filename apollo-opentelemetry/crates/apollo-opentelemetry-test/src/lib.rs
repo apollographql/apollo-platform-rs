@@ -192,8 +192,8 @@ pub use stdext;
 #[doc(hidden)]
 pub mod private {
     pub use crate::macros::{
-        AttributeMatcher, ExpectedAttr, MessageMatch, assert_log_with_attrs,
-        assert_metric_with_attrs, assert_span_with_attrs, level_to_severity,
+        AttributeMatcher, ExpectedAttr, MatchMetricValue, MessageMatch, assert_log_with_attrs,
+        assert_metric, assert_span_with_attrs, level_to_severity,
     };
     pub use crate::ser::metrics::Metric;
     pub use crate::ser::{Log, ResourceMetrics, Span};
