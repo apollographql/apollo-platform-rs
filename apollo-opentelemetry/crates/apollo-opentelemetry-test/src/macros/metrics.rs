@@ -1,17 +1,29 @@
 //! Metric assertion and snapshot macros.
 
 use opentelemetry::KeyValue;
-use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
+use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
 
 use super::value_match::describe_value;
-use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
+use super::{format_attr_not_found, format_type_mismatch, ExpectedAttr};
+
+/// Iterate over all the metrics that were recorded.
+fn all_metrics(metrics: &[ResourceMetrics]) -> impl Iterator<Item = &Metric> {
+    metrics
+        .iter()
+        .flat_map(|resource_metrics| resource_metrics.scope_metrics())
+        .flat_map(|scope_metrics| scope_metrics.metrics())
+}
+/// Iterate over all the metrics that were recorded with a given name.
+fn named_metrics<'a>(
+    metrics: &'a [ResourceMetrics],
+    name: &'a str,
+) -> impl Iterator<Item = &'a Metric> {
+    all_metrics(metrics).filter(move |metric| metric.name() == name)
+}
 
 /// Checks if a metric with the given name exists.
 pub fn find_metric_by_name(metrics: &[ResourceMetrics], name: &str) -> bool {
-    metrics.iter().any(|rm| {
-        rm.scope_metrics()
-            .any(|sm| sm.metrics().any(|m| m.name() == name))
-    })
+    named_metrics(metrics, name).next().is_some()
 }
 
 /// Collects all attributes from a metric's data points.
@@ -64,19 +76,10 @@ fn metric_with_attrs_exists(
     name: &str,
     attrs: &[ExpectedAttr<'_>],
 ) -> bool {
-    metrics.iter().any(|rm| {
-        rm.scope_metrics().any(|sm| {
-            sm.metrics().any(|m| {
-                if m.name() != name {
-                    return false;
-                }
-                match m.data() {
-                    AggregatedMetrics::F64(data) => metric_data_attrs_match(data, attrs),
-                    AggregatedMetrics::U64(data) => metric_data_attrs_match(data, attrs),
-                    AggregatedMetrics::I64(data) => metric_data_attrs_match(data, attrs),
-                }
-            })
-        })
+    named_metrics(metrics, name).any(|m| match m.data() {
+        AggregatedMetrics::F64(data) => metric_data_attrs_match(data, attrs),
+        AggregatedMetrics::U64(data) => metric_data_attrs_match(data, attrs),
+        AggregatedMetrics::I64(data) => metric_data_attrs_match(data, attrs),
     })
 }
 
@@ -89,35 +92,29 @@ fn collect_metric_attr_mismatches(
     let mut found_metric = false;
     let mut mismatches = Vec::new();
 
-    for rm in metrics.iter() {
-        for sm in rm.scope_metrics() {
-            for m in sm.metrics() {
-                if m.name() == name {
-                    found_metric = true;
-                    let metric_attrs: Vec<KeyValue> = match m.data() {
-                        AggregatedMetrics::F64(data) => collect_metric_attrs(data),
-                        AggregatedMetrics::U64(data) => collect_metric_attrs(data),
-                        AggregatedMetrics::I64(data) => collect_metric_attrs(data),
-                    };
+    for m in named_metrics(metrics, name) {
+        found_metric = true;
+        let metric_attrs: Vec<KeyValue> = match m.data() {
+            AggregatedMetrics::F64(data) => collect_metric_attrs(data),
+            AggregatedMetrics::U64(data) => collect_metric_attrs(data),
+            AggregatedMetrics::I64(data) => collect_metric_attrs(data),
+        };
 
-                    for expected in attrs {
-                        if let Some(kv) = metric_attrs
-                            .iter()
-                            .find(|kv| kv.key.as_str() == expected.key)
-                        {
-                            if !expected.value.matches_value(&kv.value) {
-                                mismatches.push(format_type_mismatch(
-                                    expected.key,
-                                    expected.value.expected_type(),
-                                    &expected.value,
-                                    &describe_value(&kv.value),
-                                ));
-                            }
-                        } else {
-                            mismatches.push(format_attr_not_found(expected.key));
-                        }
-                    }
+        for expected in attrs {
+            if let Some(kv) = metric_attrs
+                .iter()
+                .find(|kv| kv.key.as_str() == expected.key)
+            {
+                if !expected.value.matches_value(&kv.value) {
+                    mismatches.push(format_type_mismatch(
+                        expected.key,
+                        expected.value.expected_type(),
+                        &expected.value,
+                        &describe_value(&kv.value),
+                    ));
                 }
+            } else {
+                mismatches.push(format_attr_not_found(expected.key));
             }
         }
     }
