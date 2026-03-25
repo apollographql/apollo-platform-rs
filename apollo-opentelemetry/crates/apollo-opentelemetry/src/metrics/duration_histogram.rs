@@ -1,7 +1,7 @@
+use super::Clock;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Histogram;
-
-use super::clock::{Clock, WallClock};
+use quanta::Instant;
 
 /// Records elapsed time in seconds on a [`Histogram<f64>`] on drop.
 ///
@@ -25,9 +25,10 @@ use super::clock::{Clock, WallClock};
 /// # fn main() {}
 /// ```
 #[must_use]
-pub struct RecordDurationGuard<C: Clock = WallClock> {
+pub struct RecordDurationGuard {
     histogram: Histogram<f64>,
-    clock: C,
+    clock: Clock,
+    start: Instant,
     attributes: Vec<KeyValue>,
     cancelled: bool,
 }
@@ -35,20 +36,20 @@ pub struct RecordDurationGuard<C: Clock = WallClock> {
 impl RecordDurationGuard {
     /// Create a new timer using wall-clock time.
     pub fn new(histogram: Histogram<f64>, attributes: impl Into<Vec<KeyValue>>) -> Self {
-        Self::with_clock(histogram, WallClock::default(), attributes)
+        Self::with_clock(histogram, Clock::new(), attributes)
     }
-}
 
-impl<C: Clock> RecordDurationGuard<C> {
-    /// Create a new timer with a custom clock.
+    /// Create a new timer with a custom clock. Useful for testing.
     pub fn with_clock(
         histogram: Histogram<f64>,
-        clock: C,
+        clock: Clock,
         attributes: impl Into<Vec<KeyValue>>,
     ) -> Self {
+        let start = clock.now();
         Self {
             histogram,
             clock,
+            start,
             attributes: attributes.into(),
             cancelled: false,
         }
@@ -94,22 +95,25 @@ impl<C: Clock> RecordDurationGuard<C> {
     }
 }
 
-impl<C: Clock> Drop for RecordDurationGuard<C> {
+impl Drop for RecordDurationGuard {
     fn drop(&mut self) {
         if !self.cancelled {
-            self.histogram
-                .record(self.clock.elapsed_secs(), &self.attributes);
+            let elapsed = (self.clock.now() - self.start).as_secs_f64();
+            self.histogram.record(elapsed, &self.attributes);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
     use opentelemetry::KeyValue;
     use opentelemetry::global;
+    use quanta::Clock;
 
-    use super::{super::clock::FakeClock, RecordDurationGuard};
+    use super::RecordDurationGuard;
 
     #[test]
     fn records_on_drop() {
@@ -119,8 +123,10 @@ mod tests {
             .f64_histogram("test.duration")
             .build();
 
+        let (clock, mock) = Clock::mock();
         {
-            let _timer = RecordDurationGuard::with_clock(histogram, FakeClock(1.5), []);
+            let _timer = RecordDurationGuard::with_clock(histogram, clock, []);
+            mock.increment(Duration::from_millis(1500));
         }
 
         assert_metrics_snapshot!(ctx, @r"
@@ -177,8 +183,10 @@ mod tests {
             .f64_histogram("test.duration")
             .build();
 
+        let (clock, mock) = Clock::mock();
         {
-            let mut timer = RecordDurationGuard::with_clock(histogram, FakeClock(1.5), []);
+            let mut timer = RecordDurationGuard::with_clock(histogram, clock, []);
+            mock.increment(Duration::from_millis(1500));
             timer.cancel();
         }
 
@@ -193,8 +201,10 @@ mod tests {
             .f64_histogram("test.duration")
             .build();
 
+        let (clock, mock) = Clock::mock();
         {
-            let mut timer = RecordDurationGuard::with_clock(histogram, FakeClock(1.5), []);
+            let mut timer = RecordDurationGuard::with_clock(histogram, clock, []);
+            mock.increment(Duration::from_millis(1500));
             timer.set(KeyValue::new("http.method", "GET"));
             timer.set(KeyValue::new("http.method", "POST"));
         }

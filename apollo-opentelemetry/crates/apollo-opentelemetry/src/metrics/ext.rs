@@ -1,7 +1,8 @@
+use super::Clock;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram, UpDownCounter};
 
-use super::{ActiveGuard, AddValueGuard, Clock, RecordDurationGuard, RecordValueGuard};
+use super::{ActiveGuard, AddValueGuard, RecordDurationGuard, RecordValueGuard};
 
 /// Extension methods on [`Histogram<T>`] for creating RAII recording guards.
 ///
@@ -19,11 +20,11 @@ pub trait HistogramExt<T> {
         Histogram<T>: Into<Histogram<f64>>;
 
     /// Records elapsed time in seconds on drop using a custom clock. Useful for testing.
-    fn record_duration_on_drop_with_clock<C: Clock>(
+    fn record_duration_on_drop_with_clock(
         self,
-        clock: C,
+        clock: Clock,
         attributes: impl Into<Vec<KeyValue>>,
-    ) -> RecordDurationGuard<C>
+    ) -> RecordDurationGuard
     where
         Histogram<T>: Into<Histogram<f64>>;
 }
@@ -40,11 +41,11 @@ impl<T> HistogramExt<T> for Histogram<T> {
         RecordDurationGuard::new(self.into(), attributes)
     }
 
-    fn record_duration_on_drop_with_clock<C: Clock>(
+    fn record_duration_on_drop_with_clock(
         self,
-        clock: C,
+        clock: Clock,
         attributes: impl Into<Vec<KeyValue>>,
-    ) -> RecordDurationGuard<C>
+    ) -> RecordDurationGuard
     where
         Histogram<T>: Into<Histogram<f64>>,
     {

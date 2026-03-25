@@ -449,6 +449,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "pin-project-lite",
+ "quanta",
  "schemars",
  "serde",
  "tokio",
