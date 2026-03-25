@@ -1,4 +1,7 @@
 use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::metrics::Clock;
+use apollo_opentelemetry::metrics::HistogramExt;
+use apollo_opentelemetry::metrics::RecordDurationGuard;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 use opentelemetry::metrics::Histogram;
@@ -69,9 +72,10 @@ impl Metrics {
         self.db_client_connection_timeouts.add(1, &self.attributes);
     }
 
-    pub(crate) fn record_connection_use_time(&self, duration: f64) {
+    pub(crate) fn record_connection_use_time_on_drop(&self, clock: Clock) -> RecordDurationGuard {
         self.db_client_connection_use_time
-            .record(duration, &self.attributes);
+            .clone()
+            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
     }
 }
 

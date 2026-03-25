@@ -4,9 +4,13 @@
 //! - <https://opentelemetry.io/docs/specs/semconv/db/database-metrics/>
 //! - <https://redis.io/docs/latest/develop/clients/observability/>
 
+use apollo_opentelemetry::metrics::Clock;
+use apollo_opentelemetry::metrics::RecordDurationGuard;
+
 use crate::connection::WithOperationTelemetry;
 use crate::metrics::Metrics;
 use crate::metrics::PoolMetricsGuard;
+use std::fmt::Debug;
 use std::ops::Deref;
 use std::ops::DerefMut;
 use std::sync::Arc;
@@ -23,6 +27,7 @@ where
 {
     pool: bb8::Pool<M>,
     metrics: Arc<Metrics>,
+    clock: Clock,
     _pool_metrics: Arc<PoolMetricsGuard>,
 }
 
@@ -31,11 +36,16 @@ where
     M: bb8::ManageConnection,
 {
     pub(crate) fn new(pool: bb8::Pool<M>, metrics: Arc<Metrics>) -> Self {
+        Self::with_clock(pool, metrics, Clock::new())
+    }
+
+    pub(crate) fn with_clock(pool: bb8::Pool<M>, metrics: Arc<Metrics>, clock: Clock) -> Self {
         let pool_metrics = metrics.pool_metrics(pool.clone());
 
         Self {
             pool,
             metrics,
+            clock,
             _pool_metrics: pool_metrics,
         }
     }
@@ -57,7 +67,7 @@ where
             .get()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
-            .map(|conn| WithUseTime::new(conn, self.metrics.clone()))
+            .map(|conn| WithUseTime::new(conn, self.metrics.clone(), self.clock.clone()))
     }
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get_owned].
@@ -68,7 +78,7 @@ where
             .get_owned()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
-            .map(|conn| WithUseTime::new(conn, self.metrics.clone()))
+            .map(|conn| WithUseTime::new(conn, self.metrics.clone(), self.clock.clone()))
     }
 }
 
@@ -130,28 +140,28 @@ where
 }
 
 /// A wrapper for database pool connections that adds telemetry according to OTel semantic conventions.
-#[derive(Clone, Debug)]
 pub struct WithUseTime<T> {
     inner: T,
-    metrics: Arc<Metrics>,
-    // TODO(@goto-bus-stop): testable clock abstraction
-    acquired_at: Instant,
+    _duration_guard: RecordDurationGuard,
 }
 
-impl<T> WithUseTime<T> {
-    fn new(inner: T, metrics: Arc<Metrics>) -> Self {
-        Self {
-            inner,
-            metrics,
-            acquired_at: Instant::now(),
-        }
+impl<T> Debug for WithUseTime<T>
+where
+    T: Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WithUseTime")
+            .field("inner", &self.inner)
+            .finish_non_exhaustive()
     }
 }
 
-impl<T> Drop for WithUseTime<T> {
-    fn drop(&mut self) {
-        let duration = self.acquired_at.elapsed().as_secs_f64();
-        self.metrics.record_connection_use_time(duration);
+impl<T> WithUseTime<T> {
+    fn new(inner: T, metrics: Arc<Metrics>, clock: Clock) -> Self {
+        Self {
+            inner,
+            _duration_guard: metrics.record_connection_use_time_on_drop(clock),
+        }
     }
 }
 
@@ -174,9 +184,9 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_metrics_snapshot;
+    use apollo_opentelemetry_test::TelemetryContext;
     use opentelemetry::KeyValue;
 
     struct MockConnection;
@@ -331,6 +341,34 @@ mod tests {
         assert_metric!(
             cx,
             "db.client.connection.timeouts",
+            "db.client.connection.pool.name" = "test_pool",
+        );
+    }
+
+    #[tokio::test]
+    async fn db_client_connection_pool_use_time_metric() {
+        let cx = TelemetryContext::new();
+
+        let metrics = Arc::new(Metrics::new(
+            vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into(),
+        ));
+
+        let (clock, mock) = Clock::mock();
+        let pool = Pool::with_clock(
+            bb8::Pool::builder().build_unchecked(NoopManager),
+            metrics,
+            clock,
+        );
+
+        let connection = pool.get().await.expect("should have a connection");
+        mock.increment(Duration::from_millis(750));
+        drop(connection);
+
+        // TODO(@goto-bus-stop): assert count = 1
+        // TODO(@goto-bus-stop): assert sum = 0.75
+        assert_metric!(
+            cx,
+            "db.client.connection.use_time",
             "db.client.connection.pool.name" = "test_pool",
         );
     }
