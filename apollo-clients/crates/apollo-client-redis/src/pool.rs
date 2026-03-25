@@ -86,18 +86,18 @@ where
 
 /// A wrapper for using [`redis`] clients with [`bb8`] that adds telemetry according to OTel semantic conventions.
 #[derive(Clone, Debug)]
-pub struct WithConnectionTelemetry<P> {
+pub struct WithCreateTime<P> {
     inner: P,
     metrics: Arc<Metrics>,
 }
 
-impl<P> WithConnectionTelemetry<P> {
+impl<P> WithCreateTime<P> {
     pub(crate) fn new(inner: P, metrics: Arc<Metrics>) -> Self {
         Self { inner, metrics }
     }
 }
 
-impl<P> bb8::ManageConnection for WithConnectionTelemetry<P>
+impl<P> bb8::ManageConnection for WithCreateTime<P>
 where
     P: bb8::ManageConnection,
 {
