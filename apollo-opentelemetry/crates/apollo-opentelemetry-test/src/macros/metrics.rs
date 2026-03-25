@@ -1,14 +1,9 @@
 //! Metric assertion and snapshot macros.
 
 use opentelemetry::KeyValue;
-use opentelemetry_sdk::metrics::data::{
-    AggregatedMetrics, GaugeDataPoint, HistogramDataPoint, Metric, MetricData, ResourceMetrics,
-    SumDataPoint,
-};
+use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
 
-use crate::macros::AttributeMatcher;
-
-use super::value_match::describe_value;
+use super::value_match::{AggregatedValue, MatchMetricValue, describe_value};
 use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
 
 /// Iterate over all the metrics that were recorded.
@@ -134,84 +129,6 @@ fn collect_metric_attr_mismatches(
     mismatches.sort();
     mismatches.dedup();
     (found_metric, mismatches)
-}
-
-/// Match metric values, building on the attribute matching code.
-#[derive(Clone, Copy)]
-pub enum MatchMetricValue<'a> {
-    Value(&'a dyn AttributeMatcher),
-    Sum(&'a dyn AttributeMatcher),
-    Count(&'a dyn AttributeMatcher),
-}
-
-/// Helper trait to support all of OTel's AggregatedMetrics types in `MatchMetricValue`.
-trait AggregatedValue {
-    fn to_value(&self) -> opentelemetry::Value;
-}
-
-impl AggregatedValue for i64 {
-    fn to_value(&self) -> opentelemetry::Value {
-        opentelemetry::Value::I64(*self)
-    }
-}
-impl AggregatedValue for u64 {
-    fn to_value(&self) -> opentelemetry::Value {
-        opentelemetry::Value::I64((*self).try_into().expect("u64 in tests must fit in i64"))
-    }
-}
-impl AggregatedValue for f64 {
-    fn to_value(&self) -> opentelemetry::Value {
-        opentelemetry::Value::F64(*self)
-    }
-}
-
-impl MatchMetricValue<'_> {
-    /// Assert a data point matches the expected value.
-    fn match_sum<Actual>(&self, sum: &SumDataPoint<Actual>)
-    where
-        Actual: AggregatedValue + Copy,
-    {
-        let Self::Value(expected) = self else {
-            panic!("unexpected sum data point");
-        };
-
-        let actual = sum.value().to_value();
-        assert!(expected.matches_value(&actual));
-    }
-
-    /// Assert a data point matches the expected value.
-    fn match_gauge<Actual>(&self, gauge: &GaugeDataPoint<Actual>)
-    where
-        Actual: AggregatedValue + Copy,
-    {
-        let Self::Value(expected) = self else {
-            panic!("unexpected gauge data point");
-        };
-
-        let actual = gauge.value().to_value();
-        assert!(expected.matches_value(&actual));
-    }
-
-    /// Assert a data point matches the expected value.
-    fn match_histogram<Actual>(&self, histogram: &HistogramDataPoint<Actual>)
-    where
-        Actual: AggregatedValue + Copy,
-    {
-        match self {
-            Self::Sum(expected) => {
-                let actual = histogram.sum().to_value();
-                assert!(expected.matches_value(&actual));
-            }
-            Self::Count(expected) => {
-                let actual = opentelemetry::Value::from(
-                    i64::try_from(histogram.count()).expect("count does not fit in i64??"),
-                );
-                assert!(expected.matches_value(&actual));
-            }
-
-            _ => panic!("unexpected histogram data point"),
-        }
-    }
 }
 
 /// Asserts a metric exists with the given name and optional attributes.
