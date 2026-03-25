@@ -9,7 +9,7 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{MeterProviderBuilder, PeriodicReader, SdkMeterProvider};
 
 use crate::InitError;
-use crate::config::{MetricExporter, MetricReader, OpenTelemetryConfig};
+use crate::config::{CardinalityLimitsConfig, MetricExporter, MetricReader, OpenTelemetryConfig};
 
 /// Build a MeterProvider from configuration.
 pub(crate) fn build_meter_provider(
@@ -23,8 +23,15 @@ pub(crate) fn build_meter_provider(
         builder = add_metric_reader(builder, reader_config)?;
     }
 
+    // User-defined views are registered first so they take priority over reader defaults.
     for view_config in &config.meter_provider.views {
         builder = builder.with_view(view_config.to_view());
+    }
+
+    // Reader-level defaults (cardinality limits) are registered after user views so they
+    // only apply to instruments not covered by an explicit view.
+    for reader_config in &config.meter_provider.readers {
+        builder = add_reader_default_views(builder, reader_config);
     }
 
     Ok(builder.build())
@@ -141,6 +148,39 @@ fn add_periodic_reader(
     }
 }
 
+/// Applies cardinality limits from the reader config as a catch-all view on `builder`.
+///
+/// Registered after user-defined views, so instruments matched by a user view will not
+/// inherit these limits — they use the SDK default (2000) or whatever the user view sets.
+///
+/// When multiple readers have different cardinality limits, the limits from the last
+/// registered reader win for all readers, because views are global in the SDK.
+/// See <https://github.com/open-telemetry/opentelemetry-rust/issues/3437>.
+fn add_reader_default_views(
+    builder: MeterProviderBuilder,
+    reader: &MetricReader,
+) -> MeterProviderBuilder {
+    use opentelemetry_sdk::metrics::{Instrument, Stream};
+
+    let cardinality_limits = match reader {
+        MetricReader::Periodic(p) => p.cardinality_limits,
+        MetricReader::Pull(p) => p.cardinality_limits,
+    };
+
+    let view = move |instrument: &Instrument| {
+        let limit = cardinality_limits.for_kind(instrument.kind());
+        Some(
+            Stream::builder()
+                .with_cardinality_limit(limit)
+                .build()
+                .expect("valid stream configuration"),
+        )
+    };
+
+    builder.with_view(view)
+}
+
+
 #[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
@@ -164,6 +204,37 @@ mod tests {
             &Default::default(),
         )
         .unwrap();
+
+        let builder = SdkMeterProvider::builder();
+        let result = build_meter_provider(&config, (&config.resource).into(), builder);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn build_meter_provider_with_cardinality_limits() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                meter_provider:
+                  readers:
+                    - periodic:
+                        exporter:
+                          console: {}
+                        interval: 60000
+                        cardinality_limits:
+                          default: 500
+                          histogram: 100
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        let MetricReader::Periodic(periodic) = &config.meter_provider.readers[0] else {
+            panic!("Expected Periodic reader");
+        };
+        let limits = periodic.cardinality_limits;
+        assert_eq!(limits.default, 500);
+        assert_eq!(limits.histogram, Some(100));
+        assert_eq!(limits.counter, None);
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);

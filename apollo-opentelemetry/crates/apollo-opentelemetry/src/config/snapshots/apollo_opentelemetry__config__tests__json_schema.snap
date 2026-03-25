@@ -254,6 +254,90 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       ],
       "type": "object"
     },
+    "CardinalityLimitsConfig": {
+      "additionalProperties": false,
+      "description": "Per-instrument-type cardinality limits for a metric reader.\n\nEach field limits the number of distinct attribute value combinations tracked for that\ninstrument type. Unset fields fall back to `default`.\n\nSee [`CardinalityLimits`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#cardinalitylimits)\nin the declarative configuration schema.\n\n# Known limitations\n\nThe Rust OTel SDK applies views globally across all readers rather than per-reader.\nAs a result, when multiple readers are configured with different cardinality limits,\nthe limits cannot be correctly scoped to their respective readers — all readers will\nobserve the same effective limits. This is a limitation of the current SDK and is\ntracked upstream at <https://github.com/open-telemetry/opentelemetry-rust/issues/3437>.\n\nAdditionally, user-defined views that match an instrument take priority over\ncardinality limit views. Instruments matched by a user view will not inherit these\nlimits unless `aggregation_cardinality_limit` is set explicitly on that view.",
+      "properties": {
+        "counter": {
+          "default": null,
+          "description": "Limit for `Counter` instruments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "default": {
+          "default": 2000,
+          "description": "Default limit applied to instrument types that don't have an explicit limit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gauge": {
+          "default": null,
+          "description": "Limit for `Gauge` instruments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "histogram": {
+          "default": null,
+          "description": "Limit for `Histogram` instruments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "observable_counter": {
+          "default": null,
+          "description": "Limit for `ObservableCounter` instruments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "observable_gauge": {
+          "default": null,
+          "description": "Limit for `ObservableGauge` instruments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "observable_up_down_counter": {
+          "default": null,
+          "description": "Limit for `ObservableUpDownCounter` instruments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "up_down_counter": {
+          "default": null,
+          "description": "Limit for `UpDownCounter` instruments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Compression": {
       "description": "Compression algorithm for OTLP exports.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
       "oneOf": [
@@ -1353,22 +1437,26 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "PeriodicMetricReaderConfig": {
       "additionalProperties": false,
-      "description": "Periodic metric reader configuration.\n\nCollects and exports metrics at regular intervals. See the\n[SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader)\nfor details.",
+      "description": "Periodic metric reader configuration.\n\nCollects and exports metrics at regular intervals. See\n[`PeriodicMetricReader`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#periodicmetricreader)\nin the declarative configuration schema.",
       "properties": {
+        "cardinality_limits": {
+          "$ref": "#/$defs/CardinalityLimitsConfig",
+          "description": "Cardinality limits for each instrument type.\n\nControls the maximum number of distinct attribute combinations tracked per instrument.\nDefault: 2000 for all instrument types."
+        },
         "exporter": {
           "$ref": "#/$defs/MetricExporter",
           "description": "Exporter configuration."
         },
         "interval": {
           "default": 60000,
-          "description": "Interval between exports (in milliseconds).\n\nDefault: 60000ms (1 minute) per [SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader).",
+          "description": "Interval between exports (in milliseconds).\n\nDefault: 60000ms (1 minute).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "timeout": {
           "default": 30000,
-          "description": "Export timeout (in milliseconds).\n\nDefault: 30000ms per [SDK specification](https://opentelemetry.io/docs/specs/otel/metrics/sdk/#periodic-exporting-metricreader).",
+          "description": "Export timeout (in milliseconds).\n\nDefault: 30000ms.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1437,6 +1525,10 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "additionalProperties": false,
       "description": "Pull-based metric reader configuration.\n\nUsed for scrape-based collection (e.g., Prometheus).",
       "properties": {
+        "cardinality_limits": {
+          "$ref": "#/$defs/CardinalityLimitsConfig",
+          "description": "Cardinality limits for each instrument type.\n\nControls the maximum number of distinct attribute combinations tracked per instrument.\nDefault: 2000 for all instrument types."
+        },
         "exporter": {
           "$ref": "#/$defs/MetricExporter",
           "description": "Exporter configuration."
