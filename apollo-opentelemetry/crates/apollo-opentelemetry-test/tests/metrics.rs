@@ -50,6 +50,21 @@ fn test_assert_metric_by_name() {
 }
 
 #[test]
+fn test_assert_metric_value() {
+    let ctx = TelemetryContext::new();
+    record_counter("my-counter", 1, &[]);
+    assert_metric!(ctx, "my-counter", 1);
+}
+
+#[test]
+#[should_panic]
+fn test_assert_metric_wrong_value() {
+    let ctx = TelemetryContext::new();
+    record_counter("my-counter", 1, &[]);
+    assert_metric!(ctx, "my-counter", 2);
+}
+
+#[test]
 fn test_assert_metric_by_attributes() {
     let ctx = TelemetryContext::new();
     record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
@@ -61,8 +76,32 @@ fn test_assert_metric_multiple_attribute_values() {
     let ctx = TelemetryContext::new();
     record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
     record_counter("http-requests", 2, &[KeyValue::new("method", "POST")]);
-    assert_metric!(ctx, "http-requests", "method" = "GET");
-    assert_metric!(ctx, "http-requests", "method" = "POST");
+    assert_metric!(ctx, "http-requests", 1, "method" = "GET");
+    assert_metric!(ctx, "http-requests", 2, "method" = "POST");
+}
+
+#[test]
+fn test_assert_metric_histogram_count() {
+    let ctx = TelemetryContext::new();
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+    let histogram = meter.u64_histogram("inline-histogram").build();
+    histogram.record(1, &[]);
+    histogram.record(2, &[]);
+
+    assert_metric!(ctx, "inline-histogram", count: 2);
+}
+
+#[test]
+fn test_assert_metric_histogram_sum() {
+    let ctx = TelemetryContext::new();
+    let provider = opentelemetry::global::meter_provider();
+    let meter = provider.meter("test");
+    let histogram = meter.u64_histogram("inline-histogram").build();
+    histogram.record(1, &[]);
+    histogram.record(2, &[]);
+
+    assert_metric!(ctx, "inline-histogram", sum: 3);
 }
 
 // --- Type mismatch error message tests ---
