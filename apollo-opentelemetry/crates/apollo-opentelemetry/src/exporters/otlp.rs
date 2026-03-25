@@ -40,7 +40,8 @@ fn parse_headers_list(list: &str, map: &mut HashMap<String, String>) {
             let name = name.trim().to_string();
             let value = percent_decode(value.trim());
             if !name.is_empty() {
-                map.insert(name, value);
+                // `headers` takes priority over `headers_list` per the spec.
+                map.entry(name).or_insert(value);
             }
         }
     }
@@ -118,7 +119,10 @@ fn build_grpc_metadata(
                 name.parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
                 value.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
             ) {
-                metadata.insert(key, val);
+                // `headers` takes priority over `headers_list` per the spec.
+                if !metadata.contains_key(&key) {
+                    metadata.insert(key, val);
+                }
             }
         }
     }
@@ -448,6 +452,22 @@ mod tests {
         assert_eq!(result.get("x-existing"), Some(&"from-headers".to_string()));
         assert_eq!(result.get("x-api-key"), Some(&"secret123".to_string()));
         assert_eq!(result.get("x-tenant"), Some(&"my-org".to_string()));
+    }
+
+    #[test]
+    fn test_headers_takes_priority_over_headers_list_on_duplicate_key() {
+        use apollo_configuration::types::{HeaderName, HeaderValue};
+
+        let headers = vec![crate::config::exporters::Header {
+            name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
+            value: apollo_redaction::Redacted::new(HeaderValue::from(
+                http::HeaderValue::from_static("from-headers"),
+            )),
+        }];
+
+        let result = build_http_headers(&headers, Some("x-api-key=from-headers-list"));
+        assert_eq!(result.len(), 1);
+        assert_eq!(result.get("x-api-key"), Some(&"from-headers".to_string()));
     }
 
     #[test]

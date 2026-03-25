@@ -1309,7 +1309,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "headers_list": {
           "default": null,
-          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers_list` entries are appended after `headers` entries.",
+          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers` takes priority on duplicate keys.",
           "type": [
             "string",
             "null"
@@ -1370,7 +1370,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "headers_list": {
           "default": null,
-          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers_list` entries are appended after `headers` entries.",
+          "description": "Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.\n\nExample: `\"api-key=abc123,x-tenant=my-org\"`.\nMerged with `headers`; `headers` takes priority on duplicate keys.",
           "type": [
             "string",
             "null"

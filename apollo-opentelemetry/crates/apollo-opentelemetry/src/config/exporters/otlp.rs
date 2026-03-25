@@ -43,7 +43,7 @@ pub(crate) struct OtlpHttpExporterConfig {
     /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
     ///
     /// Example: `"api-key=abc123,x-tenant=my-org"`.
-    /// Merged with `headers`; `headers_list` entries are appended after `headers` entries.
+    /// Merged with `headers`; `headers` takes priority on duplicate keys.
     pub(crate) headers_list: Option<String>,
 
     /// TLS configuration.
@@ -97,7 +97,7 @@ pub(crate) struct OtlpGrpcExporterConfig {
     /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
     ///
     /// Example: `"api-key=abc123,x-tenant=my-org"`.
-    /// Merged with `headers`; `headers_list` entries are appended after `headers` entries.
+    /// Merged with `headers`; `headers` takes priority on duplicate keys.
     pub(crate) headers_list: Option<String>,
 
     /// TLS configuration.
