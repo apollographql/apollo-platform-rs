@@ -3,8 +3,8 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
 
-use super::value_match::{AggregatedValue, MatchMetricValue, describe_value};
-use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
+use super::value_match::{describe_value, AggregatedValue, MatchMetricValue};
+use super::{format_attr_not_found, format_type_mismatch, ExpectedAttr};
 
 /// Iterate over all the metrics that were recorded.
 fn all_metrics(metrics: &[ResourceMetrics]) -> impl Iterator<Item = &Metric> {
@@ -40,12 +40,17 @@ fn collect_metric_attrs<T>(data: &MetricData<T>) -> Vec<KeyValue> {
     }
 }
 
-/// Checks if any data point has all the expected attributes.
+/// Checks if any data point has all the expected attributes, and if so, if its value matches.
+///
+/// Returns:
+/// - `Ok(false)` if no data point matches the attributes
+/// - `Err(message)` if a data point matches the attributes, but the value is wrong
+/// - `Ok(true)` if a data point matches the attributes and has the correct value
 fn metric_data_attrs_match<Actual>(
     data: &MetricData<Actual>,
     attrs: &[ExpectedAttr<'_>],
     value: Option<MatchMetricValue<'_>>,
-) -> bool
+) -> Result<bool, String>
 where
     Actual: AggregatedValue + Copy,
 {
@@ -62,31 +67,23 @@ where
         MetricData::Sum(sum) => sum
             .data_points()
             .find(|dp| check_dp_attrs(&mut dp.attributes()))
-            .inspect(|dp| {
-                if let Some(v) = value {
-                    v.match_sum(*dp);
-                }
-            })
-            .is_some(),
+            // If we don't have a value matcher, map `Some(x)` -> `Some(Ok(()))`
+            .map(|dp| value.map_or(Ok(()), |v| v.match_sum(dp)))
+            .transpose()
+            .map(|option| option.is_some()),
         MetricData::Gauge(gauge) => gauge
             .data_points()
             .find(|dp| check_dp_attrs(&mut dp.attributes()))
-            .inspect(|dp| {
-                if let Some(v) = value {
-                    v.match_gauge(*dp);
-                }
-            })
-            .is_some(),
+            .map(|dp| value.map_or(Ok(()), |v| v.match_gauge(dp)))
+            .transpose()
+            .map(|option| option.is_some()),
         MetricData::Histogram(histogram) => histogram
             .data_points()
             .find(|dp| check_dp_attrs(&mut dp.attributes()))
-            .inspect(|dp| {
-                if let Some(v) = value {
-                    v.match_histogram(*dp);
-                }
-            })
-            .is_some(),
-        MetricData::ExponentialHistogram(_) => false,
+            .map(|dp| value.map_or(Ok(()), |v| v.match_histogram(dp)))
+            .transpose()
+            .map(|option| option.is_some()),
+        MetricData::ExponentialHistogram(_) => Ok(false),
     }
 }
 
@@ -138,18 +135,21 @@ pub fn assert_metric(
     value: Option<MatchMetricValue<'_>>,
     attrs: &[ExpectedAttr<'_>],
 ) {
-    // The mental model is a bit awkward here: the metric data is filtered by attributes,
-    // and if a match is found, then its value is asserted eagerly.
-    // So we might panic here if a matching metric with the wrong value was found, but we'll
-    // just evaluate to `false` if no matching metric was found.
-    // This ends up having the right effect overall but it's not the cleanest failure handling ever.
-    let found_match = named_metrics(metrics, name).any(|m| match m.data() {
-        AggregatedMetrics::F64(data) => metric_data_attrs_match(data, attrs, value),
-        AggregatedMetrics::U64(data) => metric_data_attrs_match(data, attrs, value),
-        AggregatedMetrics::I64(data) => metric_data_attrs_match(data, attrs, value),
-    });
-    if found_match {
-        return;
+    for m in named_metrics(metrics, name) {
+        let result = match m.data() {
+            AggregatedMetrics::F64(data) => metric_data_attrs_match(data, attrs, value),
+            AggregatedMetrics::U64(data) => metric_data_attrs_match(data, attrs, value),
+            AggregatedMetrics::I64(data) => metric_data_attrs_match(data, attrs, value),
+        };
+
+        match result {
+            // Not a match, keep looking.
+            Ok(false) => continue,
+            // Found match!
+            Ok(true) => return,
+            // Matched, but value is not equal.
+            Err(err) => panic!("metric {name:?} found but value mismatch:\n  {err}"),
+        }
     }
 
     // Not found - provide detailed error
@@ -163,10 +163,7 @@ pub fn assert_metric(
         );
     }
 
-    panic!(
-        "expected metric {:?} with specified attributes not found",
-        name
-    );
+    panic!("expected metric {name:?} with specified attributes not found");
 }
 
 /// Asserts that a metric with the given attributes exists in the context.

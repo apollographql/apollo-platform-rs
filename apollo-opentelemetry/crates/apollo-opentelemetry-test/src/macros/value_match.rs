@@ -2,8 +2,8 @@
 
 use std::fmt::Debug;
 
-use opentelemetry::Value;
 use opentelemetry::logs::AnyValue;
+use opentelemetry::Value;
 use opentelemetry_sdk::metrics::data::{GaugeDataPoint, HistogramDataPoint, SumDataPoint};
 
 /// Trait for matching Rust values against OpenTelemetry attribute values.
@@ -291,7 +291,7 @@ impl AggregatedValue for f64 {
 
 impl MatchMetricValue<'_> {
     /// Assert a data point matches the expected value.
-    pub(crate) fn match_sum<Actual>(&self, sum: &SumDataPoint<Actual>)
+    pub(crate) fn match_sum<Actual>(&self, sum: &SumDataPoint<Actual>) -> Result<(), String>
     where
         Actual: AggregatedValue + Copy,
     {
@@ -300,11 +300,18 @@ impl MatchMetricValue<'_> {
         };
 
         let actual = sum.value().to_value();
-        assert!(expected.matches_value(&actual));
+        if expected.matches_value(&actual) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected value {expected:?}, got {}",
+                describe_value(&actual)
+            ))
+        }
     }
 
     /// Assert a data point matches the expected value.
-    pub(crate) fn match_gauge<Actual>(&self, gauge: &GaugeDataPoint<Actual>)
+    pub(crate) fn match_gauge<Actual>(&self, gauge: &GaugeDataPoint<Actual>) -> Result<(), String>
     where
         Actual: AggregatedValue + Copy,
     {
@@ -313,24 +320,48 @@ impl MatchMetricValue<'_> {
         };
 
         let actual = gauge.value().to_value();
-        assert!(expected.matches_value(&actual));
+        if expected.matches_value(&actual) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected value {expected:?}, got {}",
+                describe_value(&actual)
+            ))
+        }
     }
 
     /// Assert a data point matches the expected value.
-    pub(crate) fn match_histogram<Actual>(&self, histogram: &HistogramDataPoint<Actual>)
+    pub(crate) fn match_histogram<Actual>(
+        &self,
+        histogram: &HistogramDataPoint<Actual>,
+    ) -> Result<(), String>
     where
         Actual: AggregatedValue + Copy,
     {
         match self {
             Self::Sum(expected) => {
                 let actual = histogram.sum().to_value();
-                assert!(expected.matches_value(&actual));
+                if expected.matches_value(&actual) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "expected sum {expected:?}, got {}",
+                        describe_value(&actual)
+                    ))
+                }
             }
             Self::Count(expected) => {
                 let actual = opentelemetry::Value::from(
                     i64::try_from(histogram.count()).expect("count does not fit in i64??"),
                 );
-                assert!(expected.matches_value(&actual));
+                if expected.matches_value(&actual) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "expected count {expected:?}, got {}",
+                        describe_value(&actual)
+                    ))
+                }
             }
 
             _ => panic!("unexpected histogram data point"),
