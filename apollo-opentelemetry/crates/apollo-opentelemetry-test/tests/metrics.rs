@@ -53,7 +53,7 @@ fn test_assert_metric_by_name() {
 fn test_assert_metric_value() {
     let ctx = TelemetryContext::new();
     record_counter("my-counter", 1, &[]);
-    assert_metric!(ctx, "my-counter", 1);
+    assert_metric!(ctx, "my-counter", value: 1);
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn test_assert_metric_value() {
 fn test_assert_metric_wrong_value() {
     let ctx = TelemetryContext::new();
     record_counter("my-counter", 1, &[]);
-    assert_metric!(ctx, "my-counter", 2);
+    assert_metric!(ctx, "my-counter", value: 2);
 }
 
 #[test]
@@ -78,8 +78,8 @@ fn test_assert_metric_multiple_attribute_values() {
     let ctx = TelemetryContext::new();
     record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
     record_counter("http-requests", 2, &[KeyValue::new("method", "POST")]);
-    assert_metric!(ctx, "http-requests", 1, "method" = "GET");
-    assert_metric!(ctx, "http-requests", 2, "method" = "POST");
+    assert_metric!(ctx, "http-requests", value: 1, "method" = "GET");
+    assert_metric!(ctx, "http-requests", value: 2, "method" = "POST");
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn test_assert_metric_gauge_float() {
     let gauge = meter.f64_gauge("gauging").build();
     gauge.record(12.34, &[]);
 
-    assert_metric!(ctx, "gauging", 12.34);
+    assert_metric!(ctx, "gauging", value: 12.34);
 }
 
 // --- Type mismatch error message tests ---

@@ -216,18 +216,10 @@ macro_rules! assert_metric {
         $crate::private::assert_metric(&$ctx.metrics(), $name, None, attrs);
     }};
 
-    // assert_metric!(cx, "example", 6);
-    ($ctx:expr, $name:expr, $value:literal) => {{
-        $crate::assert_metric!($ctx, $name, value: $value);
-    }};
-    // assert_metric!(cx, "example", count: 7);
+    // assert_metric!(cx, "example", value: 6);
     ($ctx:expr, $name:expr, $measure_type:ident: $value:literal) => {{
         let expected = $crate::assert_metric!(@metric_value $measure_type: $value);
         $crate::private::assert_metric(&$ctx.metrics(), $name, Some(expected), &[]);
-    }};
-    // assert_metric!(cx, "example", 6, "attr" = "value");
-    ($ctx:expr, $name:expr, $value:literal, $($key:literal = $attr_value:expr),+ $(,)?) => {{
-        $crate::assert_metric!($ctx, $name, value: $value, $($key = $attr_value),+);
     }};
     // assert_metric!(cx, "example", sum: 7, "attr" = "value");
     ($ctx:expr, $name:expr, $measure_type:ident: $value:literal, $($key:literal = $attr_value:expr),+ $(,)?) => {{

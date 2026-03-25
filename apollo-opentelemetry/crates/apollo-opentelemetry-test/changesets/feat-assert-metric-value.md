@@ -8,7 +8,12 @@ the metric if one is found that has the expected attributes.
 
 ```rust
 // For counters and gauges...
-assert_metric!(cx, "power", 9000);
+assert_metric!(cx, "power", value: 9000);
+assert_metric!(cx,
+    "http.server.active_requests",
+    value: 123,
+    "http.request.method" = "GET",
+);
 ```
 
 Histograms don't have a single value, so you have to specify if you want
