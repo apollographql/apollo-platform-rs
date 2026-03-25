@@ -14,7 +14,6 @@ use std::fmt::Debug;
 use std::ops::Deref;
 use std::ops::DerefMut;
 use std::sync::Arc;
-use std::time::Instant;
 
 pub(crate) type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, M>>;
 
@@ -99,11 +98,20 @@ where
 pub struct WithCreateTime<P> {
     inner: P,
     metrics: Arc<Metrics>,
+    clock: Clock,
 }
 
 impl<P> WithCreateTime<P> {
     pub(crate) fn new(inner: P, metrics: Arc<Metrics>) -> Self {
-        Self { inner, metrics }
+        Self::with_clock(inner, metrics, Clock::new())
+    }
+
+    pub(crate) fn with_clock(inner: P, metrics: Arc<Metrics>, clock: Clock) -> Self {
+        Self {
+            inner,
+            metrics,
+            clock,
+        }
     }
 }
 
@@ -115,19 +123,14 @@ where
     type Error = P::Error;
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
-        let start = Instant::now();
-        let result = self
-            .inner
+        let _guard = self
+            .metrics
+            .record_connection_create_time_on_drop(self.clock.clone());
+
+        self.inner
             .connect()
             .await
-            .map(|connection| WithOperationTelemetry::new(connection, self.metrics.clone()));
-        let duration = start.elapsed().as_secs_f64();
-
-        self.metrics
-            .db_client_connection_create_time
-            .record(duration, &[]);
-
-        result
+            .map(|connection| WithOperationTelemetry::new(connection, self.metrics.clone()))
     }
 
     async fn is_valid(&self, conn: &mut Self::Connection) -> Result<(), Self::Error> {
@@ -219,6 +222,27 @@ mod tests {
 
         async fn connect(&self) -> Result<Self::Connection, Self::Error> {
             tokio::time::sleep(self.0).await;
+            Ok(MockConnection)
+        }
+
+        async fn is_valid(&self, _conn: &mut Self::Connection) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn has_broken(&self, _conn: &mut Self::Connection) -> bool {
+            false
+        }
+    }
+
+    /// A noop connection manager that advances a mock clock the specified amount of time before returning
+    /// a mock connection object.
+    struct MockDelayNoopManager(Arc<quanta::Mock>, Duration);
+    impl bb8::ManageConnection for MockDelayNoopManager {
+        type Connection = MockConnection;
+        type Error = std::convert::Infallible;
+
+        async fn connect(&self) -> Result<Self::Connection, Self::Error> {
+            self.0.increment(self.1);
             Ok(MockConnection)
         }
 
@@ -341,6 +365,35 @@ mod tests {
             cx,
             "db.client.connection.timeouts",
             value: 2,
+            "db.client.connection.pool.name" = "test_pool",
+        );
+    }
+
+    #[tokio::test]
+    async fn db_client_connection_pool_create_time_metric() {
+        let cx = TelemetryContext::new();
+
+        let metrics = Arc::new(Metrics::new(
+            vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into(),
+        ));
+
+        let (clock, mock) = Clock::mock();
+        let manager = MockDelayNoopManager(mock, Duration::from_millis(161));
+        let manager = WithCreateTime::with_clock(manager, metrics.clone(), clock);
+
+        let pool = bb8::Pool::builder().build_unchecked(manager);
+        _ = pool.get().await.expect("should have a connection");
+
+        assert_metric!(
+            cx,
+            "db.client.connection.create_time",
+            count: 1,
+            "db.client.connection.pool.name" = "test_pool",
+        );
+        assert_metric!(
+            cx,
+            "db.client.connection.create_time",
+            sum: 0.161,
             "db.client.connection.pool.name" = "test_pool",
         );
     }

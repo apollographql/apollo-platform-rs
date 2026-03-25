@@ -72,6 +72,15 @@ impl Metrics {
         self.db_client_connection_timeouts.add(1, &self.attributes);
     }
 
+    pub(crate) fn record_connection_create_time_on_drop(
+        &self,
+        clock: Clock,
+    ) -> RecordDurationGuard {
+        self.db_client_connection_create_time
+            .clone()
+            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
+    }
+
     pub(crate) fn record_connection_use_time_on_drop(&self, clock: Clock) -> RecordDurationGuard {
         self.db_client_connection_use_time
             .clone()

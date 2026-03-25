@@ -257,6 +257,7 @@ dependencies = [
  "bb8",
  "opentelemetry",
  "opentelemetry-semantic-conventions",
+ "quanta",
  "redis",
  "testcontainers-modules",
  "tokio",
