@@ -19,7 +19,7 @@ pub(crate) use exporters::SpanExporter;
 pub(crate) use logs::LogRecordProcessor;
 use logs::LoggerProviderConfig;
 use metrics::MeterProviderConfig;
-pub(crate) use metrics::MetricReader;
+pub(crate) use metrics::{CardinalityLimitsConfig, MetricReader};
 use propagator::PropagatorConfig;
 use resource::ResourceConfig;
 pub(crate) use traces::SpanProcessor;
