@@ -6,9 +6,16 @@ use std::collections::HashMap;
 use testcontainers_modules::redis::{REDIS_PORT, Redis};
 use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
 
+const REDIS_SETUP_ERR: &str = r#"Could not start Redis container.
+This may be because Docker was not reachable.
+If you are running Colima on macOS, you may need to configure your $DOCKER_HOST environment variable:
+    export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+
+panic reason"#;
+
 #[tokio::test]
 async fn test_single_redis_server() {
-    let instance = Redis::default().start().await.expect("should start");
+    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
     let host_ip = instance.get_host().await.unwrap();
     let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
 
