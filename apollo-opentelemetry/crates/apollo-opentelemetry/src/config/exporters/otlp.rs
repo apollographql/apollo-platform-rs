@@ -19,9 +19,9 @@ use apollo_redaction::Redacted;
 /// `default_histogram_aggregation` is not supported.
 #[configuration]
 pub(crate) struct OtlpHttpExporterConfig {
-    /// Endpoint URL. Signal-specific paths are appended automatically.
+    /// Endpoint URL. Signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended to this.
     ///
-    /// Default: `http://localhost:4318` — signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended.
+    /// Default: `http://localhost:4318`
     #[config(default = "http://localhost:4318".parse::<url::Url>().unwrap().into())]
     pub(crate) endpoint: Url,
 
