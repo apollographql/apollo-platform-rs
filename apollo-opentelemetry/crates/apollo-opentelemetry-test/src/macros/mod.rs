@@ -9,11 +9,11 @@ use std::fmt::Debug;
 
 // Re-export assertion functions
 pub use logs::{MessageMatch, assert_log_with_attrs, level_to_severity};
-pub use metrics::assert_metric_with_attrs;
+pub use metrics::assert_metric;
 pub use traces::assert_span_with_attrs;
 
 // Re-export types for macros
-pub use value_match::AttributeMatcher;
+pub use value_match::{AttributeMatcher, MatchMetricValue};
 
 /// An expected attribute key-value pair for assertions.
 pub struct ExpectedAttr<'a> {

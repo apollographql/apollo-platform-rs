@@ -55,6 +55,7 @@ tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true }
 pin-project-lite = { version = "0.2", optional = true }
+quanta = "0.12.6"
 
 [dev-dependencies]
 http = { workspace = true }
