@@ -310,6 +310,7 @@ mod tests {
 
     #[test]
     fn test_build_http_headers() {
+        use crate::config::exporters::HeadersList;
         use apollo_configuration::types::{HeaderName, HeaderValue};
 
         let headers = vec![
@@ -327,14 +328,35 @@ mod tests {
             },
         ];
 
-        let result = build_http_headers(&headers);
+        let result = build_http_headers(&headers, &HeadersList::default());
         assert_eq!(result.len(), 2);
         assert_eq!(result.get("x-api-key"), Some(&"secret".to_string()));
         assert_eq!(result.get("x-tenant"), Some(&"tenant-1".to_string()));
     }
 
     #[test]
+    fn test_build_http_headers_list_merges_and_headers_wins() {
+        use crate::config::exporters::HeadersList;
+        use apollo_configuration::types::{HeaderName, HeaderValue};
+
+        // headers_list sets x-api-key and x-from-list; headers overrides x-api-key
+        let list = HeadersList::new("x-api-key=from-list,x-from-list=only-list");
+        let headers = vec![crate::config::exporters::Header {
+            name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
+            value: apollo_redaction::Redacted::new(HeaderValue::from(
+                http::HeaderValue::from_static("from-headers"),
+            )),
+        }];
+
+        let result = build_http_headers(&headers, &list);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result.get("x-api-key"), Some(&"from-headers".to_string()));
+        assert_eq!(result.get("x-from-list"), Some(&"only-list".to_string()));
+    }
+
+    #[test]
     fn test_build_grpc_metadata() {
+        use crate::config::exporters::HeadersList;
         use apollo_configuration::types::{HeaderName, HeaderValue};
 
         let headers = vec![crate::config::exporters::Header {
@@ -344,8 +366,32 @@ mod tests {
             )),
         }];
 
-        let result = build_grpc_metadata(&headers);
+        let result = build_grpc_metadata(&headers, &HeadersList::default());
         assert!(!result.is_empty());
+    }
+
+    #[test]
+    fn test_build_grpc_metadata_list_merges_and_headers_wins() {
+        use crate::config::exporters::HeadersList;
+        use apollo_configuration::types::{HeaderName, HeaderValue};
+
+        let list = HeadersList::new("x-api-key=from-list,x-from-list=only-list");
+        let headers = vec![crate::config::exporters::Header {
+            name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
+            value: apollo_redaction::Redacted::new(HeaderValue::from(
+                http::HeaderValue::from_static("from-headers"),
+            )),
+        }];
+
+        let result = build_grpc_metadata(&headers, &list);
+        assert_eq!(
+            result.get("x-api-key").unwrap().to_str().unwrap(),
+            "from-headers"
+        );
+        assert_eq!(
+            result.get("x-from-list").unwrap().to_str().unwrap(),
+            "only-list"
+        );
     }
 
     #[test]

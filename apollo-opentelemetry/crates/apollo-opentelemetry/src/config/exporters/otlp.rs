@@ -321,6 +321,7 @@ mod tests {
             TemporalityPreference::Cumulative
         );
         assert!(cfg.headers.is_empty());
+        assert!(cfg.headers_list.iter().next().is_none());
         assert!(cfg.tls.is_none());
     }
 
@@ -351,7 +352,99 @@ mod tests {
             TemporalityPreference::Cumulative
         );
         assert!(cfg.headers.is_empty());
+        assert!(cfg.headers_list.iter().next().is_none());
         assert!(cfg.tls.is_none());
+    }
+
+    #[test]
+    fn headers_list_iter_decodes_percent_encoded_values() {
+        let list = HeadersList::new("x-api-key=abc123,x-tenant=my%2Dorg");
+        let pairs: Vec<_> = list.iter().collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("x-api-key".to_string(), "abc123".to_string()),
+                ("x-tenant".to_string(), "my-org".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn headers_list_iter_skips_missing_equals() {
+        let list = HeadersList::new("no-equals,x-valid=value");
+        let pairs: Vec<_> = list.iter().collect();
+        assert_eq!(pairs, vec![("x-valid".to_string(), "value".to_string())]);
+    }
+
+    #[test]
+    fn headers_list_iter_skips_empty_name() {
+        let list = HeadersList::new("=no-name,x-valid=value");
+        let pairs: Vec<_> = list.iter().collect();
+        assert_eq!(pairs, vec![("x-valid".to_string(), "value".to_string())]);
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_missing_equals() {
+        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            headers_list: no-equals
+            "},
+            &Default::default(),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_empty_name() {
+        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            headers_list: \"=no-name\"
+            "},
+            &Default::default(),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn headers_list_validate_accepts_valid_entries() {
+        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            headers_list: \"x-api-key=abc123,x-tenant=my-org\"
+            "},
+            &Default::default(),
+        );
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_invalid_header_name() {
+        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            headers_list: \"invalid name=value\"
+            "},
+            &Default::default(),
+        );
+        assert!(result.is_err());
     }
 
     #[test]
