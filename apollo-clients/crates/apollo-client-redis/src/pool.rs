@@ -22,8 +22,8 @@ pub(crate) type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, 
 /// conventions, including configuration metrics, connection count metrics, and connection
 /// timeout metrics.
 ///
-/// Connections obtained from the pool are instrumented with the `use_time` metric through
-/// [`WithUseTime`].
+/// Connections obtained from the pool are instrumented with the `db.client.connection.use_time`
+/// metric, and with metrics and spans when commands are issued on the connection.
 #[derive(Clone)]
 pub(crate) struct Pool<M>
 where
@@ -86,7 +86,7 @@ where
     }
 }
 
-/// Provide access to other Pool methods.
+// Provide access to other Pool methods.
 impl<M> Deref for Pool<M>
 where
     M: bb8::ManageConnection,
@@ -98,11 +98,8 @@ where
     }
 }
 
-/// A wrapper for using [`redis`] clients with [`bb8`] that adds telemetry according to OTel semantic conventions.
-///
-/// - Records the `create_time` metric when establishing a connection
-/// - Wraps connections in [`WithOperationTelemetry`], producing operation spans and metrics when
-///   the connection is used
+/// A wrapper for using [`redis`] clients that records the `db.client.connection.create_time` metric
+/// when establishing a connection. Connections are also instrumented with operation telemetry.
 #[derive(Clone, Debug)]
 pub struct WithCreateTime<P> {
     inner: P,
@@ -153,8 +150,8 @@ where
 
 /// A wrapper for database pool connections that adds telemetry according to OTel semantic conventions.
 ///
-/// This should be created when a connection is obtained from the pool, so that dropping it records
-/// the `use_time` metric and returns the connection to the pool.
+/// When the connection is dropped, it is returned to the pool and the
+/// `db.client.connection.use_time` metric is recorded.
 pub struct WithUseTime<T> {
     inner: T,
     _duration_guard: RecordDurationGuard,

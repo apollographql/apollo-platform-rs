@@ -52,7 +52,7 @@ fn operation_span_name(attributes: &[KeyValue]) -> String {
         .unwrap_or_else(|| crate::SYSTEM_NAME.to_string())
 }
 
-/// A wrapper for redis connections that adds telemetry to submitted commands according to OTel
+/// A wrapper for Redis connections that adds telemetry to submitted commands according to OTel
 /// semantic conventions.
 ///
 /// Aborted commands (i.e. when the result future is dropped) produce incomplete spans and may not
@@ -159,7 +159,8 @@ where
                 let duration = start.elapsed().as_secs_f64();
 
                 if let Err(error) = &result {
-                    // We have to record the attributes in two places!
+                    // We have to record the attributes on the metric _and_ on the span.
+                    // Creating the attributes twice seems easier than an intermediate allocation...
                     attrs.extend(self.error_attributes(error));
                     Context::current()
                         .span()
@@ -197,7 +198,8 @@ where
                 let duration = start.elapsed().as_secs_f64();
 
                 if let Err(error) = &result {
-                    // We have to record the attributes in two places!
+                    // We have to record the attributes on the metric _and_ on the span.
+                    // Creating the attributes twice seems easier than an intermediate allocation...
                     attrs.extend(self.error_attributes(error));
                     Context::current()
                         .span()

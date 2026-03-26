@@ -1,9 +1,7 @@
 //! Observability-enabled Redis/Valkey client utilities for Apollo platform.
 //!
 //! Provides a connection pool in [`RedisClient`] that abstracts over regular and cluster
-//! deployments, and that adds observability. It wraps a [bb8] connection pool, which is somewhat
-//! visible in the public API. bb8 could not be used directly because it does not support the
-//! required observability hooks (yet).
+//! deployments, and that adds observability.
 //!
 //! # Telemetry
 //!
@@ -13,9 +11,9 @@
 //!
 //! This crate provides pool metrics:
 //!
-//! - `db.client.connection.pool.idle.min`, `db.client.connection.pool.idle.max`, and
-//!   `db.client.connection.max` report configuration values that your dashboards can use for
-//!   reference
+//! - `db.client.connection.pool.idle.min` - The minimum number of idle open connections allowed
+//! - `db.client.connection.pool.idle.max` and `db.client.connection.max` - The maximum number of
+//!   open connections allowed (in this crate, these values are always the same).
 //! - `db.client.connection.count` - Current open connections by state (idle/live)
 //! - `db.client.connection.pending_requests` - Current pending requests for an open connection
 //! - `db.client.connection.timeouts` - The number of connection timeouts that have occurred trying
@@ -177,7 +175,7 @@ impl bb8::ManageConnection for RedisClientManager {
 /// - Records a `create_time` metric when establishing connections
 type InstrumentedRedisClient = WithCreateTime<RedisClientManager>;
 
-/// A telemetry-enabled wrapper for [`bb8::PooledConnection`]s.
+/// A telemetry-enabled smart pointer wrapping a connection.
 pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClient>;
 
 /// A telemetry-enabled Redis client pool for any kind of Redis connection, including Cluster deployments.
@@ -292,12 +290,16 @@ impl RedisClient {
         Ok(Self { pool })
     }
 
-    /// Obtain a connection from the pool. See [bb8::Pool::get].
+    /// Obtain a connection from the pool.
     pub async fn get(&self) -> Result<PooledConnection<'_>, PoolError> {
         self.pool.get().await
     }
 
-    /// Obtain a connection from the pool. See [bb8::Pool::get_owned].
+    /// Obtain an owned connection from the pool.
+    ///
+    /// Using an owning `PooledConnection` makes it easier to leak the connection pool. Therefore,
+    /// [`RedisClient::get`] (which stores a lifetime-bound reference to the pool) should be
+    /// preferred when possible.
     pub async fn get_owned(&self) -> Result<PooledConnection<'static>, PoolError> {
         self.pool.get_owned().await
     }
