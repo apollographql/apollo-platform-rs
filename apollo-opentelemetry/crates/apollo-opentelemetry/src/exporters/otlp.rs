@@ -10,8 +10,8 @@ use crate::InitError;
 use crate::config::exporters::{
     Header, HeadersList, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
 };
-use apollo_configuration::types::{HeaderName, HeaderValue};
 use crate::error::ExporterKind;
+use apollo_configuration::types::{HeaderName, HeaderValue};
 
 impl From<TemporalityPreference> for Temporality {
     fn from(value: TemporalityPreference) -> Self {
@@ -61,10 +61,10 @@ fn into_grpc_metadata(headers: HashMap<HeaderName, HeaderValue>) -> tonic::metad
         if let (Ok(key), Some(val)) = (
             name.to_string()
                 .parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
-            value
-                .to_str()
-                .ok()
-                .and_then(|v| v.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>().ok()),
+            value.to_str().ok().and_then(|v| {
+                v.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
+                    .ok()
+            }),
         ) {
             metadata.insert(key, val);
         }
@@ -98,10 +98,16 @@ where
     builder = builder.with_endpoint(endpoint);
 
     // Set headers
-    let headers: HashMap<String, String> = build_final_headers(&config.headers, &config.headers_list)
-        .into_iter()
-        .filter_map(|(name, value)| value.to_str().ok().map(|v| (name.to_string(), v.to_string())))
-        .collect();
+    let headers: HashMap<String, String> =
+        build_final_headers(&config.headers, &config.headers_list)
+            .into_iter()
+            .filter_map(|(name, value)| {
+                value
+                    .to_str()
+                    .ok()
+                    .map(|v| (name.to_string(), v.to_string()))
+            })
+            .collect();
     if !headers.is_empty() {
         builder = builder.with_headers(headers);
     }
