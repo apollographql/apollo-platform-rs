@@ -117,25 +117,25 @@ impl redis::aio::ConnectionLike for RedisConnection {
     }
 }
 
-/// A bb8 connection manager that for any kind of Redis client: a single server or a cluster.
+/// The underlying [`redis`] client for a pool.
 #[derive(Clone)]
-pub enum RedisClientManager {
+pub enum RedisClientKind {
     /// A single-server redis client.
     Single(redis::Client),
     /// A redis cluster client.
     Cluster(redis::cluster::ClusterClient),
 }
 
-impl bb8::ManageConnection for RedisClientManager {
+impl bb8::ManageConnection for RedisClientKind {
     type Error = <redis::Client as bb8::ManageConnection>::Error;
     type Connection = RedisConnection;
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
         match self {
-            RedisClientManager::Single(client) => {
+            RedisClientKind::Single(client) => {
                 client.connect().await.map(RedisConnection::Single)
             }
-            RedisClientManager::Cluster(client) => {
+            RedisClientKind::Cluster(client) => {
                 client.connect().await.map(RedisConnection::Cluster)
             }
         }
@@ -143,10 +143,10 @@ impl bb8::ManageConnection for RedisClientManager {
 
     async fn is_valid(&self, conn: &mut Self::Connection) -> Result<(), Self::Error> {
         match (self, conn) {
-            (RedisClientManager::Single(client), RedisConnection::Single(conn)) => {
+            (RedisClientKind::Single(client), RedisConnection::Single(conn)) => {
                 client.is_valid(conn).await
             }
-            (RedisClientManager::Cluster(client), RedisConnection::Cluster(conn)) => {
+            (RedisClientKind::Cluster(client), RedisConnection::Cluster(conn)) => {
                 client.is_valid(conn).await
             }
             _ => unreachable!(
@@ -157,10 +157,10 @@ impl bb8::ManageConnection for RedisClientManager {
 
     fn has_broken(&self, conn: &mut Self::Connection) -> bool {
         match (self, conn) {
-            (RedisClientManager::Single(client), RedisConnection::Single(conn)) => {
+            (RedisClientKind::Single(client), RedisConnection::Single(conn)) => {
                 client.has_broken(conn)
             }
-            (RedisClientManager::Cluster(client), RedisConnection::Cluster(conn)) => {
+            (RedisClientKind::Cluster(client), RedisConnection::Cluster(conn)) => {
                 client.has_broken(conn)
             }
             _ => unreachable!(
@@ -173,7 +173,7 @@ impl bb8::ManageConnection for RedisClientManager {
 /// A bb8 manager implementation that:
 /// - Abstracts over single-server and clustered Redis connections
 /// - Records a `create_time` metric when establishing connections
-type InstrumentedRedisClient = WithCreateTime<RedisClientManager>;
+type InstrumentedRedisClient = WithCreateTime<RedisClientKind>;
 
 /// A telemetry-enabled smart pointer wrapping a connection.
 pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClient>;
@@ -256,10 +256,10 @@ impl RedisClient {
                 builder
             };
             let client = builder.build()?;
-            RedisClientManager::Cluster(client)
+            RedisClientKind::Cluster(client)
         } else if let Some(url) = config.url.as_deref() {
             let client = redis::Client::open(url.clone())?;
-            RedisClientManager::Single(client)
+            RedisClientKind::Single(client)
         } else {
             return Err(redis::RedisError::from((
                 redis::ErrorKind::InvalidClientConfig,
