@@ -206,7 +206,10 @@ mod tests {
         assert_eq!(cfg.timeout, 10000);
         assert_eq!(cfg.encoding, OtlpEncoding::Protobuf);
         assert_eq!(cfg.compression, Compression::None);
-        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+        assert_eq!(
+            cfg.temporality_preference,
+            TemporalityPreference::Cumulative
+        );
         assert!(cfg.headers.is_empty());
         assert!(cfg.tls.is_none());
     }
@@ -233,7 +236,10 @@ mod tests {
         assert_eq!(cfg.endpoint.as_str(), "http://localhost:4317/");
         assert_eq!(cfg.timeout, 10000);
         assert_eq!(cfg.compression, Compression::None);
-        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
+        assert_eq!(
+            cfg.temporality_preference,
+            TemporalityPreference::Cumulative
+        );
         assert!(cfg.headers.is_empty());
         assert!(cfg.tls.is_none());
     }
