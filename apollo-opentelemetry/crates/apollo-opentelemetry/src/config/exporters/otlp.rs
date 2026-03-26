@@ -146,43 +146,61 @@ pub(crate) struct TlsConfig {
 mod tests {
     use apollo_configuration::parse_yaml;
 
+    use super::*;
     use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
 
     #[test]
-    fn parse_otlp_http_exporter() {
+    fn otlp_http_defaults() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
-                          otlp_http:
-                            endpoint: http://localhost:4318/v1/traces
-                            encoding: protobuf
-                            compression: gzip
+                          otlp_http: {}
             "},
             &Default::default(),
         )
         .unwrap();
-
-        assert_eq!(config.tracer_provider.processors.len(), 1);
+        let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
+            panic!("expected Batch processor");
+        };
+        let SpanExporter::OtlpHttp(cfg) = &batch.exporter else {
+            panic!("expected OtlpHttp exporter");
+        };
+        assert_eq!(cfg.endpoint.as_str(), "http://localhost:4318/");
+        assert_eq!(cfg.timeout, 10000);
+        assert_eq!(cfg.encoding, OtlpEncoding::Protobuf);
+        assert_eq!(cfg.compression, Compression::None);
+        assert!(cfg.headers.is_empty());
+        assert!(cfg.tls.is_none());
     }
 
     #[test]
-    fn parse_otlp_grpc_exporter() {
+    fn otlp_grpc_defaults() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
-                          otlp_grpc:
-                            endpoint: http://localhost:4317
+                          otlp_grpc: {}
             "},
             &Default::default(),
         )
         .unwrap();
-
-        assert!(!config.tracer_provider.processors.is_empty());
+        let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
+            panic!("expected Batch processor");
+        };
+        let SpanExporter::OtlpGrpc(cfg) = &batch.exporter else {
+            panic!("expected OtlpGrpc exporter");
+        };
+        assert_eq!(cfg.endpoint.as_str(), "http://localhost:4317/");
+        assert_eq!(cfg.timeout, 10000);
+        assert_eq!(cfg.compression, Compression::None);
+        assert!(cfg.headers.is_empty());
+        assert!(cfg.tls.is_none());
     }
 }
