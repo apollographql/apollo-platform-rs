@@ -132,9 +132,7 @@ impl bb8::ManageConnection for RedisClientKind {
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
         match self {
-            RedisClientKind::Single(client) => {
-                client.connect().await.map(RedisConnection::Single)
-            }
+            RedisClientKind::Single(client) => client.connect().await.map(RedisConnection::Single),
             RedisClientKind::Cluster(client) => {
                 client.connect().await.map(RedisConnection::Cluster)
             }
