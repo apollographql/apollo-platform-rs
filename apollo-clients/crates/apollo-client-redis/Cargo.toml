@@ -16,5 +16,5 @@ redis = { workspace = true, features = ["bb8", "cluster-async"] }
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
 quanta = "0.12.6"
-testcontainers-modules = { version = "0.15.0", features = ["redis"] }
+testcontainers-modules = { version = "0.15.0", features = ["redis", "valkey"] }
 tokio = { workspace = true }
