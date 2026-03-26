@@ -255,7 +255,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "type": "object"
     },
     "Compression": {
-      "description": "Compression algorithm for OTLP exports.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "Compression algorithm for OTLP exports.",
       "oneOf": [
         {
           "const": "none",
@@ -1170,7 +1170,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "type": "object"
     },
     "OtlpEncoding": {
-      "description": "OTLP message encoding format.\n\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details on encoding options.",
+      "description": "OTLP message encoding format.\n\nSee [`OtlpHttpEncoding`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpencoding)\nin the declarative configuration schema.",
       "oneOf": [
         {
           "const": "protobuf",
@@ -1186,16 +1186,16 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "OtlpGrpcExporterConfig": {
       "additionalProperties": false,
-      "description": "OTLP gRPC exporter configuration.\n\nExports telemetry data over gRPC using the OTLP protocol.\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "OTLP gRPC exporter configuration.\n\nExports telemetry data over gRPC using the OTLP protocol.\nSee [`OtlpGrpcExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcexporter)\nand [`OtlpGrpcMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlpgrpcmetricexporter)\nin the declarative configuration schema.\n\n## Unsupported fields\n\n`default_histogram_aggregation` is not supported.",
       "properties": {
         "compression": {
           "$ref": "#/$defs/Compression",
-          "description": "Compression algorithm.\n\nDefault: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Compression algorithm.\n\nDefault: no compression."
         },
         "endpoint": {
           "$ref": "#/$defs/Url",
           "default": "http://localhost:4317/",
-          "description": "Server address.\n\nDefault: `http://localhost:4317` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Server address.\n\nDefault: `http://localhost:4317`."
         },
         "headers": {
           "description": "Custom headers as key-value pairs.",
@@ -1206,7 +1206,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "timeout": {
           "default": 10000,
-          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).",
+          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1227,20 +1227,20 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "OtlpHttpExporterConfig": {
       "additionalProperties": false,
-      "description": "OTLP HTTP exporter configuration.\n\nExports telemetry data over HTTP using the OTLP protocol.\nSee the [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)\nfor details.",
+      "description": "OTLP HTTP exporter configuration.\n\nExports telemetry data over HTTP using the OTLP protocol.\nSee [`OtlpHttpExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)\nand [`OtlpHttpMetricExporter`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpmetricexporter)\nin the declarative configuration schema.\n\n## Unsupported fields\n\n`default_histogram_aggregation` is not supported.",
       "properties": {
         "compression": {
           "$ref": "#/$defs/Compression",
-          "description": "Compression algorithm.\n\nDefault: no compression per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Compression algorithm.\n\nDefault: no compression."
         },
         "encoding": {
           "$ref": "#/$defs/OtlpEncoding",
-          "description": "Message encoding format.\n\nDefault: `protobuf` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)."
+          "description": "Message encoding format.\n\nDefault: `protobuf`."
         },
         "endpoint": {
           "$ref": "#/$defs/Url",
           "default": "http://localhost:4318/",
-          "description": "Endpoint URL. Signal-specific paths are appended automatically.\n\nDefault: `http://localhost:4318` per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).\nSignal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended."
+          "description": "Endpoint URL. Signal-specific paths are appended automatically.\n\nDefault: `http://localhost:4318` — signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended."
         },
         "headers": {
           "description": "Custom headers as key-value pairs.",
@@ -1251,7 +1251,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "timeout": {
           "default": 10000,
-          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms per [OTLP specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).",
+          "description": "Export timeout in milliseconds.\n\nDefault: 10000ms.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
