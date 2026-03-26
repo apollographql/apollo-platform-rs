@@ -172,13 +172,65 @@ type InstrumentedRedisClient = WithCreateTime<RedisClientManager>;
 pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClient>;
 
 /// A telemetry-enabled Redis client pool for any kind of Redis connection, including Cluster deployments.
+///
+/// # Example
+///
+/// ```no_run
+/// use apollo_client_redis::RedisClient;
+/// use apollo_client_redis::config::RedisConfig;
+/// use apollo_client_redis::redis;
+/// use apollo_client_redis::redis::AsyncTypedCommands as _;
+///
+/// #[tokio::main]
+/// async fn main() -> Result<(), Box<dyn std::error::Error>> {
+///     let config = RedisConfig::default();
+///     let client = RedisClient::new(config).expect("config is valid");
+///
+///     let mut conn = client.get().await?;
+///
+///     // Use commands directly on the connection:
+///     let value = conn.get("key").await?;
+///
+///     // Or build commands or pipelines first and then execute them:
+///     redis::pipe()
+///         .set("a", 1)
+///         .set("b", 2)
+///         .set("c", 3)
+///         .exec_async(&mut conn)
+///         .await?;
+///
+///     // Returns the connection to the pool
+///     drop(conn);
+///
+///     Ok(())
+/// }
+/// ```
 #[derive(Clone)]
 pub struct RedisClient {
     pool: Pool<InstrumentedRedisClient>,
 }
 
 impl RedisClient {
-    /// Create a Redis client. This does *not* establish connections.
+    /// Create a Redis client pool from user configuration.
+    ///
+    /// # Verify connection
+    ///
+    /// Constructing a client does *not* wait for connections to be established. If you want to
+    /// check that you can connect to Redis before starting your application, use `get()` to
+    /// obtain a connection:
+    ///
+    /// ```no_run
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let config = apollo_client_redis::config::RedisConfig::default();
+    /// use apollo_client_redis::RedisClient;
+    ///
+    /// let client = RedisClient::new(config)?;
+    /// // Check that we can connect.
+    /// _ = client.get().await?;
+    /// #
+    /// # Ok(()) }
+    /// ```
     ///
     /// # Errors
     /// This can return errors when the configuration is invalid. If the configuration is parsed
