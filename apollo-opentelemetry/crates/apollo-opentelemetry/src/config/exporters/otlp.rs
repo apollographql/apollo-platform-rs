@@ -121,7 +121,7 @@ pub(crate) enum OtlpEncoding {
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
 pub(crate) enum TemporalityPreference {
-    /// Report metrics as cumulative totals since the start of collection (default).
+    /// Report metrics as cumulative totals since the start of collection.
     #[config(default)]
     Cumulative,
     /// Report metrics as delta changes since the last export.
