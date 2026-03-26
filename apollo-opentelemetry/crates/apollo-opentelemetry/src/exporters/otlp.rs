@@ -12,6 +12,9 @@ use crate::config::exporters::{
 };
 use crate::error::ExporterKind;
 use apollo_configuration::types::{HeaderName, HeaderValue};
+use apollo_redaction::Redacted;
+
+type HeaderMap = HashMap<HeaderName, Redacted<HeaderValue>>;
 
 impl From<TemporalityPreference> for Temporality {
     fn from(value: TemporalityPreference) -> Self {
@@ -35,33 +38,22 @@ const DEFAULT_OTLP_HTTP_METRICS_ENDPOINT: &str = "http://localhost:4318/v1/metri
 /// Build final HTTP headers from config, merging `headers_list` and `headers`.
 ///
 /// `headers_list` entries are inserted first; `headers` entries take priority on duplicate keys.
-fn build_final_headers(
-    headers: &[Header],
-    headers_list: &HeadersList,
-) -> HashMap<HeaderName, HeaderValue> {
+fn build_final_headers(headers: &[Header], headers_list: &HeadersList) -> HeaderMap {
     let mut map = HashMap::new();
-    for (name, value) in headers_list.iter() {
-        if let (Ok(name), Ok(value)) = (
-            name.parse::<http::HeaderName>().map(HeaderName::from),
-            http::HeaderValue::from_str(&value).map(HeaderValue::from),
-        ) {
-            map.insert(name, value);
-        }
-    }
-    for h in headers {
-        map.insert(h.name.clone(), h.value.unredact().clone());
+    for h in headers_list.iter().chain(headers.iter().cloned()) {
+        map.insert(h.name, h.value);
     }
     map
 }
 
 /// Convert a merged headers map into a gRPC `MetadataMap`.
-fn into_grpc_metadata(headers: HashMap<HeaderName, HeaderValue>) -> tonic::metadata::MetadataMap {
+fn into_grpc_metadata(headers: HeaderMap) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
     for (name, value) in headers {
         if let (Ok(key), Some(val)) = (
             name.to_string()
                 .parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
-            value.to_str().ok().and_then(|v| {
+            value.unredact().to_str().ok().and_then(|v| {
                 v.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
                     .ok()
             }),
@@ -103,6 +95,7 @@ where
             .into_iter()
             .filter_map(|(name, value)| {
                 value
+                    .unredact()
                     .to_str()
                     .ok()
                     .map(|v| (name.to_string(), v.to_string()))
@@ -330,8 +323,8 @@ mod tests {
 
         let result = build_final_headers(&headers, &HeadersList::default());
         assert_eq!(result.len(), 2);
-        assert_eq!(result[&key_api].to_str().unwrap(), "secret");
-        assert_eq!(result[&key_tenant].to_str().unwrap(), "tenant-1");
+        assert_eq!(result[&key_api].unredact().to_str().unwrap(), "secret");
+        assert_eq!(result[&key_tenant].unredact().to_str().unwrap(), "tenant-1");
     }
 
     #[test]
@@ -349,8 +342,14 @@ mod tests {
 
         let result = build_final_headers(&headers, &list);
         assert_eq!(result.len(), 2);
-        assert_eq!(result[&key_api].to_str().unwrap(), "from-headers");
-        assert_eq!(result[&key_from_list].to_str().unwrap(), "only-list");
+        assert_eq!(
+            result[&key_api].unredact().to_str().unwrap(),
+            "from-headers"
+        );
+        assert_eq!(
+            result[&key_from_list].unredact().to_str().unwrap(),
+            "only-list"
+        );
     }
 
     #[test]

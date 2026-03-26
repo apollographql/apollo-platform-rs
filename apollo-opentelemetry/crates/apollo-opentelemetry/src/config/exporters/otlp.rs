@@ -164,34 +164,37 @@ pub(crate) enum Compression {
 /// Example: `"api-key=abc123,x-tenant=my%2Dorg"`.
 ///
 /// `headers` takes priority over `headers_list` on duplicate keys.
-#[derive(Clone, Default)]
-pub(crate) struct HeadersList(String);
-
-impl std::fmt::Debug for HeadersList {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("HeadersList").field(&"<redacted>").finish()
-    }
-}
+#[derive(Clone, Default, Debug)]
+pub(crate) struct HeadersList(Redacted<String>);
 
 impl HeadersList {
-    /// Returns an iterator over `(name, decoded_value)` pairs.
+    /// Returns an iterator over [`Header`] values.
     ///
-    /// Entries with a missing `=` or an empty name are skipped; they are also
-    /// reported as validation errors when the config is parsed.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (String, String)> + '_ {
-        self.0.split(',').filter_map(|entry| {
+    /// Entries with a missing `=`, an empty name, or an invalid header name or
+    /// value are skipped; invalid entries are also reported as validation errors
+    /// when the config is parsed.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Header> + '_ {
+        self.0.unredact().split(',').filter_map(|entry| {
             let entry = entry.trim();
             let (name, value) = entry.split_once('=')?;
-            let name = name.trim().to_string();
+            let name = name.trim();
             if name.is_empty() {
                 return None;
             }
-            Some((
+            let name = name
+                .parse::<http::HeaderName>()
+                .ok()
+                .map(HeaderName::from)?;
+            let decoded = percent_decode_str(value.trim())
+                .decode_utf8_lossy()
+                .into_owned();
+            let value = http::HeaderValue::from_str(&decoded)
+                .ok()
+                .map(HeaderValue::from)?;
+            Some(Header {
                 name,
-                percent_decode_str(value.trim())
-                    .decode_utf8_lossy()
-                    .into_owned(),
-            ))
+                value: Redacted::new(value),
+            })
         })
     }
 }
@@ -199,19 +202,21 @@ impl HeadersList {
 #[cfg(test)]
 impl HeadersList {
     pub(crate) fn new(s: impl Into<String>) -> Self {
-        HeadersList(s.into())
+        HeadersList(Redacted::new(s.into()))
     }
 }
 
 impl<'de> serde::Deserialize<'de> for HeadersList {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(HeadersList(String::deserialize(deserializer)?))
+        Ok(HeadersList(Redacted::new(String::deserialize(
+            deserializer,
+        )?)))
     }
 }
 
 impl serde::Serialize for HeadersList {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(serializer)
+        self.0.unredact().serialize(serializer)
     }
 }
 
@@ -227,7 +232,7 @@ impl JsonSchema for HeadersList {
 
 impl apollo_configuration::Validate for HeadersList {
     fn validate(&self, mut errors: apollo_configuration::ErrorCollector<'_>) {
-        for entry in self.0.split(',') {
+        for entry in self.0.unredact().split(',') {
             let entry = entry.trim();
             if entry.is_empty() {
                 continue;
@@ -356,12 +361,22 @@ mod tests {
         assert!(cfg.tls.is_none());
     }
 
+    fn to_str_pairs(list: &HeadersList) -> Vec<(String, String)> {
+        list.iter()
+            .map(|h| {
+                (
+                    h.name.to_string(),
+                    h.value.unredact().to_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
     #[test]
     fn headers_list_iter_decodes_percent_encoded_values() {
         let list = HeadersList::new("x-api-key=abc123,x-tenant=my%2Dorg");
-        let pairs: Vec<_> = list.iter().collect();
         assert_eq!(
-            pairs,
+            to_str_pairs(&list),
             vec![
                 ("x-api-key".to_string(), "abc123".to_string()),
                 ("x-tenant".to_string(), "my-org".to_string()),
@@ -372,15 +387,19 @@ mod tests {
     #[test]
     fn headers_list_iter_skips_missing_equals() {
         let list = HeadersList::new("no-equals,x-valid=value");
-        let pairs: Vec<_> = list.iter().collect();
-        assert_eq!(pairs, vec![("x-valid".to_string(), "value".to_string())]);
+        assert_eq!(
+            to_str_pairs(&list),
+            vec![("x-valid".to_string(), "value".to_string())]
+        );
     }
 
     #[test]
     fn headers_list_iter_skips_empty_name() {
         let list = HeadersList::new("=no-name,x-valid=value");
-        let pairs: Vec<_> = list.iter().collect();
-        assert_eq!(pairs, vec![("x-valid".to_string(), "value".to_string())]);
+        assert_eq!(
+            to_str_pairs(&list),
+            vec![("x-valid".to_string(), "value".to_string())]
+        );
     }
 
     #[test]
