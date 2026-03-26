@@ -10,6 +10,7 @@ use crate::InitError;
 use crate::config::exporters::{
     Header, HeadersList, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
 };
+use apollo_configuration::types::{HeaderName, HeaderValue};
 use crate::error::ExporterKind;
 
 impl From<TemporalityPreference> for Temporality {
@@ -31,18 +32,24 @@ const DEFAULT_OTLP_HTTP_LOGS_ENDPOINT: &str = "http://localhost:4318/v1/logs";
 /// Default OTLP HTTP endpoint for metrics.
 const DEFAULT_OTLP_HTTP_METRICS_ENDPOINT: &str = "http://localhost:4318/v1/metrics";
 
-/// Build HTTP headers from config as HashMap.
+/// Build final HTTP headers from config, merging `headers_list` and `headers`.
 ///
 /// `headers_list` entries are inserted first; `headers` entries take priority on duplicate keys.
-fn build_http_headers(headers: &[Header], headers_list: &HeadersList) -> HashMap<String, String> {
+fn build_final_headers(
+    headers: &[Header],
+    headers_list: &HeadersList,
+) -> HashMap<HeaderName, HeaderValue> {
     let mut map = HashMap::new();
     for (name, value) in headers_list.iter() {
-        map.insert(name, value);
+        if let (Ok(name), Ok(value)) = (
+            name.parse::<http::HeaderName>().map(HeaderName::from),
+            http::HeaderValue::from_str(&value).map(HeaderValue::from),
+        ) {
+            map.insert(name, value);
+        }
     }
     for h in headers {
-        if let Ok(v) = h.value.unredact().to_str() {
-            map.insert(h.name.to_string(), v.to_string());
-        }
+        map.insert(h.name.clone(), h.value.unredact().clone());
     }
     map
 }
@@ -106,7 +113,10 @@ where
     builder = builder.with_endpoint(endpoint);
 
     // Set headers
-    let headers = build_http_headers(&config.headers, &config.headers_list);
+    let headers: HashMap<String, String> = build_final_headers(&config.headers, &config.headers_list)
+        .into_iter()
+        .filter_map(|(name, value)| value.to_str().ok().map(|v| (name.to_string(), v.to_string())))
+        .collect();
     if !headers.is_empty() {
         builder = builder.with_headers(headers);
     }
@@ -309,55 +319,56 @@ mod tests {
     }
 
     #[test]
-    fn test_build_http_headers() {
+    fn test_build_final_headers() {
         use crate::config::exporters::HeadersList;
-        use apollo_configuration::types::{HeaderName, HeaderValue};
 
+        let key_api = HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap());
+        let key_tenant = HeaderName::from("x-tenant".parse::<http::HeaderName>().unwrap());
         let headers = vec![
             crate::config::exporters::Header {
-                name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
+                name: key_api.clone(),
                 value: apollo_redaction::Redacted::new(HeaderValue::from(
                     http::HeaderValue::from_static("secret"),
                 )),
             },
             crate::config::exporters::Header {
-                name: HeaderName::from("x-tenant".parse::<http::HeaderName>().unwrap()),
+                name: key_tenant.clone(),
                 value: apollo_redaction::Redacted::new(HeaderValue::from(
                     http::HeaderValue::from_static("tenant-1"),
                 )),
             },
         ];
 
-        let result = build_http_headers(&headers, &HeadersList::default());
+        let result = build_final_headers(&headers, &HeadersList::default());
         assert_eq!(result.len(), 2);
-        assert_eq!(result.get("x-api-key"), Some(&"secret".to_string()));
-        assert_eq!(result.get("x-tenant"), Some(&"tenant-1".to_string()));
+        assert_eq!(result[&key_api].to_str().unwrap(), "secret");
+        assert_eq!(result[&key_tenant].to_str().unwrap(), "tenant-1");
     }
 
     #[test]
-    fn test_build_http_headers_list_merges_and_headers_wins() {
+    fn test_build_final_headers_list_merges_and_headers_wins() {
         use crate::config::exporters::HeadersList;
-        use apollo_configuration::types::{HeaderName, HeaderValue};
 
+        let key_api = HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap());
+        let key_from_list = HeaderName::from("x-from-list".parse::<http::HeaderName>().unwrap());
         // headers_list sets x-api-key and x-from-list; headers overrides x-api-key
         let list = HeadersList::new("x-api-key=from-list,x-from-list=only-list");
         let headers = vec![crate::config::exporters::Header {
-            name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
+            name: key_api.clone(),
             value: apollo_redaction::Redacted::new(HeaderValue::from(
                 http::HeaderValue::from_static("from-headers"),
             )),
         }];
 
-        let result = build_http_headers(&headers, &list);
+        let result = build_final_headers(&headers, &list);
         assert_eq!(result.len(), 2);
-        assert_eq!(result.get("x-api-key"), Some(&"from-headers".to_string()));
-        assert_eq!(result.get("x-from-list"), Some(&"only-list".to_string()));
+        assert_eq!(result[&key_api].to_str().unwrap(), "from-headers");
+        assert_eq!(result[&key_from_list].to_str().unwrap(), "only-list");
     }
 
     #[test]
     fn test_build_grpc_metadata() {
         use crate::config::exporters::HeadersList;
-        use apollo_configuration::types::{HeaderName, HeaderValue};
 
         let headers = vec![crate::config::exporters::Header {
             name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
@@ -373,7 +384,6 @@ mod tests {
     #[test]
     fn test_build_grpc_metadata_list_merges_and_headers_wins() {
         use crate::config::exporters::HeadersList;
-        use apollo_configuration::types::{HeaderName, HeaderValue};
 
         let list = HeadersList::new("x-api-key=from-list,x-from-list=only-list");
         let headers = vec![crate::config::exporters::Header {
