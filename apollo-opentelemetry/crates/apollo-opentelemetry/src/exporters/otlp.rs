@@ -54,15 +54,10 @@ fn build_final_headers(
     map
 }
 
-/// Build gRPC metadata from config headers.
-///
-/// `headers_list` entries are inserted first; `headers` entries take priority on duplicate keys.
-fn build_grpc_metadata(
-    headers: &[Header],
-    headers_list: &HeadersList,
-) -> tonic::metadata::MetadataMap {
+/// Convert a merged headers map into a gRPC `MetadataMap`.
+fn into_grpc_metadata(headers: HashMap<HeaderName, HeaderValue>) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
-    for (name, value) in build_final_headers(headers, headers_list) {
+    for (name, value) in headers {
         if let (Ok(key), Some(val)) = (
             name.to_string()
                 .parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
@@ -123,7 +118,7 @@ where
     builder = builder.with_endpoint(config.endpoint.as_str());
 
     // Set metadata
-    let metadata = build_grpc_metadata(&config.headers, &config.headers_list);
+    let metadata = into_grpc_metadata(build_final_headers(&config.headers, &config.headers_list));
     if !metadata.is_empty() {
         builder = builder.with_metadata(metadata);
     }
@@ -367,7 +362,7 @@ mod tests {
             )),
         }];
 
-        let result = build_grpc_metadata(&headers, &HeadersList::default());
+        let result = into_grpc_metadata(build_final_headers(&headers, &HeadersList::default()));
         assert!(!result.is_empty());
     }
 
@@ -383,7 +378,7 @@ mod tests {
             )),
         }];
 
-        let result = build_grpc_metadata(&headers, &list);
+        let result = into_grpc_metadata(build_final_headers(&headers, &list));
         assert_eq!(
             result.get("x-api-key").unwrap().to_str().unwrap(),
             "from-headers"
