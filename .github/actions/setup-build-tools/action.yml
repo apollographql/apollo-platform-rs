@@ -72,3 +72,9 @@ runs:
       shell: bash
       run: rustup component add rustfmt clippy
 
+    - name: Install docker
+      if: runner.os == 'macOS'
+      uses: douglascamata/setup-docker-macos-action@v1.0.1
+      with:
+        lima: v2.1.0
+        colima: v0.10.1
