@@ -62,26 +62,16 @@ fn build_grpc_metadata(
     headers_list: &HeadersList,
 ) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
-    for (name, value) in headers_list.iter() {
-        if let (Ok(key), Ok(val)) = (
-            name.parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
-            value.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
+    for (name, value) in build_final_headers(headers, headers_list) {
+        if let (Ok(key), Some(val)) = (
+            name.to_string()
+                .parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
+            value
+                .to_str()
+                .ok()
+                .and_then(|v| v.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>().ok()),
         ) {
             metadata.insert(key, val);
-        }
-    }
-    for header in headers {
-        let Ok(value_str) = header.value.unredact().to_str() else {
-            continue;
-        };
-        if let (Ok(name), Ok(val)) = (
-            header
-                .name
-                .to_string()
-                .parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
-            value_str.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
-        ) {
-            metadata.insert(name, val);
         }
     }
     metadata
