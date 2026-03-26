@@ -6,6 +6,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 use opentelemetry::metrics::Histogram;
 use opentelemetry::metrics::ObservableGauge;
+use opentelemetry_semantic_conventions::attribute;
 use opentelemetry_semantic_conventions::metric;
 use std::sync::Arc;
 
@@ -35,19 +36,19 @@ impl Metrics {
             attributes,
 
             db_client_connection_timeouts: meter
-                .u64_counter("db.client.connection.timeouts")
+                .u64_counter(metric::DB_CLIENT_CONNECTION_TIMEOUTS)
                 .with_description(
                     "The number of connection timeouts that have occurred trying to obtain a connection from the pool"
                 )
                 .with_unit("{timeout}")
                 .build(),
             db_client_connection_create_time: meter
-                .f64_histogram("db.client.connection.create_time")
+                .f64_histogram(metric::DB_CLIENT_CONNECTION_CREATE_TIME)
                 .with_description("The time it took to create a new connection")
                 .with_unit("s")
                 .build(),
             db_client_connection_use_time: meter
-                .f64_histogram("db.client.connection.use_time")
+                .f64_histogram(metric::DB_CLIENT_CONNECTION_USE_TIME)
                 .with_description(
                     "The time between borrowing a connection and returning it to the pool",
                 )
@@ -110,14 +111,14 @@ impl PoolMetricsGuard {
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
 
         let mut live_attrs = attributes.to_vec();
-        live_attrs.push(KeyValue::new("db.client.connection.state", "live"));
+        live_attrs.push(KeyValue::new(attribute::DB_CLIENT_CONNECTION_STATE, "live"));
 
         let mut idle_attrs = attributes.to_vec();
-        idle_attrs.push(KeyValue::new("db.client.connection.state", "idle"));
+        idle_attrs.push(KeyValue::new(attribute::DB_CLIENT_CONNECTION_STATE, "idle"));
 
         Self {
             _db_client_connection_count: meter
-                .u64_observable_gauge("db.client.connection.count")
+                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_COUNT)
                 .with_description("Current connections by state")
                 .with_unit("{connection}")
                 .with_callback({
@@ -138,7 +139,7 @@ impl PoolMetricsGuard {
                 })
                 .build(),
             _db_client_connection_idle_max: meter
-                .u64_observable_gauge("db.client.connection.idle.max")
+                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_IDLE_MAX)
                 .with_description("The maximum number of idle open connections allowed")
                 .with_unit("{connection}")
                 .with_callback({
@@ -151,7 +152,7 @@ impl PoolMetricsGuard {
                 })
                 .build(),
             _db_client_connection_idle_min: meter
-                .u64_observable_gauge("db.client.connection.idle.min")
+                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_IDLE_MIN)
                 .with_description("The minimum number of idle open connections allowed")
                 .with_unit("{connection}")
                 .with_callback({
@@ -164,7 +165,7 @@ impl PoolMetricsGuard {
                 })
                 .build(),
             _db_client_connection_max: meter
-                .u64_observable_gauge("db.client.connection.max")
+                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_MAX)
                 .with_description("The maximum number of open connections allowed")
                 .with_unit("{connection}")
                 .with_callback({
@@ -177,7 +178,7 @@ impl PoolMetricsGuard {
                 })
                 .build(),
             _db_client_connection_pending_requests: meter
-                .u64_observable_gauge("db.client.connection.pending_requests")
+                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_PENDING_REQUESTS)
                 .with_description("Current pending requests for an open connection")
                 .with_unit("{request}")
                 .with_callback({

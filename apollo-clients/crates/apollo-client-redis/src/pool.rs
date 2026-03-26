@@ -232,6 +232,7 @@ mod tests {
     use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_metrics_snapshot;
     use opentelemetry::KeyValue;
+    use opentelemetry_semantic_conventions::attribute;
 
     struct NoopConnection;
     impl redis::aio::ConnectionLike for NoopConnection {
@@ -319,8 +320,13 @@ mod tests {
 
     #[tokio::test]
     async fn can_call_exec_on_mut_with_use_time_pooled_reference() {
-        let metrics =
-            Metrics::new(vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into());
+        let metrics = Metrics::new(
+            vec![KeyValue::new(
+                attribute::DB_CLIENT_CONNECTION_POOL_NAME,
+                "test_pool",
+            )]
+            .into(),
+        );
 
         let pool = Pool::new(
             bb8::Pool::builder().build_unchecked(NoopManager),
@@ -341,8 +347,13 @@ mod tests {
     async fn db_client_connection_pool_metrics() {
         let cx = TelemetryContext::new();
 
-        let metrics =
-            Metrics::new(vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into());
+        let metrics = Metrics::new(
+            vec![KeyValue::new(
+                attribute::DB_CLIENT_CONNECTION_POOL_NAME,
+                "test_pool",
+            )]
+            .into(),
+        );
 
         let _pool = Pool::new(
             bb8::Pool::builder()
@@ -414,7 +425,11 @@ mod tests {
         let cx = TelemetryContext::new();
 
         let metrics = Arc::new(Metrics::new(
-            vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into(),
+            vec![KeyValue::new(
+                attribute::DB_CLIENT_CONNECTION_POOL_NAME,
+                "test_pool",
+            )]
+            .into(),
         ));
 
         let pool = Pool::new(
@@ -485,7 +500,11 @@ mod tests {
         let cx = TelemetryContext::new();
 
         let metrics = Arc::new(Metrics::new(
-            vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into(),
+            vec![KeyValue::new(
+                attribute::DB_CLIENT_CONNECTION_POOL_NAME,
+                "test_pool",
+            )]
+            .into(),
         ));
 
         let (clock, mock) = Clock::mock();

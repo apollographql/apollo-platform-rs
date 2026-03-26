@@ -45,6 +45,7 @@ pub mod config;
 mod connection;
 mod metrics;
 mod pool;
+mod semconv;
 
 use opentelemetry::KeyValue;
 use opentelemetry_semantic_conventions::attribute;
@@ -65,9 +66,9 @@ const SYSTEM_NAME: &str = "redis";
 
 fn base_attributes(pool_name: impl Into<Arc<str>>) -> Arc<[KeyValue]> {
     Arc::from(vec![
-        KeyValue::new("db.connection.pool.name", pool_name.into()),
-        KeyValue::new("redis.client.library", LIBRARY_NAME.clone()),
         KeyValue::new(attribute::DB_SYSTEM_NAME, SYSTEM_NAME),
+        KeyValue::new(attribute::DB_CLIENT_CONNECTION_POOL_NAME, pool_name.into()),
+        KeyValue::new(semconv::REDIS_CLIENT_LIBRARY, LIBRARY_NAME.clone()),
     ])
 }
 

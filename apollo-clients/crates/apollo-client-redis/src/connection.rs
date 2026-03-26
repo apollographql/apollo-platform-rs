@@ -360,7 +360,7 @@ mod tests {
           span_kind: Client
           is_sampled: true
           attributes:
-            db.connection.pool.name: test_pool
+            db.client.connection.pool.name: test_pool
             db.namespace: "0"
             db.operation.name: GET
             db.system.name: redis
@@ -387,7 +387,7 @@ mod tests {
           span_kind: Client
           is_sampled: true
           attributes:
-            db.connection.pool.name: test_pool
+            db.client.connection.pool.name: test_pool
             db.namespace: "0"
             db.operation.name: GET
             db.response.status_code: READONLY

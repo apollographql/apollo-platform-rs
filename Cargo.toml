@@ -72,6 +72,7 @@ jsonwebtoken = "9"
 # OpenTelemetry
 opentelemetry = "0.31.0"
 opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio", "spec_unstable_metrics_views"] }
+opentelemetry-semantic-conventions = "0.31.0"
 opentelemetry-otlp = { version = "0.31.0", features = ["grpc-tonic"] }
 opentelemetry-stdout = "0.31.0"
 opentelemetry-appender-log = "0.31.0"

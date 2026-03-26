@@ -10,7 +10,7 @@ apollo-configuration = { workspace = true }
 apollo-opentelemetry = { workspace = true }
 bb8 = "0.9.1"
 opentelemetry = { workspace = true }
-opentelemetry-semantic-conventions = "0.31.0"
+opentelemetry-semantic-conventions = { workspace = true, features = ["semconv_experimental"] }
 redis = { workspace = true, features = ["bb8", "cluster-async"] }
 
 [dev-dependencies]
