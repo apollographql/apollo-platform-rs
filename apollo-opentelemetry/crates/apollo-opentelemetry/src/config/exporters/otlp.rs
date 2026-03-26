@@ -51,8 +51,9 @@ pub(crate) struct OtlpHttpExporterConfig {
     ///
     /// Controls whether metrics are reported as cumulative totals or delta changes.
     /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
+    /// See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
     ///
-    /// Default: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
+    /// Default: `cumulative`.
     pub(crate) temporality_preference: TemporalityPreference,
 }
 
