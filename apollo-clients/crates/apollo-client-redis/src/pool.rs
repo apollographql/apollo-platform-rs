@@ -182,6 +182,35 @@ impl<T> DerefMut for WithUseTime<T> {
     }
 }
 
+// Implement ConnectionLike directly for pooled instrumented connections, so they can be used where
+// an `impl ConnectionLike` is expected. Auto-deref doesn't play hard and fast enough to support
+// `redis::cmd().exec_async(&mut connection)` otherwise.
+impl<'c, M> redis::aio::ConnectionLike for WithUseTime<bb8::PooledConnection<'c, M>>
+where
+    M: bb8::ManageConnection,
+    M::Connection: redis::aio::ConnectionLike,
+{
+    fn get_db(&self) -> i64 {
+        self.inner.get_db()
+    }
+
+    fn req_packed_command<'a>(
+        &'a mut self,
+        cmd: &'a redis::Cmd,
+    ) -> redis::RedisFuture<'a, redis::Value> {
+        self.inner.req_packed_command(cmd)
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        pipeline: &'a redis::Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
+        self.inner.req_packed_commands(pipeline, offset, count)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -192,16 +221,37 @@ mod tests {
     use apollo_opentelemetry_test::assert_metrics_snapshot;
     use opentelemetry::KeyValue;
 
-    struct MockConnection;
+    struct NoopConnection;
+    impl redis::aio::ConnectionLike for NoopConnection {
+        fn get_db(&self) -> i64 {
+            0
+        }
+
+        fn req_packed_command<'a>(
+            &'a mut self,
+            _cmd: &'a redis::Cmd,
+        ) -> redis::RedisFuture<'a, redis::Value> {
+            Box::pin(std::future::ready(Ok(redis::Value::Nil)))
+        }
+
+        fn req_packed_commands<'a>(
+            &'a mut self,
+            _pipeline: &'a redis::Pipeline,
+            _offset: usize,
+            _count: usize,
+        ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
+            unimplemented!()
+        }
+    }
 
     /// A noop connection manager that immediately returns a mock connection object.
     struct NoopManager;
     impl bb8::ManageConnection for NoopManager {
-        type Connection = MockConnection;
+        type Connection = NoopConnection;
         type Error = std::convert::Infallible;
 
         async fn connect(&self) -> Result<Self::Connection, Self::Error> {
-            Ok(MockConnection)
+            Ok(NoopConnection)
         }
 
         async fn is_valid(&self, _conn: &mut Self::Connection) -> Result<(), Self::Error> {
@@ -217,12 +267,12 @@ mod tests {
     /// connection object.
     struct DelayNoopManager(Duration);
     impl bb8::ManageConnection for DelayNoopManager {
-        type Connection = MockConnection;
+        type Connection = NoopConnection;
         type Error = std::convert::Infallible;
 
         async fn connect(&self) -> Result<Self::Connection, Self::Error> {
             tokio::time::sleep(self.0).await;
-            Ok(MockConnection)
+            Ok(NoopConnection)
         }
 
         async fn is_valid(&self, _conn: &mut Self::Connection) -> Result<(), Self::Error> {
@@ -238,12 +288,12 @@ mod tests {
     /// a mock connection object.
     struct MockDelayNoopManager(Arc<quanta::Mock>, Duration);
     impl bb8::ManageConnection for MockDelayNoopManager {
-        type Connection = MockConnection;
+        type Connection = NoopConnection;
         type Error = std::convert::Infallible;
 
         async fn connect(&self) -> Result<Self::Connection, Self::Error> {
             self.0.increment(self.1);
-            Ok(MockConnection)
+            Ok(NoopConnection)
         }
 
         async fn is_valid(&self, _conn: &mut Self::Connection) -> Result<(), Self::Error> {
@@ -253,6 +303,26 @@ mod tests {
         fn has_broken(&self, _conn: &mut Self::Connection) -> bool {
             false
         }
+    }
+
+    #[tokio::test]
+    async fn can_call_exec_on_mut_with_use_time_pooled_reference() {
+        let metrics =
+            Metrics::new(vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into());
+
+        let pool = Pool::new(
+            bb8::Pool::builder().build_unchecked(NoopManager),
+            Arc::new(metrics),
+        );
+
+        let mut conn = pool.get().await.expect("a connection");
+
+        // Without the `ConnectionLike` impl for `WithUseTime<PooledConnection>`, we would need to
+        // explicitly deref the here.
+        redis::cmd("PING")
+            .exec_async(&mut conn)
+            .await
+            .expect("should respond");
     }
 
     #[tokio::test]
