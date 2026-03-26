@@ -311,8 +311,6 @@ mod tests {
 
     #[test]
     fn test_build_final_headers() {
-        use crate::config::exporters::HeadersList;
-
         let key_api = HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap());
         let key_tenant = HeaderName::from("x-tenant".parse::<http::HeaderName>().unwrap());
         let headers = vec![
@@ -338,8 +336,6 @@ mod tests {
 
     #[test]
     fn test_build_final_headers_list_merges_and_headers_wins() {
-        use crate::config::exporters::HeadersList;
-
         let key_api = HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap());
         let key_from_list = HeaderName::from("x-from-list".parse::<http::HeaderName>().unwrap());
         // headers_list sets x-api-key and x-from-list; headers overrides x-api-key
@@ -359,8 +355,6 @@ mod tests {
 
     #[test]
     fn test_build_grpc_metadata() {
-        use crate::config::exporters::HeadersList;
-
         let headers = vec![crate::config::exporters::Header {
             name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
             value: apollo_redaction::Redacted::new(HeaderValue::from(
@@ -374,8 +368,6 @@ mod tests {
 
     #[test]
     fn test_build_grpc_metadata_list_merges_and_headers_wins() {
-        use crate::config::exporters::HeadersList;
-
         let list = HeadersList::new("x-api-key=from-list,x-from-list=only-list");
         let headers = vec![crate::config::exporters::Header {
             name: HeaderName::from("x-api-key".parse::<http::HeaderName>().unwrap()),
