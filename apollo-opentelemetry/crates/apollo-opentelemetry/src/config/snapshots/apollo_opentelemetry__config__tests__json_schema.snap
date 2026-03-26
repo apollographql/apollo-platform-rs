@@ -1206,7 +1206,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",
-          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)."
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\nSee [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).\n\nDefault: `cumulative`."
         },
         "timeout": {
           "default": 10000,
@@ -1244,7 +1244,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         "endpoint": {
           "$ref": "#/$defs/Url",
           "default": "http://localhost:4318/",
-          "description": "Endpoint URL. Signal-specific paths are appended automatically.\n\nDefault: `http://localhost:4318` — signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended."
+          "description": "Endpoint URL. Signal paths (`/v1/traces`, `/v1/metrics`, `/v1/logs`) are appended to this.\n\nDefault: `http://localhost:4318`"
         },
         "headers": {
           "description": "Custom headers as key-value pairs.",
@@ -1255,7 +1255,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "temporality_preference": {
           "$ref": "#/$defs/TemporalityPreference",
-          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)."
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\nSee [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).\n\nDefault: `cumulative`."
         },
         "timeout": {
           "default": 10000,
@@ -1956,7 +1956,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "oneOf": [
         {
           "const": "cumulative",
-          "description": "Report metrics as cumulative totals since the start of collection (default).",
+          "description": "Report metrics as cumulative totals since the start of collection.",
           "type": "string"
         },
         {
