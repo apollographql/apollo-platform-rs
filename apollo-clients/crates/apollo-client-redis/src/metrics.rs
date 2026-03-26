@@ -13,6 +13,9 @@ use std::sync::Arc;
 ///
 /// Where possible, use the methods to record values, as these will automatically report pool
 /// attributes; where not possible, make sure you include the `attributes` from this struct.
+///
+/// Instruments should be stored in this structure if at all possible, to make sure they're tied to
+/// the lifetime of the pool and not eg. to individual connections.
 #[derive(Debug)]
 pub(crate) struct Metrics {
     pub(crate) attributes: Arc<[KeyValue]>,

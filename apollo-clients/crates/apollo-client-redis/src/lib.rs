@@ -27,6 +27,8 @@
 //! And an operation metric:
 //! - `db.client.operation.duration` - Command duration from the application's point of view (eg.
 //!   including retries).
+//!
+//! And an operation span, which is named for the Redis command being executed.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -166,6 +168,9 @@ impl bb8::ManageConnection for RedisClientManager {
     }
 }
 
+/// A bb8 manager implementation that:
+/// - Abstracts over single-server and clustered Redis connections
+/// - Records a `create_time` metric when establishing connections
 type InstrumentedRedisClient = WithCreateTime<RedisClientManager>;
 
 /// A telemetry-enabled wrapper for [`bb8::PooledConnection`]s.
@@ -259,6 +264,20 @@ impl RedisClient {
                 "no connection URL was configured",
             )));
         };
+
+        // We need to add instrumentation on several levels, which is achieved by using various
+        // wrapper types:
+        // - `WithCreateTime` instruments the redis-rs client, which is responsible for
+        // establishing connections. Additionally, it wraps connections in
+        // `WithOperationTelemetry`.
+        // - `WithOperationTelemetry` instruments connections established by a redis-rs client,
+        // emitting spans and metrics when redis commands are issued.
+        // - `Pool` instruments a bb8 pool with connection metrics, and wraps pooled connections in
+        // `WithUseTime`.
+        // - `WithUseTime` instruments a connection returned from the connection pool, emitting
+        // the `use_time` metric. Importantly this is different from `WithOperationTelmetry`, which
+        // wraps connections _inside_ the pool; `WithUseTime` only wraps connections _borrowed
+        // from_ the pool.
 
         let metrics = Arc::new(Metrics::new(base_attributes(pool_name)));
 

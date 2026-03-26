@@ -15,10 +15,15 @@ use std::ops::Deref;
 use std::ops::DerefMut;
 use std::sync::Arc;
 
+/// A pooled connection instrumented with the `use_time` metric.
 pub(crate) type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, M>>;
 
 /// A wrapper for a [`bb8::Pool`] that emits connection pool metrics according to OTel semantic
-/// conventions.
+/// conventions, including configuration metrics, connection count metrics, and connection
+/// timeout metrics.
+///
+/// Connections obtained from the pool are instrumented with the `use_time` metric through
+/// [`WithUseTime`].
 #[derive(Clone)]
 pub(crate) struct Pool<M>
 where
@@ -94,6 +99,10 @@ where
 }
 
 /// A wrapper for using [`redis`] clients with [`bb8`] that adds telemetry according to OTel semantic conventions.
+///
+/// - Records the `create_time` metric when establishing a connection
+/// - Wraps connections in [`WithOperationTelemetry`], producing operation spans and metrics when
+///   the connection is used
 #[derive(Clone, Debug)]
 pub struct WithCreateTime<P> {
     inner: P,
@@ -143,6 +152,9 @@ where
 }
 
 /// A wrapper for database pool connections that adds telemetry according to OTel semantic conventions.
+///
+/// This should be created when a connection is obtained from the pool, so that dropping it records
+/// the `use_time` metric and returns the connection to the pool.
 pub struct WithUseTime<T> {
     inner: T,
     _duration_guard: RecordDurationGuard,
