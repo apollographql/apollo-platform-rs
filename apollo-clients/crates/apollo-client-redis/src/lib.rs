@@ -53,6 +53,9 @@ use opentelemetry_semantic_conventions::attribute;
 /// Expose the underlying redis client library.
 pub use redis;
 
+/// Error type for the connection pool.
+pub type PoolError = bb8::RunError<redis::RedisError>;
+
 // XXX(@goto-bus-stop): or should this be redis-rs version?
 static LIBRARY_NAME: LazyLock<Arc<str>> = LazyLock::new(|| {
     Arc::from(format!(
@@ -290,22 +293,12 @@ impl RedisClient {
     }
 
     /// Obtain a connection from the pool. See [bb8::Pool::get].
-    pub async fn get(
-        &self,
-    ) -> Result<
-        PooledConnection<'_>,
-        bb8::RunError<<InstrumentedRedisClient as bb8::ManageConnection>::Error>,
-    > {
+    pub async fn get(&self) -> Result<PooledConnection<'_>, PoolError> {
         self.pool.get().await
     }
 
     /// Obtain a connection from the pool. See [bb8::Pool::get_owned].
-    pub async fn get_owned(
-        &self,
-    ) -> Result<
-        PooledConnection<'static>,
-        bb8::RunError<<InstrumentedRedisClient as bb8::ManageConnection>::Error>,
-    > {
+    pub async fn get_owned(&self) -> Result<PooledConnection<'static>, PoolError> {
         self.pool.get_owned().await
     }
 }
