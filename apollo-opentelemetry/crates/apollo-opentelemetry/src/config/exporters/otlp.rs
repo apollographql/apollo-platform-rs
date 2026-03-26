@@ -3,9 +3,13 @@
 //! See the [OTel declarative configuration schema](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)
 //! for the full field reference.
 
+use std::borrow::Cow;
+
 use apollo_configuration::configuration;
 use apollo_configuration::types::{HeaderName, HeaderValue, Url};
 use apollo_redaction::Redacted;
+use percent_encoding::percent_decode_str;
+use schemars::JsonSchema;
 
 /// OTLP HTTP exporter configuration.
 ///
@@ -43,6 +47,12 @@ pub(crate) struct OtlpHttpExporterConfig {
 
     /// Custom headers as key-value pairs.
     pub(crate) headers: Vec<Header>,
+
+    /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+    ///
+    /// Example: `"api-key=abc123,x-tenant=my-org"`.
+    /// Merged with `headers`; `headers` takes priority on duplicate keys.
+    pub(crate) headers_list: HeadersList,
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
@@ -88,6 +98,12 @@ pub(crate) struct OtlpGrpcExporterConfig {
 
     /// Custom headers as key-value pairs.
     pub(crate) headers: Vec<Header>,
+
+    /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+    ///
+    /// Example: `"api-key=abc123,x-tenant=my-org"`.
+    /// Merged with `headers`; `headers` takes priority on duplicate keys.
+    pub(crate) headers_list: HeadersList,
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
@@ -141,6 +157,98 @@ pub(crate) enum Compression {
     None,
     /// Gzip compression.
     Gzip,
+}
+
+/// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+///
+/// Example: `"api-key=abc123,x-tenant=my%2Dorg"`.
+///
+/// `headers` takes priority over `headers_list` on duplicate keys.
+#[derive(Clone, Default)]
+pub(crate) struct HeadersList(String);
+
+impl std::fmt::Debug for HeadersList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("HeadersList").field(&"<redacted>").finish()
+    }
+}
+
+impl HeadersList {
+    /// Returns an iterator over `(name, decoded_value)` pairs.
+    ///
+    /// Entries with a missing `=` or an empty name are skipped; they are also
+    /// reported as validation errors when the config is parsed.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (String, String)> + '_ {
+        self.0.split(',').filter_map(|entry| {
+            let entry = entry.trim();
+            let (name, value) = entry.split_once('=')?;
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            Some((
+                name,
+                percent_decode_str(value.trim())
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            ))
+        })
+    }
+}
+
+#[cfg(test)]
+impl HeadersList {
+    pub(crate) fn new(s: impl Into<String>) -> Self {
+        HeadersList(s.into())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for HeadersList {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(HeadersList(String::deserialize(deserializer)?))
+    }
+}
+
+impl serde::Serialize for HeadersList {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl JsonSchema for HeadersList {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("HeadersList")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
+
+impl apollo_configuration::Validate for HeadersList {
+    fn validate(&self, mut errors: apollo_configuration::ErrorCollector<'_>) {
+        for entry in self.0.split(',') {
+            let entry = entry.trim();
+            if entry.is_empty() {
+                continue;
+            }
+            match entry.split_once('=') {
+                None => {
+                    errors.report_simple(format!("invalid header entry {entry:?}: missing '='"));
+                }
+                Some((name, _)) if name.trim().is_empty() => {
+                    errors.report_simple(format!(
+                        "invalid header entry {entry:?}: name must not be empty"
+                    ));
+                }
+                Some((name, _)) => {
+                    if name.trim().parse::<http::HeaderName>().is_err() {
+                        errors.report_simple(format!("invalid header name {name:?}"));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Custom header key-value pair.

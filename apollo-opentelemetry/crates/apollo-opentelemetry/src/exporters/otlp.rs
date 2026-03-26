@@ -8,7 +8,7 @@ use opentelemetry_sdk::metrics::Temporality;
 
 use crate::InitError;
 use crate::config::exporters::{
-    Header, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
+    Header, HeadersList, OtlpGrpcExporterConfig, OtlpHttpExporterConfig, TemporalityPreference,
 };
 use crate::error::ExporterKind;
 
@@ -32,22 +32,37 @@ const DEFAULT_OTLP_HTTP_LOGS_ENDPOINT: &str = "http://localhost:4318/v1/logs";
 const DEFAULT_OTLP_HTTP_METRICS_ENDPOINT: &str = "http://localhost:4318/v1/metrics";
 
 /// Build HTTP headers from config as HashMap.
-fn build_http_headers(headers: &[Header]) -> HashMap<String, String> {
-    headers
-        .iter()
-        .filter_map(|h| {
-            h.value
-                .unredact()
-                .to_str()
-                .ok()
-                .map(|v| (h.name.to_string(), v.to_string()))
-        })
-        .collect()
+///
+/// `headers_list` entries are inserted first; `headers` entries take priority on duplicate keys.
+fn build_http_headers(headers: &[Header], headers_list: &HeadersList) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for (name, value) in headers_list.iter() {
+        map.insert(name, value);
+    }
+    for h in headers {
+        if let Ok(v) = h.value.unredact().to_str() {
+            map.insert(h.name.to_string(), v.to_string());
+        }
+    }
+    map
 }
 
 /// Build gRPC metadata from config headers.
-fn build_grpc_metadata(headers: &[Header]) -> tonic::metadata::MetadataMap {
+///
+/// `headers_list` entries are inserted first; `headers` entries take priority on duplicate keys.
+fn build_grpc_metadata(
+    headers: &[Header],
+    headers_list: &HeadersList,
+) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
+    for (name, value) in headers_list.iter() {
+        if let (Ok(key), Ok(val)) = (
+            name.parse::<tonic::metadata::MetadataKey<tonic::metadata::Ascii>>(),
+            value.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>(),
+        ) {
+            metadata.insert(key, val);
+        }
+    }
     for header in headers {
         let Ok(value_str) = header.value.unredact().to_str() else {
             continue;
@@ -91,7 +106,7 @@ where
     builder = builder.with_endpoint(endpoint);
 
     // Set headers
-    let headers = build_http_headers(&config.headers);
+    let headers = build_http_headers(&config.headers, &config.headers_list);
     if !headers.is_empty() {
         builder = builder.with_headers(headers);
     }
@@ -108,7 +123,7 @@ where
     builder = builder.with_endpoint(config.endpoint.as_str());
 
     // Set metadata
-    let metadata = build_grpc_metadata(&config.headers);
+    let metadata = build_grpc_metadata(&config.headers, &config.headers_list);
     if !metadata.is_empty() {
         builder = builder.with_metadata(metadata);
     }

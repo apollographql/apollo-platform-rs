@@ -45,6 +45,7 @@ opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-aws = { workspace = true, default-features = false, features = ["trace"] }
 opentelemetry-http = { workspace = true }
 opentelemetry-otlp = { workspace = true, optional = true }
+percent-encoding = { workspace = true }
 apollo-opentelemetry-stdout = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
