@@ -46,6 +46,14 @@ pub(crate) struct OtlpHttpExporterConfig {
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
+
+    /// Temporality preference for metric exports.
+    ///
+    /// Controls whether metrics are reported as cumulative totals or delta changes.
+    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
+    ///
+    /// Default: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
+    pub(crate) temporality_preference: TemporalityPreference,
 }
 
 /// OTLP gRPC exporter configuration.
@@ -82,6 +90,14 @@ pub(crate) struct OtlpGrpcExporterConfig {
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
+
+    /// Temporality preference for metric exports.
+    ///
+    /// Controls whether metrics are reported as cumulative totals or delta changes.
+    /// Only applies when used as a metric exporter. Ignored for trace and log exporters.
+    ///
+    /// Default: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference).
+    pub(crate) temporality_preference: TemporalityPreference,
 }
 
 /// OTLP message encoding format.
@@ -96,6 +112,22 @@ pub(crate) enum OtlpEncoding {
     Protobuf,
     /// JSON encoding (may not be supported by all implementations).
     Json,
+}
+
+/// Temporality preference for OTLP metric exports.
+///
+/// See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)
+/// in the declarative configuration schema.
+#[configuration]
+#[derive(Copy, PartialEq, Eq)]
+pub(crate) enum TemporalityPreference {
+    /// Report metrics as cumulative totals since the start of collection (default).
+    #[config(default)]
+    Cumulative,
+    /// Report metrics as delta changes since the last export.
+    Delta,
+    /// Use low-memory temporality, optimized for stateless clients.
+    LowMemory,
 }
 
 /// Compression algorithm for OTLP exports.
@@ -174,6 +206,7 @@ mod tests {
         assert_eq!(cfg.timeout, 10000);
         assert_eq!(cfg.encoding, OtlpEncoding::Protobuf);
         assert_eq!(cfg.compression, Compression::None);
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
         assert!(cfg.headers.is_empty());
         assert!(cfg.tls.is_none());
     }
@@ -200,7 +233,37 @@ mod tests {
         assert_eq!(cfg.endpoint.as_str(), "http://localhost:4317/");
         assert_eq!(cfg.timeout, 10000);
         assert_eq!(cfg.compression, Compression::None);
+        assert_eq!(cfg.temporality_preference, TemporalityPreference::Cumulative);
         assert!(cfg.headers.is_empty());
         assert!(cfg.tls.is_none());
+    }
+
+    #[test]
+    fn otlp_http_temporality_preference_all_variants() {
+        for (yaml_value, expected) in [
+            ("cumulative", TemporalityPreference::Cumulative),
+            ("delta", TemporalityPreference::Delta),
+            ("low_memory", TemporalityPreference::LowMemory),
+        ] {
+            let config: OpenTelemetryConfig = parse_yaml(
+                &indoc::formatdoc! {"
+                    tracer_provider:
+                      processors:
+                        - batch:
+                            exporter:
+                              otlp_http:
+                                temporality_preference: {yaml_value}
+                "},
+                &Default::default(),
+            )
+            .unwrap();
+            let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
+                panic!("expected Batch processor");
+            };
+            let SpanExporter::OtlpHttp(cfg) = &batch.exporter else {
+                panic!("expected OtlpHttp exporter");
+            };
+            assert_eq!(cfg.temporality_preference, expected);
+        }
     }
 }

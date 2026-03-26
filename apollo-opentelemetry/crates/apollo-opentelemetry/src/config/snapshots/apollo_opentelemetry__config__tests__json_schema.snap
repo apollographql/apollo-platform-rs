@@ -1204,6 +1204,10 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           },
           "type": "array"
         },
+        "temporality_preference": {
+          "$ref": "#/$defs/TemporalityPreference",
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)."
+        },
         "timeout": {
           "default": 10000,
           "description": "Export timeout in milliseconds.\n\nDefault: 10000ms.",
@@ -1248,6 +1252,10 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "$ref": "#/$defs/Header"
           },
           "type": "array"
+        },
+        "temporality_preference": {
+          "$ref": "#/$defs/TemporalityPreference",
+          "description": "Temporality preference for metric exports.\n\nControls whether metrics are reported as cumulative totals or delta changes.\nOnly applies when used as a metric exporter. Ignored for trace and log exporters.\n\nDefault: `cumulative`. See [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)."
         },
         "timeout": {
           "default": 10000,
@@ -1940,6 +1948,26 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
             "rate_limited"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "TemporalityPreference": {
+      "description": "Temporality preference for OTLP metric exports.\n\nSee [`ExporterTemporalityPreference`](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#exportertemporalitypreference)\nin the declarative configuration schema.",
+      "oneOf": [
+        {
+          "const": "cumulative",
+          "description": "Report metrics as cumulative totals since the start of collection (default).",
+          "type": "string"
+        },
+        {
+          "const": "delta",
+          "description": "Report metrics as delta changes since the last export.",
+          "type": "string"
+        },
+        {
+          "const": "low_memory",
+          "description": "Use low-memory temporality, optimized for stateless clients.",
+          "type": "string"
         }
       ]
     },
