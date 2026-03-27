@@ -19,6 +19,7 @@
 //! - `db.client.connection.timeouts` - The number of connection timeouts that have occurred trying
 //!   to obtain a connection from the pool
 //! - `db.client.connection.create_time` - The time it took to establish new connections
+//! - `db.client.connection.wait_time` - The time it took to borrow a connection from the pool
 //! - `db.client.connection.use_time` - The time between borrowing a connection and returning it
 //!   to the pool
 //!

@@ -67,6 +67,10 @@ where
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get].
     pub(crate) async fn get(&self) -> Result<PooledConnection<'_, M>, bb8::RunError<M::Error>> {
+        let _guard = self
+            .metrics
+            .record_connection_wait_time_on_drop(self.clock.clone());
+
         self.pool
             .get()
             .await
@@ -78,6 +82,10 @@ where
     pub(crate) async fn get_owned(
         &self,
     ) -> Result<PooledConnection<'static, M>, bb8::RunError<M::Error>> {
+        let _guard = self
+            .metrics
+            .record_connection_wait_time_on_drop(self.clock.clone());
+
         self.pool
             .get_owned()
             .await
@@ -488,6 +496,61 @@ mod tests {
             cx,
             "db.client.connection.create_time",
             sum: 0.161,
+            "db.client.connection.pool.name" = "test_pool",
+        );
+    }
+
+    #[tokio::test]
+    async fn db_client_connection_pool_wait_time_metric() {
+        let cx = TelemetryContext::new();
+
+        let metrics = Arc::new(Metrics::new(
+            vec![KeyValue::new(
+                attribute::DB_CLIENT_CONNECTION_POOL_NAME,
+                "test_pool",
+            )]
+            .into(),
+        ));
+
+        let (clock, mock) = Clock::mock();
+        let pool = Pool::with_clock(
+            bb8::Pool::builder().build_unchecked(MockDelayNoopManager(mock, Duration::from_millis(500))),
+            metrics,
+            clock,
+        );
+
+        // First time will be a new connection, recording 500ms wait time
+        let connection = pool.get().await.expect("should have a connection");
+        drop(connection);
+
+        assert_metric!(
+            cx,
+            "db.client.connection.wait_time",
+            count: 1,
+            "db.client.connection.pool.name" = "test_pool",
+        );
+        assert_metric!(
+            cx,
+            "db.client.connection.wait_time",
+            sum: 0.5,
+            "db.client.connection.pool.name" = "test_pool",
+        );
+
+        // Second time will reuse the connection, recording 0ms wait time because the mock clock
+        // doesn't advance
+        let connection = pool.get().await.expect("should have a connection");
+        drop(connection);
+
+        assert_metric!(
+            cx,
+            "db.client.connection.wait_time",
+            count: 2,
+            "db.client.connection.pool.name" = "test_pool",
+        );
+        assert_metric!(
+            cx,
+            "db.client.connection.wait_time",
+            sum: 0.5,
             "db.client.connection.pool.name" = "test_pool",
         );
     }

@@ -23,6 +23,7 @@ pub(crate) struct Metrics {
 
     pub(crate) db_client_connection_timeouts: Counter<u64>,
     pub(crate) db_client_connection_create_time: Histogram<f64>,
+    pub(crate) db_client_connection_wait_time: Histogram<f64>,
     pub(crate) db_client_connection_use_time: Histogram<f64>,
     pub(crate) db_client_operation_duration: Histogram<f64>,
 }
@@ -45,6 +46,11 @@ impl Metrics {
             db_client_connection_create_time: meter
                 .f64_histogram(metric::DB_CLIENT_CONNECTION_CREATE_TIME)
                 .with_description("The time it took to create a new connection")
+                .with_unit("s")
+                .build(),
+            db_client_connection_wait_time: meter
+                .f64_histogram(metric::DB_CLIENT_CONNECTION_WAIT_TIME)
+                .with_description("The time it took to obtain an open connection from the pool")
                 .with_unit("s")
                 .build(),
             db_client_connection_use_time: meter
@@ -74,6 +80,12 @@ impl Metrics {
 
     pub(crate) fn record_connection_timeout(&self) {
         self.db_client_connection_timeouts.add(1, &self.attributes);
+    }
+
+    pub(crate) fn record_connection_wait_time_on_drop(&self, clock: Clock) -> RecordDurationGuard {
+        self.db_client_connection_wait_time
+            .clone()
+            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
     }
 
     pub(crate) fn record_connection_create_time_on_drop(
