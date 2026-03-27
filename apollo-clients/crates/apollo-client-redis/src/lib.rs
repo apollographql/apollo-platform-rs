@@ -31,7 +31,6 @@
 #![warn(missing_docs)]
 
 use std::sync::Arc;
-use std::sync::LazyLock;
 
 use crate::config::RedisConfig;
 use crate::metrics::Metrics;
@@ -236,7 +235,11 @@ impl RedisClient {
 
         let client = if config.is_cluster() {
             let builder = redis::cluster::ClusterClient::builder(
-                config.cluster.urls.into_iter().map(|url| (*url).clone()),
+                config
+                    .cluster
+                    .urls
+                    .into_iter()
+                    .map(|url| (**url.unredact()).clone()),
             );
             let builder = if config.cluster.read_from_replicas {
                 builder.read_from_replicas()
@@ -245,8 +248,8 @@ impl RedisClient {
             };
             let client = builder.build()?;
             RedisClientKind::Cluster(client)
-        } else if let Some(url) = config.url.as_deref() {
-            let client = redis::Client::open(url.clone())?;
+        } else if let Some(url) = &config.url {
+            let client = redis::Client::open((**url.unredact()).clone())?;
             RedisClientKind::Single(client)
         } else {
             return Err(redis::RedisError::from((

@@ -365,7 +365,6 @@ mod tests {
             db.namespace: "0"
             db.operation.name: GET
             db.system.name: redis
-            redis.client.library: "apollo-client-redis:0.0.0"
           status: Ok
         "#);
     }
@@ -394,7 +393,6 @@ mod tests {
             db.response.status_code: READONLY
             db.system.name: redis
             error.type: ReadOnly
-            redis.client.library: "apollo-client-redis:0.0.0"
           status: "Error { description: \"server error - Server(ReadOnly)\" }"
         "#);
     }
