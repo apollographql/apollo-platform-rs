@@ -254,6 +254,7 @@ dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
+ "apollo-redaction",
  "bb8",
  "opentelemetry",
  "opentelemetry-semantic-conventions",

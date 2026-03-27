@@ -3,6 +3,7 @@
 use std::num::NonZeroUsize;
 
 use apollo_configuration::{ErrorCollector, configuration, types::Url};
+use apollo_redaction::Redacted;
 use redis::IntoConnectionInfo;
 
 /// Configuration for connection pooling.
@@ -20,7 +21,7 @@ pub struct PoolConfig {
 pub struct ClusterConfig {
     /// URLs of the servers in the cluster.
     #[config(validate = vec_can_be_connection_info)]
-    pub urls: Vec<Url>,
+    pub urls: Vec<Redacted<Url>>,
 
     /// When true (the default), read requests are sent to replicas, and write requests are sent to
     /// the primary node. This is usually good for performance.
@@ -35,7 +36,7 @@ pub struct RedisConfig {
     ///
     /// When using Redis Cluster, configure `cluster.urls` instead.
     #[config(validate = opt_can_be_connection_info)]
-    pub url: Option<Url>,
+    pub url: Option<Redacted<Url>>,
 
     /// Configuration for connecting to Redis Cluster.
     pub cluster: ClusterConfig,
@@ -78,15 +79,15 @@ impl RedisConfig {
     pub(crate) fn default_pool_name(&self) -> String {
         if let Some(info) = self
             .url
-            .as_deref()
-            .and_then(|url| url.clone().into_connection_info().ok())
+            .as_ref()
+            .and_then(|url| (**url.unredact()).clone().into_connection_info().ok())
         {
             format!("{}/{}", info.addr(), info.redis_settings().db())
         } else if let Some(info) = self
             .cluster
             .urls
             .first()
-            .and_then(|url| (**url).clone().into_connection_info().ok())
+            .and_then(|url| (**url.unredact()).clone().into_connection_info().ok())
         {
             format!("{}/{}", info.addr(), info.redis_settings().db())
         } else {
@@ -101,15 +102,15 @@ fn can_be_connection_info(url: &Url, mut errors: ErrorCollector<'_>) {
     }
 }
 
-fn opt_can_be_connection_info(url: &Option<Url>, errors: ErrorCollector<'_>) {
+fn opt_can_be_connection_info(url: &Option<Redacted<Url>>, errors: ErrorCollector<'_>) {
     if let Some(url) = url {
-        can_be_connection_info(url, errors);
+        can_be_connection_info(url.unredact(), errors);
     }
 }
 
-fn vec_can_be_connection_info(urls: &[Url], mut errors: ErrorCollector<'_>) {
+fn vec_can_be_connection_info(urls: &[Redacted<Url>], mut errors: ErrorCollector<'_>) {
     for (index, url) in urls.iter().enumerate() {
-        can_be_connection_info(url, errors.nest(index));
+        can_be_connection_info(url.unredact(), errors.nest(index));
     }
 }
 
