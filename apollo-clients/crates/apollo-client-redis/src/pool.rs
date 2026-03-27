@@ -379,7 +379,7 @@ mod tests {
         let mut conn = pool.get().await.expect("a connection");
 
         // Without the `ConnectionLike` impl for `WithUseTime<PooledConnection>`, we would need to
-        // explicitly deref the here.
+        // explicitly deref `conn` here.
         redis::cmd("PING")
             .exec_async(&mut conn)
             .await
