@@ -4,6 +4,8 @@ use apollo_client_redis::redis::AsyncTypedCommands as _;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
 use apollo_configuration::parse_yaml;
+use apollo_opentelemetry_test::TelemetryContext;
+use apollo_opentelemetry_test::assert_metric;
 use std::collections::HashMap;
 use testcontainers_modules::redis::REDIS_PORT;
 use testcontainers_modules::redis::Redis;
@@ -20,6 +22,8 @@ panic reason"#;
 
 #[tokio::test]
 async fn test_single_redis_server() {
+    let cx = TelemetryContext::new();
+
     let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
     let host_ip = instance.get_host().await.unwrap();
     let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
@@ -43,6 +47,27 @@ async fn test_single_redis_server() {
         .client_id()
         .await
         .expect("should be able to talk to the server");
+
+    // Check that we have...
+    // pool telemetry:
+    assert_metric!(cx,
+        "db.client.connection.count",
+        value: 1,
+        "db.client.connection.state" = "live",
+    );
+    // operation telemetry:
+    assert_metric!(
+        cx,
+        "db.client.operation.duration",
+        "db.operation.name" = "CLIENT",
+    );
+    // and connection telemetry once the connection is returned to the pool:
+    drop(connection);
+    assert_metric!(
+        cx,
+        "db.client.connection.use_time",
+        "db.system.name" = "redis",
+    );
 }
 
 #[tokio::test]

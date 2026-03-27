@@ -138,7 +138,7 @@ impl<P> bb8::ManageConnection for WithConnectionCreateTelemetry<P>
 where
     P: bb8::ManageConnection,
 {
-    type Connection = WithOperationTelemetry<P::Connection>;
+    type Connection = P::Connection;
     type Error = P::Error;
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
@@ -146,10 +146,7 @@ where
             .metrics
             .record_connection_create_time_on_drop(self.clock.clone());
 
-        self.inner
-            .connect()
-            .await
-            .map(|connection| WithOperationTelemetry::new(connection, self.metrics.clone()))
+        self.inner.connect().await
     }
 
     async fn is_valid(&self, conn: &mut Self::Connection) -> Result<(), Self::Error> {
@@ -231,6 +228,42 @@ where
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
         self.inner.req_packed_commands(pipeline, offset, count)
+    }
+}
+
+/// Wrapper for connection pools that adds operation telemetry to connections returned by the pool.
+#[derive(Clone, Debug)]
+pub struct WithConnectionOperationTelemetry<P> {
+    inner: P,
+    metrics: Arc<Metrics>,
+}
+
+impl<P> WithConnectionOperationTelemetry<P> {
+    pub(crate) fn new(inner: P, metrics: Arc<Metrics>) -> Self {
+        Self { inner, metrics }
+    }
+}
+
+impl<P> bb8::ManageConnection for WithConnectionOperationTelemetry<P>
+where
+    P: bb8::ManageConnection,
+{
+    type Connection = WithOperationTelemetry<P::Connection>;
+    type Error = P::Error;
+
+    async fn connect(&self) -> Result<Self::Connection, Self::Error> {
+        self.inner
+            .connect()
+            .await
+            .map(|connection| WithOperationTelemetry::new(connection, self.metrics.clone()))
+    }
+
+    async fn is_valid(&self, conn: &mut Self::Connection) -> Result<(), Self::Error> {
+        self.inner.is_valid(conn).await
+    }
+
+    fn has_broken(&self, conn: &mut Self::Connection) -> bool {
+        self.inner.has_broken(conn)
     }
 }
 
