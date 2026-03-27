@@ -12,7 +12,7 @@
 //! - `db.client.connection.idle.min` - The minimum number of idle open connections allowed
 //! - `db.client.connection.idle.max` and `db.client.connection.max` - The maximum number of
 //!   open connections allowed (in this crate, these values are always the same).
-//! - `db.client.connection.count` - Current open connections by state (idle/live)
+//! - `db.client.connection.count` - Current open connections by state (idle/used)
 //! - `db.client.connection.pending_requests` - Current pending requests for an open connection
 //! - `db.client.connection.timeouts` - The number of connection timeouts that have occurred trying
 //!   to obtain a connection from the pool

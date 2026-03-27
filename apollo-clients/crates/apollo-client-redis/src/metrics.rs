@@ -122,8 +122,8 @@ impl PoolMetricsGuard {
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
 
-        let mut live_attrs = attributes.to_vec();
-        live_attrs.push(KeyValue::new(attribute::DB_CLIENT_CONNECTION_STATE, "live"));
+        let mut used_attrs = attributes.to_vec();
+        used_attrs.push(KeyValue::new(attribute::DB_CLIENT_CONNECTION_STATE, "used"));
 
         let mut idle_attrs = attributes.to_vec();
         idle_attrs.push(KeyValue::new(attribute::DB_CLIENT_CONNECTION_STATE, "idle"));
@@ -142,8 +142,8 @@ impl PoolMetricsGuard {
                             ..
                         } = pool.state();
 
-                        let live_connections = u64::from(connections - idle_connections);
-                        instrument.observe(live_connections, &live_attrs);
+                        let used_connections = u64::from(connections - idle_connections);
+                        instrument.observe(used_connections, &used_attrs);
 
                         let idle_connections = u64::from(idle_connections);
                         instrument.observe(idle_connections, &idle_attrs);

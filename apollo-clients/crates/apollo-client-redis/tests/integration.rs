@@ -53,7 +53,7 @@ async fn test_single_redis_server() {
     assert_metric!(cx,
         "db.client.connection.count",
         value: 1,
-        "db.client.connection.state" = "live",
+        "db.client.connection.state" = "used",
     );
     // operation telemetry:
     assert_metric!(

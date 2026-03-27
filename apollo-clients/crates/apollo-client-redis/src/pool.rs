@@ -422,7 +422,7 @@ mod tests {
                 value: 2
               - attributes:
                   db.client.connection.pool.name: test_pool
-                  db.client.connection.state: live
+                  db.client.connection.state: used
                 value: 0
         - name: db.client.connection.idle.max
           description: The maximum number of idle open connections allowed
