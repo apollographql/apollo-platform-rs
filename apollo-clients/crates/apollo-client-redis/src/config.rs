@@ -41,16 +41,6 @@ pub struct RedisConfig {
     /// Configuration for connecting to Redis Cluster.
     pub cluster: ClusterConfig,
 
-    // Note: these can also be specified in connection URLs. Should we support them as separate
-    // fields?
-    /// Username TODO(@goto-bus-stop): actually use this
-    username: Option<String>,
-    /// Password TODO(@goto-bus-stop): actually use this
-    password: Option<String>,
-
-    /// Database number to connect to. By default, 0 is used. TODO(@goto-bus-stop): actually use this
-    database: u8,
-
     /// Configuration for connection pooling.
     pub pool: PoolConfig,
 }
