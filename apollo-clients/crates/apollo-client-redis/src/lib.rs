@@ -9,8 +9,8 @@
 //!
 //! This crate provides pool metrics:
 //!
-//! - `db.client.connection.pool.idle.min` - The minimum number of idle open connections allowed
-//! - `db.client.connection.pool.idle.max` and `db.client.connection.max` - The maximum number of
+//! - `db.client.connection.idle.min` - The minimum number of idle open connections allowed
+//! - `db.client.connection.idle.max` and `db.client.connection.max` - The maximum number of
 //!   open connections allowed (in this crate, these values are always the same).
 //! - `db.client.connection.count` - Current open connections by state (idle/live)
 //! - `db.client.connection.pending_requests` - Current pending requests for an open connection
