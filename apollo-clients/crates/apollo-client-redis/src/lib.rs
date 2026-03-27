@@ -37,8 +37,8 @@ use std::sync::LazyLock;
 
 use crate::config::RedisConfig;
 use crate::metrics::Metrics;
-use crate::pool::Pool;
-use crate::pool::WithCreateTime;
+use crate::pool::WithConnectionCreateTelemetry;
+use crate::pool::WithPoolTelemetry;
 
 pub mod config;
 mod connection;
@@ -172,7 +172,7 @@ impl bb8::ManageConnection for RedisClientKind {
 /// A bb8 manager implementation that:
 /// - Abstracts over single-server and clustered Redis connections
 /// - Records a `create_time` metric when establishing connections
-type InstrumentedRedisClient = WithCreateTime<RedisClientKind>;
+type InstrumentedRedisClient = WithConnectionCreateTelemetry<RedisClientKind>;
 
 /// A telemetry-enabled smart pointer wrapping a connection.
 pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClient>;
@@ -213,7 +213,7 @@ pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClie
 /// ```
 #[derive(Clone)]
 pub struct RedisClient {
-    pool: Pool<InstrumentedRedisClient>,
+    pool: WithPoolTelemetry<InstrumentedRedisClient>,
 }
 
 impl RedisClient {
@@ -282,9 +282,9 @@ impl RedisClient {
 
         let metrics = Arc::new(Metrics::new(base_attributes(pool_name)));
 
-        let client = WithCreateTime::new(client, metrics.clone());
+        let client = WithConnectionCreateTelemetry::new(client, metrics.clone());
 
-        let pool = Pool::new(bb8::Pool::builder().build_unchecked(client), metrics);
+        let pool = WithPoolTelemetry::new(bb8::Pool::builder().build_unchecked(client), metrics);
 
         Ok(Self { pool })
     }

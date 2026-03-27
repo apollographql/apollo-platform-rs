@@ -16,7 +16,8 @@ use std::ops::DerefMut;
 use std::sync::Arc;
 
 /// A pooled connection instrumented with the `use_time` metric.
-pub(crate) type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, M>>;
+pub(crate) type PooledConnection<'a, M> =
+    WithBorrowedConnectionTelemetry<bb8::PooledConnection<'a, M>>;
 
 /// A wrapper for a [`bb8::Pool`] that emits connection pool metrics according to OTel semantic
 /// conventions, including configuration metrics, connection count metrics, and connection
@@ -25,7 +26,7 @@ pub(crate) type PooledConnection<'a, M> = WithUseTime<bb8::PooledConnection<'a, 
 /// Connections obtained from the pool are instrumented with the `db.client.connection.use_time`
 /// metric, and with metrics and spans when commands are issued on the connection.
 #[derive(Clone)]
-pub(crate) struct Pool<M>
+pub(crate) struct WithPoolTelemetry<M>
 where
     M: bb8::ManageConnection,
 {
@@ -35,7 +36,7 @@ where
     _pool_metrics: Arc<PoolMetricsGuard>,
 }
 
-impl<M> Pool<M>
+impl<M> WithPoolTelemetry<M>
 where
     M: bb8::ManageConnection,
 {
@@ -55,7 +56,7 @@ where
     }
 }
 
-impl<M> Pool<M>
+impl<M> WithPoolTelemetry<M>
 where
     M: bb8::ManageConnection,
 {
@@ -75,7 +76,9 @@ where
             .get()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
-            .map(|conn| WithUseTime::new(conn, self.metrics.clone(), self.clock.clone()))
+            .map(|conn| {
+                WithBorrowedConnectionTelemetry::new(conn, self.metrics.clone(), self.clock.clone())
+            })
     }
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get_owned].
@@ -90,12 +93,14 @@ where
             .get_owned()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
-            .map(|conn| WithUseTime::new(conn, self.metrics.clone(), self.clock.clone()))
+            .map(|conn| {
+                WithBorrowedConnectionTelemetry::new(conn, self.metrics.clone(), self.clock.clone())
+            })
     }
 }
 
 // Provide access to other Pool methods.
-impl<M> Deref for Pool<M>
+impl<M> Deref for WithPoolTelemetry<M>
 where
     M: bb8::ManageConnection,
 {
@@ -109,13 +114,13 @@ where
 /// A wrapper for using [`redis`] clients that records the `db.client.connection.create_time` metric
 /// when establishing a connection. Connections are also instrumented with operation telemetry.
 #[derive(Clone, Debug)]
-pub struct WithCreateTime<P> {
+pub struct WithConnectionCreateTelemetry<P> {
     inner: P,
     metrics: Arc<Metrics>,
     clock: Clock,
 }
 
-impl<P> WithCreateTime<P> {
+impl<P> WithConnectionCreateTelemetry<P> {
     pub(crate) fn new(inner: P, metrics: Arc<Metrics>) -> Self {
         Self::with_clock(inner, metrics, Clock::new())
     }
@@ -129,7 +134,7 @@ impl<P> WithCreateTime<P> {
     }
 }
 
-impl<P> bb8::ManageConnection for WithCreateTime<P>
+impl<P> bb8::ManageConnection for WithConnectionCreateTelemetry<P>
 where
     P: bb8::ManageConnection,
 {
@@ -160,12 +165,12 @@ where
 ///
 /// When the connection is dropped, it is returned to the pool and the
 /// `db.client.connection.use_time` metric is recorded.
-pub struct WithUseTime<T> {
+pub struct WithBorrowedConnectionTelemetry<T> {
     inner: T,
     _duration_guard: RecordDurationGuard,
 }
 
-impl<T> Debug for WithUseTime<T>
+impl<T> Debug for WithBorrowedConnectionTelemetry<T>
 where
     T: Debug,
 {
@@ -176,7 +181,7 @@ where
     }
 }
 
-impl<T> WithUseTime<T> {
+impl<T> WithBorrowedConnectionTelemetry<T> {
     fn new(inner: T, metrics: Arc<Metrics>, clock: Clock) -> Self {
         Self {
             inner,
@@ -185,7 +190,7 @@ impl<T> WithUseTime<T> {
     }
 }
 
-impl<T> Deref for WithUseTime<T> {
+impl<T> Deref for WithBorrowedConnectionTelemetry<T> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
@@ -193,7 +198,7 @@ impl<T> Deref for WithUseTime<T> {
     }
 }
 
-impl<T> DerefMut for WithUseTime<T> {
+impl<T> DerefMut for WithBorrowedConnectionTelemetry<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.inner
     }
@@ -202,7 +207,8 @@ impl<T> DerefMut for WithUseTime<T> {
 // Implement ConnectionLike directly for pooled instrumented connections, so they can be used where
 // an `impl ConnectionLike` is expected. Auto-deref doesn't play hard and fast enough to support
 // `redis::cmd().exec_async(&mut connection)` otherwise.
-impl<'c, M> redis::aio::ConnectionLike for WithUseTime<bb8::PooledConnection<'c, M>>
+impl<'c, M> redis::aio::ConnectionLike
+    for WithBorrowedConnectionTelemetry<bb8::PooledConnection<'c, M>>
 where
     M: bb8::ManageConnection,
     M::Connection: redis::aio::ConnectionLike,
@@ -333,7 +339,7 @@ mod tests {
             .into(),
         );
 
-        let pool = Pool::new(
+        let pool = WithPoolTelemetry::new(
             bb8::Pool::builder().build_unchecked(NoopManager),
             Arc::new(metrics),
         );
@@ -360,7 +366,7 @@ mod tests {
             .into(),
         );
 
-        let _pool = Pool::new(
+        let _pool = WithPoolTelemetry::new(
             bb8::Pool::builder()
                 .max_size(10)
                 .min_idle(2)
@@ -437,7 +443,7 @@ mod tests {
             .into(),
         ));
 
-        let pool = Pool::new(
+        let pool = WithPoolTelemetry::new(
             bb8::Pool::builder()
                 .connection_timeout(Duration::from_millis(1))
                 .build(DelayNoopManager(Duration::from_millis(20)))
@@ -481,7 +487,7 @@ mod tests {
 
         let (clock, mock) = Clock::mock();
         let manager = MockDelayNoopManager(mock, Duration::from_millis(161));
-        let manager = WithCreateTime::with_clock(manager, metrics.clone(), clock);
+        let manager = WithConnectionCreateTelemetry::with_clock(manager, metrics.clone(), clock);
 
         let pool = bb8::Pool::builder().build_unchecked(manager);
         _ = pool.get().await.expect("should have a connection");
@@ -513,8 +519,9 @@ mod tests {
         ));
 
         let (clock, mock) = Clock::mock();
-        let pool = Pool::with_clock(
-            bb8::Pool::builder().build_unchecked(MockDelayNoopManager(mock, Duration::from_millis(500))),
+        let pool = WithPoolTelemetry::with_clock(
+            bb8::Pool::builder()
+                .build_unchecked(MockDelayNoopManager(mock, Duration::from_millis(500))),
             metrics,
             clock,
         );
@@ -568,7 +575,7 @@ mod tests {
         ));
 
         let (clock, mock) = Clock::mock();
-        let pool = Pool::with_clock(
+        let pool = WithPoolTelemetry::with_clock(
             bb8::Pool::builder().build_unchecked(NoopManager),
             metrics,
             clock,
