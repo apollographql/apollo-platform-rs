@@ -2,7 +2,6 @@
 //!
 //! Reference:
 //! - <https://opentelemetry.io/docs/specs/semconv/db/database-metrics/>
-//! - <https://redis.io/docs/latest/develop/clients/observability/>
 
 use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry::metrics::RecordDurationGuard;

@@ -3,7 +3,6 @@
 //! Reference:
 //! - <https://opentelemetry.io/docs/specs/semconv/db/database-metrics/>
 //! - <https://opentelemetry.io/docs/specs/semconv/db/database-spans/>
-//! - <https://redis.io/docs/latest/develop/clients/observability/>
 
 use std::ops::Deref;
 use std::ops::DerefMut;

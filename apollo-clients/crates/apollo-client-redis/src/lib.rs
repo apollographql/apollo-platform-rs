@@ -5,9 +5,7 @@
 //!
 //! # Telemetry
 //!
-//! The metrics and spans in this crate are based on the OTel semantic conventions and on what
-//! [Redis client libraries in other languages](https://redis.io/docs/latest/develop/clients/observability/)
-//! provide.
+//! The metrics and spans in this crate are based on the OTel semantic conventions for databases.
 //!
 //! This crate provides pool metrics:
 //!
@@ -45,7 +43,6 @@ pub mod config;
 mod connection;
 mod metrics;
 mod pool;
-mod semconv;
 
 use opentelemetry::KeyValue;
 use opentelemetry_semantic_conventions::attribute;
@@ -56,22 +53,12 @@ pub use redis;
 /// Error type for the connection pool.
 pub type PoolError = bb8::RunError<redis::RedisError>;
 
-// XXX(@goto-bus-stop): or should this be redis-rs version?
-static LIBRARY_NAME: LazyLock<Arc<str>> = LazyLock::new(|| {
-    Arc::from(format!(
-        "{}:{}",
-        env!("CARGO_PKG_NAME"),
-        env!("CARGO_PKG_VERSION")
-    ))
-});
-
 const SYSTEM_NAME: &str = "redis";
 
 fn base_attributes(pool_name: impl Into<Arc<str>>) -> Arc<[KeyValue]> {
     Arc::from(vec![
         KeyValue::new(attribute::DB_SYSTEM_NAME, SYSTEM_NAME),
         KeyValue::new(attribute::DB_CLIENT_CONNECTION_POOL_NAME, pool_name.into()),
-        KeyValue::new(semconv::REDIS_CLIENT_LIBRARY, LIBRARY_NAME.clone()),
     ])
 }
 
