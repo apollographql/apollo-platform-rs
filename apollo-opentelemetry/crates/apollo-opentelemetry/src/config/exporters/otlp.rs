@@ -310,24 +310,18 @@ mod tests {
     use crate::config::SpanExporter;
     use crate::config::traces::SpanProcessor;
 
-    fn parse_with_diagnostic<T: apollo_configuration::Configuration>(
-        yaml: &str,
-    ) -> Result<T, String> {
-        parse_yaml::<T>(yaml, &Default::default()).map_err(|err| {
-            use miette::ReportHandler as _;
-            struct F<'a>(&'a dyn miette::Diagnostic);
-            impl std::fmt::Display for F<'_> {
-                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    miette::MietteHandlerOpts::new()
-                        .terminal_links(false)
-                        .color(false)
-                        .width(160)
-                        .build()
-                        .debug(self.0, f)
-                }
+    fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
+        use miette::EyreContext as _;
+        struct F<'a>(&'a dyn miette::Diagnostic);
+        impl std::fmt::Display for F<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                miette::MietteHandlerOpts::new()
+                    .color(false)
+                    .build()
+                    .debug(self.0, f)
             }
-            F(&err).to_string()
-        })
+        }
+        F(diagnostic).to_string()
     }
 
     #[test]
@@ -418,16 +412,19 @@ mod tests {
 
     #[test]
     fn headers_list_validate_rejects_missing_equals() {
-        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: no-equals
-        "})
+        "},
+            &Default::default(),
+        )
         .unwrap_err();
-        insta::assert_snapshot!(err, @r"
+        insta::assert_snapshot!(print_miette(&err), @r"
         apollo::configuration::schema
 
           × schema validation error
@@ -447,16 +444,19 @@ mod tests {
 
     #[test]
     fn headers_list_validate_rejects_empty_name() {
-        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: \"=no-name\"
-        "})
+        "},
+            &Default::default(),
+        )
         .unwrap_err();
-        insta::assert_snapshot!(err, @r#"
+        insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::schema
 
           × schema validation error
@@ -492,16 +492,19 @@ mod tests {
 
     #[test]
     fn headers_list_validate_rejects_invalid_header_name() {
-        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: \"invalid name=value\"
-        "})
+        "},
+            &Default::default(),
+        )
         .unwrap_err();
-        insta::assert_snapshot!(err, @r#"
+        insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::schema
 
           × schema validation error
@@ -522,16 +525,19 @@ mod tests {
     #[test]
     fn headers_list_validate_rejects_invalid_header_value() {
         // %0A percent-decodes to a line feed (0x0A), which is rejected as an invalid HTTP header value.
-        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: \"x-api-key=%0A\"
-        "})
+        "},
+            &Default::default(),
+        )
         .unwrap_err();
-        insta::assert_snapshot!(err, @r#"
+        insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::schema
 
           × schema validation error
