@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use apollo_configuration::configuration;
 use apollo_configuration::types::{HeaderName, HeaderValue, Url};
 use apollo_redaction::Redacted;
+use apollo_redaction::strategy::First4Redactor;
 use percent_encoding::percent_decode_str;
 use schemars::JsonSchema;
 
@@ -169,34 +170,57 @@ pub(crate) struct HeadersList(Redacted<String>);
 
 impl HeadersList {
     /// Returns an iterator over [`Header`] values.
-    ///
-    /// Entries with a missing `=`, an empty name, or an invalid header name or
-    /// value are skipped; invalid entries are also reported as validation errors
-    /// when the config is parsed.
     pub(crate) fn iter(&self) -> impl Iterator<Item = Header> + '_ {
         self.0.unredact().split(',').filter_map(|entry| {
             let entry = entry.trim();
-            let (name, value) = entry.split_once('=')?;
-            let name = name.trim();
-            if name.is_empty() {
+            if entry.is_empty() {
                 return None;
             }
-            let name = name
-                .parse::<http::HeaderName>()
-                .ok()
-                .map(HeaderName::from)?;
-            let decoded = percent_decode_str(value.trim())
-                .decode_utf8_lossy()
-                .into_owned();
-            let value = http::HeaderValue::from_str(&decoded)
-                .ok()
-                .map(HeaderValue::from)?;
-            Some(Header {
-                name,
-                value: Redacted::new(value),
-            })
+            Some(
+                parse_header_entry(entry)
+                    .expect("invalid header entry should have been caught by validate()"),
+            )
         })
     }
+}
+
+/// Parse a single `name=value` header entry. Returns an error message on failure.
+fn parse_header_entry(entry: &str) -> Result<Header, String> {
+    let (name, value) = entry.split_once('=').ok_or_else(|| {
+        format!(
+            "invalid header entry {}: missing '='",
+            Redacted::<_, First4Redactor>::new(entry)
+        )
+    })?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("invalid header entry: name must not be empty".to_string());
+    }
+    let name = name
+        .parse::<http::HeaderName>()
+        .map_err(|_| {
+            format!(
+                "invalid header name {}",
+                Redacted::<_, First4Redactor>::new(name)
+            )
+        })
+        .map(HeaderName::from)?;
+    let raw_value = value.trim();
+    let decoded = percent_decode_str(raw_value)
+        .decode_utf8_lossy()
+        .into_owned();
+    let value = http::HeaderValue::from_str(&decoded)
+        .map_err(|_| {
+            format!(
+                "invalid header value for {}",
+                Redacted::<_, First4Redactor>::new(name.as_str())
+            )
+        })
+        .map(HeaderValue::from)?;
+    Ok(Header {
+        name,
+        value: Redacted::new(value),
+    })
 }
 
 #[cfg(test)]
@@ -237,20 +261,8 @@ impl apollo_configuration::Validate for HeadersList {
             if entry.is_empty() {
                 continue;
             }
-            match entry.split_once('=') {
-                None => {
-                    errors.report_simple(format!("invalid header entry {entry:?}: missing '='"));
-                }
-                Some((name, _)) if name.trim().is_empty() => {
-                    errors.report_simple(format!(
-                        "invalid header entry {entry:?}: name must not be empty"
-                    ));
-                }
-                Some((name, _)) => {
-                    if name.trim().parse::<http::HeaderName>().is_err() {
-                        errors.report_simple(format!("invalid header name {name:?}"));
-                    }
-                }
+            if let Err(message) = parse_header_entry(entry) {
+                errors.report_simple(message);
             }
         }
     }
@@ -297,6 +309,26 @@ mod tests {
     use crate::config::OpenTelemetryConfig;
     use crate::config::SpanExporter;
     use crate::config::traces::SpanProcessor;
+
+    fn parse_with_diagnostic<T: apollo_configuration::Configuration>(
+        yaml: &str,
+    ) -> Result<T, String> {
+        parse_yaml::<T>(yaml, &Default::default()).map_err(|err| {
+            use miette::ReportHandler as _;
+            struct F<'a>(&'a dyn miette::Diagnostic);
+            impl std::fmt::Display for F<'_> {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    miette::MietteHandlerOpts::new()
+                        .terminal_links(false)
+                        .color(false)
+                        .width(160)
+                        .build()
+                        .debug(self.0, f)
+                }
+            }
+            F(&err).to_string()
+        })
+    }
 
     #[test]
     fn otlp_http_defaults() {
@@ -385,53 +417,61 @@ mod tests {
     }
 
     #[test]
-    fn headers_list_iter_skips_missing_equals() {
-        let list = HeadersList::new("no-equals,x-valid=value");
-        assert_eq!(
-            to_str_pairs(&list),
-            vec![("x-valid".to_string(), "value".to_string())]
-        );
-    }
-
-    #[test]
-    fn headers_list_iter_skips_empty_name() {
-        let list = HeadersList::new("=no-name,x-valid=value");
-        assert_eq!(
-            to_str_pairs(&list),
-            vec![("x-valid".to_string(), "value".to_string())]
-        );
-    }
-
-    #[test]
     fn headers_list_validate_rejects_missing_equals() {
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          otlp_http:
-                            headers_list: no-equals
-            "},
-            &Default::default(),
-        );
-        assert!(result.is_err());
+        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: no-equals
+        "})
+        .unwrap_err();
+        insta::assert_snapshot!(err, @r"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header entry no-e****: missing '='
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: no-equals
+           ·                           ────┬────
+           ·                               ╰── invalid header entry no-e****: missing '='
+           ╰────
+        ");
     }
 
     #[test]
     fn headers_list_validate_rejects_empty_name() {
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          otlp_http:
-                            headers_list: \"=no-name\"
-            "},
-            &Default::default(),
-        );
-        assert!(result.is_err());
+        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: \"=no-name\"
+        "})
+        .unwrap_err();
+        insta::assert_snapshot!(err, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header entry: name must not be empty
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: "=no-name"
+           ·                           ─────┬────
+           ·                                ╰── invalid header entry: name must not be empty
+           ╰────
+        "#);
     }
 
     #[test]
@@ -452,18 +492,61 @@ mod tests {
 
     #[test]
     fn headers_list_validate_rejects_invalid_header_name() {
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          otlp_http:
-                            headers_list: \"invalid name=value\"
-            "},
-            &Default::default(),
-        );
-        assert!(result.is_err());
+        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: \"invalid name=value\"
+        "})
+        .unwrap_err();
+        insta::assert_snapshot!(err, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header name inva****
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: "invalid name=value"
+           ·                           ──────────┬─────────
+           ·                                     ╰── invalid header name inva****
+           ╰────
+        "#);
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_invalid_header_value() {
+        // %0A percent-decodes to a line feed (0x0A), which is rejected as an invalid HTTP header value.
+        let err = parse_with_diagnostic::<OpenTelemetryConfig>(indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: \"x-api-key=%0A\"
+        "})
+        .unwrap_err();
+        insta::assert_snapshot!(err, @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header value for x-ap****
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: "x-api-key=%0A"
+           ·                           ───────┬───────
+           ·                                  ╰── invalid header value for x-ap****
+           ╰────
+        "#);
     }
 
     #[test]
