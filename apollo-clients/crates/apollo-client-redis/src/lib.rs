@@ -32,6 +32,7 @@
 
 use std::sync::Arc;
 
+use crate::config::PoolConfig;
 use crate::config::RedisConfig;
 use crate::metrics::Metrics;
 use crate::pool::WithConnectionCreateTelemetry;
@@ -59,6 +60,17 @@ fn base_attributes(pool_name: impl Into<Arc<str>>) -> Arc<[KeyValue]> {
         KeyValue::new(attribute::DB_SYSTEM_NAME, SYSTEM_NAME),
         KeyValue::new(attribute::DB_CLIENT_CONNECTION_POOL_NAME, pool_name.into()),
     ])
+}
+
+fn configure_pool<M>(config: PoolConfig) -> bb8::Builder<M>
+where
+    M: bb8::ManageConnection,
+{
+    let PoolConfig { max_size, min_idle } = config;
+
+    bb8::Pool::builder()
+        .max_size(max_size.get())
+        .min_idle(min_idle)
 }
 
 /// Any kind of Redis connection: either to a single server or to a cluster.
@@ -277,7 +289,8 @@ impl RedisClient {
         let client = WithConnectionOperationTelemetry::new(client, metrics.clone());
         let client = WithConnectionCreateTelemetry::new(client, metrics.clone());
 
-        let pool = WithPoolTelemetry::new(bb8::Pool::builder().build_unchecked(client), metrics);
+        let pool =
+            WithPoolTelemetry::new(configure_pool(config.pool).build_unchecked(client), metrics);
 
         Ok(Self { pool })
     }
@@ -294,5 +307,48 @@ impl RedisClient {
     /// preferred when possible.
     pub async fn get_owned(&self) -> Result<PooledConnection<'static>, PoolError> {
         self.pool.get_owned().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use apollo_configuration::parse_yaml;
+
+    struct NoopConnection;
+    /// A noop connection manager that immediately returns a mock connection object.
+    struct NoopManager;
+    impl bb8::ManageConnection for NoopManager {
+        type Connection = NoopConnection;
+        type Error = std::convert::Infallible;
+
+        async fn connect(&self) -> Result<Self::Connection, Self::Error> {
+            Ok(NoopConnection)
+        }
+
+        async fn is_valid(&self, _conn: &mut Self::Connection) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn has_broken(&self, _conn: &mut Self::Connection) -> bool {
+            false
+        }
+    }
+
+    #[tokio::test]
+    async fn pool_config_propagates() {
+        let config = parse_yaml::<PoolConfig>(
+            r#"
+            max_size: 5
+            min_idle: 2
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
+
+        let pool = configure_pool(config).build_unchecked(NoopManager);
+
+        assert_eq!(pool.config().max_size, 5);
+        assert_eq!(pool.config().min_idle, Some(2));
     }
 }

@@ -1,8 +1,10 @@
 //! Configuration for connecting to Redis.
 
-use std::num::NonZeroUsize;
+use std::num::NonZeroU32;
 
-use apollo_configuration::{ErrorCollector, configuration, types::Url};
+use apollo_configuration::ErrorCollector;
+use apollo_configuration::configuration;
+use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 use redis::IntoConnectionInfo;
 
@@ -10,10 +12,11 @@ use redis::IntoConnectionInfo;
 #[configuration]
 pub struct PoolConfig {
     /// Maximum number of open connections in the pool.
-    #[config(default = NonZeroUsize::new(10).unwrap())]
-    pub max_size: NonZeroUsize,
-    // ...other things like connection_timeout *could* be provided, but we should be careful to
-    // make sure we understand the relation between bb8 timeouts and redis-rs timeouts.
+    #[config(default = NonZeroU32::new(10).unwrap())]
+    pub max_size: NonZeroU32,
+
+    /// Minimum idle open connections maintained in the pool.
+    pub min_idle: Option<u32>,
 }
 
 /// Configuration for connecting to Redis Cluster.
