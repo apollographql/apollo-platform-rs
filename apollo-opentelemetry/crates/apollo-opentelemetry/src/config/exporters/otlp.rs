@@ -3,9 +3,14 @@
 //! See the [OTel declarative configuration schema](https://github.com/open-telemetry/opentelemetry-configuration/blob/main/schema-docs.md#otlphttpexporter)
 //! for the full field reference.
 
+use std::borrow::Cow;
+
 use apollo_configuration::configuration;
 use apollo_configuration::types::{HeaderName, HeaderValue, Url};
 use apollo_redaction::Redacted;
+use apollo_redaction::strategy::First4Redactor;
+use percent_encoding::percent_decode_str;
+use schemars::JsonSchema;
 
 /// OTLP HTTP exporter configuration.
 ///
@@ -43,6 +48,12 @@ pub(crate) struct OtlpHttpExporterConfig {
 
     /// Custom headers as key-value pairs.
     pub(crate) headers: Vec<Header>,
+
+    /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+    ///
+    /// Example: `"api-key=abc123,x-tenant=my-org"`.
+    /// Merged with `headers`; `headers` takes priority on duplicate keys.
+    pub(crate) headers_list: HeadersList,
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
@@ -88,6 +99,12 @@ pub(crate) struct OtlpGrpcExporterConfig {
 
     /// Custom headers as key-value pairs.
     pub(crate) headers: Vec<Header>,
+
+    /// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+    ///
+    /// Example: `"api-key=abc123,x-tenant=my-org"`.
+    /// Merged with `headers`; `headers` takes priority on duplicate keys.
+    pub(crate) headers_list: HeadersList,
 
     /// TLS configuration.
     pub(crate) tls: Option<TlsConfig>,
@@ -143,6 +160,114 @@ pub(crate) enum Compression {
     Gzip,
 }
 
+/// Headers as a comma-separated list of `name=value` pairs, with values percent-encoded.
+///
+/// Example: `"api-key=abc123,x-tenant=my%2Dorg"`.
+///
+/// `headers` takes priority over `headers_list` on duplicate keys.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct HeadersList(Redacted<String>);
+
+impl HeadersList {
+    /// Returns an iterator over [`Header`] values.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Header> + '_ {
+        self.0.unredact().split(',').filter_map(|entry| {
+            let entry = entry.trim();
+            if entry.is_empty() {
+                return None;
+            }
+            Some(
+                parse_header_entry(entry)
+                    .expect("invalid header entry should have been caught by validate()"),
+            )
+        })
+    }
+}
+
+/// Parse a single `name=value` header entry. Returns an error message on failure.
+fn parse_header_entry(entry: &str) -> Result<Header, String> {
+    let (name, value) = entry.split_once('=').ok_or_else(|| {
+        format!(
+            "invalid header entry {}: missing '='",
+            Redacted::<_, First4Redactor>::new(entry)
+        )
+    })?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("invalid header entry: name must not be empty".to_string());
+    }
+    let name = name
+        .parse::<http::HeaderName>()
+        .map_err(|_| {
+            format!(
+                "invalid header name {}",
+                Redacted::<_, First4Redactor>::new(name)
+            )
+        })
+        .map(HeaderName::from)?;
+    let raw_value = value.trim();
+    let decoded = percent_decode_str(raw_value)
+        .decode_utf8_lossy()
+        .into_owned();
+    let value = http::HeaderValue::from_str(&decoded)
+        .map_err(|_| {
+            format!(
+                "invalid header value for {}",
+                Redacted::<_, First4Redactor>::new(name.as_str())
+            )
+        })
+        .map(HeaderValue::from)?;
+    Ok(Header {
+        name,
+        value: Redacted::new(value),
+    })
+}
+
+#[cfg(test)]
+impl HeadersList {
+    pub(crate) fn new(s: impl Into<String>) -> Self {
+        HeadersList(Redacted::new(s.into()))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for HeadersList {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(HeadersList(Redacted::new(String::deserialize(
+            deserializer,
+        )?)))
+    }
+}
+
+impl serde::Serialize for HeadersList {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.unredact().serialize(serializer)
+    }
+}
+
+impl JsonSchema for HeadersList {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("HeadersList")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
+
+impl apollo_configuration::Validate for HeadersList {
+    fn validate(&self, mut errors: apollo_configuration::ErrorCollector<'_>) {
+        for entry in self.0.unredact().split(',') {
+            let entry = entry.trim();
+            if entry.is_empty() {
+                continue;
+            }
+            if let Err(message) = parse_header_entry(entry) {
+                errors.report_simple(message);
+            }
+        }
+    }
+}
+
 /// Custom header key-value pair.
 #[configuration]
 pub(crate) struct Header {
@@ -185,6 +310,20 @@ mod tests {
     use crate::config::SpanExporter;
     use crate::config::traces::SpanProcessor;
 
+    fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
+        use miette::EyreContext as _;
+        struct F<'a>(&'a dyn miette::Diagnostic);
+        impl std::fmt::Display for F<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                miette::MietteHandlerOpts::new()
+                    .color(false)
+                    .build()
+                    .debug(self.0, f)
+            }
+        }
+        F(diagnostic).to_string()
+    }
+
     #[test]
     fn otlp_http_defaults() {
         let config: OpenTelemetryConfig = parse_yaml(
@@ -213,6 +352,7 @@ mod tests {
             TemporalityPreference::Cumulative
         );
         assert!(cfg.headers.is_empty());
+        assert!(cfg.headers_list.iter().next().is_none());
         assert!(cfg.tls.is_none());
     }
 
@@ -243,7 +383,176 @@ mod tests {
             TemporalityPreference::Cumulative
         );
         assert!(cfg.headers.is_empty());
+        assert!(cfg.headers_list.iter().next().is_none());
         assert!(cfg.tls.is_none());
+    }
+
+    fn to_str_pairs(list: &HeadersList) -> Vec<(String, String)> {
+        list.iter()
+            .map(|h| {
+                (
+                    h.name.to_string(),
+                    h.value.unredact().to_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn headers_list_iter_decodes_percent_encoded_values() {
+        let list = HeadersList::new("x-api-key=abc123,x-tenant=my%2Dorg");
+        assert_eq!(
+            to_str_pairs(&list),
+            vec![
+                ("x-api-key".to_string(), "abc123".to_string()),
+                ("x-tenant".to_string(), "my-org".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_missing_equals() {
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: no-equals
+        "},
+            &Default::default(),
+        )
+        .unwrap_err();
+        insta::assert_snapshot!(print_miette(&err), @r"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header entry no-e****: missing '='
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: no-equals
+           ·                           ────┬────
+           ·                               ╰── invalid header entry no-e****: missing '='
+           ╰────
+        ");
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_empty_name() {
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: \"=no-name\"
+        "},
+            &Default::default(),
+        )
+        .unwrap_err();
+        insta::assert_snapshot!(print_miette(&err), @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header entry: name must not be empty
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: "=no-name"
+           ·                           ─────┬────
+           ·                                ╰── invalid header entry: name must not be empty
+           ╰────
+        "#);
+    }
+
+    #[test]
+    fn headers_list_validate_accepts_valid_entries() {
+        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          otlp_http:
+                            headers_list: \"x-api-key=abc123,x-tenant=my-org\"
+            "},
+            &Default::default(),
+        );
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_invalid_header_name() {
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: \"invalid name=value\"
+        "},
+            &Default::default(),
+        )
+        .unwrap_err();
+        insta::assert_snapshot!(print_miette(&err), @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header name inva****
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: "invalid name=value"
+           ·                           ──────────┬─────────
+           ·                                     ╰── invalid header name inva****
+           ╰────
+        "#);
+    }
+
+    #[test]
+    fn headers_list_validate_rejects_invalid_header_value() {
+        // %0A percent-decodes to a line feed (0x0A), which is rejected as an invalid HTTP header value.
+        let err = parse_yaml::<OpenTelemetryConfig>(
+            indoc::indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        headers_list: \"x-api-key=%0A\"
+        "},
+            &Default::default(),
+        )
+        .unwrap_err();
+        insta::assert_snapshot!(print_miette(&err), @r#"
+        apollo::configuration::schema
+
+          × schema validation error
+          ╰─▶ schema validation error
+
+        Error: apollo::configuration::validation
+
+          × invalid header value for x-ap****
+           ╭─[6:27]
+         5 │           otlp_http:
+         6 │             headers_list: "x-api-key=%0A"
+           ·                           ───────┬───────
+           ·                                  ╰── invalid header value for x-ap****
+           ╰────
+        "#);
     }
 
     #[test]
