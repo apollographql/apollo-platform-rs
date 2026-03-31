@@ -1,22 +1,16 @@
 //! Trace assertion and snapshot macros.
 
+use std::collections::HashSet;
+
 use opentelemetry::trace::SpanKind;
 use opentelemetry_sdk::trace::SpanData;
 
 use super::value_match::describe_value;
 use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
 
-/// Iterate over spans matching the name and optional kind.
-fn find_spans<'a>(
-    spans: &'a [SpanData],
-    name: &str,
-    kind: Option<&SpanKind>,
-) -> impl Iterator<Item = &'a SpanData> {
-    spans.iter().filter(move |s| {
-        let name_matches = s.name == name;
-        let kind_matches = kind.map(|k| s.span_kind == *k).unwrap_or(true);
-        name_matches && kind_matches
-    })
+/// Iterate over spans matching the name.
+fn named_spans<'a>(spans: &'a [SpanData], name: &str) -> impl Iterator<Item = &'a SpanData> {
+    spans.iter().filter(move |s| s.name == name)
 }
 
 /// Checks if a span's attributes match all expected attributes.
@@ -59,41 +53,40 @@ pub fn assert_span_with_attrs(
     kind: Option<&SpanKind>,
     attrs: &[ExpectedAttr<'_>],
 ) {
-    let matching = find_spans(spans, name, kind).find(|span| span_attrs_match(span, attrs));
+    let mut matching = named_spans(spans, name)
+        .filter(|span| span_attrs_match(span, attrs))
+        .collect::<Vec<_>>();
 
-    if matching.is_some() {
-        return;
-    }
-
-    // Not found - provide detailed error
-    if let Some(span) = find_spans(spans, name, kind).next() {
-        let mismatches = collect_span_attr_mismatches(span, attrs);
-        if !mismatches.is_empty() {
-            match kind {
-                Some(k) => panic!(
-                    "span {:?} with kind {:?} found but attribute mismatch:\n{}",
-                    name,
-                    k,
-                    mismatches.join("\n")
-                ),
-                None => panic!(
-                    "span {:?} found but attribute mismatch:\n{}",
-                    name,
-                    mismatches.join("\n")
-                ),
+    let Some(sample_span) = matching.first() else {
+        // Can't find span with name/attrs
+        if let Some(span) = named_spans(spans, name).next() {
+            let mismatches = collect_span_attr_mismatches(span, attrs);
+            if !mismatches.is_empty() {
+                let mismatches = mismatches.join("\n");
+                panic!("span {name:?} found but attribute mismatch:\n{mismatches}");
             }
         }
-    }
 
-    // List available spans for debugging
-    let available: Vec<_> = spans.iter().map(|s| s.name.as_ref()).collect();
+        // Not found - provide detailed error
+        // List available spans for debugging
+        let available: HashSet<_> = spans.iter().map(|s| s.name.as_ref()).collect();
+        panic!("expected span {name:?} not found in {available:?}");
+    };
 
-    match kind {
-        Some(k) => panic!(
-            "expected span {:?} with kind {:?} not found in {:?}",
-            name, k, available
-        ),
-        None => panic!("expected span {:?} not found in {:?}", name, available),
+    // We'll use this sample span in error messages if other pieces mismatch.
+    let sample_span = (**sample_span).clone();
+
+    if let Some(kind) = kind {
+        matching.retain(|span| &span.span_kind == kind);
+
+        if matching.is_empty() {
+            // Use a span kind that we actually found for the assertion. It's guaranteed to mismatch
+            // if the list is empty.
+            assert_eq!(
+                &sample_span.span_kind, kind,
+                "span {name:?} found but has the wrong kind"
+            );
+        }
     }
 }
 
