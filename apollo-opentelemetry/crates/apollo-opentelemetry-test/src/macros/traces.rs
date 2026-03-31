@@ -92,51 +92,100 @@ pub fn assert_span_with_attrs(
 
 /// Asserts that a span with the given name exists in the context.
 ///
+/// You can specify assertions on the `kind` and `status` fields, and on the attributes of the span.
+/// Attributes must come at the end.
+///
 /// # Example
 ///
 /// ```
 /// use apollo_opentelemetry_test::{TelemetryContext, assert_span};
-/// use opentelemetry::trace::{SpanKind, Tracer, TracerProvider};
+/// use opentelemetry::trace::{SpanKind, Status, Tracer, TracerProvider, TraceContextExt as _};
+/// use opentelemetry::KeyValue;
 ///
 /// let ctx = TelemetryContext::new();
 ///
 /// let provider = opentelemetry::global::tracer_provider();
 /// let tracer = provider.tracer("test");
-/// tracer.in_span("my-span", |_| {});
+/// tracer.in_span("my-span", |cx| {
+///     let span = cx.span();
+///     span.set_attribute(KeyValue::new("interesting", "detail"));
+///     span.set_status(Status::Ok);
+/// });
 ///
 /// // Assert by name
 /// assert_span!(ctx, "my-span");
 ///
 /// // Assert by name and kind
 /// assert_span!(ctx, "my-span", kind = SpanKind::Internal);
+///
+/// // Assert by name, kind, status, and attributes
+/// assert_span!(
+///     ctx,
+///     "my-span",
+///     kind = SpanKind::Internal,
+///     status = Status::Ok,
+///     "interesting" = "detail",
+/// );
 /// ```
 #[macro_export]
 macro_rules! assert_span {
-    ($ctx:expr, $name:expr) => {{
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, &[], None);
-    }};
-    ($ctx:expr, $name:expr, kind = $kind:expr) => {{
+    // Entry points into the token muncher
+    ($ctx:expr, $name:expr) => {
+        assert_span!(@munch s { assert!(true) }, $ctx, $name, );
+    };
+    ($ctx:expr, $name:expr, $($tail:tt)*) => {
+        assert_span!(@munch s { assert!(true) }, $ctx, $name, $($tail)*,);
+    };
+
+    // A token muncher (https://fprijate.github.io/tlborm/pat-incremental-tt-munchers.html)
+    // that accumulates assertions. This way users can write `kind = x` and `status = x` in any
+    // order. Attributes must come at the end!
+    // - The `$s` value is the argument name for the assertion function. It's threaded into the
+    // macros from the top so it can be a hygienic reference.
+    // - `$assertion` accumulates assertions.
+    // - `$ctx` and `$name` are just passed through to the final output.
+
+    // Mnuches `kind = SpanKind::Client`
+    (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, kind = $kind:expr, $($tail:tt)*) => {
+        assert_span!(@munch $s {
+            $($assertion);+;
+            assert_eq!($s.span_kind, $kind, "span {:?} found but has the wrong kind", $s.name)
+        }, $ctx, $name, $($tail)*);
+    };
+
+    // Munches `status = Status::Ok`
+    (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, status = $status:pat, $($tail:tt)*) => {
+        assert_span!(@munch $s {
+            $($assertion);+;
+            assert!(matches!(&$s.status, $status), "span {:?} found but has the wrong status", $s.name)
+        }, $ctx, $name, $($tail)*);
+    };
+
+    // Munches `status = Status::Error { description } if description.contains("something")`
+    (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, status = $status:pat if $guard:expr, $($tail:tt)*) => {
+        assert_span!(@munch $s {
+            $($assertion);+;
+            assert!(matches!(&$s.status, $status if $guard), "span {:?} found but has the wrong status", $s.name)
+        }, $ctx, $name, $($tail)*);
+    };
+
+    // Terminal munching rule without attribute filter
+    (@munch $s:ident { $($assertion:stmt);* }, $ctx:expr, $name:expr, ) => {{
         use $crate::private::SpanData;
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, &[], Some(&|s: &SpanData| {
-            assert_span!(@assert_kind s $kind);
-        }));
-    }};
-    ($ctx:expr, $name:expr, $($key:literal = $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher};
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, attrs, None);
-    }};
-    ($ctx:expr, $name:expr, kind = $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher, SpanData};
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, attrs, Some(&|s: &SpanData| {
-            assert_span!(@assert_kind s $kind);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, &[], Some(&|$s: &SpanData| {
+            $($assertion)*
         }));
     }};
 
-    (@assert_kind $span:ident $kind:expr) => {
-        assert_eq!($span.span_kind, $kind, "span {:?} found but has the wrong kind", $span.name);
-    }
+    // Terminal munching rule with attribute filter. It might have two commas at the end because we
+    // add a comma when entering the muncher.
+    (@munch $s:ident { $($assertion:stmt);* }, $ctx:expr, $name:expr, $($key:literal = $value:expr),+ , $(,)?) => {{
+        use $crate::private::{ExpectedAttr, AttributeMatcher, SpanData};
+        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, attrs, Some(&|$s: &SpanData| {
+            $($assertion)*
+        }));
+    }};
 }
 
 /// Asserts spans from the context against a snapshot.
