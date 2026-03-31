@@ -99,7 +99,9 @@ mod tests {
                 is_monotonic: false
                 temporality: Cumulative
             ");
-        }.with_guard(guard).await;
+        }
+        .with_guard(guard)
+        .await;
 
         assert_metrics_snapshot!(ctx, @r"
         - name: test.active
