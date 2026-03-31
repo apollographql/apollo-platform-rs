@@ -11,7 +11,7 @@
 //! OpenTelemetry instrument type. Import the traits you need:
 //!
 //! ```
-//! use apollo_opentelemetry::metrics::{CounterExt, HistogramExt, UpDownCounterExt};
+//! use apollo_opentelemetry::metrics::{CounterExt, FutureExt, HistogramExt, UpDownCounterExt};
 //! ```
 //!
 //! - [`track`](UpDownCounterExt::track) — increments an `UpDownCounter` on entry and
@@ -28,6 +28,9 @@
 //!
 //! - [`add_on_drop`](CounterExt::add_on_drop) — adds a value to a `Counter` on drop. Use this
 //!   to count completed operations or bytes transferred.
+//!
+//! In addition, [`with_guard`](FutureExt::with_guard) is available on any `Future` and ties a
+//! guard's lifetime to that future — the guard drops when the future resolves or is cancelled.
 //!
 //! # Example
 //!
@@ -114,12 +117,14 @@
 mod counter;
 mod duration_histogram;
 mod ext;
+mod future;
 mod histogram;
 mod up_down_counter;
 
 pub use counter::AddValueGuard;
 pub use duration_histogram::RecordDurationGuard;
 pub use ext::{CounterExt, HistogramExt, UpDownCounterExt};
+pub use future::{FutureExt, WithGuard};
 pub use histogram::RecordValueGuard;
 /// Clock used to measure elapsed time in [`RecordDurationGuard`].
 ///
