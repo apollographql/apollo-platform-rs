@@ -32,7 +32,7 @@ pub trait HistogramExt<T> {
 
 impl<T> HistogramExt<T> for Histogram<T>
 where
-    Histogram<T>: Clone,
+    Self: Clone,
 {
     fn record_on_drop(
         &self,
@@ -73,7 +73,7 @@ pub trait CounterExt<T> {
 
 impl<T> CounterExt<T> for Counter<T>
 where
-    Counter<T>: Clone,
+    Self: Clone,
 {
     fn add_on_drop(&self, value: T, attributes: impl Into<Vec<KeyValue>>) -> AddValueGuard<T> {
         AddValueGuard::new(self.clone(), value, attributes)
@@ -90,7 +90,7 @@ pub trait UpDownCounterExt<T: From<i8>> {
 
 impl<T: From<i8>> UpDownCounterExt<T> for UpDownCounter<T>
 where
-    UpDownCounter<T>: Clone,
+    Self: Clone,
 {
     fn track(&self, attributes: impl Into<Vec<KeyValue>>) -> TrackGuard<T> {
         TrackGuard::new(self.clone(), attributes)
