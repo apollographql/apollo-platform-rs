@@ -84,6 +84,23 @@ fn test_assert_span_by_attributes() {
 }
 
 #[test]
+fn test_assert_multiple_spans_by_attributes() {
+    let ctx = TelemetryContext::new();
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Client,
+        &[KeyValue::new("http.method", "GET")],
+    );
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Client,
+        &[KeyValue::new("http.method", "POST")],
+    );
+    assert_span!(ctx, "http-span", "http.method" = "GET");
+    assert_span!(ctx, "http-span", "http.method" = "POST");
+}
+
+#[test]
 fn test_assert_span_by_kind_and_attributes() {
     let ctx = TelemetryContext::new();
     create_span_with_kind_and_attrs(
