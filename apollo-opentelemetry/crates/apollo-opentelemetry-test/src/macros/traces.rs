@@ -59,7 +59,6 @@ pub fn assert_span_with_attrs(
     spans: &[SpanData],
     name: &str,
     kind: Option<&SpanKind>,
-    kind_for_error: Option<&dyn Debug>,
     attrs: &[ExpectedAttr<'_>],
 ) {
     let matching = find_span(spans, name, kind).filter(|span| span_attrs_match(span, attrs));
@@ -72,7 +71,7 @@ pub fn assert_span_with_attrs(
     if let Some(span) = find_span(spans, name, kind) {
         let mismatches = collect_span_attr_mismatches(span, attrs);
         if !mismatches.is_empty() {
-            match kind_for_error {
+            match kind {
                 Some(k) => panic!(
                     "span {:?} with kind {:?} found but attribute mismatch:\n{}",
                     name,
@@ -91,7 +90,7 @@ pub fn assert_span_with_attrs(
     // List available spans for debugging
     let available: Vec<_> = spans.iter().map(|s| s.name.as_ref()).collect();
 
-    match kind_for_error {
+    match kind {
         Some(k) => panic!(
             "expected span {:?} with kind {:?} not found in {:?}",
             name, k, available
@@ -123,20 +122,20 @@ pub fn assert_span_with_attrs(
 #[macro_export]
 macro_rules! assert_span {
     ($ctx:expr, $name:expr) => {{
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, None, &[]);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, &[]);
     }};
     ($ctx:expr, $name:expr, kind = $kind:expr) => {{
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), &[]);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), &[]);
     }};
     ($ctx:expr, $name:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, None, attrs);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, attrs);
     }};
     ($ctx:expr, $name:expr, kind = $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), attrs);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), attrs);
     }};
 }
 
