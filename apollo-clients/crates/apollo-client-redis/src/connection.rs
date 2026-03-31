@@ -133,6 +133,54 @@ where
     }
 }
 
+/// Return a response error if the value contains one, anywhere.
+fn redis_value_error(value: &redis::Value) -> Option<&redis::ServerError> {
+    fn redis_kv_error((key, value): &(redis::Value, redis::Value)) -> Option<&redis::ServerError> {
+        redis_value_error(key).or_else(|| redis_value_error(value))
+    }
+
+    match value {
+        redis::Value::ServerError(err) => Some(err),
+        redis::Value::Array(list) | redis::Value::Set(list) => {
+            list.iter().find_map(redis_value_error)
+        }
+        redis::Value::Push { kind: _, data } => data.iter().find_map(redis_value_error),
+        redis::Value::Attribute { data, attributes } => {
+            redis_value_error(data).or_else(|| attributes.iter().find_map(redis_kv_error))
+        }
+        redis::Value::Map(list) => list.iter().find_map(redis_kv_error),
+        redis::Value::Nil | redis::Value::Okay => None,
+        redis::Value::Int(_) | redis::Value::BigNumber(_) | redis::Value::Double(_) => None,
+        redis::Value::BulkString(_)
+        | redis::Value::SimpleString(_)
+        | redis::Value::VerbatimString { .. } => None,
+        // The enum is non-exhaustive, but we should add explicit branches when new ones are
+        // introduced to make sure we don't miss anything.
+        _ => None,
+    }
+}
+
+/// Returns an error if the given command response contains one.
+fn redis_command_error(result: &redis::RedisResult<redis::Value>) -> Option<redis::RedisError> {
+    match result {
+        Err(err) => Some(err.clone()),
+        Ok(value) => redis_value_error(value).map(|err| err.clone().into()),
+    }
+}
+
+/// Returns an error if the given pipeline response contains one.
+fn redis_pipeline_error(
+    result: &redis::RedisResult<Vec<redis::Value>>,
+) -> Option<redis::RedisError> {
+    match result {
+        Err(err) => Some(err.clone()),
+        Ok(value) => value
+            .iter()
+            .find_map(redis_value_error)
+            .map(|err| err.clone().into()),
+    }
+}
+
 impl<C> redis::aio::ConnectionLike for WithOperationTelemetry<C>
 where
     C: redis::aio::ConnectionLike + Send,
@@ -157,13 +205,13 @@ where
                 let result = self.inner.req_packed_command(cmd).await;
                 let duration = start.elapsed().as_secs_f64();
 
-                if let Err(error) = &result {
+                if let Some(error) = redis_command_error(&result) {
                     // We have to record the attributes on the metric _and_ on the span.
                     // Creating the attributes twice seems easier than an intermediate allocation...
-                    attrs.extend(self.error_attributes(error));
+                    attrs.extend(self.error_attributes(&error));
                     Context::current()
                         .span()
-                        .set_attributes(self.error_attributes(error));
+                        .set_attributes(self.error_attributes(&error));
                 }
 
                 self.metrics
@@ -190,19 +238,16 @@ where
                     .set_attributes(attrs.iter().cloned());
 
                 let start = Instant::now();
-                let result = self
-                    .inner
-                    .req_packed_commands(pipeline, offset, count)
-                    .await;
+                let result = self.inner.req_packed_commands(pipeline, offset, count).await;
                 let duration = start.elapsed().as_secs_f64();
 
-                if let Err(error) = &result {
+                if let Some(error) = redis_pipeline_error(&result) {
                     // We have to record the attributes on the metric _and_ on the span.
                     // Creating the attributes twice seems easier than an intermediate allocation...
-                    attrs.extend(self.error_attributes(error));
+                    attrs.extend(self.error_attributes(&error));
                     Context::current()
                         .span()
-                        .set_attributes(self.error_attributes(error));
+                        .set_attributes(self.error_attributes(&error));
                 }
 
                 self.metrics
