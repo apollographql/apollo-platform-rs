@@ -1,6 +1,7 @@
 ---
 type: feat!
 description: ext trait methods now take `&self` instead of consuming `self`
+---
 
 `HistogramExt`, `CounterExt`, and `UpDownCounterExt` methods now borrow
 the instrument instead of consuming it, allowing the instrument to remain
