@@ -1,7 +1,9 @@
 //! Provides a global concurrency limiting tower layer.
 
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::task::Poll;
+use tokio::sync::Semaphore;
 use tower::BoxError;
 use tower::Layer;
 use tower::Service;
@@ -69,6 +71,22 @@ impl ConcurrencyLimitLayer {
             limit,
         }
     }
+
+    /// Create a [`SharedConcurrencyLimitLayer`] that shares a single concurrency limit across
+    /// multiple service stacks.
+    ///
+    /// Each call to [`Layer::layer`] on a `ConcurrencyLimitLayer` allocates a new semaphore,
+    /// so layering the same `ConcurrencyLimitLayer` onto two services gives each its own
+    /// independent limit. A `SharedConcurrencyLimitLayer` pre-allocates the semaphore so that
+    /// every service built from it shares the same pool of permits.
+    pub fn shared(self) -> SharedConcurrencyLimitLayer {
+        SharedConcurrencyLimitLayer {
+            inner: GlobalConcurrencyLimitLayer::with_semaphore(Arc::new(Semaphore::new(
+                self.limit.get(),
+            ))),
+            counter: self.counter,
+        }
+    }
 }
 
 impl<S> Layer<S> for ConcurrencyLimitLayer {
@@ -81,6 +99,41 @@ impl<S> Layer<S> for ConcurrencyLimitLayer {
             self.counter.clone(),
             GlobalConcurrencyLimitLayer::new(self.limit.get()).layer(inner),
         )
+    }
+}
+
+/// A concurrency limiting layer that shares a single limit across multiple service stacks.
+///
+/// Created via [`ConcurrencyLimitLayer::shared`]. Unlike `ConcurrencyLimitLayer`, which
+/// allocates a new semaphore on each call to [`Layer::layer`], this layer reuses the same
+/// semaphore so that all services built from it draw from a shared pool of permits.
+///
+/// # Example
+/// ```rust
+/// use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
+/// use std::num::NonZeroUsize;
+/// use tower::Layer as _;
+///
+/// let shared_layer = ConcurrencyLimitLayer::new("server", NonZeroUsize::new(50).unwrap()).shared();
+///
+/// let service_a = tower::service_fn(|_req: ()| async { Ok::<_, tower::BoxError>("a") });
+/// let service_b = tower::service_fn(|_req: ()| async { Ok::<_, tower::BoxError>("b") });
+///
+/// // Both services share the same concurrency limit of 50.
+/// let _service_a = shared_layer.layer(service_a);
+/// let _service_b = shared_layer.layer(service_b);
+/// ```
+#[derive(Clone)]
+pub struct SharedConcurrencyLimitLayer {
+    inner: GlobalConcurrencyLimitLayer,
+    counter: LimitCounter,
+}
+
+impl<S> Layer<S> for SharedConcurrencyLimitLayer {
+    type Service = ConcurrencyLimit<tower::limit::ConcurrencyLimit<S>>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        ConcurrencyLimit::new(self.counter.clone(), self.inner.layer(inner))
     }
 }
 
@@ -334,6 +387,123 @@ mod tests {
             panic!("unready service should not be able to return a response");
         };
         assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_non_shared_limit_is_independent_per_stack() {
+        let (mock_service, mut handle) = mock::pair();
+
+        let requests_per_stack = 5;
+        let limit = 9;
+
+        // All 10 requests should reach the inner service since limits are independent.
+        let total_expected = requests_per_stack * 2;
+        let barrier = Arc::new(Barrier::new(total_expected));
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..total_expected {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                let barrier = barrier.clone();
+                tokio::task::spawn(async move {
+                    barrier.wait().await;
+                    send_response.send_response(ok_response());
+                });
+            }
+
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let layer = ConcurrencyLimitLayer::new("server", NonZeroUsize::new(limit).unwrap());
+        let service_a = layer.layer(mock_service.clone());
+        let service_b = layer.layer(mock_service);
+
+        let req = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
+        let responses_a = join_all(
+            (0..requests_per_stack).map(async |_| service_a.clone().oneshot(req.clone()).await),
+        );
+        let responses_b = join_all(
+            (0..requests_per_stack).map(async |_| service_b.clone().oneshot(req.clone()).await),
+        );
+
+        let (responses_a, responses_b) = tokio::join!(responses_a, responses_b);
+        let all_responses: Vec<_> = responses_a.into_iter().chain(responses_b).collect();
+
+        // Each stack has its own limit of 9, and we only send 5 to each, so all 10 succeed.
+        assert!(
+            all_responses.iter().all(|res| res.is_ok()),
+            "all requests should succeed when each stack has its own independent limit"
+        );
+
+        drop(service_a);
+        drop(service_b);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_shared_concurrency_limit_across_stacks() {
+        let (mock_service, mut handle) = mock::pair();
+
+        let requests_per_stack = 5;
+        let limit = 9;
+
+        // Only `limit` requests should reach the inner service,
+        // the 10th concurrent request should be rejected.
+        let barrier = Arc::new(Barrier::new(limit));
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..limit {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                let barrier = barrier.clone();
+                tokio::task::spawn(async move {
+                    barrier.wait().await;
+                    send_response.send_response(ok_response());
+                });
+            }
+
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let layer =
+            ConcurrencyLimitLayer::new("server", NonZeroUsize::new(limit).unwrap()).shared();
+        let service_a = layer.layer(mock_service.clone());
+        let service_b = layer.layer(mock_service);
+
+        let req = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
+        let responses_a = join_all(
+            (0..requests_per_stack).map(async |_| service_a.clone().oneshot(req.clone()).await),
+        );
+        let responses_b = join_all(
+            (0..requests_per_stack).map(async |_| service_b.clone().oneshot(req.clone()).await),
+        );
+
+        let (responses_a, responses_b) = tokio::join!(responses_a, responses_b);
+        let all_responses: Vec<_> = responses_a.into_iter().chain(responses_b).collect();
+
+        let (successes, errors) = all_responses
+            .into_iter()
+            .partition::<Vec<_>, _>(|res| res.is_ok());
+
+        assert_eq!(successes.len(), limit);
+        for error in errors {
+            let Err(error) = error else {
+                unreachable!("we partitioned by is_ok()");
+            };
+            assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+
+        drop(service_a);
+        drop(service_b);
 
         handle_task.await.unwrap();
     }

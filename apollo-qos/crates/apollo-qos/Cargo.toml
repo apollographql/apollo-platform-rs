@@ -13,6 +13,7 @@ governor = "0.10.0"
 http = { workspace = true }
 pin-project-lite = "0.2"
 opentelemetry = { workspace = true }
+tokio = { workspace = true }
 tower = { workspace = true, features = ["filter", "limit", "timeout"] }
 tower-http = "0.6.8"
 
@@ -28,7 +29,6 @@ futures = { workspace = true }
 http-body-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true }
 tower-test = { workspace = true }
 
 [features]
