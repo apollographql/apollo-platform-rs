@@ -1,20 +1,18 @@
 //! Trace assertion and snapshot macros.
 
-use std::fmt::Debug;
-
 use opentelemetry::trace::SpanKind;
 use opentelemetry_sdk::trace::SpanData;
 
 use super::value_match::describe_value;
 use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
 
-/// Finds a span matching the name and optional kind.
-pub fn find_span<'a>(
+/// Iterate over spans matching the name and optional kind.
+fn find_spans<'a>(
     spans: &'a [SpanData],
     name: &str,
     kind: Option<&SpanKind>,
-) -> Option<&'a SpanData> {
-    spans.iter().find(|s| {
+) -> impl Iterator<Item = &'a SpanData> {
+    spans.iter().filter(move |s| {
         let name_matches = s.name == name;
         let kind_matches = kind.map(|k| s.span_kind == *k).unwrap_or(true);
         name_matches && kind_matches
@@ -61,14 +59,14 @@ pub fn assert_span_with_attrs(
     kind: Option<&SpanKind>,
     attrs: &[ExpectedAttr<'_>],
 ) {
-    let matching = find_span(spans, name, kind).filter(|span| span_attrs_match(span, attrs));
+    let matching = find_spans(spans, name, kind).find(|span| span_attrs_match(span, attrs));
 
     if matching.is_some() {
         return;
     }
 
     // Not found - provide detailed error
-    if let Some(span) = find_span(spans, name, kind) {
+    if let Some(span) = find_spans(spans, name, kind).next() {
         let mismatches = collect_span_attr_mismatches(span, attrs);
         if !mismatches.is_empty() {
             match kind {
