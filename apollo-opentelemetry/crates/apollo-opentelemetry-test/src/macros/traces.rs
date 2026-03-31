@@ -129,12 +129,13 @@ pub fn assert_span_with_attrs(
 /// ```
 #[macro_export]
 macro_rules! assert_span {
-    // Entry points into the token muncher
+    // Entry points into the token muncher.
+    // A seed assertion is provided for the concatenation to work right... We remove it at the end.
     ($ctx:expr, $name:expr) => {
-        assert_span!(@munch s { assert!(true) }, $ctx, $name, );
+        assert_span!(@munch s { unreachable!("macro-only") }, $ctx, $name, );
     };
     ($ctx:expr, $name:expr, $($tail:tt)*) => {
-        assert_span!(@munch s { assert!(true) }, $ctx, $name, $($tail)*,);
+        assert_span!(@munch s { unreachable!("macro-only") }, $ctx, $name, $($tail)*,);
     };
 
     // A token muncher (https://fprijate.github.io/tlborm/pat-incremental-tt-munchers.html)
@@ -170,22 +171,26 @@ macro_rules! assert_span {
     };
 
     // Terminal munching rule without attribute filter
-    (@munch $s:ident { $($assertion:stmt);* }, $ctx:expr, $name:expr, ) => {{
-        use $crate::private::SpanData;
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, &[], Some(&|$s: &SpanData| {
-            $($assertion)*
-        }));
+    (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, ) => {{
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, &[], assert_span!(@assert_fn $s { $($assertion);+ }));
     }};
 
     // Terminal munching rule with attribute filter. It might have two commas at the end because we
     // add a comma when entering the muncher.
-    (@munch $s:ident { $($assertion:stmt);* }, $ctx:expr, $name:expr, $($key:literal = $value:expr),+ , $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher, SpanData};
+    (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, $($key:literal = $value:expr),+ , $(,)?) => {{
+        use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, attrs, Some(&|$s: &SpanData| {
-            $($assertion)*
-        }));
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, attrs, assert_span!(@assert_fn $s { $($assertion);+ }));
     }};
+
+    // Post-munching helper to generate the assertion function.
+    // If we only have the no-op seed assertion, don't generate one!
+    (@assert_fn $s:ident { $noop:stmt }) => { None };
+    (@assert_fn $s:ident { $noop:stmt; $($assertion:stmt);+ }) => {
+        Some(&|$s: &$crate::private::SpanData| {
+            $($assertion)+
+        })
+    };
 }
 
 /// Asserts spans from the context against a snapshot.
