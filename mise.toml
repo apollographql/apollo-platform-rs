@@ -1,6 +1,6 @@
 [tools]
 rust = {version = "1.94.0", profile = "default"}
-just = "1.48.0"
+just = "1.48.1"
 "cargo:cargo-binstall" = "1.17.8"
 "cargo:cargo-expand" = "1.0.121"
 "cargo:cargo-insta" = "1.46.3"
