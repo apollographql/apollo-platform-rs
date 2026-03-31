@@ -1,6 +1,6 @@
 //! Trace assertion and snapshot macros.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::panic::RefUnwindSafe;
 
 use opentelemetry_sdk::trace::SpanData;
@@ -86,7 +86,7 @@ pub fn assert_span_with_attrs(
 
     // Not found - provide detailed error
     // List available spans for debugging
-    let available: HashSet<_> = spans.iter().map(|s| s.name.as_ref()).collect();
+    let available: BTreeSet<_> = spans.iter().map(|s| s.name.as_ref()).collect();
     panic!("expected span {name:?} not found in {available:?}");
 }
 
