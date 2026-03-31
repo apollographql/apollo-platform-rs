@@ -115,7 +115,6 @@ mod tests {
             .u64_counter("test.requests")
             .build();
 
-        // add_on_drop takes &self — counter remains usable while the guard is live
         let guard = counter.add_on_drop(1, []);
         counter.add(1, &[]);
         drop(guard);
@@ -139,7 +138,6 @@ mod tests {
             .i64_up_down_counter("test.active")
             .build();
 
-        // track takes &self — counter can create multiple guards simultaneously
         let guard = counter.track([KeyValue::new("state", "active")]);
         let _guard2 = counter.track([KeyValue::new("state", "idle")]);
         drop(guard);
@@ -168,7 +166,6 @@ mod tests {
             .f64_histogram("test.size")
             .build();
 
-        // record_on_drop takes &self — histogram remains usable while the guard is live
         let guard = histogram.record_on_drop(100.0, []);
         histogram.record(200.0, &[]);
         drop(guard);
@@ -227,7 +224,6 @@ mod tests {
             .f64_histogram("test.duration")
             .build();
 
-        // record_duration_on_drop_with_clock takes &self — histogram remains usable while the guard is live
         let (clock, mock) = quanta::Clock::mock();
         let guard = histogram.record_duration_on_drop_with_clock(clock, []);
         histogram.record(0.0, &[]);
