@@ -89,17 +89,17 @@ mod tests {
 
         let guard = counter.track([]);
 
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.active
-          data:
-            type: Sum
-            data_points:
-              - value: 1
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-
-        async {}.with_guard(guard).await;
+        async {
+            assert_metrics_snapshot!(ctx, @r"
+            - name: test.active
+              data:
+                type: Sum
+                data_points:
+                  - value: 1
+                is_monotonic: false
+                temporality: Cumulative
+            ");
+        }.with_guard(guard).await;
 
         assert_metrics_snapshot!(ctx, @r"
         - name: test.active
