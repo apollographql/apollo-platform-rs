@@ -23,7 +23,11 @@ ctor = "0.8"
 # Logging (kv features needed to capture structured key-value pairs)
 log = { workspace = true, features = ["kv", "kv_std"] }
 opentelemetry-appender-log = { workspace = true }
+opentelemetry-appender-tracing = { workspace = true }
 env_filter = "0.1"
+
+# Tracing bridge
+tracing-subscriber = { workspace = true }
 
 # Serialization
 serde = { workspace = true }
