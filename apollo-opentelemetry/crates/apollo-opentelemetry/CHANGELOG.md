@@ -5,6 +5,122 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### 💥 Breaking Changes
+
+#### ext trait methods now take `&self` instead of consuming `self` ([#341](https://github.com/apollographql/apollo-platform-rs/pull/341)) by @BrynCooke
+
+`HistogramExt`, `CounterExt`, and `UpDownCounterExt` methods now borrow
+the instrument instead of consuming it, allowing the instrument to remain
+usable while a guard is alive and enabling multiple guards to be created
+from the same instrument.
+
+Migration: remove any `.clone()` calls added to work around the previous
+ownership requirement. Calls via fully-qualified syntax
+(`HistogramExt::record_on_drop(histogram, ...)`) must be updated to
+pass a reference instead.
+
+
+### ✨ Features
+
+#### add `experimental-code-location` feature flag for code location attributes on log records ([#349](https://github.com/apollographql/apollo-platform-rs/pull/349)) by @BrynCooke
+
+Enable the `experimental-code-location` feature to include the source file, line number, and module path on log records:
+
+```toml
+apollo-opentelemetry = { version = "...", features = ["experimental-code-location"] }
+```
+
+When enabled, log records emitted via `log::` or `tracing::` macros will carry code location attributes, which appear in the pretty-printed stdout exporter as a `module::path` before the message and a `file.rs:line` suffix.
+
+This feature is opt-in because it relies on `experimental_metadata_attributes` in the upstream `opentelemetry-appender-log` and `opentelemetry-appender-tracing` crates, which the OpenTelemetry project considers experimental and may change in a future release.
+
+#### add `FutureExt::with_guard` for tying guard lifetime to a future ([#340](https://github.com/apollographql/apollo-platform-rs/pull/340)) by @BrynCooke
+
+`FutureExt::with_guard` attaches a guard to a future so it is dropped when the future resolves
+or is cancelled. Import `FutureExt` from `apollo_opentelemetry::metrics` and call `with_guard`
+on any future:
+
+```rust
+use apollo_opentelemetry::metrics::{FutureExt, UpDownCounterExt};
+
+async fn handle(active: UpDownCounter<i64>, req: Request) -> Response {
+    // Guard is dropped when process() resolves, or immediately if this future is cancelled.
+    process(req).with_guard(active.track([])).await
+}
+```
+
+#### add headers_list to OTLP HTTP and gRPC exporter configs ([#339](https://github.com/apollographql/apollo-platform-rs/pull/339)) by @BrynCooke
+
+OTLP HTTP and gRPC exporters now support a `headers_list` field as an alternative way to specify
+headers. This accepts a comma-separated list of `name=value` pairs with percent-encoded values,
+matching the format used by OpenTelemetry environment variables such as `OTEL_EXPORTER_OTLP_HEADERS`.
+
+Example:
+
+```yaml
+tracer_provider:
+  processors:
+    - batch:
+        exporter:
+          otlp_http:
+            endpoint: http://localhost:4318
+            headers_list: "api-key=abc123,x-tenant=my-org"
+```
+
+When both `headers` and `headers_list` are specified, `headers` takes priority on duplicate keys.
+
+#### add `TrackGuard::set` for transitioning between named counter states ([#338](https://github.com/apollographql/apollo-platform-rs/pull/338)) by @BrynCooke
+
+`TrackGuard::set` moves an up-down counter from one attribute set to
+another by decrementing the current attributes and incrementing the new ones.
+This makes it easy to track state transitions (e.g. `idle` → `active`) without
+manually managing counter increments and decrements.
+
+#### add temporality_preference to OTLP exporter config ([#337](https://github.com/apollographql/apollo-platform-rs/pull/337)) by @BrynCooke
+
+OTLP HTTP and gRPC exporters now support `temporality_preference`, which controls whether metrics are exported as `cumulative`, `delta`, or `low_memory` temporality. Defaults to `cumulative` per the OTLP specification.
+
+```yaml
+meter_provider:
+  readers:
+    - periodic:
+        exporter:
+          otlp_http:
+            endpoint: http://localhost:4318
+            temporality_preference: delta
+```
+
+#### add RAII metric recording helpers in `metrics` module ([#330](https://github.com/apollographql/apollo-platform-rs/pull/330)) by @BrynCooke
+
+Adds `apollo_opentelemetry::metrics` with helpers that ensure metrics are always recorded when a scope exits — including on future cancellation. Attributes that are only known after the operation (e.g. status codes, error types) can be added at any point before drop via `set`.
+
+- Track concurrent operations: increment on entry, decrement automatically on exit
+- Record a counter value on exit, with the ability to update or cancel it beforehand
+- Record elapsed duration on exit, with optional cancellation and late attribute setting
+- Record a histogram value on exit, with the ability to update or cancel it beforehand
+
+```rust
+async fn handle_request(
+    active_requests: UpDownCounter<i64>,
+    duration: Histogram<f64>,
+    response_body_size: Histogram<f64>,
+) {
+    let _active = active_requests.track([]);
+    let mut timer = duration.record_duration_on_drop([KeyValue::new("http.method", "GET")]);
+    let mut size = response_body_size.record_on_drop(0.0, []);
+
+    // ... handle request ...
+
+    // Outcome attributes set after the fact — recorded correctly even if cancelled
+    timer.set(KeyValue::new("http.status", 200_i64));
+    size.value(1024.0);
+}
+```
+
+
+
 ## [0.5.0]
 
 ### 💥 Breaking Changes
