@@ -1,11 +1,4 @@
 //! High-performance JSON handling for Apollo platform.
-//!
-//! This crate provides:
-//! - High-performance JSON parsing and serialization
-//! - Streaming JSON support
-//! - Bump allocation for zero-copy parsing
-//! - Copy-on-write value semantics
-//! - WASM integration
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
