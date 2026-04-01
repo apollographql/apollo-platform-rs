@@ -2,7 +2,7 @@
 
 use apollo_opentelemetry_test::{TelemetryContext, assert_span, assert_spans_snapshot};
 use opentelemetry::KeyValue;
-use opentelemetry::trace::{Span, SpanKind, Tracer, TracerProvider};
+use opentelemetry::trace::{Span, SpanKind, Status, Tracer, TracerProvider};
 
 fn create_span(name: &'static str) {
     let provider = opentelemetry::global::tracer_provider();
@@ -73,6 +73,57 @@ fn test_assert_span_by_kind() {
 }
 
 #[test]
+fn test_assert_span_by_status() {
+    let ctx = TelemetryContext::new();
+    let tracer = opentelemetry::global::tracer_provider().tracer("test");
+
+    {
+        let _unset_span = tracer.span_builder("example").start(&tracer);
+    }
+
+    {
+        let mut ok_span = tracer.span_builder("example").start(&tracer);
+        ok_span.set_status(Status::Ok);
+    }
+
+    {
+        let mut err_span = tracer.span_builder("example").start(&tracer);
+        err_span.set_status(Status::error("something went wrong"));
+    }
+
+    assert_span!(ctx, "example", status = Status::Unset);
+    assert_span!(ctx, "example", status = Status::Ok);
+    assert_span!(ctx, "example", status = Status::Error { description } if description == "something went wrong");
+}
+
+#[test]
+#[should_panic(expected = r#"span "example" found but has the wrong status"#)]
+fn test_assert_span_by_wrong_status() {
+    let ctx = TelemetryContext::new();
+    let tracer = opentelemetry::global::tracer_provider().tracer("test");
+
+    {
+        let _unset_span = tracer.span_builder("example").start(&tracer);
+    }
+
+    assert_span!(ctx, "example", status = Status::Ok);
+}
+
+#[test]
+#[should_panic(expected = r#"span "example" found but has the wrong status"#)]
+fn test_assert_span_by_status_wrong_description() {
+    let ctx = TelemetryContext::new();
+    let tracer = opentelemetry::global::tracer_provider().tracer("test");
+
+    {
+        let mut err_span = tracer.span_builder("example").start(&tracer);
+        err_span.set_status(Status::error("something went wrong"));
+    }
+
+    assert_span!(ctx, "example", status = Status::Error { description } if description == "something went right");
+}
+
+#[test]
 fn test_assert_span_by_attributes() {
     let ctx = TelemetryContext::new();
     create_span_with_kind_and_attrs(
@@ -101,18 +152,31 @@ fn test_assert_multiple_spans_by_attributes() {
 }
 
 #[test]
-fn test_assert_span_by_kind_and_attributes() {
+fn test_assert_span_combining_assertions() {
     let ctx = TelemetryContext::new();
-    create_span_with_kind_and_attrs(
-        "http-span",
-        SpanKind::Client,
-        &[KeyValue::new("http.method", "POST")],
-    );
+    let tracer = opentelemetry::global::tracer_provider().tracer("test");
+
+    {
+        let mut err_span = tracer
+            .span_builder("example")
+            .with_kind(SpanKind::Client)
+            .with_attributes([KeyValue::new("attr", 1)])
+            .start(&tracer);
+        err_span.set_status(Status::error("something went wrong"));
+    }
+
     assert_span!(
         ctx,
-        "http-span",
+        "example",
         kind = SpanKind::Client,
-        "http.method" = "POST"
+        status = Status::Error { .. },
+        "attr" = 1
+    );
+    assert_span!(ctx,
+        "example",
+        status = Status::Error { description } if description == "something went wrong",
+        kind = SpanKind::Client,
+        "attr" = 1,
     );
 }
 
