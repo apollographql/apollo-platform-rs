@@ -1,16 +1,16 @@
 [tools]
 rust = {version = "1.94.0", profile = "default"}
-just = "latest"
-"cargo:cargo-binstall" = "1.16.0"
-"cargo:cargo-expand" = "1.0.96"
-"cargo:cargo-insta" = "1.44.1"
-"cargo:cargo-llvm-cov" = "0.8.0"
-"cargo:cargo-semver-checks" = "0.45.0"
-"cargo:cargo-watch" = "latest"
+just = "1.48.1"
+"cargo:cargo-binstall" = "1.17.8"
+"cargo:cargo-expand" = "1.0.121"
+"cargo:cargo-insta" = "1.46.3"
+"cargo:cargo-llvm-cov" = "0.8.5"
+"cargo:cargo-semver-checks" = "0.47.0"
+"cargo:cargo-watch" = "8.5.3"
 "cargo:cargo-ferris-wheel" = "1.1.0"
-"cargo:mdbook" = "latest"
-"cargo:mdbook-mermaid" = "latest"
+"cargo:mdbook" = "0.5.2"
+"cargo:mdbook-mermaid" = "0.17.0"
 "cargo:cargo-sweep" = "0.8.0"
-"npm:@mermaid-js/mermaid-cli" = "latest"
+"npm:@mermaid-js/mermaid-cli" = "11.12.0"
 
 [env]

@@ -17,7 +17,7 @@ default = [
 otlp = ["opentelemetry-otlp", "dep:tonic"]
 http = []
 grpc = ["dep:tonic"]
-tower = ["dep:tower", "dep:pin-project-lite"]
+tower = ["dep:tower"]
 
 # Vendor exporters (all use OTLP under the hood)
 honeycomb = ["otlp"]
@@ -45,6 +45,7 @@ opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-aws = { workspace = true, default-features = false, features = ["trace"] }
 opentelemetry-http = { workspace = true }
 opentelemetry-otlp = { workspace = true, optional = true }
+percent-encoding = { workspace = true }
 apollo-opentelemetry-stdout = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
@@ -54,7 +55,7 @@ tower = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true }
-pin-project-lite = { version = "0.2", optional = true }
+pin-project-lite = "0.2"
 quanta = "0.12.6"
 
 [dev-dependencies]

@@ -64,7 +64,7 @@ tonic = "0.14"
 prost = "0.14"
 
 # WebSocket
-tokio-tungstenite = "0.26"
+tokio-tungstenite = "0.29"
 
 # JWT
 jsonwebtoken = "9"
@@ -120,6 +120,7 @@ governor = "0.10"
 simd-json = "0.14"
 
 # URL
+percent-encoding = "2.3.1"
 url = "2.5.8"
 
 # Internal crates - apollo-cache
