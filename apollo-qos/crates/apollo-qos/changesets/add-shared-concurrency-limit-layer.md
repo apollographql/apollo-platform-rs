@@ -1,9 +1,11 @@
 ---
 type: feat
-description: add `SharedConcurrencyLimitLayer` for sharing a concurrency limit across multiple service stacks
+description: share concurrency limit across service stacks by default
 ---
 
-`ConcurrencyLimitLayer` allocates a new semaphore each time it is layered onto a service,
-so applying it to multiple stacks gives each an independent limit. The new
-`SharedConcurrencyLimitLayer` (created via `ConcurrencyLimitLayer::shared()`) pre-allocates
-a single semaphore that is reused across all services built from it.
+`ConcurrencyLimitLayer` now pre-allocates a shared semaphore so that all services built from the
+same layer instance share a single pool of permits. Previously, each call to `Layer::layer`
+allocated a new independent semaphore.
+
+If you need independent limits for different service stacks, create separate
+`ConcurrencyLimitLayer` instances.
