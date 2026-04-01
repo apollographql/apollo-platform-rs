@@ -54,7 +54,7 @@ brotli = "7"
 base64 = "0.22"
 
 # Redis
-redis = { version = "0.27", features = ["tokio-comp"] }
+redis = { version = "0.32", features = ["tokio-comp"] }
 
 # SQL
 sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "mysql", "sqlite"] }
