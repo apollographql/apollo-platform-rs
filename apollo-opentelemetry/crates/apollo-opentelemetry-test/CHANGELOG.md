@@ -5,6 +5,65 @@ All notable changes to **apollo-opentelemetry-test** will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### ✨ Features
+
+#### add `tracing` bridge to test telemetry infrastructure ([#349](https://github.com/apollographql/apollo-platform-rs/pull/349)) by @BrynCooke
+
+The test harness now installs an `opentelemetry-appender-tracing` bridge alongside the existing `log` bridge. Both route through `TestScopedLoggerProvider`, so logs emitted via `tracing::` macros are captured by whichever `TelemetryContext` is active on the current thread.
+
+#### assert status in `assert_span!` ([#348](https://github.com/apollographql/apollo-platform-rs/pull/348)) by @goto-bus-stop
+
+Adds span status checking to the `assert_span!` macro. The `status =` argument takes a pattern that the status must match,
+similar to the Rust built-in `matches!()` macro. This lets you match on status alone or optionally check error descriptions.
+
+```rust
+assert_span!(ctx, "db.client.operation.duration", status = Status::Ok);
+assert_span!(ctx, "db.client.operation.duration", kind = SpanKind::Client, status = Status::Error { .. });
+assert_span!(ctx,
+    "db.client.operation.duration",
+    status = Status::Error { description } if description.contains("timeout"),
+    "db.operation.name" = "HGET",
+);
+```
+
+#### support asserting metric values in `assert_metric!` ([#335](https://github.com/apollographql/apollo-platform-rs/pull/335)) by @goto-bus-stop
+
+Adds an optional parameter to `assert_metric!` that asserts the value of
+the metric if one is found that has the expected attributes.
+
+```rust
+// For counters and gauges...
+assert_metric!(cx, "power", value: 9000);
+assert_metric!(cx,
+    "http.server.active_requests",
+    value: 123,
+    "http.request.method" = "GET",
+);
+```
+
+Histograms don't have a single value, so you have to specify if you want
+to assert the number of measurements (`count`) or the sum of the measurements
+(`sum`):
+
+```rust
+assert_metric!(cx, "my.app.histogram", count: 6 /*, optional attrs */);
+assert_metric!(cx, "my.app.histogram", sum: 7);
+```
+
+
+### 🐛 Bug Fixes
+
+#### fix `assert_span!` when multiple spans have the same name ([#347](https://github.com/apollographql/apollo-platform-rs/pull/347)) by @goto-bus-stop
+
+Previously, `assert_span!` would only check the attributes and kind of the *first* span with a matching name.
+If multiple spans with the same name but different attributes were emitted, only one could be asserted against.
+
+Now, `assert_span!` will pass if *any* span passes the constraints.
+
+
+
 ## [0.3.0]
 
 ### 🐛 Bug Fixes
