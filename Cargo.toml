@@ -48,7 +48,7 @@ serde_yaml = "0.9"
 
 # Compression
 flate2 = "1.0"
-brotli = "7"
+brotli = "8"
 
 # Encoding
 base64 = "0.22"
