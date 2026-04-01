@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -457,6 +457,7 @@ dependencies = [
  "tonic",
  "tower",
  "tower-test",
+ "tracing",
  "tracing-subscriber",
  "url",
 ]
@@ -472,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-stdout"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "futures",
  "insta",
@@ -487,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-test"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "apollo-opentelemetry-stdout",
  "ctor",
@@ -497,6 +498,7 @@ dependencies = [
  "log",
  "opentelemetry",
  "opentelemetry-appender-log",
+ "opentelemetry-appender-tracing",
  "opentelemetry_sdk",
  "ordered-float",
  "owo-colors",
@@ -504,6 +506,7 @@ dependencies = [
  "serde",
  "stdext",
  "tokio",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -547,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
@@ -1378,9 +1381,9 @@ dependencies = [
 
 [[package]]
 name = "ctor"
-version = "0.6.3"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "424e0138278faeb2b401f174ad17e715c829512d74f3d1e81eb43365c2e0590e"
+checksum = "352d39c2f7bef1d6ad73db6f5160efcaed66d94ef8c6c573a8410c00bf909a98"
 dependencies = [
  "ctor-proc-macro",
  "dtor",
@@ -1591,9 +1594,9 @@ checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
 name = "dtor"
-version = "0.1.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "404d02eeb088a82cfd873006cb713fe411306c7d182c344905e101fb1167d301"
+checksum = "f1057d6c64987086ff8ed0fd3fbf377a6b7d205cc7715868cd401705f715cbe4"
 dependencies = [
  "dtor-proc-macro",
 ]
@@ -3904,6 +3907,7 @@ checksum = "9e50c59a96bd6a723a4329c5db31eb04fa4488c5f141ae7b9d4fd587439e6ee1"
 dependencies = [
  "log",
  "opentelemetry",
+ "opentelemetry-semantic-conventions",
 ]
 
 [[package]]
@@ -3915,6 +3919,7 @@ dependencies = [
  "opentelemetry",
  "tracing",
  "tracing-core",
+ "tracing-log",
  "tracing-subscriber",
 ]
 
@@ -3976,6 +3981,12 @@ dependencies = [
  "tonic",
  "tonic-prost",
 ]
+
+[[package]]
+name = "opentelemetry-semantic-conventions"
+version = "0.31.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e62e29dfe041afb8ed2a6c9737ab57db4907285d999ef8ad3a59092a36bdc846"
 
 [[package]]
 name = "opentelemetry_sdk"
@@ -6134,6 +6145,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
+ "valuable",
+]
+
+[[package]]
+name = "tracing-log"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
+dependencies = [
+ "log",
+ "once_cell",
+ "tracing-core",
 ]
 
 [[package]]
@@ -6382,6 +6405,12 @@ dependencies = [
  "outref",
  "vsimd",
 ]
+
+[[package]]
+name = "valuable"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "value-bag"
