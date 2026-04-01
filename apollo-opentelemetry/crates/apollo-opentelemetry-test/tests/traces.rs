@@ -97,6 +97,33 @@ fn test_assert_span_by_status() {
 }
 
 #[test]
+#[should_panic(expected = r#"span "example" found but has the wrong status"#)]
+fn test_assert_span_by_wrong_status() {
+    let ctx = TelemetryContext::new();
+    let tracer = opentelemetry::global::tracer_provider().tracer("test");
+
+    {
+        let _unset_span = tracer.span_builder("example").start(&tracer);
+    }
+
+    assert_span!(ctx, "example", status = Status::Ok);
+}
+
+#[test]
+#[should_panic(expected = r#"span "example" found but has the wrong status"#)]
+fn test_assert_span_by_status_wrong_description() {
+    let ctx = TelemetryContext::new();
+    let tracer = opentelemetry::global::tracer_provider().tracer("test");
+
+    {
+        let mut err_span = tracer.span_builder("example").start(&tracer);
+        err_span.set_status(Status::error("something went wrong"));
+    }
+
+    assert_span!(ctx, "example", status = Status::Error { description } if description == "something went right");
+}
+
+#[test]
 fn test_assert_span_by_attributes() {
     let ctx = TelemetryContext::new();
     create_span_with_kind_and_attrs(
