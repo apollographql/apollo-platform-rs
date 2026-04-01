@@ -26,6 +26,8 @@ pub(crate) fn print_log_record(
     let attrs: Vec<(Key, String)> = record
         .attributes_iter()
         .filter_map(|(k, v)| match k.as_str() {
+            // Code location attributes are extracted and rendered in a structured way
+            // (module before message, file:line as a suffix) rather than as raw key=value pairs.
             // opentelemetry-appender-tracing keys (older semconv)
             "code.namespace" => {
                 code_namespace = Some(format_any_value(v));
@@ -39,6 +41,8 @@ pub(crate) fn print_log_record(
                 code_lineno = Some(format_any_value(v));
                 None
             }
+            // Suppress opentelemetry-appender-tracing `code.filename` duplicates `code.filepath`
+            "code.filename" => None,
             // opentelemetry-appender-log keys (newer semconv)
             "code.function.name" => {
                 code_namespace.get_or_insert_with(|| format_any_value(v));
@@ -52,8 +56,6 @@ pub(crate) fn print_log_record(
                 code_lineno.get_or_insert_with(|| format_any_value(v));
                 None
             }
-            // Suppressed: redundant with the above
-            "code.filename" | "code.column" | "code.column.number" => None,
             _ => Some((k.clone(), format_any_value(v))),
         })
         .collect();
