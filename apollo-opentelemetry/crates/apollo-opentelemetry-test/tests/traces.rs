@@ -84,11 +84,62 @@ fn test_assert_span_by_attributes() {
 }
 
 #[test]
+fn test_assert_multiple_spans_by_attributes() {
+    let ctx = TelemetryContext::new();
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Client,
+        &[KeyValue::new("http.method", "GET")],
+    );
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Client,
+        &[KeyValue::new("http.method", "POST")],
+    );
+    assert_span!(ctx, "http-span", "http.method" = "GET");
+    assert_span!(ctx, "http-span", "http.method" = "POST");
+}
+
+#[test]
 fn test_assert_span_by_kind_and_attributes() {
     let ctx = TelemetryContext::new();
     create_span_with_kind_and_attrs(
         "http-span",
         SpanKind::Client,
+        &[KeyValue::new("http.method", "POST")],
+    );
+    assert_span!(
+        ctx,
+        "http-span",
+        kind = SpanKind::Client,
+        "http.method" = "POST"
+    );
+}
+
+#[test]
+#[should_panic(expected = r#"http.method: expected String with value "GET", got String("POST")"#)]
+fn test_assert_span_missing_attributes() {
+    let ctx = TelemetryContext::new();
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Client,
+        &[KeyValue::new("http.method", "POST")],
+    );
+    assert_span!(
+        ctx,
+        "http-span",
+        kind = SpanKind::Client,
+        "http.method" = "GET"
+    );
+}
+
+#[test]
+#[should_panic(expected = r#"span "http-span" found but has the wrong kind"#)]
+fn test_assert_span_wrong_kind() {
+    let ctx = TelemetryContext::new();
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Server,
         &[KeyValue::new("http.method", "POST")],
     );
     assert_span!(

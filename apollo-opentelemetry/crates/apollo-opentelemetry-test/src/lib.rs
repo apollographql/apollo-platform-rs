@@ -197,4 +197,6 @@ pub mod private {
     };
     pub use crate::ser::metrics::Metric;
     pub use crate::ser::{Log, ResourceMetrics, Span};
+
+    pub use opentelemetry_sdk::trace::SpanData;
 }

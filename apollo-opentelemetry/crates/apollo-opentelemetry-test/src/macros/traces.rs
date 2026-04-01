@@ -1,24 +1,16 @@
 //! Trace assertion and snapshot macros.
 
-use std::fmt::Debug;
+use std::collections::BTreeSet;
+use std::panic::RefUnwindSafe;
 
-use opentelemetry::trace::SpanKind;
 use opentelemetry_sdk::trace::SpanData;
 
 use super::value_match::describe_value;
 use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
 
-/// Finds a span matching the name and optional kind.
-pub fn find_span<'a>(
-    spans: &'a [SpanData],
-    name: &str,
-    kind: Option<&SpanKind>,
-) -> Option<&'a SpanData> {
-    spans.iter().find(|s| {
-        let name_matches = s.name == name;
-        let kind_matches = kind.map(|k| s.span_kind == *k).unwrap_or(true);
-        name_matches && kind_matches
-    })
+/// Iterate over spans matching the name.
+fn named_spans<'a>(spans: &'a [SpanData], name: &str) -> impl Iterator<Item = &'a SpanData> {
+    spans.iter().filter(move |s| s.name == name)
 }
 
 /// Checks if a span's attributes match all expected attributes.
@@ -58,46 +50,44 @@ fn collect_span_attr_mismatches(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> 
 pub fn assert_span_with_attrs(
     spans: &[SpanData],
     name: &str,
-    kind: Option<&SpanKind>,
-    kind_for_error: Option<&dyn Debug>,
     attrs: &[ExpectedAttr<'_>],
+    assert: Option<&(dyn Fn(&SpanData) + RefUnwindSafe)>,
 ) {
-    let matching = find_span(spans, name, kind).filter(|span| span_attrs_match(span, attrs));
+    let mut matching = named_spans(spans, name).filter(|span| span_attrs_match(span, attrs));
 
-    if matching.is_some() {
+    if let Some(assert) = assert {
+        let mut first_panic = None;
+        for span in matching {
+            let Err(panic) = std::panic::catch_unwind(|| assert(span)) else {
+                // Found a match that doesn't panic
+                return;
+            };
+
+            _ = first_panic.get_or_insert(panic);
+        }
+
+        // Continue panicking if we didn't get a successful result
+        if let Some(payload) = first_panic {
+            std::panic::resume_unwind(payload);
+        }
+    } else if matching.next().is_some() {
+        // We're happy with this match!
         return;
     }
 
-    // Not found - provide detailed error
-    if let Some(span) = find_span(spans, name, kind) {
+    // Can't find span with name/attrs
+    if let Some(span) = named_spans(spans, name).next() {
         let mismatches = collect_span_attr_mismatches(span, attrs);
         if !mismatches.is_empty() {
-            match kind_for_error {
-                Some(k) => panic!(
-                    "span {:?} with kind {:?} found but attribute mismatch:\n{}",
-                    name,
-                    k,
-                    mismatches.join("\n")
-                ),
-                None => panic!(
-                    "span {:?} found but attribute mismatch:\n{}",
-                    name,
-                    mismatches.join("\n")
-                ),
-            }
+            let mismatches = mismatches.join("\n");
+            panic!("span {name:?} found but attribute mismatch:\n{mismatches}");
         }
     }
 
+    // Not found - provide detailed error
     // List available spans for debugging
-    let available: Vec<_> = spans.iter().map(|s| s.name.as_ref()).collect();
-
-    match kind_for_error {
-        Some(k) => panic!(
-            "expected span {:?} with kind {:?} not found in {:?}",
-            name, k, available
-        ),
-        None => panic!("expected span {:?} not found in {:?}", name, available),
-    }
+    let available: BTreeSet<_> = spans.iter().map(|s| s.name.as_ref()).collect();
+    panic!("expected span {name:?} not found in {available:?}");
 }
 
 /// Asserts that a span with the given name exists in the context.
@@ -123,21 +113,30 @@ pub fn assert_span_with_attrs(
 #[macro_export]
 macro_rules! assert_span {
     ($ctx:expr, $name:expr) => {{
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, None, &[]);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, &[], None);
     }};
     ($ctx:expr, $name:expr, kind = $kind:expr) => {{
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), &[]);
+        use $crate::private::SpanData;
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, &[], Some(&|s: &SpanData| {
+            assert_span!(@assert_kind s $kind);
+        }));
     }};
     ($ctx:expr, $name:expr, $($key:literal = $value:expr),+ $(,)?) => {{
         use $crate::private::{ExpectedAttr, AttributeMatcher};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, None, None, attrs);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, attrs, None);
     }};
     ($ctx:expr, $name:expr, kind = $kind:expr, $($key:literal = $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher};
+        use $crate::private::{ExpectedAttr, AttributeMatcher, SpanData};
         let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, Some(&$kind), Some(&$kind), attrs);
+        $crate::private::assert_span_with_attrs(&$ctx.spans(), $name, attrs, Some(&|s: &SpanData| {
+            assert_span!(@assert_kind s $kind);
+        }));
     }};
+
+    (@assert_kind $span:ident $kind:expr) => {
+        assert_eq!($span.span_kind, $kind, "span {:?} found but has the wrong kind", $span.name);
+    }
 }
 
 /// Asserts spans from the context against a snapshot.
