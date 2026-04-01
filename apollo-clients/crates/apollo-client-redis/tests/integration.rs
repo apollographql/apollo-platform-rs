@@ -1,11 +1,15 @@
 use apollo_client_redis::RedisClient;
 use apollo_client_redis::config::RedisConfig;
+use apollo_client_redis::redis;
 use apollo_client_redis::redis::AsyncTypedCommands as _;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
 use apollo_configuration::parse_yaml;
 use apollo_opentelemetry_test::TelemetryContext;
 use apollo_opentelemetry_test::assert_metric;
+use apollo_opentelemetry_test::assert_span;
+use opentelemetry::trace::SpanKind;
+use opentelemetry::trace::Status;
 use std::collections::HashMap;
 use testcontainers_modules::redis::REDIS_PORT;
 use testcontainers_modules::redis::Redis;
@@ -95,4 +99,72 @@ async fn test_single_valkey_server() {
         .client_id()
         .await
         .expect("should be able to talk to the server");
+}
+
+#[tokio::test]
+async fn test_server_error() {
+    let cx = TelemetryContext::new();
+
+    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
+    let host_ip = instance.get_host().await.unwrap();
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+
+    let variables = HashMap::from([
+        ("HOST".to_string(), host_ip.to_string()),
+        ("PORT".to_string(), host_port.to_string()),
+    ]);
+    let config: RedisConfig = parse_yaml(
+        r#"
+            url: valkey://${env.HOST}:${env.PORT}
+        "#,
+        &ParseYamlOptions::default().variables(MapVariables(variables)),
+    )
+    .expect("config should parse");
+
+    let client = RedisClient::new(config).expect("valid config");
+
+    let mut connection = client.get().await.expect("should have a connection");
+
+    // Check a command that causes a server error reports an error metric
+    const CMD_LIST_KEY: &str = "cmd:list";
+    connection
+        .lpush(CMD_LIST_KEY, "a")
+        .await
+        .expect("should initialize a list");
+    connection
+        .hget(CMD_LIST_KEY, "nonExistentKey")
+        .await
+        .expect_err("should return err");
+    assert_metric!(cx,
+        "db.client.operation.duration",
+        count: 1,
+        "db.response.status_code" = "WRONGTYPE",
+    );
+
+    // Check a pipeline that causes a server error reports an error metric
+    const PIPELINE_LIST_KEY: &str = "pipeline:list";
+    redis::pipe()
+        .lpush(PIPELINE_LIST_KEY, "a")
+        .lpush(PIPELINE_LIST_KEY, "b")
+        .lpush(PIPELINE_LIST_KEY, "c")
+        .hget(PIPELINE_LIST_KEY, "nonExistentMember")
+        .query_async::<((), (), (), Option<String>)>(&mut connection)
+        .await
+        .expect_err("should return err");
+
+    assert_metric!(cx,
+        "db.client.operation.duration",
+        count: 1,
+        "db.operation.batch.size" = 4, // 3 lpush + 1 hget
+        "db.response.status_code" = "WRONGTYPE",
+    );
+
+    assert_span!(
+        cx,
+        "PIPELINE",
+        kind = SpanKind::Client,
+        status = Status::Error { .. },
+        "db.operation.batch.size" = 4,
+        "db.response.status_code" = "WRONGTYPE",
+    );
 }

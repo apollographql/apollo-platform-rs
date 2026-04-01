@@ -10,10 +10,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use apollo_opentelemetry::span;
+use apollo_opentelemetry::span_err;
+use apollo_opentelemetry::span_ok;
 use opentelemetry::Context;
 use opentelemetry::KeyValue;
+use opentelemetry::trace::FutureExt as _;
 use opentelemetry::trace::SpanKind;
-use opentelemetry::trace::TraceContextExt;
+use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry_semantic_conventions::attribute;
 use redis::Cmd;
 use redis::ErrorKind;
@@ -194,9 +197,11 @@ where
         cmd: &'a redis::Cmd,
     ) -> redis::RedisFuture<'a, redis::Value> {
         let mut attrs = self.cmd_attributes(cmd);
+        let cx =
+            Context::current_with_span(span!(operation_span_name(&attrs), kind: SpanKind::Client));
 
         Box::pin(
-            span!(operation_span_name(&attrs), kind: SpanKind::Client, async move {
+            async move {
                 Context::current()
                     .span()
                     .set_attributes(attrs.iter().cloned());
@@ -212,6 +217,9 @@ where
                     Context::current()
                         .span()
                         .set_attributes(self.error_attributes(&error));
+                    span_err!("{error}");
+                } else {
+                    span_ok!();
                 }
 
                 self.metrics
@@ -219,7 +227,8 @@ where
                     .record(duration, &attrs);
 
                 result
-            }),
+            }
+            .with_context(cx),
         )
     }
 
@@ -230,15 +239,19 @@ where
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
         let mut attrs = self.pipeline_attributes(pipeline);
-
+        let cx =
+            Context::current_with_span(span!(operation_span_name(&attrs), kind: SpanKind::Client));
         Box::pin(
-            span!(operation_span_name(&attrs), kind: SpanKind::Client, async move {
+            async move {
                 Context::current()
                     .span()
                     .set_attributes(attrs.iter().cloned());
 
                 let start = Instant::now();
-                let result = self.inner.req_packed_commands(pipeline, offset, count).await;
+                let result = self
+                    .inner
+                    .req_packed_commands(pipeline, offset, count)
+                    .await;
                 let duration = start.elapsed().as_secs_f64();
 
                 if let Some(error) = redis_pipeline_error(&result) {
@@ -248,6 +261,9 @@ where
                     Context::current()
                         .span()
                         .set_attributes(self.error_attributes(&error));
+                    span_err!("{error}");
+                } else {
+                    span_ok!();
                 }
 
                 self.metrics
@@ -255,7 +271,8 @@ where
                     .record(duration, &attrs);
 
                 result
-            }),
+            }
+            .with_context(cx),
         )
     }
 }
