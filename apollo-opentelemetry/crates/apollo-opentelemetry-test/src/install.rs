@@ -74,10 +74,9 @@ fn install_test_telemetry() {
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("trace"))
         .add_directive("opentelemetry=off".parse().unwrap())
         .add_directive("opentelemetry_sdk=off".parse().unwrap());
-    // Ignore error: another subscriber may already be installed (e.g. in integration tests
-    // that call tracing::subscriber::with_default).
-    let _ = tracing_subscriber::registry()
+    tracing_subscriber::registry()
         .with(tracing_filter)
         .with(otel_tracing_bridge)
-        .try_init();
+        .try_init()
+        .expect("failed to install test tracing subscriber - another subscriber is already set");
 }
