@@ -146,7 +146,7 @@ macro_rules! assert_span {
     // - `$assertion` accumulates assertions.
     // - `$ctx` and `$name` are just passed through to the final output.
 
-    // Mnuches `kind = SpanKind::Client`
+    // Munches `kind = SpanKind::Client`
     (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, kind = $kind:expr, $($tail:tt)*) => {
         assert_span!(@munch $s {
             $($assertion);+;
