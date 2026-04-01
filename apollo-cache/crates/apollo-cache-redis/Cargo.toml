@@ -7,10 +7,6 @@ description = "Redis cache implementation for Apollo platform"
 
 [dependencies]
 apollo-cache = { workspace = true }
-async-trait = { workspace = true }
-redis = { workspace = true }
-serde = { workspace = true }
-tokio = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

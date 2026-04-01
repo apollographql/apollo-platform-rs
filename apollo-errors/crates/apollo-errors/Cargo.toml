@@ -7,7 +7,6 @@ version = "0.5.0"
 
 [dependencies]
 apollo-errors-derive = { workspace = true }
-apollo-redaction = { optional = true , workspace = true }
 http = { workspace = true }
 linkme = { workspace = true }
 miette = { workspace = true }
@@ -25,7 +24,6 @@ pin-project-lite = { version = "0.2", optional = true }
 simple-mermaid = { version = "0.2.0", optional = true }
 
 [dev-dependencies]
-apollo-redaction = { workspace = true }
 insta = { workspace = true }
 tokio = { version = "1.0", features = ["rt", "macros"] }
 http-body = "1.0"
@@ -36,7 +34,7 @@ tower-test = { workspace = true }
 
 [features]
 default = []
-tower = ["dep:tower", "dep:http-body", "dep:http-body-util", "dep:bytes", "dep:pin-project-lite", "dep:apollo-redaction"]
+tower = ["dep:tower", "dep:http-body", "dep:http-body-util", "dep:bytes", "dep:pin-project-lite"]
 
 # Re-export proc macro
 [lib]

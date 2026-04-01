@@ -6,13 +6,8 @@ license.workspace = true
 description = "High-performance JSON handling for Apollo platform"
 
 [dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
-simd-json = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
 
 [features]
-default = []
-simd = ["dep:simd-json"]

@@ -37,8 +37,5 @@ insta = { workspace = true }
 ordered-float = { version = "5.1.0", features = ["serde"] }
 stdext = "0.3"
 
-# Terminal colors
-owo-colors = { version = "4", features = ["supports-colors"] }
-
 [dev-dependencies]
 regex = "1"
