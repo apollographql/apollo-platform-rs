@@ -119,6 +119,7 @@ where
     fn error_attributes(&self, error: &RedisError) -> impl Iterator<Item = KeyValue> {
         let error_type = match error.kind() {
             ErrorKind::Server(server) => format!("{server:?}"),
+            _ if error.is_timeout() => "Timeout".to_string(),
             kind => format!("{kind:?}"),
         };
 

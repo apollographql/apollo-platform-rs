@@ -168,3 +168,83 @@ async fn test_server_error() {
         "db.response.status_code" = "WRONGTYPE",
     );
 }
+
+#[tokio::test]
+async fn test_connection_timeout() {
+    let cx = TelemetryContext::new();
+
+    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
+    let host_ip = instance.get_host().await.unwrap();
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+
+    let variables = HashMap::from([
+        ("HOST".to_string(), host_ip.to_string()),
+        ("PORT".to_string(), host_port.to_string()),
+    ]);
+    let config: RedisConfig = parse_yaml(
+        r#"
+            url: valkey://${env.HOST}:${env.PORT}
+            connection_timeout: 1ns
+        "#,
+        &ParseYamlOptions::default().variables(MapVariables(variables)),
+    )
+    .expect("config should parse");
+
+    let client = RedisClient::new(config).expect("valid config");
+
+    match client.get().await {
+        Ok(_) => panic!("should have timed out while setting up connection"),
+        Err(bb8::RunError::User(err)) => panic!("expected timeout, got {err}"),
+        Err(bb8::RunError::TimedOut) => {}
+    }
+
+    assert_metric!(cx,
+        "db.client.connection.create_time",
+        count: 1,
+        "error.type" = "Timeout",
+    );
+}
+
+#[tokio::test]
+async fn test_response_timeout() {
+    let cx = TelemetryContext::new();
+
+    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
+    let host_ip = instance.get_host().await.unwrap();
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+
+    let variables = HashMap::from([
+        ("HOST".to_string(), host_ip.to_string()),
+        ("PORT".to_string(), host_port.to_string()),
+    ]);
+    let config: RedisConfig = parse_yaml(
+        r#"
+            url: valkey://${env.HOST}:${env.PORT}
+            response_timeout: 1ns
+        "#,
+        &ParseYamlOptions::default().variables(MapVariables(variables)),
+    )
+    .expect("config should parse");
+
+    let client = RedisClient::new(config).expect("valid config");
+
+    let mut connection = client.get().await.expect("should have a connection");
+
+    // FLAKY!!
+    match connection.set("someKey", "1ns is very fast").await {
+        Ok(_) => panic!("should have timed out while waiting for response"),
+        Err(err) if err.is_timeout() => {}
+        Err(err) => panic!("expected timeout, got {err}"),
+    }
+
+    assert_metric!(cx,
+        "db.client.operation.duration",
+        count: 1,
+        "error.type" = "Timeout",
+    );
+    assert_span!(cx,
+        "SET",
+        status = Status::Error { description } if description == "timed out",
+        "error.type" = "Timeout",
+    );
+}

@@ -49,6 +49,7 @@ use opentelemetry_semantic_conventions::attribute;
 
 /// Expose the underlying redis client library.
 pub use redis;
+use redis::AsyncConnectionConfig;
 
 /// Error type for the connection pool.
 pub type PoolError = bb8::RunError<redis::RedisError>;
@@ -121,7 +122,10 @@ impl redis::aio::ConnectionLike for RedisConnection {
 #[derive(Clone)]
 pub enum RedisClientKind {
     /// A single-server redis client.
-    Single(redis::Client),
+    Single {
+        client: redis::Client,
+        connection_config: AsyncConnectionConfig,
+    },
     /// A redis cluster client.
     Cluster(redis::cluster::ClusterClient),
 }
@@ -132,7 +136,13 @@ impl bb8::ManageConnection for RedisClientKind {
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
         match self {
-            RedisClientKind::Single(client) => client.connect().await.map(RedisConnection::Single),
+            RedisClientKind::Single {
+                client,
+                connection_config,
+            } => client
+                .get_multiplexed_async_connection_with_config(connection_config)
+                .await
+                .map(RedisConnection::Single),
             RedisClientKind::Cluster(client) => {
                 client.connect().await.map(RedisConnection::Cluster)
             }
@@ -141,7 +151,7 @@ impl bb8::ManageConnection for RedisClientKind {
 
     async fn is_valid(&self, conn: &mut Self::Connection) -> Result<(), Self::Error> {
         match (self, conn) {
-            (RedisClientKind::Single(client), RedisConnection::Single(conn)) => {
+            (RedisClientKind::Single { client, .. }, RedisConnection::Single(conn)) => {
                 client.is_valid(conn).await
             }
             (RedisClientKind::Cluster(client), RedisConnection::Cluster(conn)) => {
@@ -155,7 +165,7 @@ impl bb8::ManageConnection for RedisClientKind {
 
     fn has_broken(&self, conn: &mut Self::Connection) -> bool {
         match (self, conn) {
-            (RedisClientKind::Single(client), RedisConnection::Single(conn)) => {
+            (RedisClientKind::Single { client, .. }, RedisConnection::Single(conn)) => {
                 client.has_broken(conn)
             }
             (RedisClientKind::Cluster(client), RedisConnection::Cluster(conn)) => {
@@ -258,11 +268,20 @@ impl RedisClient {
             } else {
                 builder
             };
-            let client = builder.build()?;
+            let client = builder
+                .response_timeout(*config.response_timeout)
+                .connection_timeout(*config.connection_timeout)
+                .build()?;
             RedisClientKind::Cluster(client)
         } else if let Some(url) = &config.url {
             let client = redis::Client::open((**url.unredact()).clone())?;
-            RedisClientKind::Single(client)
+            let connection_config = AsyncConnectionConfig::new()
+                .set_response_timeout(Some(*config.response_timeout))
+                .set_connection_timeout(Some(*config.connection_timeout));
+            RedisClientKind::Single {
+                client,
+                connection_config,
+            }
         } else {
             return Err(redis::RedisError::from((
                 redis::ErrorKind::InvalidClientConfig,
@@ -289,8 +308,12 @@ impl RedisClient {
         let client = WithConnectionOperationTelemetry::new(client, metrics.clone());
         let client = WithConnectionCreateTelemetry::new(client, metrics.clone());
 
-        let pool =
-            WithPoolTelemetry::new(configure_pool(config.pool).build_unchecked(client), metrics);
+        let pool = WithPoolTelemetry::new(
+            configure_pool(config.pool)
+                .connection_timeout(*config.connection_timeout)
+                .build_unchecked(client),
+            metrics,
+        );
 
         Ok(Self { pool })
     }

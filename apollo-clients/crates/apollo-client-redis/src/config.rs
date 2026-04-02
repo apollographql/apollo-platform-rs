@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
+use apollo_configuration::types::Duration;
 use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 use redis::IntoConnectionInfo;
@@ -43,6 +44,12 @@ pub struct RedisConfig {
 
     /// Configuration for connecting to Redis Cluster.
     pub cluster: ClusterConfig,
+
+    #[config(default = std::time::Duration::from_millis(500).into())]
+    pub response_timeout: Duration,
+
+    #[config(default = std::time::Duration::from_secs(1).into())]
+    pub connection_timeout: Duration,
 
     /// Configuration for connection pooling.
     pub pool: PoolConfig,
