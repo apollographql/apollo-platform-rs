@@ -1,6 +1,6 @@
 [package]
 name = "apollo-opentelemetry"
-version = "0.5.0"
+version = "0.6.0"
 edition.workspace = true
 license.workspace = true
 description = "OpenTelemetry configuration types for Apollo platform"
@@ -27,6 +27,17 @@ datadog-otlp = ["otlp"]
 
 # Datadog agent exporter (uses native Datadog protocol)
 datadog = []
+
+# Enables code location attributes (code.namespace, code.filepath, code.lineno) on log records
+# emitted via the tracing and log bridges.
+#
+# This relies on the `experimental_metadata_attributes` feature in the upstream
+# opentelemetry-appender-tracing and opentelemetry-appender-log crates, which is
+# marked experimental by the OpenTelemetry project and may change in future releases.
+experimental-code-location = [
+    "opentelemetry-appender-log/experimental_metadata_attributes",
+    "opentelemetry-appender-tracing/experimental_metadata_attributes",
+]
 
 [dependencies]
 apollo-configuration = { workspace = true, features = ["http"] }
@@ -66,5 +77,6 @@ insta = { workspace = true }
 indoc = "2"
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower-test = { workspace = true }
+tracing = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

@@ -1,6 +1,6 @@
 [package]
 name = "apollo-opentelemetry-test"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 license.workspace = true
 description = "Test utilities for OpenTelemetry, including snapshot-based span assertions"
@@ -23,7 +23,11 @@ ctor = "0.8"
 # Logging (kv features needed to capture structured key-value pairs)
 log = { workspace = true, features = ["kv", "kv_std"] }
 opentelemetry-appender-log = { workspace = true }
+opentelemetry-appender-tracing = { workspace = true }
 env_filter = "0.1"
+
+# Tracing bridge
+tracing-subscriber = { workspace = true }
 
 # Serialization
 serde = { workspace = true }
@@ -32,9 +36,6 @@ serde = { workspace = true }
 insta = { workspace = true }
 ordered-float = { version = "5.1.0", features = ["serde"] }
 stdext = "0.3"
-
-# Terminal colors
-owo-colors = { version = "4", features = ["supports-colors"] }
 
 [dev-dependencies]
 regex = "1"

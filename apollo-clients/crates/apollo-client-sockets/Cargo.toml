@@ -6,14 +6,6 @@ license.workspace = true
 description = "WebSocket and SSE client for Apollo platform"
 
 [dependencies]
-tokio-tungstenite = { workspace = true }
-tokio = { workspace = true }
-futures = { workspace = true }
-async-trait = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-http = { workspace = true }
-bytes = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

@@ -41,10 +41,13 @@ impl From<&LogDataWithResource> for Log {
             .map(|t| t.to_string())
             .unwrap_or_default();
 
-        // Convert attributes to BTreeMap<String, String>
+        // Convert attributes to BTreeMap<String, String>, excluding code location attributes
+        // (code.namespace, code.filepath, code.file.path, code.lineno, etc.) since these
+        // change with every edit and make snapshots fragile.
         let attributes: BTreeMap<String, String> = log
             .record
             .attributes_iter()
+            .filter(|(k, _)| !k.as_str().starts_with("code."))
             .map(|(k, v)| (k.to_string(), format_any_value(v)))
             .collect();
 

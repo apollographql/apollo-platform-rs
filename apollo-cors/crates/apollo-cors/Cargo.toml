@@ -9,7 +9,6 @@ description = "Cross-Origin Resource Sharing (CORS) for Apollo platform"
 apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
 http = { workspace = true }
-http-body = { workspace = true }
 tower = { workspace = true }
 serde = { workspace = true }
 schemars = { workspace = true }

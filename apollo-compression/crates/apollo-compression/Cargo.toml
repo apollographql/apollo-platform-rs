@@ -6,13 +6,6 @@ license.workspace = true
 description = "Request/response compression for Apollo platform"
 
 [dependencies]
-flate2 = { workspace = true }
-brotli = { workspace = true }
-http = { workspace = true }
-http-body = { workspace = true }
-bytes = { workspace = true }
-tower = { workspace = true }
-serde = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

@@ -6,14 +6,6 @@ license.workspace = true
 description = "HTTP client for Apollo platform"
 
 [dependencies]
-reqwest = { workspace = true }
-http = { workspace = true }
-http-body = { workspace = true }
-bytes = { workspace = true }
-tower = { workspace = true }
-async-trait = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

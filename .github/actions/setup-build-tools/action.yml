@@ -5,7 +5,7 @@ runs:
   using: 'composite'
   steps:
     - name: Install mise
-      uses: jdx/mise-action@v2
+      uses: jdx/mise-action@v4
       with:
         install: true
         cache: true
@@ -32,7 +32,7 @@ runs:
 
     - name: Restore apollo-build-tools binary
       id: build-tools-cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v5
       with:
         path: ~/.local/apollo-build-tools
         key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
@@ -58,7 +58,7 @@ runs:
 
     - name: Save apollo-build-tools binary to cache
       if: steps.build-tools-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v5
       with:
         path: ~/.local/apollo-build-tools
         key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}

@@ -13,7 +13,6 @@ apollo-client-mcp = { workspace = true, optional = true }
 apollo-client-jsonrpc = { workspace = true, optional = true }
 apollo-client-grpc = { workspace = true, optional = true }
 apollo-client-sockets = { workspace = true, optional = true }
-async-trait = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

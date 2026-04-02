@@ -177,6 +177,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn export_json_with_code_location() {
+        use opentelemetry::logs::{LogRecord, Logger, LoggerProvider, Severity};
+        use std::time::SystemTime;
+
+        let provider = SdkLoggerProvider::builder().build();
+        let logger = provider.logger("my-service");
+        let mut record = logger.create_log_record();
+        record.set_severity_number(Severity::Error);
+        record.set_body("something failed".into());
+        record.set_observed_timestamp(SystemTime::now());
+        record.add_attribute("code.namespace", "my_crate::module");
+        record.add_attribute("code.lineno", 99i64);
+
+        let scope = InstrumentationScope::builder("my-service").build();
+        let (exporter, buffer) = create_buffer_exporter(OutputFormat::Json);
+
+        let logs = [(&record, &scope)];
+        let batch = LogBatch::new(&logs);
+        exporter.export(batch).await.unwrap();
+
+        let output = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+        assert!(
+            output.contains("code.namespace"),
+            "module not in JSON: {output}"
+        );
+        assert!(
+            output.contains("my_crate::module"),
+            "module value not in JSON: {output}"
+        );
+        assert!(
+            output.contains("code.lineno"),
+            "line number key not in JSON: {output}"
+        );
+        assert!(
+            output.contains("99"),
+            "line number value not in JSON: {output}"
+        );
+    }
+
+    #[tokio::test]
     async fn shutdown_prevents_export() {
         use opentelemetry::logs::{Logger, LoggerProvider};
 

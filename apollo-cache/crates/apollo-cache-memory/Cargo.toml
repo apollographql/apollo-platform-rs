@@ -7,10 +7,6 @@ description = "In-memory LRU cache implementation for Apollo platform"
 
 [dependencies]
 apollo-cache = { workspace = true }
-async-trait = { workspace = true }
-lru = { workspace = true }
-serde = { workspace = true }
-tokio = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

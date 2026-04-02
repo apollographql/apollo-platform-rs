@@ -10,14 +10,13 @@ apollo-configuration-macros = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 jsonschema = { version = "0.41", default-features = false }
-miette.workspace = true
+miette = { workspace = true }
 saphyr = { version = "=0.0.7-apollo.001b7092", registry = "apollographql-apollo-platform" }
 saphyr-parser = { version = "=0.0.7-apollo.001b7092", registry = "apollographql-apollo-platform" }
-schemars.workspace = true
-serde_json.workspace = true
-serde_yaml.workspace = true
+schemars = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
 shellexpand = "3.1.1"
-thiserror.workspace = true
 derive_more = { workspace = true, features = ["deref", "from", "display"] }
 serde_path_to_error = "0.1.20"
 
