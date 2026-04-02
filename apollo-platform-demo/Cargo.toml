@@ -60,7 +60,6 @@ opentelemetry_sdk = { workspace = true }
 
 # Error handling
 miette = { workspace = true }
-thiserror = { workspace = true }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }

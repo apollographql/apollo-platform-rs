@@ -6,10 +6,6 @@ license.workspace = true
 description = "gRPC client for Apollo platform"
 
 [dependencies]
-tonic = { workspace = true }
-prost = { workspace = true }
-tower = { workspace = true }
-async-trait = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
