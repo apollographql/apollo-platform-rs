@@ -102,6 +102,12 @@ impl Metrics {
             .clone()
             .record_duration_on_drop_with_clock(clock, &self.attributes[..])
     }
+
+    pub(crate) fn record_operation_duration_on_drop(&self, clock: Clock) -> RecordDurationGuard {
+        self.db_client_operation_duration
+            .clone()
+            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
+    }
 }
 
 /// Contains gauges for bb8 pool metrics.

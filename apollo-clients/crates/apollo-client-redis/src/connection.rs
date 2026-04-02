@@ -7,7 +7,6 @@
 use std::ops::Deref;
 use std::ops::DerefMut;
 use std::sync::Arc;
-use std::time::Instant;
 
 use apollo_opentelemetry::span;
 use apollo_opentelemetry::span_err;
@@ -196,24 +195,34 @@ where
         &'a mut self,
         cmd: &'a redis::Cmd,
     ) -> redis::RedisFuture<'a, redis::Value> {
-        let mut attrs = self.cmd_attributes(cmd);
+        let attrs = self.cmd_attributes(cmd);
         let cx =
             Context::current_with_span(span!(operation_span_name(&attrs), kind: SpanKind::Client));
 
         Box::pin(
             async move {
+                let mut guard = self
+                    .metrics
+                    .record_operation_duration_on_drop(Default::default());
+
                 Context::current()
                     .span()
                     .set_attributes(attrs.iter().cloned());
+                for attr in attrs {
+                    // `.cmd_attributes()` duplicates some attributes from
+                    // `.record_operation_duration_on_drop`. This is slightly wasteful but at least
+                    // we can make the metric and the span use the same attributes.
+                    guard.set(attr);
+                }
 
-                let start = Instant::now();
                 let result = self.inner.req_packed_command(cmd).await;
-                let duration = start.elapsed().as_secs_f64();
 
                 if let Some(error) = redis_command_error(&result) {
                     // We have to record the attributes on the metric _and_ on the span.
                     // Creating the attributes twice seems easier than an intermediate allocation...
-                    attrs.extend(self.error_attributes(&error));
+                    for attr in self.error_attributes(&error) {
+                        guard.set(attr);
+                    }
                     Context::current()
                         .span()
                         .set_attributes(self.error_attributes(&error));
@@ -221,10 +230,6 @@ where
                 } else {
                     span_ok!();
                 }
-
-                self.metrics
-                    .db_client_operation_duration
-                    .record(duration, &attrs);
 
                 result
             }
@@ -238,26 +243,36 @@ where
         offset: usize,
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
-        let mut attrs = self.pipeline_attributes(pipeline);
+        let attrs = self.pipeline_attributes(pipeline);
         let cx =
             Context::current_with_span(span!(operation_span_name(&attrs), kind: SpanKind::Client));
         Box::pin(
             async move {
+                let mut guard = self
+                    .metrics
+                    .record_operation_duration_on_drop(Default::default());
+
                 Context::current()
                     .span()
                     .set_attributes(attrs.iter().cloned());
+                for attr in attrs {
+                    // `.pipeline_attributes()` duplicates some attributes from
+                    // `.record_operation_duration_on_drop`. This is slightly wasteful but at least
+                    // we can make the metric and the span use the same attributes.
+                    guard.set(attr);
+                }
 
-                let start = Instant::now();
                 let result = self
                     .inner
                     .req_packed_commands(pipeline, offset, count)
                     .await;
-                let duration = start.elapsed().as_secs_f64();
 
                 if let Some(error) = redis_pipeline_error(&result) {
                     // We have to record the attributes on the metric _and_ on the span.
                     // Creating the attributes twice seems easier than an intermediate allocation...
-                    attrs.extend(self.error_attributes(&error));
+                    for attr in self.error_attributes(&error) {
+                        guard.set(attr);
+                    }
                     Context::current()
                         .span()
                         .set_attributes(self.error_attributes(&error));
@@ -265,10 +280,6 @@ where
                 } else {
                     span_ok!();
                 }
-
-                self.metrics
-                    .db_client_operation_duration
-                    .record(duration, &attrs);
 
                 result
             }
