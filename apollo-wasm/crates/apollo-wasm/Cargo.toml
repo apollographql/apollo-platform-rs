@@ -6,9 +6,6 @@ license.workspace = true
 description = "WASM extensibility for Apollo platform"
 
 [dependencies]
-wasmtime = { workspace = true }
-async-trait = { workspace = true }
-serde = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

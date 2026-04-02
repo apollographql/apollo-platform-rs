@@ -6,11 +6,6 @@ license.workspace = true
 description = "Redis client for Apollo platform"
 
 [dependencies]
-redis = { workspace = true }
-tower = { workspace = true }
-async-trait = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

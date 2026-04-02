@@ -6,9 +6,6 @@ license.workspace = true
 description = "Cache trait and layer for Apollo platform services"
 
 [dependencies]
-async-trait = { workspace = true }
-serde = { workspace = true }
-thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
