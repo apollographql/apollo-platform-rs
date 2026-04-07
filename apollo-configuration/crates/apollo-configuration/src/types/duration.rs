@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::str::FromStr;
 
 use derive_more::{Deref, From};
 use humantime_serde::re::humantime;
@@ -16,6 +17,14 @@ use crate::Validate;
 /// Supports formats like `30s`, `5m`, `1h30m`, `100ms`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From)]
 pub struct Duration(std::time::Duration);
+
+impl FromStr for Duration {
+    type Err = humantime::DurationError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        humantime::parse_duration(s).map(Self)
+    }
+}
 
 impl fmt::Display for Duration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -55,3 +64,20 @@ impl JsonSchema for Duration {
 }
 
 impl Validate for Duration {}
+
+#[cfg(test)]
+mod tests {
+    use super::Duration;
+    use std::str::FromStr as _;
+
+    #[test]
+    fn parse_from_str() {
+        assert_eq!(
+            Duration::from_str("5m 20s")
+                .expect("should parse")
+                .as_secs(),
+            320
+        );
+        let _err = Duration::from_str("5q").expect_err("should not parse");
+    }
+}

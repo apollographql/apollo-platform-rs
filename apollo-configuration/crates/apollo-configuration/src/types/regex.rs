@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use derive_more::{Deref, Display, From};
+use derive_more::{Deref, Display, From, FromStr};
 use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::Validate;
 
 /// A regular expression parsed from configuration.
-#[derive(Debug, Clone, Deref, From, Display)]
+#[derive(Debug, Clone, Deref, From, FromStr, Display)]
 pub struct Regex(regex::Regex);
 
 impl<'de> Deserialize<'de> for Regex {
