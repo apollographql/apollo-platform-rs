@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use derive_more::{Deref, Display, From};
+use derive_more::{Deref, Display, From, FromStr};
 use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use crate::Validate;
 // =============================================================================
 
 /// An HTTP header name parsed from configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct HeaderName(http::HeaderName);
 
 impl<'de> Deserialize<'de> for HeaderName {
@@ -23,9 +23,7 @@ impl<'de> Deserialize<'de> for HeaderName {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<http::HeaderName>()
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -61,7 +59,7 @@ impl PartialEq<str> for HeaderName {
 // =============================================================================
 
 /// An HTTP header value parsed from configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, FromStr)]
 pub struct HeaderValue(http::HeaderValue);
 
 impl<'de> Deserialize<'de> for HeaderValue {
@@ -70,9 +68,7 @@ impl<'de> Deserialize<'de> for HeaderValue {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        http::HeaderValue::from_str(&s)
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -105,7 +101,7 @@ impl Validate for HeaderValue {}
 // =============================================================================
 
 /// An HTTP method parsed from configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct Method(http::Method);
 
 impl<'de> Deserialize<'de> for Method {
@@ -114,9 +110,7 @@ impl<'de> Deserialize<'de> for Method {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<http::Method>()
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -152,7 +146,7 @@ impl PartialEq<str> for Method {
 // =============================================================================
 
 /// An HTTP URI parsed from configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct Uri(http::Uri);
 
 impl<'de> Deserialize<'de> for Uri {
@@ -161,9 +155,7 @@ impl<'de> Deserialize<'de> for Uri {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<http::Uri>()
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 

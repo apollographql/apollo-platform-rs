@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use derive_more::{Deref, Display, From};
+use derive_more::{Deref, Display, From, FromStr};
 use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::Validate;
 
 /// A URL parsed from configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct Url(url::Url);
 
 impl<'de> Deserialize<'de> for Url {
