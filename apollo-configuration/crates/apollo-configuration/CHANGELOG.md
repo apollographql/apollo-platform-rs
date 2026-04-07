@@ -5,6 +5,27 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0]
+
+### ✨ Features
+
+#### implement `FromStr` for configuration types ([#365](https://github.com/apollographql/apollo-platform-rs/pull/365)) by @goto-bus-stop
+
+The types provided by apollo-configuration now implement `FromStr` so you can more easily specify defaults:
+
+```rust
+use apollo_configuration::configuration;
+use apollo_configuration::types::Duration;
+
+#[configuration]
+struct Config {
+    #[config(default = "30s".parse().unwrap())]
+     timeout: Duration,
+}
+```
+
+
+
 ## [0.2.0]
 
 ### 💥 Breaking Changes
