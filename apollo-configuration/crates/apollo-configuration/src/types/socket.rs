@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use derive_more::{Deref, Display, From};
+use derive_more::{Deref, Display, From, FromStr};
 use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use crate::Validate;
 // =============================================================================
 
 /// A socket address (v4 or v6) parsed from configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct SocketAddr(std::net::SocketAddr);
 
 impl<'de> Deserialize<'de> for SocketAddr {
@@ -55,7 +55,7 @@ impl Validate for SocketAddr {}
 // =============================================================================
 
 /// An IPv4 socket address parsed from configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct SocketAddrV4(std::net::SocketAddrV4);
 
 impl<'de> Deserialize<'de> for SocketAddrV4 {
@@ -96,7 +96,7 @@ impl Validate for SocketAddrV4 {}
 // =============================================================================
 
 /// An IPv6 socket address parsed from configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct SocketAddrV6(std::net::SocketAddrV6);
 
 impl<'de> Deserialize<'de> for SocketAddrV6 {

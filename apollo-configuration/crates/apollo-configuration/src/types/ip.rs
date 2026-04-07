@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use derive_more::{Deref, Display, From};
+use derive_more::{Deref, Display, From, FromStr};
 use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use crate::Validate;
 // =============================================================================
 
 /// An IP address (v4 or v6) parsed from configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct IpAddr(std::net::IpAddr);
 
 impl<'de> Deserialize<'de> for IpAddr {
@@ -23,9 +23,7 @@ impl<'de> Deserialize<'de> for IpAddr {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<std::net::IpAddr>()
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -55,7 +53,7 @@ impl Validate for IpAddr {}
 // =============================================================================
 
 /// An IPv4 address parsed from configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct Ipv4Addr(std::net::Ipv4Addr);
 
 impl<'de> Deserialize<'de> for Ipv4Addr {
@@ -64,9 +62,7 @@ impl<'de> Deserialize<'de> for Ipv4Addr {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<std::net::Ipv4Addr>()
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -96,7 +92,7 @@ impl Validate for Ipv4Addr {}
 // =============================================================================
 
 /// An IPv6 address parsed from configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deref, From, FromStr, Display)]
 pub struct Ipv6Addr(std::net::Ipv6Addr);
 
 impl<'de> Deserialize<'de> for Ipv6Addr {
@@ -105,9 +101,7 @@ impl<'de> Deserialize<'de> for Ipv6Addr {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        s.parse::<std::net::Ipv6Addr>()
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 

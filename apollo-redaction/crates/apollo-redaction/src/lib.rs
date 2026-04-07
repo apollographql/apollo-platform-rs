@@ -98,6 +98,7 @@ use crate::strategy::SimpleRedactor;
 use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Display;
+use std::str::FromStr;
 
 pub mod ser;
 pub mod strategy;
@@ -177,6 +178,23 @@ impl<T, R: Default> From<T> for Redacted<T, R> {
     /// ```
     fn from(value: T) -> Self {
         Self::with_strategy(value, Default::default())
+    }
+}
+
+impl<T: FromStr, R: Default> FromStr for Redacted<T, R> {
+    type Err = T::Err;
+
+    /// Parse a value from a string with a [`Default`] redaction strategy.
+    ///
+    /// ```rust
+    /// use apollo_redaction::Redacted;
+    /// use apollo_redaction::strategy::SimpleRedactor;
+    /// use url::Url;
+    ///
+    /// let redacted: Redacted<Url, SimpleRedactor> = "https://apollographql.com".parse().expect("it's valid");
+    /// ```
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        T::from_str(s).map(Self::from)
     }
 }
 
