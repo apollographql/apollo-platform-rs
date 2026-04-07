@@ -255,38 +255,35 @@ impl RedisClient {
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
         let pool_name = config.default_pool_name();
 
-        let client = if config.is_cluster() {
-            let builder = redis::cluster::ClusterClient::builder(
-                config
-                    .cluster
-                    .urls
-                    .into_iter()
-                    .map(|url| (**url.unredact()).clone()),
-            );
-            let builder = if config.cluster.read_from_replicas {
-                builder.read_from_replicas()
-            } else {
-                builder
-            };
-            let client = builder
-                .response_timeout(*config.response_timeout)
-                .connection_timeout(*config.connection_timeout)
-                .build()?;
-            RedisClientKind::Cluster(client)
-        } else if let Some(url) = &config.url {
-            let client = redis::Client::open((**url.unredact()).clone())?;
-            let connection_config = AsyncConnectionConfig::new()
-                .set_response_timeout(Some(*config.response_timeout))
-                .set_connection_timeout(Some(*config.connection_timeout));
-            RedisClientKind::Single {
-                client,
-                connection_config,
+        let client = match config.connection {
+            config::RedisConnectionConfig::Single(single) => {
+                let client = redis::Client::open((**single.url.unredact()).clone())?;
+                let connection_config = AsyncConnectionConfig::new()
+                    .set_response_timeout(Some(*config.response_timeout))
+                    .set_connection_timeout(Some(*config.connection_timeout));
+                RedisClientKind::Single {
+                    client,
+                    connection_config,
+                }
             }
-        } else {
-            return Err(redis::RedisError::from((
-                redis::ErrorKind::InvalidClientConfig,
-                "no connection URL was configured",
-            )));
+            config::RedisConnectionConfig::Cluster(cluster) => {
+                let builder = redis::cluster::ClusterClient::builder(
+                    cluster
+                        .urls
+                        .into_iter()
+                        .map(|url| (**url.unredact()).clone()),
+                );
+                let builder = if cluster.read_from_replicas {
+                    builder.read_from_replicas()
+                } else {
+                    builder
+                };
+                let client = builder
+                    .response_timeout(*config.response_timeout)
+                    .connection_timeout(*config.connection_timeout)
+                    .build()?;
+                RedisClientKind::Cluster(client)
+            }
         };
 
         // We need to add instrumentation on several levels, which is achieved by using various

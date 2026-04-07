@@ -24,7 +24,7 @@ pub struct PoolConfig {
 #[configuration]
 pub struct ClusterConfig {
     /// URLs of the servers in the cluster.
-    #[config(validate = vec_can_be_connection_info)]
+    #[config(range(min = 1), validate = vec_can_be_connection_info)]
     pub urls: Vec<Redacted<Url>>,
 
     /// When true (the default), read requests are sent to replicas, and write requests are sent to
@@ -33,22 +33,43 @@ pub struct ClusterConfig {
     pub read_from_replicas: bool,
 }
 
-/// Configuration for connecting to Redis.
-#[configuration(validate = RedisConfig::validate)]
-pub struct RedisConfig {
+/// Configuration for connecting to a single Redis server.
+#[configuration]
+pub struct ServerConfig {
     /// Redis URL when connecting to a single Redis server.
     ///
     /// When using Redis Cluster, configure `cluster.urls` instead.
-    #[config(validate = opt_can_be_connection_info)]
-    pub url: Option<Redacted<Url>>,
+    #[config(
+        validate = redacted_can_be_connection_info,
+        default = "redis://127.0.0.1:6397/0".parse().unwrap(),
+    )]
+    pub url: Redacted<Url>,
+}
 
+/// Configuration for connecting to Redis.
+#[configuration]
+#[serde(untagged)]
+pub enum RedisConnectionConfig {
+    /// Configuration for connecting to a single Redis server.
+    #[config(default)]
+    Single(ServerConfig),
     /// Configuration for connecting to Redis Cluster.
-    pub cluster: ClusterConfig,
+    Cluster(ClusterConfig),
+}
 
-    #[config(default = std::time::Duration::from_millis(500).into())]
+/// Configuration for connecting to Redis.
+#[configuration(validate = RedisConfig::validate)]
+pub struct RedisConfig {
+    /// Connection configuration. The default is to connect to a single Redis server on localhost.
+    #[serde(flatten)]
+    pub connection: RedisConnectionConfig,
+
+    /// Timeout waiting for responses to Redis commands.
+    #[config(default = "500ms".parse().unwrap())]
     pub response_timeout: Duration,
 
-    #[config(default = std::time::Duration::from_secs(1).into())]
+    /// Timeout for establishing connections to Redis.
+    #[config(default = "1s".parse().unwrap())]
     pub connection_timeout: Duration,
 
     /// Configuration for connection pooling.
@@ -56,43 +77,28 @@ pub struct RedisConfig {
 }
 
 impl RedisConfig {
-    fn validate(&self, mut errors: ErrorCollector<'_>) {
-        if self.url.is_some() && !self.cluster.urls.is_empty() {
-            errors.nest("cluster").nest("urls").report_simple(
-                "conflicting configuration: only one of `url` and `cluster.urls` can be set",
-            );
-        }
-        if self.url.is_none() && self.cluster.urls.is_empty() {
-            errors.report_simple("must provide a value for `url` or `cluster.urls`");
-        }
-    }
-
-    /// Returns true if the configuration contains cluster URLs.
-    pub(crate) fn is_cluster(&self) -> bool {
-        !self.cluster.urls.is_empty()
-    }
-
     /// Returns a value for the `db.connection.pool.name` attribute according to OTel semantic
     /// convention recommendation.
     ///
     /// Reference: <https://opentelemetry.io/docs/specs/semconv/registry/attributes/db/#db-client-connection-pool-name>
     pub(crate) fn default_pool_name(&self) -> String {
-        if let Some(info) = self
-            .url
-            .as_ref()
-            .and_then(|url| (**url.unredact()).clone().into_connection_info().ok())
-        {
-            format!("{}/{}", info.addr(), info.redis_settings().db())
-        } else if let Some(info) = self
-            .cluster
-            .urls
-            .first()
-            .and_then(|url| (**url.unredact()).clone().into_connection_info().ok())
-        {
-            format!("{}/{}", info.addr(), info.redis_settings().db())
-        } else {
-            "redis".to_string()
+        match &self.connection {
+            RedisConnectionConfig::Single(single) => {
+                if let Ok(info) = (**single.url.unredact()).clone().into_connection_info() {
+                    return format!("{}/{}", info.addr(), info.redis_settings().db());
+                }
+            }
+            RedisConnectionConfig::Cluster(cluster) => {
+                if let Some(info) = cluster
+                    .urls
+                    .first()
+                    .and_then(|url| (**url.unredact()).clone().into_connection_info().ok())
+                {
+                    return format!("{}/{}", info.addr(), info.redis_settings().db());
+                }
+            }
         }
+        "redis".to_string()
     }
 }
 
@@ -100,6 +106,10 @@ fn can_be_connection_info(url: &Url, mut errors: ErrorCollector<'_>) {
     if let Err(err) = (**url).clone().into_connection_info() {
         errors.report_simple(err);
     }
+}
+
+fn redacted_can_be_connection_info(url: &Redacted<Url>, errors: ErrorCollector<'_>) {
+    can_be_connection_info(url.unredact(), errors);
 }
 
 fn opt_can_be_connection_info(url: &Option<Redacted<Url>>, errors: ErrorCollector<'_>) {
@@ -116,10 +126,10 @@ fn vec_can_be_connection_info(urls: &[Redacted<Url>], mut errors: ErrorCollector
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
-    use apollo_configuration::export_json_schema;
-    use insta::assert_json_snapshot;
     use super::*;
+    use apollo_configuration::export_json_schema;
+    use apollo_configuration::parse_yaml;
+    use insta::assert_json_snapshot;
 
     #[test]
     fn default_pool_name() {

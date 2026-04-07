@@ -50,22 +50,39 @@ expression: schema
       },
       "type": "object"
     },
+    "ServerConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for connecting to a single Redis server.",
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/Url",
+          "description": "Redis URL when connecting to a single Redis server.\n\nWhen using Redis Cluster, configure `cluster.urls` instead."
+        }
+      },
+      "type": "object"
+    },
     "Url": {
       "format": "uri",
       "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "description": "Configuration for connecting to Redis.",
-  "properties": {
-    "cluster": {
+  "anyOf": [
+    {
+      "$ref": "#/$defs/ServerConfig",
+      "description": "Configuration for connecting to a single Redis server."
+    },
+    {
       "$ref": "#/$defs/ClusterConfig",
       "description": "Configuration for connecting to Redis Cluster."
-    },
+    }
+  ],
+  "description": "Configuration for connecting to Redis.",
+  "properties": {
     "connection_timeout": {
       "$ref": "#/$defs/Duration",
-      "default": "1s"
+      "default": "1s",
+      "description": "Timeout for establishing connections to Redis."
     },
     "pool": {
       "$ref": "#/$defs/PoolConfig",
@@ -73,20 +90,11 @@ expression: schema
     },
     "response_timeout": {
       "$ref": "#/$defs/Duration",
-      "default": "500ms"
-    },
-    "url": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Url"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Redis URL when connecting to a single Redis server.\n\nWhen using Redis Cluster, configure `cluster.urls` instead."
+      "default": "500ms",
+      "description": "Timeout waiting for responses to Redis commands."
     }
   },
   "title": "RedisConfig",
-  "type": "object"
+  "type": "object",
+  "unevaluatedProperties": false
 }
