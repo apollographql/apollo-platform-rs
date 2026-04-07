@@ -1,7 +1,9 @@
 //! Provides a global concurrency limiting tower layer.
 
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::task::Poll;
+use tokio::sync::Semaphore;
 use tower::BoxError;
 use tower::Layer;
 use tower::Service;
@@ -30,22 +32,23 @@ use crate::response::ResponseFuture;
 /// use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
 /// use http::Request;
 /// use http::Response;
+/// use tower::Layer as _;
 /// use tower::ServiceBuilder;
 /// use std::num::NonZeroUsize;
 ///
-/// // Allow 50 in-flight requests at once
-/// let concurrency = NonZeroUsize::new(50).unwrap();
-/// let service = tower::service_fn(async |_req: &Request<()>| {
-///     // Simulate some work
-///     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-///     Ok::<_, tower::BoxError>(Response::new("success".to_string()))
+/// // Allow 50 in-flight requests at once, shared across all services built from this layer
+/// let concurrency_layer = ConcurrencyLimitLayer::new("server", NonZeroUsize::new(50).unwrap());
+///
+/// let service_a = tower::service_fn(async |_req: &Request<()>| {
+///     Ok::<_, tower::BoxError>(Response::new("a".to_string()))
+/// });
+/// let service_b = tower::service_fn(async |_req: &Request<()>| {
+///     Ok::<_, tower::BoxError>(Response::new("b".to_string()))
 /// });
 ///
-/// let service = ServiceBuilder::new()
-///     // Return errors as HTML, JSON, etc responses depending on `Accept` header
-///     .layer(ErrorLayer::new())
-///     .layer(ConcurrencyLimitLayer::new("server", concurrency))
-///     .service(service);
+/// // Both services share the same pool of 50 permits
+/// let _service_a = concurrency_layer.layer(service_a);
+/// let _service_b = concurrency_layer.layer(service_b);
 /// ```
 ///
 /// [HTTP 503]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503
@@ -53,7 +56,7 @@ use crate::response::ResponseFuture;
 /// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
 #[derive(Clone)]
 pub struct ConcurrencyLimitLayer {
-    limit: NonZeroUsize,
+    inner: GlobalConcurrencyLimitLayer,
     counter: LimitCounter,
 }
 
@@ -63,10 +66,16 @@ impl ConcurrencyLimitLayer {
     /// The `name` parameter is used to tag concurrency limiting metrics. For limiting incoming
     /// requests from the network, the recommended name is "server". Other limit names are up
     /// to developer discretion.
+    ///
+    /// The concurrency limit is shared across all services built from this layer. If you need
+    /// independent limits for different service stacks, create separate `ConcurrencyLimitLayer`
+    /// instances.
     pub fn new(name: &str, limit: NonZeroUsize) -> Self {
         Self {
+            inner: GlobalConcurrencyLimitLayer::with_semaphore(Arc::new(Semaphore::new(
+                limit.get(),
+            ))),
             counter: LimitCounter::new("concurrency", name),
-            limit,
         }
     }
 }
@@ -75,12 +84,7 @@ impl<S> Layer<S> for ConcurrencyLimitLayer {
     type Service = ConcurrencyLimit<tower::limit::ConcurrencyLimit<S>>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        // We can use Tower's built-in global concurrency limit, and just apply custom error
-        // handling.
-        ConcurrencyLimit::new(
-            self.counter.clone(),
-            GlobalConcurrencyLimitLayer::new(self.limit.get()).layer(inner),
-        )
+        ConcurrencyLimit::new(self.counter.clone(), self.inner.layer(inner))
     }
 }
 
@@ -334,6 +338,67 @@ mod tests {
             panic!("unready service should not be able to return a response");
         };
         assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_shared_concurrency_limit_across_stacks() {
+        let (mock_service, mut handle) = mock::pair();
+
+        let requests_per_stack = 5;
+        let limit = 9;
+
+        // Only `limit` requests should reach the inner service,
+        // the 10th concurrent request should be rejected.
+        let barrier = Arc::new(Barrier::new(limit));
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..limit {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                let barrier = barrier.clone();
+                tokio::task::spawn(async move {
+                    barrier.wait().await;
+                    send_response.send_response(ok_response());
+                });
+            }
+
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let layer = ConcurrencyLimitLayer::new("server", NonZeroUsize::new(limit).unwrap());
+        let service_a = layer.layer(mock_service.clone());
+        let service_b = layer.layer(mock_service);
+
+        let req = Request::get("/")
+            .header(http::header::ACCEPT, "application/json")
+            .body(())
+            .unwrap();
+
+        let responses_a = join_all(
+            (0..requests_per_stack).map(async |_| service_a.clone().oneshot(req.clone()).await),
+        );
+        let responses_b = join_all(
+            (0..requests_per_stack).map(async |_| service_b.clone().oneshot(req.clone()).await),
+        );
+
+        let (responses_a, responses_b) = tokio::join!(responses_a, responses_b);
+        let all_responses: Vec<_> = responses_a.into_iter().chain(responses_b).collect();
+
+        let (successes, errors) = all_responses
+            .into_iter()
+            .partition::<Vec<_>, _>(|res| res.is_ok());
+
+        assert_eq!(successes.len(), limit);
+        for error in errors {
+            let Err(error) = error else {
+                unreachable!("we partitioned by is_ok()");
+            };
+            assert_eq!(error.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+
+        drop(service_a);
+        drop(service_b);
 
         handle_task.await.unwrap();
     }
