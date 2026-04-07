@@ -1,0 +1,92 @@
+---
+source: apollo-clients/crates/apollo-client-redis/src/config.rs
+expression: schema
+---
+{
+  "$defs": {
+    "ClusterConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for connecting to Redis Cluster.",
+      "properties": {
+        "read_from_replicas": {
+          "default": true,
+          "description": "When true (the default), read requests are sent to replicas, and write requests are sent to\nthe primary node. This is usually good for performance.",
+          "type": "boolean"
+        },
+        "urls": {
+          "description": "URLs of the servers in the cluster.",
+          "items": {
+            "$ref": "#/$defs/Url"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Duration": {
+      "type": "string"
+    },
+    "PoolConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for connection pooling.",
+      "properties": {
+        "max_size": {
+          "default": 10,
+          "description": "Maximum number of open connections in the pool.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "min_idle": {
+          "default": null,
+          "description": "Minimum idle open connections maintained in the pool.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Url": {
+      "format": "uri",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Configuration for connecting to Redis.",
+  "properties": {
+    "cluster": {
+      "$ref": "#/$defs/ClusterConfig",
+      "description": "Configuration for connecting to Redis Cluster."
+    },
+    "connection_timeout": {
+      "$ref": "#/$defs/Duration",
+      "default": "1s"
+    },
+    "pool": {
+      "$ref": "#/$defs/PoolConfig",
+      "description": "Configuration for connection pooling."
+    },
+    "response_timeout": {
+      "$ref": "#/$defs/Duration",
+      "default": "500ms"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Url"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Redis URL when connecting to a single Redis server.\n\nWhen using Redis Cluster, configure `cluster.urls` instead."
+    }
+  },
+  "title": "RedisConfig",
+  "type": "object"
+}

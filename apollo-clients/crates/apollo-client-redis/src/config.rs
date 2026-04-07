@@ -117,7 +117,8 @@ fn vec_can_be_connection_info(urls: &[Redacted<Url>], mut errors: ErrorCollector
 #[cfg(test)]
 mod tests {
     use apollo_configuration::parse_yaml;
-
+    use apollo_configuration::export_json_schema;
+    use insta::assert_json_snapshot;
     use super::*;
 
     #[test]
@@ -139,5 +140,11 @@ mod tests {
         )
         .expect("valid");
         assert_eq!(config.default_pool_name(), "10.1.2.1:6379/0");
+    }
+
+    #[test]
+    fn json_schema() {
+        let schema = export_json_schema::<RedisConfig>();
+        assert_json_snapshot!(schema);
     }
 }
