@@ -40,7 +40,7 @@ pub struct ServerConfig {
     ///
     /// When using Redis Cluster, configure `cluster.urls` instead.
     #[config(
-        validate = redacted_can_be_connection_info,
+        validate = can_be_connection_info,
         default = "redis://127.0.0.1:6397/0".parse().unwrap(),
     )]
     pub url: Redacted<Url>,
@@ -102,25 +102,15 @@ impl RedisConfig {
     }
 }
 
-fn can_be_connection_info(url: &Url, mut errors: ErrorCollector<'_>) {
-    if let Err(err) = (**url).clone().into_connection_info() {
+fn can_be_connection_info(url: &Redacted<Url>, mut errors: ErrorCollector<'_>) {
+    if let Err(err) = (**url.unredact()).clone().into_connection_info() {
         errors.report_simple(err);
-    }
-}
-
-fn redacted_can_be_connection_info(url: &Redacted<Url>, errors: ErrorCollector<'_>) {
-    can_be_connection_info(url.unredact(), errors);
-}
-
-fn opt_can_be_connection_info(url: &Option<Redacted<Url>>, errors: ErrorCollector<'_>) {
-    if let Some(url) = url {
-        can_be_connection_info(url.unredact(), errors);
     }
 }
 
 fn vec_can_be_connection_info(urls: &[Redacted<Url>], mut errors: ErrorCollector<'_>) {
     for (index, url) in urls.iter().enumerate() {
-        can_be_connection_info(url.unredact(), errors.nest(index));
+        can_be_connection_info(url, errors.nest(index));
     }
 }
 
