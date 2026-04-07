@@ -120,6 +120,7 @@ impl redis::aio::ConnectionLike for RedisConnection {
 
 /// The underlying [`redis`] client for a pool.
 #[derive(Clone)]
+#[doc(hidden)]
 pub enum RedisClientKind {
     /// A single-server redis client.
     Single {
