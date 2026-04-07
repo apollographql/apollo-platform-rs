@@ -5,6 +5,21 @@ All notable changes to **apollo-qos** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0]
+
+### 💥 Breaking Changes
+
+#### share concurrency limit across service stacks by default ([#342](https://github.com/apollographql/apollo-platform-rs/pull/342)) by @tninesling
+
+`ConcurrencyLimitLayer` now pre-allocates a shared semaphore so that all services built from the
+same layer instance share a single pool of permits. Previously, each call to `Layer::layer`
+allocated a new independent semaphore.
+
+If you need independent limits for different service stacks, create separate
+`ConcurrencyLimitLayer` instances.
+
+
+
 ## [0.2.0]
 
 ### 💥 Breaking Changes
