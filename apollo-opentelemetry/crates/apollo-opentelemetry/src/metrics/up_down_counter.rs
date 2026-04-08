@@ -190,4 +190,33 @@ mod tests {
             temporality: Cumulative
         ");
     }
+
+    /// Drop must decrement the last set attribute, not the original one.
+    #[test]
+    fn drop_decrements_last_set_attribute() {
+        let ctx = TelemetryContext::new();
+        let counter = global::meter_provider()
+            .meter("test")
+            .i64_up_down_counter("test.connections")
+            .build();
+
+        let mut guard = TrackGuard::new(counter, [KeyValue::new("state", "idle")]);
+        guard.set(KeyValue::new("state", "active"));
+        drop(guard); // must decrement active, not idle
+
+        assert_metrics_snapshot!(ctx, @r"
+        - name: test.connections
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  state: active
+                value: 0
+              - attributes:
+                  state: idle
+                value: 0
+            is_monotonic: false
+            temporality: Cumulative
+        ");
+    }
 }

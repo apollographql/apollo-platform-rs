@@ -37,10 +37,9 @@ pub use propagation::{
     HttpServerPropagatorLayer,
 };
 pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
-pub use traced::{TracedFuture, TracedLayer, TracedService};
+pub use traced::{MakeSpan, TracedFuture, TracedLayer, TracedService};
 
 use opentelemetry::InstrumentationScope;
-use opentelemetry::trace::SpanBuilder;
 use tower::ServiceBuilder;
 
 mod private {
@@ -102,9 +101,9 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
 
     /// Adds a span layer that creates spans from requests.
     ///
-    /// The provided function receives a reference to each request and should
-    /// return a [`SpanBuilder`]. The span is started lazily on first poll,
-    /// ensuring spans are only created when work actually begins.
+    /// `make_span` can be a closure `|req: &Req| -> SpanBuilder` or any [`MakeSpan`]
+    /// implementation. The span is started lazily on first poll, so spans are only
+    /// created when work actually begins.
     ///
     /// # Example
     ///
@@ -122,13 +121,13 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     ///     .service(inner)
     /// # }
     /// ```
-    fn traced<F, Req>(
+    fn traced<F>(
         self,
         scope: &'static InstrumentationScope,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<TracedLayer<F>, L>>
     where
-        F: Fn(&Req) -> SpanBuilder + Clone;
+        F: Clone;
 
     /// Adds a layer that records the service result to the current span.
     ///
@@ -170,13 +169,13 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
         self.layer(HttpClientPropagatorLayer::new())
     }
 
-    fn traced<F, Req>(
+    fn traced<F>(
         self,
         scope: &'static InstrumentationScope,
         make_span: F,
     ) -> ServiceBuilder<tower::layer::util::Stack<TracedLayer<F>, L>>
     where
-        F: Fn(&Req) -> SpanBuilder + Clone,
+        F: Clone,
     {
         self.layer(TracedLayer::new(scope, make_span))
     }
@@ -192,6 +191,7 @@ mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
     use http::{Request, Response};
     use opentelemetry::KeyValue;
+    use opentelemetry::trace::SpanBuilder;
 
     fn test_scope() -> &'static InstrumentationScope {
         static SCOPE: std::sync::LazyLock<InstrumentationScope> =
