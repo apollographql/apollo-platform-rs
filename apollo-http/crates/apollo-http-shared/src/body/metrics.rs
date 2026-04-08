@@ -23,9 +23,9 @@ impl std::fmt::Debug for BodySizeGuard {
 }
 
 impl BodySizeGuard {
-    /// Creates an active guard wrapping `guard`. Records to the histogram on last drop.
-    pub fn new(guard: Option<RecordValueGuard<f64>>) -> Self {
-        Self(guard.map(|g| Arc::new(Mutex::new(g))))
+    /// Creates an active guard. Records to the histogram on last drop.
+    pub fn new(guard: RecordValueGuard<f64>) -> Self {
+        Self(Some(Arc::new(Mutex::new(guard))))
     }
 
     /// Creates a no-op guard that records nothing.
@@ -57,13 +57,13 @@ mod tests {
     use super::BodySizeGuard;
 
     fn make_guard() -> BodySizeGuard {
-        BodySizeGuard::new(Some(
+        BodySizeGuard::new(
             global::meter_provider()
                 .meter("test")
                 .f64_histogram("test.body.size")
                 .build()
                 .record_on_drop(0.0, []),
-        ))
+        )
     }
 
     /// A noop guard does not affect the recorded value: the real guard records 0, not

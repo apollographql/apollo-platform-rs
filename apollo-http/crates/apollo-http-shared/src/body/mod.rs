@@ -138,13 +138,13 @@ mod tests {
     use super::{BodySizeGuard, CountingBody};
 
     fn make_guard() -> BodySizeGuard {
-        BodySizeGuard::new(Some(
+        BodySizeGuard::new(
             global::meter_provider()
                 .meter("test")
                 .f64_histogram("test.body.size")
                 .build()
                 .record_on_drop(0.0, []),
-        ))
+        )
     }
 
     fn make_version() -> ProtocolVersionCell {
