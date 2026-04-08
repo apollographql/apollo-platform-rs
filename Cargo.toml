@@ -115,22 +115,22 @@ apollo-client-grpc = { path = "apollo-clients/crates/apollo-client-grpc" }
 apollo-client-sockets = { path = "apollo-clients/crates/apollo-client-sockets" }
 
 # Internal crates - apollo-errors
-apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.5.0", registry = "apollographql-apollo-platform"}
+apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.5.1", registry = "apollographql-apollo-platform"}
 apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" , version = "0.3.0", registry = "apollographql-apollo-platform"}
 
 # Internal crates - apollo-configuration
-apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.2.0", registry = "apollographql-apollo-platform"}
+apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.3.0", registry = "apollographql-apollo-platform"}
 
 # Internal crates - layers
-apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.1.0", registry = "apollographql-apollo-platform"}
-apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.2.1", registry = "apollographql-apollo-platform"}
+apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.1.1", registry = "apollographql-apollo-platform"}
+apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.3.0", registry = "apollographql-apollo-platform"}
 
 # Internal crates - apollo-redaction
-apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.0.3", registry = "apollographql-apollo-platform"}
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.1.0", registry = "apollographql-apollo-platform"}
 
 # Internal crates - apollo-opentelemetry
-apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" , version = "0.6.0", registry = "apollographql-apollo-platform"}
-apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" , version = "0.2.0", registry = "apollographql-apollo-platform"}
+apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" , version = "0.6.1", registry = "apollographql-apollo-platform"}
+apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" , version = "0.2.1", registry = "apollographql-apollo-platform"}
 apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" , version = "0.4.0", registry = "apollographql-apollo-platform"}
 apollo-configuration-macros = { path = "apollo-configuration/crates/apollo-configuration-macros", version = "0.1.0", registry = "apollographql-apollo-platform"}
 apollo-opentelemetry-macros = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-macros", version = "0.3.0", registry = "apollographql-apollo-platform"}

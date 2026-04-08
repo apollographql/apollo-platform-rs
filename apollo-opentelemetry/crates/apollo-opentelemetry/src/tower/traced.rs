@@ -1,24 +1,59 @@
 //! Traced layer and service for tower.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+use pin_project_lite::pin_project;
+
+use opentelemetry::Context as OtelContext;
 use opentelemetry::InstrumentationScope;
 use opentelemetry::global::BoxedTracer;
 use opentelemetry::trace::{SpanBuilder, TraceContextExt, Tracer, TracerProvider};
-use pin_project_lite::pin_project;
 use tower::{Layer, Service};
+
+/// Builds a [`SpanBuilder`] from a request.
+///
+/// Pass a closure `|req: &Req| -> SpanBuilder` to [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
+/// for the common case. Implement this trait on a named struct when you need to have a named
+/// struct to allow tower layer composition.
+///
+/// # Example
+///
+/// ```
+/// use apollo_opentelemetry::tower::MakeSpan;
+/// use opentelemetry::trace::SpanBuilder;
+/// use opentelemetry::KeyValue;
+///
+/// struct MyMakeSpan {
+///     service_name: &'static str,
+/// }
+///
+/// impl MakeSpan<http::Request<()>> for MyMakeSpan {
+///     fn make_span(&self, req: &http::Request<()>) -> SpanBuilder {
+///         SpanBuilder::from_name(self.service_name)
+///             .with_attributes([KeyValue::new("http.request.method", req.method().as_str().to_owned())])
+///     }
+/// }
+/// ```
+pub trait MakeSpan<Req> {
+    /// Builds a [`SpanBuilder`] from the given request.
+    fn make_span(&self, req: &Req) -> SpanBuilder;
+}
+
+impl<F, Req> MakeSpan<Req> for F
+where
+    F: Fn(&Req) -> SpanBuilder,
+{
+    fn make_span(&self, req: &Req) -> SpanBuilder {
+        (self)(req)
+    }
+}
 
 /// A tower [`Layer`] that wraps services with OpenTelemetry span instrumentation.
 ///
-/// The layer takes an [`InstrumentationScope`] and a closure that creates a [`SpanBuilder`]
-/// from a request reference. The span is started lazily on first poll, ensuring spans are
-/// only created when work actually begins.
-///
-/// The tracer is resolved once when the layer is created and cached, avoiding repeated
-/// lookups on every request.
+/// Accepts any [`MakeSpan`] implementation — typically a closure, but a named struct
+/// when you need to carry configuration. The span is started lazily on first poll,
+/// so spans are only created when work actually begins.
 ///
 /// # Example
 ///
@@ -47,17 +82,21 @@ pub struct TracedLayer<F> {
 }
 
 impl<F> TracedLayer<F> {
-    /// Creates a new `TracedLayer` with the given scope and span builder factory function.
-    ///
-    /// The tracer is resolved immediately from the global tracer provider and cached.
-    /// The function receives a reference to each request and should return a
-    /// [`SpanBuilder`]. The span will be started lazily on first poll.
+    /// Creates a new `TracedLayer` with the given instrumentation scope and [`MakeSpan`] implementation.
     pub fn new(scope: &'static InstrumentationScope, make_span: F) -> Self {
         let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
         Self {
             tracer: Arc::new(tracer),
             make_span,
         }
+    }
+
+    /// Creates a new `TracedLayer` with a pre-built tracer.
+    ///
+    /// Use this when you already hold an [`Arc<BoxedTracer>`] that you want to share across
+    /// multiple layers or services. Prefer [`new`](Self::new) when you don't need tracer sharing.
+    pub fn with_tracer(tracer: Arc<BoxedTracer>, make_span: F) -> Self {
+        Self { tracer, make_span }
     }
 }
 
@@ -89,7 +128,6 @@ pub struct TracedService<S, F> {
 impl<S, F> TracedService<S, F> {
     /// Creates a new `TracedService` wrapping the given service.
     ///
-    /// The tracer is resolved immediately from the global tracer provider and cached.
     /// Prefer using [`TracedLayer`] or [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
     /// instead of constructing this directly.
     pub fn new(inner: S, scope: &'static InstrumentationScope, make_span: F) -> Self {
@@ -105,7 +143,7 @@ impl<S, F> TracedService<S, F> {
 impl<S, F, Req> Service<Req> for TracedService<S, F>
 where
     S: Service<Req>,
-    F: Fn(&Req) -> SpanBuilder,
+    F: MakeSpan<Req>,
 {
     type Response = S::Response;
     type Error = S::Error;
@@ -116,7 +154,7 @@ where
     }
 
     fn call(&mut self, req: Req) -> Self::Future {
-        let builder = (self.make_span)(&req);
+        let builder = self.make_span.make_span(&req);
         TracedFuture {
             inner: self.inner.call(req),
             state: SpanState::Pending {
@@ -127,15 +165,28 @@ where
     }
 }
 
-/// State for lazy span creation in [`TracedFuture`].
 enum SpanState {
-    /// Span has not been started yet.
     Pending {
         tracer: Arc<BoxedTracer>,
         builder: Box<SpanBuilder>,
     },
-    /// Span is active.
-    Active(opentelemetry::Context),
+    Active(OtelContext),
+}
+
+impl SpanState {
+    fn ensure_started(&mut self) -> OtelContext {
+        match self {
+            SpanState::Pending { tracer, builder } => {
+                let builder = std::mem::replace(builder, Box::new(SpanBuilder::from_name("")));
+                let parent_cx = OtelContext::current();
+                let span = tracer.build_with_context(*builder, &parent_cx);
+                let span_cx = parent_cx.with_span(span);
+                *self = SpanState::Active(span_cx.clone());
+                span_cx
+            }
+            SpanState::Active(cx) => cx.clone(),
+        }
+    }
 }
 
 pin_project! {
@@ -150,30 +201,12 @@ pin_project! {
     }
 }
 
-impl<F> Future for TracedFuture<F>
-where
-    F: Future,
-{
+impl<F: std::future::Future> std::future::Future for TracedFuture<F> {
     type Output = F::Output;
 
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
-
-        // Start the span on first poll, capturing current context as parent
-        let span_cx = match this.state {
-            SpanState::Pending { tracer, builder } => {
-                // Take ownership of builder by replacing with a dummy
-                let builder = std::mem::replace(builder, Box::new(SpanBuilder::from_name("")));
-                let parent_cx = opentelemetry::Context::current();
-                let span = tracer.build_with_context(*builder, &parent_cx);
-                let span_cx = parent_cx.with_span(span);
-                *this.state = SpanState::Active(span_cx.clone());
-                span_cx
-            }
-            SpanState::Active(cx) => cx.clone(),
-        };
-
-        // Poll with span context active
+        let span_cx = this.state.ensure_started();
         let _guard = span_cx.attach();
         this.inner.poll(cx)
     }

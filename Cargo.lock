@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "apollo-configuration-macros",
  "apollo-errors",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cors"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "apollo-configuration",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "apollo-errors-derive",
  "bytes",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-stdout"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "insta",
  "opentelemetry",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redaction"
-version = "0.0.3"
+version = "0.1.0"
 dependencies = [
  "schemars 1.1.0",
  "serde",
