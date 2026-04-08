@@ -13,7 +13,7 @@ tower = { workspace = true, features = ["util"] }
 tower-http = { version = "0.6", features = ["request-id", "util"] }
 
 # Auth
-jsonwebtoken = "10"
+jsonwebtoken = { version = "10", features = ["rust_crypto"] }
 
 # HTTP client for MCP proxy
 reqwest = { version = "0.12", features = ["json", "stream"] }
