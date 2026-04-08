@@ -14,8 +14,8 @@ use tower::{Layer, Service};
 /// Builds a [`SpanBuilder`] from a request.
 ///
 /// Pass a closure `|req: &Req| -> SpanBuilder` to [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
-/// for the common case. Implement this trait on a named struct when you need to carry
-/// configuration or share state across requests.
+/// for the common case. Implement this trait on a named struct when you need to have a named
+/// struct to allow tower layer composition.
 ///
 /// # Example
 ///
