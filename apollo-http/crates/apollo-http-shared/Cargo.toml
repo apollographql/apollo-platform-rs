@@ -1,0 +1,19 @@
+[package]
+name = "apollo-http-shared"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Shared HTTP telemetry primitives for Apollo platform"
+
+[dependencies]
+apollo-opentelemetry = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+http-body = { workspace = true }
+opentelemetry = { workspace = true }
+tower = { workspace = true }
+
+[dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
+http-body-util = { workspace = true }
+tokio = { workspace = true }
