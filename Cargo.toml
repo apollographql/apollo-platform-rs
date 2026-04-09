@@ -98,6 +98,7 @@ url = "2.5.8"
 
 # Internal crates - apollo-http
 apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" }
+apollo-http-server = { path = "apollo-http/crates/apollo-http-server" }
 
 # Internal crates - apollo-cache
 apollo-cache = { path = "apollo-cache/crates/apollo-cache" }
