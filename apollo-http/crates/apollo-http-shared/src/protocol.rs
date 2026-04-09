@@ -58,7 +58,8 @@ mod tests {
     }
 
     #[test]
-    fn set_is_idempotent() {
+    #[should_panic(expected = "protocol must only be set once")]
+    fn can_only_be_set_once() {
         let v = ProtocolVersionCell::new(HTTP_1_1);
         v.set(HTTP_2);
         v.set(HTTP_1_1); // second set is ignored
