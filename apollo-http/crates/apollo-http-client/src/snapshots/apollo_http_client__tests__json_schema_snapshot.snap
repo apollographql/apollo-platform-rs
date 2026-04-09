@@ -1,0 +1,217 @@
+---
+source: apollo-http/crates/apollo-http-client/src/lib.rs
+expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
+---
+{
+  "$defs": {
+    "Duration": {
+      "type": "string"
+    },
+    "HeaderName": {
+      "type": "string"
+    },
+    "Http1Config": {
+      "additionalProperties": false,
+      "description": "HTTP/1.1 connection pool settings.\n\nThese apply when `protocol` is `http1`, and to HTTP/1.1 connections\nnegotiated under `protocol: alpn`. They have no effect when `protocol`\nis `http2` — HTTP/2 uses a single persistent connection per host.",
+      "properties": {
+        "pool_idle_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "1m 30s",
+          "description": "How long idle connections are kept alive before being closed."
+        },
+        "pool_max_idle_per_host": {
+          "default": 10,
+          "description": "Maximum idle connections kept open per host.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Http2Config": {
+      "additionalProperties": false,
+      "description": "HTTP/2 connection settings.\n\nThese apply when `protocol` is `http2`, and to HTTP/2 connections\nnegotiated under `protocol: alpn`.",
+      "properties": {
+        "connection_idle_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "5m",
+          "description": "How long an idle HTTP/2 connection is kept before being closed. The\nconnection is considered idle when no requests are in flight."
+        },
+        "keep_alive_interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "30s",
+          "description": "Interval at which HTTP/2 PING frames are sent to detect dead\nconnections and prevent proxies from closing idle connections."
+        },
+        "keep_alive_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "20s",
+          "description": "How long to wait for a PING acknowledgement before closing the\nconnection."
+        },
+        "keep_alive_while_idle": {
+          "default": true,
+          "description": "Whether to send keep-alive pings when there are no active streams.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "MetricsConfig": {
+      "additionalProperties": false,
+      "description": "Metrics opt-in settings.\n\nControls which optional OTel HTTP client metrics are recorded and which opt-in attributes\nare included. All are disabled by default, as required by the\n[HTTP semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/).",
+      "properties": {
+        "request_body_size": {
+          "default": false,
+          "description": "Enable recording of `http.client.request.body.size`.\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        },
+        "response_body_size": {
+          "default": false,
+          "description": "Enable recording of `http.client.response.body.size`.\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        },
+        "url_scheme": {
+          "default": false,
+          "description": "Include the `url.scheme` attribute on all HTTP client metrics.\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Protocol": {
+      "description": "HTTP protocol version to use for connections.",
+      "oneOf": [
+        {
+          "const": "http1",
+          "description": "HTTP/1.1 only (default).",
+          "type": "string"
+        },
+        {
+          "const": "http2",
+          "description": "HTTP/2 only.\n\nOver HTTPS, ALPN is configured automatically — the server selects HTTP/2 during\nthe TLS handshake if it supports it. Over plain HTTP, h2c (HTTP/2 cleartext) is\nused with prior knowledge: the client speaks HTTP/2 directly without an Upgrade\nround trip. Use this variant only when you know the server supports h2c.",
+          "type": "string"
+        },
+        {
+          "const": "alpn",
+          "description": "Negotiate HTTP/1.1 or HTTP/2 automatically.\n\nOver HTTPS, ALPN is used: the server selects a protocol during the TLS handshake\nat no extra cost. Over plain HTTP, ALPN is unavailable and the connection always\nfalls back to HTTP/1.1 — use [`Http2`](Protocol::Http2) explicitly if the server\nsupports h2c.",
+          "type": "string"
+        }
+      ]
+    },
+    "SpansConfig": {
+      "additionalProperties": false,
+      "description": "Spans opt-in settings.",
+      "properties": {
+        "network_local_address": {
+          "default": null,
+          "description": "Record as `network.local.address`. Set to the outbound IP address of this service\n(e.g. `\"192.168.1.10\"`). Opt-In per the OTel HTTP semantic conventions. `None` by default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "network_local_port": {
+          "default": null,
+          "description": "Record as `network.local.port`. Set to the source port this service binds to, if fixed.\nOpt-In per the OTel HTTP semantic conventions. `None` by default.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "network_transport": {
+          "default": false,
+          "description": "Capture `network.transport` as a span attribute. Always `\"tcp\"` for HTTP/1.1 and HTTP/2.\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        },
+        "request_body_size": {
+          "default": false,
+          "description": "Capture `http.request.body.size` as a span attribute (actual bytes sent).\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        },
+        "request_headers": {
+          "default": [],
+          "description": "HTTP request header names to capture as span attributes (case-insensitive).\n\nEach header `x-foo` becomes `http.request.header.x-foo` with a string-array value.\nOpt-In per the OTel HTTP semantic conventions.",
+          "items": {
+            "$ref": "#/$defs/HeaderName"
+          },
+          "type": "array"
+        },
+        "response_body_size": {
+          "default": false,
+          "description": "Capture `http.response.body.size` as a span attribute (actual bytes received).\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        },
+        "response_headers": {
+          "default": [],
+          "description": "HTTP response header names to capture as span attributes (case-insensitive).\n\nEach header `x-foo` becomes `http.response.header.x-foo` with a string-array value.\nOpt-In per the OTel HTTP semantic conventions.",
+          "items": {
+            "$ref": "#/$defs/HeaderName"
+          },
+          "type": "array"
+        },
+        "url_scheme": {
+          "default": false,
+          "description": "Capture `url.scheme` as a span attribute.\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        },
+        "user_agent": {
+          "default": false,
+          "description": "Capture `user_agent.original` from the outgoing `User-Agent` request header.\n\nOpt-In per the OTel HTTP semantic conventions.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "TelemetryConfig": {
+      "additionalProperties": false,
+      "description": "Telemetry settings.",
+      "properties": {
+        "metrics": {
+          "$ref": "#/$defs/MetricsConfig",
+          "description": "Metrics opt-in settings."
+        },
+        "spans": {
+          "$ref": "#/$defs/SpansConfig",
+          "description": "Spans opt-in settings."
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Configuration for [`HttpClient`](crate::HttpClient).\n\nCreate via [`HttpClientConfig::builder()`] for programmatic construction, or\nvia [`apollo_configuration::parse_yaml`] to load from YAML. All settings have\nsensible defaults; [`HttpClientConfig::default()`] produces a working HTTP/1.1 client.\n\n# Span attributes\n\nFollows the [OTel HTTP client span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).\n\n**Always recorded:**\n`http.request.method`, `url.full`, `server.address`, `server.port` (non-default only),\n`http.response.status_code`, `network.protocol.version`, `error.type` (4xx/5xx/transport).\nNon-standard methods use `_OTHER` and set `http.request.method_original`.\n\n**Opt-in** (disabled by default, configure under `telemetry.spans`):\n\n| Attribute | Setting |\n|-----------|---------|\n| `url.scheme` | `url_scheme` |\n| `http.request.body.size` | `request_body_size` |\n| `http.response.body.size` | `response_body_size` |\n| `user_agent.original` | `user_agent` |\n| `network.transport` | `network_transport` (always `\"tcp\"`) |\n| `network.local.address` | `network_local_address` (static value, set at startup) |\n| `network.local.port` | `network_local_port` (static value, set at startup) |\n| `http.request.header.<name>` | `request_headers` |\n| `http.response.header.<name>` | `response_headers` |\n\n**Not supported:** `url.template`, `http.request.size`, `http.response.size`,\n`network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.\n\n# Example — programmatic\n```rust\nuse apollo_http_client::{HttpClientConfig, Protocol};\nuse std::time::Duration;\n\nlet config = HttpClientConfig::builder()\n    .protocol(Protocol::Alpn)\n    .connect_timeout(Duration::from_secs(5))\n    .build();\n```\n\n# Example — YAML\n```yaml\nprotocol: alpn\nconnect_timeout: 5s\nhttp1:\n  pool_max_idle_per_host: 20\nhttp2:\n  connection_idle_timeout: 5m\ntelemetry:\n  metrics:\n    request_body_size: true\n    response_body_size: true\n    url_scheme: true\n  spans:\n    request_headers:\n      - x-request-id\n    response_headers:\n      - x-trace-id\n```",
+  "properties": {
+    "connect_timeout": {
+      "$ref": "#/$defs/Duration",
+      "default": "10s",
+      "description": "Connection timeout covering both the TCP dial and TLS handshake."
+    },
+    "danger_accept_invalid_certs": {
+      "default": false,
+      "description": "Skip TLS certificate verification. Only use in development or testing.",
+      "type": "boolean"
+    },
+    "http1": {
+      "$ref": "#/$defs/Http1Config",
+      "description": "HTTP/1.1 connection pool settings."
+    },
+    "http2": {
+      "$ref": "#/$defs/Http2Config",
+      "description": "HTTP/2 connection settings."
+    },
+    "protocol": {
+      "$ref": "#/$defs/Protocol",
+      "description": "HTTP protocol version to use."
+    },
+    "telemetry": {
+      "$ref": "#/$defs/TelemetryConfig",
+      "description": "Telemetry opt-in settings."
+    }
+  },
+  "title": "HttpClientConfig",
+  "type": "object"
+}

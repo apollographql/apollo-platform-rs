@@ -6,7 +6,7 @@ license.workspace = true
 description = "Unified client interface for Apollo platform"
 
 [dependencies]
-apollo-client-http = { workspace = true, optional = true }
+apollo-http-client = { workspace = true, optional = true }
 apollo-client-redis = { workspace = true, optional = true }
 apollo-client-sql = { workspace = true, optional = true }
 apollo-client-mcp = { workspace = true, optional = true }
@@ -20,7 +20,7 @@ tokio = { workspace = true }
 [features]
 default = []
 full = ["http", "redis", "sql", "mcp", "jsonrpc", "grpc", "sockets"]
-http = ["dep:apollo-client-http"]
+http = ["dep:apollo-http-client"]
 redis = ["dep:apollo-client-redis"]
 sql = ["dep:apollo-client-sql"]
 mcp = ["dep:apollo-client-mcp"]

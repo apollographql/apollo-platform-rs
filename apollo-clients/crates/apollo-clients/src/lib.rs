@@ -25,7 +25,7 @@
 #![warn(missing_docs)]
 
 #[cfg(feature = "http")]
-pub use apollo_client_http as http;
+pub use apollo_http_client as http;
 
 #[cfg(feature = "redis")]
 pub use apollo_client_redis as redis;

@@ -1,0 +1,296 @@
+use std::sync::Arc;
+
+use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::metrics::{
+    Clock, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
+};
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::{Histogram, UpDownCounter};
+
+use apollo_http_shared::body::BodySizeGuard;
+
+use crate::protocol::ProtocolVersionCell;
+
+// Suggested histogram boundaries from OTel HTTP semantic conventions.
+const REQUEST_DURATION_BOUNDARIES: &[f64] = &[
+    0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0,
+];
+const CONNECTION_DURATION_BOUNDARIES: &[f64] = &[
+    0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0,
+];
+const BODY_SIZE_BOUNDARIES: &[f64] = &[
+    0.0,
+    1_024.0,
+    4_096.0,
+    16_384.0,
+    65_536.0,
+    262_144.0,
+    1_048_576.0,
+    4_194_304.0,
+    16_777_216.0,
+];
+
+#[derive(Clone)]
+pub(crate) struct HttpMetrics {
+    active_requests: UpDownCounter<i64>,
+    request_duration: Histogram<f64>,
+    request_body_size: Histogram<f64>,
+    response_body_size: Histogram<f64>,
+    connection_duration: Histogram<f64>,
+    open_connections: UpDownCounter<i64>,
+    pool_name: Arc<str>,
+    clock: Clock,
+    record_request_body_size: bool,
+    record_response_body_size: bool,
+    record_url_scheme: bool,
+}
+
+impl std::fmt::Debug for HttpMetrics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpMetrics")
+            .field("pool_name", &self.pool_name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HttpMetrics {
+    pub(crate) fn new(
+        pool_name: &str,
+        clock: Clock,
+        record_request_body_size: bool,
+        record_response_body_size: bool,
+        record_url_scheme: bool,
+    ) -> Self {
+        let meter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
+
+        let active_requests = meter
+            .i64_up_down_counter("http.client.active_requests")
+            .with_description("Number of HTTP requests currently in flight")
+            .with_unit("{request}")
+            .build();
+
+        let request_duration = meter
+            .f64_histogram("http.client.request.duration")
+            .with_description("Duration of HTTP client requests")
+            .with_unit("s")
+            .with_boundaries(REQUEST_DURATION_BOUNDARIES.to_vec())
+            .build();
+
+        let request_body_size = meter
+            .f64_histogram("http.client.request.body.size")
+            .with_description("Size of HTTP request bodies sent by the client")
+            .with_unit("By")
+            .with_boundaries(BODY_SIZE_BOUNDARIES.to_vec())
+            .build();
+
+        let response_body_size = meter
+            .f64_histogram("http.client.response.body.size")
+            .with_description("Size of HTTP response bodies received by the client")
+            .with_unit("By")
+            .with_boundaries(BODY_SIZE_BOUNDARIES.to_vec())
+            .build();
+
+        let connection_duration = meter
+            .f64_histogram("http.client.connection.duration")
+            .with_description("Duration of outbound HTTP connections from establishment to close")
+            .with_unit("s")
+            .with_boundaries(CONNECTION_DURATION_BOUNDARIES.to_vec())
+            .build();
+
+        let open_connections = meter
+            .i64_up_down_counter("http.client.open_connections")
+            .with_description("Number of open connections in the HTTP client pool")
+            .with_unit("{connection}")
+            .build();
+
+        Self {
+            active_requests,
+            request_duration,
+            request_body_size,
+            response_body_size,
+            connection_duration,
+            open_connections,
+            pool_name: Arc::from(pool_name),
+            clock,
+            record_request_body_size,
+            record_response_body_size,
+            record_url_scheme,
+        }
+    }
+
+    /// Starts tracking a single in-flight request.
+    ///
+    /// Returns `(metrics, body_size_guard)`. Pass `body_size_guard` to [`CountingBody`](apollo_http_shared::body::CountingBody).
+    /// Call [`RequestMetrics::on_success`] or [`RequestMetrics::on_error`] before dropping to
+    /// record the outcome. The protocol version and duration are flushed to OTel on drop.
+    pub(crate) fn begin_request(
+        &self,
+        method: &str,
+        server_address: &str,
+        server_port: i64,
+        url_scheme: &str,
+        version: ProtocolVersionCell,
+    ) -> (RequestMetrics, BodySizeGuard) {
+        // `base` is the common starting attribute set for both the duration timer and the
+        // request body size guard. `active_requests` uses a separate set without `network.protocol.version` —
+        // the OTel HTTP client spec does not include it on that instrument.
+        let mut base = vec![
+            KeyValue::new("http.request.method", method.to_owned()),
+            KeyValue::new("network.protocol.version", version.get()),
+            KeyValue::new("pool.name", self.pool_name.clone()),
+            KeyValue::new("server.address", server_address.to_owned()),
+            KeyValue::new("server.port", server_port),
+        ];
+        let mut active_attrs = vec![
+            KeyValue::new("http.request.method", method.to_owned()),
+            KeyValue::new("pool.name", self.pool_name.clone()),
+            KeyValue::new("server.address", server_address.to_owned()),
+            KeyValue::new("server.port", server_port),
+        ];
+        if self.record_url_scheme {
+            base.push(KeyValue::new("url.scheme", url_scheme.to_owned()));
+            active_attrs.push(KeyValue::new("url.scheme", url_scheme.to_owned()));
+        }
+        let req_metrics = RequestMetrics {
+            _active: self.active_requests.track(active_attrs),
+            timer: self
+                .request_duration
+                .record_duration_on_drop_with_clock(self.clock.clone(), base.clone()),
+            version,
+        };
+        let body_size = if self.record_request_body_size {
+            BodySizeGuard::new(self.request_body_size.record_on_drop(0.0, base))
+        } else {
+            BodySizeGuard::noop()
+        };
+        (req_metrics, body_size)
+    }
+
+    /// Starts tracking the response body for a completed request.
+    ///
+    /// Returns a guard that should be passed to [`CountingBody`](apollo_http_shared::body::CountingBody)
+    /// wrapping the response body. Records `http.client.response.body.size` when the body is dropped.
+    pub(crate) fn begin_response(
+        &self,
+        method: &str,
+        server_address: &str,
+        server_port: i64,
+        url_scheme: &str,
+        status_code: i64,
+    ) -> BodySizeGuard {
+        if self.record_response_body_size {
+            let mut attrs = vec![
+                KeyValue::new("http.request.method", method.to_owned()),
+                KeyValue::new("http.response.status_code", status_code),
+                KeyValue::new("pool.name", self.pool_name.clone()),
+                KeyValue::new("server.address", server_address.to_owned()),
+                KeyValue::new("server.port", server_port),
+            ];
+            if self.record_url_scheme {
+                attrs.push(KeyValue::new("url.scheme", url_scheme.to_owned()));
+            }
+            BodySizeGuard::new(self.response_body_size.record_on_drop(0.0, attrs))
+        } else {
+            BodySizeGuard::noop()
+        }
+    }
+
+    /// Returns a [`ConnectionMetrics`] handle for use by connector types when establishing connections.
+    pub(crate) fn connection_metrics(&self) -> ConnectionMetrics {
+        ConnectionMetrics {
+            counter: self.open_connections.clone(),
+            duration: self.connection_duration.clone(),
+            pool_name: self.pool_name.clone(),
+            record_url_scheme: self.record_url_scheme,
+        }
+    }
+}
+
+/// Metrics handles for tracking connection lifecycle.
+///
+/// Passed to connector types so that OTel attribute construction stays in this module.
+#[derive(Clone)]
+pub(crate) struct ConnectionMetrics {
+    counter: UpDownCounter<i64>,
+    duration: Histogram<f64>,
+    pool_name: Arc<str>,
+    record_url_scheme: bool,
+}
+
+impl ConnectionMetrics {
+    /// Builds the standard attribute set for a connection given its protocol and server info.
+    ///
+    /// Pass `Some(state)` (e.g. `"active"`, `"idle"`, `"connecting"`) to include
+    /// `http.connection.state` — required for the open-connections counter.
+    /// Pass `None` for instruments where state is not an attribute (e.g. connection duration).
+    pub(crate) fn connection_attrs(
+        &self,
+        protocol_version: &'static str,
+        server_address: String,
+        server_port: i64,
+        url_scheme: String,
+        state: Option<&'static str>,
+    ) -> Vec<KeyValue> {
+        let mut attrs = vec![
+            KeyValue::new("network.protocol.version", protocol_version),
+            KeyValue::new("pool.name", self.pool_name.clone()),
+            KeyValue::new("server.address", server_address),
+            KeyValue::new("server.port", server_port),
+        ];
+        if self.record_url_scheme {
+            attrs.push(KeyValue::new("url.scheme", url_scheme));
+        }
+        if let Some(s) = state {
+            attrs.push(KeyValue::new("http.connection.state", s));
+        }
+        attrs
+    }
+
+    pub(crate) fn counter(&self) -> &UpDownCounter<i64> {
+        &self.counter
+    }
+
+    pub(crate) fn duration_histogram(&self) -> &Histogram<f64> {
+        &self.duration
+    }
+}
+
+/// OTel guards for a single in-flight request.
+///
+/// Call [`on_success`](Self::on_success) or [`on_error`](Self::on_error) to record the
+/// outcome. `network.protocol.version` is set in `Drop` so it is always captured —
+/// whether the request succeeds, errors, or is cancelled — and always reflects the
+/// version actually used rather than the configured placeholder.
+pub(crate) struct RequestMetrics {
+    _active: TrackGuard<i64>,
+    timer: RecordDurationGuard,
+    version: ProtocolVersionCell,
+}
+
+impl Drop for RequestMetrics {
+    fn drop(&mut self) {
+        self.timer.set(KeyValue::new(
+            "network.protocol.version",
+            self.version.get(),
+        ));
+    }
+}
+
+impl RequestMetrics {
+    /// Sets the response status code. Also sets `error.type` for 4xx/5xx responses.
+    pub(crate) fn on_success(&mut self, status: http::StatusCode) {
+        let code = status.as_u16();
+        self.timer
+            .set(KeyValue::new("http.response.status_code", code as i64));
+        if status.is_client_error() || status.is_server_error() {
+            self.timer
+                .set(KeyValue::new("error.type", code.to_string()));
+        }
+    }
+
+    /// Records a transport-level error outcome.
+    pub(crate) fn on_error(&mut self) {
+        self.timer.set(KeyValue::new("error.type", "_OTHER"));
+    }
+}
