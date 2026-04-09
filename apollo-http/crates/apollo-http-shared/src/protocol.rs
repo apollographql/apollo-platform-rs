@@ -29,7 +29,7 @@ impl ProtocolVersionCell {
 
     /// Sets the actual negotiated version. Only the first call takes effect.
     pub fn set(&self, version: &'static str) {
-        let _ = self.actual.set(version);
+        self.actual.set(version).expect("protocol must only be set once");
     }
 
     /// Returns the actual version set via [`set`](Self::set), or the configured version if not yet set.
