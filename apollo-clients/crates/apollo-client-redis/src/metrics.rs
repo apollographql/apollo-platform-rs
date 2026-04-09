@@ -8,7 +8,53 @@ use opentelemetry::metrics::Histogram;
 use opentelemetry::metrics::ObservableGauge;
 use opentelemetry_semantic_conventions::attribute;
 use opentelemetry_semantic_conventions::metric;
+use std::ops::Deref;
+use std::ops::DerefMut;
 use std::sync::Arc;
+
+/// A [RecordDurationGuard] wrapper that records an `error.type = aborted` attribute on drop, unless
+/// `.finish()` is called.
+#[must_use = "Must call .finish() when the measured operation is complete"]
+pub(crate) struct CancellableDurationGuard {
+    inner: RecordDurationGuard,
+    completed: bool,
+}
+
+impl CancellableDurationGuard {
+    pub(crate) fn new(inner: RecordDurationGuard) -> Self {
+        Self {
+            inner,
+            completed: false,
+        }
+    }
+
+    pub(crate) fn finish(mut self) {
+        self.completed = true;
+        drop(self);
+    }
+}
+
+impl Deref for CancellableDurationGuard {
+    type Target = RecordDurationGuard;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl DerefMut for CancellableDurationGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
+    }
+}
+
+impl Drop for CancellableDurationGuard {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.inner.set(KeyValue::new("error.type", "aborted"));
+        }
+    }
+}
 
 /// Contains OTel instruments and attributes for database clients.
 ///
@@ -103,10 +149,15 @@ impl Metrics {
             .record_duration_on_drop_with_clock(clock, &self.attributes[..])
     }
 
-    pub(crate) fn record_operation_duration_on_drop(&self, clock: Clock) -> RecordDurationGuard {
-        self.db_client_operation_duration
-            .clone()
-            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
+    pub(crate) fn record_operation_duration_on_drop(
+        &self,
+        clock: Clock,
+    ) -> CancellableDurationGuard {
+        CancellableDurationGuard::new(
+            self.db_client_operation_duration
+                .clone()
+                .record_duration_on_drop_with_clock(clock, &self.attributes[..]),
+        )
     }
 }
 

@@ -232,6 +232,8 @@ where
                     span_ok!();
                 }
 
+                guard.finish();
+
                 result
             }
             .with_context(cx),
@@ -291,9 +293,13 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_metric;
+    use apollo_opentelemetry_test::assert_span;
     use apollo_opentelemetry_test::assert_spans_snapshot;
+    use opentelemetry::trace::Status;
     use redis::AsyncTypedCommands;
 
     use crate::base_attributes;
@@ -346,6 +352,31 @@ mod tests {
             _cmd: &'a Cmd,
         ) -> redis::RedisFuture<'a, redis::Value> {
             Box::pin(std::future::ready(self.responses.remove(0)))
+        }
+
+        fn req_packed_commands<'a>(
+            &'a mut self,
+            _pipeline: &'a Pipeline,
+            _offset: usize,
+            _count: usize,
+        ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
+            unimplemented!()
+        }
+    }
+
+    /// A mock connection that waits indefinitely instead of responding to commands.
+    struct MockInfiniteWaitConnection;
+
+    impl redis::aio::ConnectionLike for MockInfiniteWaitConnection {
+        fn get_db(&self) -> i64 {
+            0
+        }
+
+        fn req_packed_command<'a>(
+            &'a mut self,
+            _cmd: &'a Cmd,
+        ) -> redis::RedisFuture<'a, redis::Value> {
+            Box::pin(std::future::pending())
         }
 
         fn req_packed_commands<'a>(
@@ -416,6 +447,29 @@ mod tests {
             "db.operation.name" = "SET",
             "error.type" = "Client",
         );
+    }
+
+    #[tokio::test]
+    async fn db_client_operation_aborted() {
+        let cx = TelemetryContext::new();
+
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+        let connection = MockInfiniteWaitConnection;
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
+
+        tokio::time::timeout(Duration::from_millis(10), connection.set("key", 1))
+            .await
+            .expect_err("timed out");
+
+        assert_metric!(
+            cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.system.name" = "redis",
+            "db.operation.name" = "SET",
+            "error.type" = "aborted",
+        );
+        assert_span!(cx, "SET", status = Status::Unset);
     }
 
     #[tokio::test]
