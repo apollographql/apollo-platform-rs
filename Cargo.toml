@@ -11,6 +11,7 @@ members = [
     "apollo-json/crates/*",
     "apollo-qos/crates/*",
     "apollo-redaction/crates/*",
+    "apollo-http/crates/*",
     "apollo-opentelemetry/crates/*",
     "apollo-wasm/crates/*",
     "apollo-build-tools",
@@ -94,6 +95,9 @@ governor = "0.10"
 # URL
 percent-encoding = "2.3.1"
 url = "2.5.8"
+
+# Internal crates - apollo-http
+apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" }
 
 # Internal crates - apollo-cache
 apollo-cache = { path = "apollo-cache/crates/apollo-cache" }
