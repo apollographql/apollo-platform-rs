@@ -122,6 +122,31 @@ mod tests {
     use insta::assert_json_snapshot;
 
     #[test]
+    fn parse_single_server_config() {
+        parse_yaml::<RedisConfig>(r#"
+            pool:
+                min_idle: 2
+                max_size: 5
+            url: rediss://localhost:6379
+            response_timeout: 50ms
+            connection_timeout: 5s
+        "#, &Default::default()).expect("should parse");
+    }
+
+    #[test]
+    fn parse_cluster_server_config() {
+        parse_yaml::<RedisConfig>(r#"
+            pool:
+                min_idle: 2
+                max_size: 5
+            cluster:
+                urls: [rediss://127.0.0.1:6379, rediss://127.0.0.2:6379, rediss://127.0.0.3:6379, rediss://127.0.0.4:6379 ]
+            response_timeout: 50ms
+            connection_timeout: 5s
+        "#, &Default::default()).expect("should parse");
+    }
+
+    #[test]
     fn default_pool_name() {
         // w/ explicit database ID
         let config: RedisConfig =
