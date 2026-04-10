@@ -45,7 +45,7 @@ apollo-errors = { workspace = true }
 apollo-opentelemetry-macros = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 base64 = { workspace = true }
-env_filter = "0.1"
+env_filter = "1.0"
 governor = {workspace = true}
 log = { workspace = true }
 miette = { workspace = true }
