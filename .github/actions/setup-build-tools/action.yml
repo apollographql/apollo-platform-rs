@@ -78,7 +78,7 @@ runs:
       if: runner.os == 'macOS'
       shell: bash
       run: |
-        brew install docker docker-compose colima
+        brew install qemu docker docker-compose colima
         colima start --vm-type qemu --cpu 3 --memory 14 --disk 14 --runtime docker
         colima status
         colima --version
