@@ -5,6 +5,8 @@
 
 use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry::metrics::RecordDurationGuard;
+use opentelemetry::KeyValue;
+use opentelemetry_semantic_conventions::attribute;
 
 use crate::connection::WithOperationTelemetry;
 use crate::metrics::Metrics;
@@ -133,6 +135,38 @@ impl<P> WithConnectionCreateTelemetry<P> {
     }
 }
 
+/// Records `db.client.connection.create_time` on drop.
+///
+/// Adds `error.type = "Timeout"` unless [`success`](Self::success) is called first.
+/// This ensures both explicit connection errors and future cancellation (e.g., by bb8's
+/// connection timeout) are attributed correctly.
+struct ConnectionCreateGuard {
+    guard: RecordDurationGuard,
+    succeeded: bool,
+}
+
+impl ConnectionCreateGuard {
+    fn new(guard: RecordDurationGuard) -> Self {
+        Self {
+            guard,
+            succeeded: false,
+        }
+    }
+
+    fn success(mut self) {
+        self.succeeded = true;
+    }
+}
+
+impl Drop for ConnectionCreateGuard {
+    fn drop(&mut self) {
+        if !self.succeeded {
+            self.guard
+                .set(KeyValue::new(attribute::ERROR_TYPE, "Timeout"));
+        }
+    }
+}
+
 impl<P> bb8::ManageConnection for WithConnectionCreateTelemetry<P>
 where
     P: bb8::ManageConnection,
@@ -141,11 +175,18 @@ where
     type Error = P::Error;
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
-        let _guard = self
-            .metrics
-            .record_connection_create_time_on_drop(self.clock.clone());
+        let guard = ConnectionCreateGuard::new(
+            self.metrics
+                .record_connection_create_time_on_drop(self.clock.clone()),
+        );
 
-        self.inner.connect().await
+        match self.inner.connect().await {
+            Ok(conn) => {
+                guard.success();
+                Ok(conn)
+            }
+            Err(err) => Err(err),
+        }
     }
 
     async fn is_valid(&self, conn: &mut Self::Connection) -> Result<(), Self::Error> {

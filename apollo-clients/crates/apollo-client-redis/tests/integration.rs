@@ -214,6 +214,14 @@ async fn test_connection_timeout() {
         Err(bb8::RunError::TimedOut) => {}
     }
 
+    // bb8 creates connections in a background tokio::spawn task. The create_time metric is
+    // recorded when that background task completes (with a timeout), not when pool.get() returns.
+    cx.wait_for_metric(
+        "db.client.connection.create_time",
+        std::time::Duration::from_secs(5),
+    )
+    .await;
+
     assert_metric!(cx,
         "db.client.connection.create_time",
         count: 1,
@@ -240,7 +248,7 @@ async fn test_response_timeout() {
     let config: RedisConfig = parse_yaml(
         r#"
             url: valkey://${env.HOST}:${env.PORT}
-            response_timeout: 1ns
+            response_timeout: 100ms
         "#,
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
@@ -250,9 +258,16 @@ async fn test_response_timeout() {
 
     let mut connection = client.get().await.expect("should have a connection");
 
-    // FLAKY!!
-    match connection.set("someKey", "1ns is very fast").await {
-        Ok(_) => panic!("should have timed out while waiting for response"),
+    // BLPOP with timeout 0 blocks the server indefinitely until an element is pushed to the key.
+    // This guarantees the client's response_timeout fires before the server ever responds.
+    // We use the raw cmd API with an integer 0 because some servers reject float timeout values.
+    match redis::cmd("BLPOP")
+        .arg("noSuchKey")
+        .arg(0u64)
+        .query_async::<Option<(String, String)>>(&mut connection)
+        .await
+    {
+        Ok(val) => panic!("should have timed out while waiting for response, got {val:?}"),
         Err(err) if err.is_timeout() => {}
         Err(err) => panic!("expected timeout, got {err}"),
     }
@@ -263,7 +278,7 @@ async fn test_response_timeout() {
         "error.type" = "Timeout",
     );
     assert_span!(cx,
-        "SET",
+        "BLPOP",
         status = Status::Error { description } if description == "timed out",
         "error.type" = "Timeout",
     );
