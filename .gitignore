@@ -6,3 +6,4 @@ target
 /.claude/settings.local.json
 **/.claude/plans
 /apollo-platform-demo/config.schema.json
+.worktrees
