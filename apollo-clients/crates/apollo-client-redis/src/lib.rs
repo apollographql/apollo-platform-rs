@@ -256,18 +256,22 @@ impl RedisClient {
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
         let pool_name = config.default_pool_name();
 
-        let client = match config.connection {
-            config::RedisConnectionConfig::Single(single) => {
+        let (client, pool_config, connection_timeout) = match config {
+            config::RedisConfig::Single(single) => {
                 let client = redis::Client::open((**single.url.unredact()).clone())?;
                 let connection_config = AsyncConnectionConfig::new()
-                    .set_response_timeout(Some(*config.response_timeout))
-                    .set_connection_timeout(Some(*config.connection_timeout));
-                RedisClientKind::Single {
-                    client,
-                    connection_config,
-                }
+                    .set_response_timeout(Some(*single.connection.response_timeout))
+                    .set_connection_timeout(Some(*single.connection.connection_timeout));
+                (
+                    RedisClientKind::Single {
+                        client,
+                        connection_config,
+                    },
+                    single.connection.pool,
+                    single.connection.connection_timeout,
+                )
             }
-            config::RedisConnectionConfig::Cluster(cluster) => {
+            config::RedisConfig::Cluster(cluster) => {
                 let builder = redis::cluster::ClusterClient::builder(
                     cluster
                         .urls
@@ -283,10 +287,14 @@ impl RedisClient {
                     ),
                 };
                 let client = builder
-                    .response_timeout(*config.response_timeout)
-                    .connection_timeout(*config.connection_timeout)
+                    .response_timeout(*cluster.connection.response_timeout)
+                    .connection_timeout(*cluster.connection.connection_timeout)
                     .build()?;
-                RedisClientKind::Cluster(client)
+                (
+                    RedisClientKind::Cluster(client),
+                    cluster.connection.pool,
+                    cluster.connection.connection_timeout,
+                )
             }
         };
 
@@ -310,8 +318,8 @@ impl RedisClient {
         let client = WithConnectionCreateTelemetry::new(client, metrics.clone());
 
         let pool = WithPoolTelemetry::new(
-            configure_pool(config.pool)
-                .connection_timeout(*config.connection_timeout)
+            configure_pool(pool_config)
+                .connection_timeout(*connection_timeout)
                 .build_unchecked(client),
             metrics,
         );

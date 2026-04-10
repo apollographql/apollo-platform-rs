@@ -1,16 +1,31 @@
 ---
 source: apollo-clients/crates/apollo-client-redis/src/config.rs
+assertion_line: 336
 expression: schema
 ---
 {
   "$defs": {
-    "ClusterConfig": {
+    "ClusterRedisConfig": {
       "additionalProperties": false,
-      "description": "Configuration for connecting to Redis Cluster.",
+      "description": "Configuration for a Redis Cluster connection.",
       "properties": {
+        "connection_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "1s",
+          "description": "Timeout for establishing connections to Redis."
+        },
+        "pool": {
+          "$ref": "#/$defs/PoolConfig",
+          "description": "Configuration for connection pooling."
+        },
         "read_routing_strategy": {
           "$ref": "#/$defs/ReadRoutingStrategy",
           "description": "Strategy for routing read commands. Replica strategies improve read performance by\ndistributing load across replica nodes."
+        },
+        "response_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "500ms",
+          "description": "Timeout waiting for responses to Redis commands."
         },
         "urls": {
           "description": "URLs of the servers in the cluster.",
@@ -64,18 +79,32 @@ expression: schema
         },
         {
           "const": "round_robin",
-          "description": "Route reads to replicas in round-robin order. Falls back to the primary if no replica is available.",
+          "description": "Route reads to replicas in round-robin order. Falls back to the primary if no replica is\navailable.",
           "type": "string"
         }
       ]
     },
-    "ServerConfig": {
+    "SingleRedisConfig": {
       "additionalProperties": false,
-      "description": "Configuration for connecting to a single Redis server.",
+      "description": "Configuration for a single Redis server connection.",
       "properties": {
+        "connection_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "1s",
+          "description": "Timeout for establishing connections to Redis."
+        },
+        "pool": {
+          "$ref": "#/$defs/PoolConfig",
+          "description": "Configuration for connection pooling."
+        },
+        "response_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "500ms",
+          "description": "Timeout waiting for responses to Redis commands."
+        },
         "url": {
           "$ref": "#/$defs/Url",
-          "description": "Redis URL when connecting to a single Redis server.\n\nWhen using Redis Cluster, configure `cluster.urls` instead."
+          "description": "Redis connection URL."
         }
       },
       "type": "object"
@@ -88,32 +117,14 @@ expression: schema
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
-      "$ref": "#/$defs/ServerConfig",
-      "description": "Configuration for connecting to a single Redis server."
+      "$ref": "#/$defs/SingleRedisConfig",
+      "description": "Connect to a single Redis server."
     },
     {
-      "$ref": "#/$defs/ClusterConfig",
-      "description": "Configuration for connecting to Redis Cluster."
+      "$ref": "#/$defs/ClusterRedisConfig",
+      "description": "Connect to a Redis Cluster."
     }
   ],
-  "description": "Configuration for connecting to Redis.",
-  "properties": {
-    "connection_timeout": {
-      "$ref": "#/$defs/Duration",
-      "default": "1s",
-      "description": "Timeout for establishing connections to Redis."
-    },
-    "pool": {
-      "$ref": "#/$defs/PoolConfig",
-      "description": "Configuration for connection pooling."
-    },
-    "response_timeout": {
-      "$ref": "#/$defs/Duration",
-      "default": "500ms",
-      "description": "Timeout waiting for responses to Redis commands."
-    }
-  },
-  "title": "RedisConfig",
-  "type": "object",
-  "unevaluatedProperties": false
+  "description": "Configuration for connecting to Redis.\n\nCan be constructed programmatically via [`RedisConfig::single_builder`] or\n[`RedisConfig::cluster_builder`], or parsed from YAML.\n\n# YAML — single server\n\n```yaml\nurl: redis://127.0.0.1:6379/0\nresponse_timeout: 500ms\nconnection_timeout: 1s\npool:\n  max_size: 10\n```\n\n# YAML — cluster\n\n```yaml\nurls: [redis://node1:6379, redis://node2:6379]\nread_routing_strategy: random_replica\nresponse_timeout: 500ms\nconnection_timeout: 1s\npool:\n  max_size: 10\n```",
+  "title": "RedisConfig"
 }

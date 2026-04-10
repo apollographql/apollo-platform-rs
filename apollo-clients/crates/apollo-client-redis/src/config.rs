@@ -28,88 +28,236 @@ pub enum ReadRoutingStrategy {
     /// Route reads to a random replica. Falls back to the primary if no replica is available.
     #[config(default)]
     RandomReplica,
-    /// Route reads to replicas in round-robin order. Falls back to the primary if no replica is available.
+    /// Route reads to replicas in round-robin order. Falls back to the primary if no replica is
+    /// available.
     RoundRobin,
 }
 
-/// Configuration for connecting to Redis Cluster.
+/// Shared connection settings for both single-server and cluster Redis configurations.
 #[configuration]
-pub struct ClusterConfig {
-    /// URLs of the servers in the cluster.
-    #[config(range(min = 1), validate = vec_can_be_connection_info)]
-    pub urls: Vec<Redacted<Url>>,
+pub(crate) struct RedisConnectionSettings {
+    /// Timeout waiting for responses to Redis commands.
+    #[config(default = "500ms".parse().unwrap())]
+    pub(crate) response_timeout: Duration,
 
-    /// Strategy for routing read commands. Replica strategies improve read performance by
-    /// distributing load across replica nodes.
-    pub read_routing_strategy: ReadRoutingStrategy,
+    /// Timeout for establishing connections to Redis.
+    #[config(default = "1s".parse().unwrap())]
+    pub(crate) connection_timeout: Duration,
+
+    /// Configuration for connection pooling.
+    pub(crate) pool: PoolConfig,
 }
 
-/// Configuration for connecting to a single Redis server.
+/// Configuration for a single Redis server connection.
 #[configuration]
-pub struct ServerConfig {
-    /// Redis URL when connecting to a single Redis server.
-    ///
-    /// When using Redis Cluster, configure `cluster.urls` instead.
+pub struct SingleRedisConfig {
+    /// Redis connection URL.
     #[config(
         validate = can_be_connection_info,
         default = "redis://127.0.0.1:6397/0".parse().unwrap(),
     )]
-    pub url: Redacted<Url>,
+    pub(crate) url: Redacted<Url>,
+
+    #[serde(flatten)]
+    pub(crate) connection: RedisConnectionSettings,
+}
+
+/// Configuration for a Redis Cluster connection.
+#[configuration]
+pub struct ClusterRedisConfig {
+    /// URLs of the servers in the cluster.
+    #[config(range(min = 1), validate = vec_can_be_connection_info)]
+    pub(crate) urls: Vec<Redacted<Url>>,
+
+    /// Strategy for routing read commands. Replica strategies improve read performance by
+    /// distributing load across replica nodes.
+    pub(crate) read_routing_strategy: ReadRoutingStrategy,
+
+    #[serde(flatten)]
+    pub(crate) connection: RedisConnectionSettings,
 }
 
 /// Configuration for connecting to Redis.
+///
+/// Can be constructed programmatically via [`RedisConfig::single_builder`] or
+/// [`RedisConfig::cluster_builder`], or parsed from YAML.
+///
+/// # YAML — single server
+///
+/// ```yaml
+/// url: redis://127.0.0.1:6379/0
+/// response_timeout: 500ms
+/// connection_timeout: 1s
+/// pool:
+///   max_size: 10
+/// ```
+///
+/// # YAML — cluster
+///
+/// ```yaml
+/// urls: [redis://node1:6379, redis://node2:6379]
+/// read_routing_strategy: random_replica
+/// response_timeout: 500ms
+/// connection_timeout: 1s
+/// pool:
+///   max_size: 10
+/// ```
 #[configuration]
 #[serde(untagged)]
-pub enum RedisConnectionConfig {
-    /// Configuration for connecting to a single Redis server.
+pub enum RedisConfig {
+    /// Connect to a single Redis server.
     #[config(default)]
-    Single(ServerConfig),
-    /// Configuration for connecting to Redis Cluster.
-    Cluster(ClusterConfig),
-}
-
-/// Configuration for connecting to Redis.
-#[configuration(validate = RedisConfig::validate)]
-pub struct RedisConfig {
-    /// Connection configuration. The default is to connect to a single Redis server on localhost.
-    #[serde(flatten)]
-    pub connection: RedisConnectionConfig,
-
-    /// Timeout waiting for responses to Redis commands.
-    #[config(default = "500ms".parse().unwrap())]
-    pub response_timeout: Duration,
-
-    /// Timeout for establishing connections to Redis.
-    #[config(default = "1s".parse().unwrap())]
-    pub connection_timeout: Duration,
-
-    /// Configuration for connection pooling.
-    pub pool: PoolConfig,
+    Single(SingleRedisConfig),
+    /// Connect to a Redis Cluster.
+    Cluster(ClusterRedisConfig),
 }
 
 impl RedisConfig {
+    /// Returns a builder for single-server Redis configuration.
+    pub fn single_builder() -> SingleRedisConfigBuilder {
+        SingleRedisConfigBuilder::new()
+    }
+
+    /// Returns a builder for Redis Cluster configuration.
+    ///
+    /// `urls` must contain at least one cluster node URL.
+    pub fn cluster_builder(urls: Vec<Url>) -> ClusterRedisConfigBuilder {
+        ClusterRedisConfigBuilder::new(urls)
+    }
+
     /// Returns a value for the `db.connection.pool.name` attribute according to OTel semantic
     /// convention recommendation.
     ///
     /// Reference: <https://opentelemetry.io/docs/specs/semconv/registry/attributes/db/#db-client-connection-pool-name>
     pub(crate) fn default_pool_name(&self) -> String {
-        match &self.connection {
-            RedisConnectionConfig::Single(single) => {
-                if let Ok(info) = (**single.url.unredact()).clone().into_connection_info() {
-                    return format!("{}/{}", info.addr(), info.redis_settings().db());
-                }
-            }
-            RedisConnectionConfig::Cluster(cluster) => {
-                if let Some(info) = cluster
-                    .urls
-                    .first()
-                    .and_then(|url| (**url.unredact()).clone().into_connection_info().ok())
-                {
-                    return format!("{}/{}", info.addr(), info.redis_settings().db());
-                }
-            }
+        let url = match self {
+            RedisConfig::Single(single) => (**single.url.unredact()).clone(),
+            RedisConfig::Cluster(cluster) => match cluster.urls.first() {
+                Some(url) => (**url.unredact()).clone(),
+                None => return "redis".to_string(),
+            },
+        };
+        if let Ok(info) = url.into_connection_info() {
+            return format!("{}/{}", info.addr(), info.redis_settings().db());
         }
         "redis".to_string()
+    }
+}
+
+/// Builder for single-server Redis configuration.
+///
+/// Obtain one with [`RedisConfig::single_builder`].
+pub struct SingleRedisConfigBuilder {
+    url: Url,
+    response_timeout: Duration,
+    connection_timeout: Duration,
+    pool: PoolConfig,
+}
+
+impl SingleRedisConfigBuilder {
+    fn new() -> Self {
+        Self {
+            url: "redis://127.0.0.1:6397/0".parse().unwrap(),
+            response_timeout: "500ms".parse().unwrap(),
+            connection_timeout: "1s".parse().unwrap(),
+            pool: PoolConfig::default(),
+        }
+    }
+
+    /// Sets the Redis server URL.
+    pub fn url(mut self, url: Url) -> Self {
+        self.url = url;
+        self
+    }
+
+    /// Sets the response timeout.
+    pub fn response_timeout(mut self, timeout: Duration) -> Self {
+        self.response_timeout = timeout;
+        self
+    }
+
+    /// Sets the connection timeout.
+    pub fn connection_timeout(mut self, timeout: Duration) -> Self {
+        self.connection_timeout = timeout;
+        self
+    }
+
+    /// Sets the connection pool configuration.
+    pub fn pool(mut self, pool: PoolConfig) -> Self {
+        self.pool = pool;
+        self
+    }
+
+    /// Builds the [`RedisConfig`].
+    pub fn build(self) -> RedisConfig {
+        RedisConfig::Single(SingleRedisConfig {
+            url: Redacted::new(self.url),
+            connection: RedisConnectionSettings {
+                response_timeout: self.response_timeout,
+                connection_timeout: self.connection_timeout,
+                pool: self.pool,
+            },
+        })
+    }
+}
+
+/// Builder for Redis Cluster configuration.
+///
+/// Obtain one with [`RedisConfig::cluster_builder`].
+pub struct ClusterRedisConfigBuilder {
+    urls: Vec<Url>,
+    read_routing_strategy: ReadRoutingStrategy,
+    response_timeout: Duration,
+    connection_timeout: Duration,
+    pool: PoolConfig,
+}
+
+impl ClusterRedisConfigBuilder {
+    fn new(urls: Vec<Url>) -> Self {
+        Self {
+            urls,
+            read_routing_strategy: ReadRoutingStrategy::default(),
+            response_timeout: "500ms".parse().unwrap(),
+            connection_timeout: "1s".parse().unwrap(),
+            pool: PoolConfig::default(),
+        }
+    }
+
+    /// Sets the read routing strategy.
+    pub fn read_routing_strategy(mut self, strategy: ReadRoutingStrategy) -> Self {
+        self.read_routing_strategy = strategy;
+        self
+    }
+
+    /// Sets the response timeout.
+    pub fn response_timeout(mut self, timeout: Duration) -> Self {
+        self.response_timeout = timeout;
+        self
+    }
+
+    /// Sets the connection timeout.
+    pub fn connection_timeout(mut self, timeout: Duration) -> Self {
+        self.connection_timeout = timeout;
+        self
+    }
+
+    /// Sets the connection pool configuration.
+    pub fn pool(mut self, pool: PoolConfig) -> Self {
+        self.pool = pool;
+        self
+    }
+
+    /// Builds the [`RedisConfig`].
+    pub fn build(self) -> RedisConfig {
+        RedisConfig::Cluster(ClusterRedisConfig {
+            urls: self.urls.into_iter().map(Redacted::new).collect(),
+            read_routing_strategy: self.read_routing_strategy,
+            connection: RedisConnectionSettings {
+                response_timeout: self.response_timeout,
+                connection_timeout: self.connection_timeout,
+                pool: self.pool,
+            },
+        })
     }
 }
 
@@ -139,7 +287,7 @@ mod tests {
             pool:
                 min_idle: 2
                 max_size: 5
-            url: rediss://localhost:6379
+            url: redis://localhost:6379
             response_timeout: 50ms
             connection_timeout: 5s
         "#,
@@ -150,15 +298,18 @@ mod tests {
 
     #[test]
     fn parse_cluster_server_config() {
-        parse_yaml::<RedisConfig>(r#"
+        parse_yaml::<RedisConfig>(
+            r#"
             pool:
                 min_idle: 2
                 max_size: 5
-            cluster:
-                urls: [rediss://127.0.0.1:6379, rediss://127.0.0.2:6379, rediss://127.0.0.3:6379, rediss://127.0.0.4:6379 ]
+            urls: [redis://127.0.0.1:6379, redis://127.0.0.2:6379, redis://127.0.0.3:6379, redis://127.0.0.4:6379]
             response_timeout: 50ms
             connection_timeout: 5s
-        "#, &Default::default()).expect("should parse");
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
     }
 
     #[test]
@@ -175,7 +326,7 @@ mod tests {
 
         // use first cluster node
         let config: RedisConfig = parse_yaml(
-            "cluster: { urls: [redis://10.1.2.1, redis://10.1.2.2, redis://10.1.2.3] }",
+            "urls: [redis://10.1.2.1, redis://10.1.2.2, redis://10.1.2.3]",
             &Default::default(),
         )
         .expect("valid");
