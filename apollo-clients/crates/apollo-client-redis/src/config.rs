@@ -123,14 +123,18 @@ mod tests {
 
     #[test]
     fn parse_single_server_config() {
-        parse_yaml::<RedisConfig>(r#"
+        parse_yaml::<RedisConfig>(
+            r#"
             pool:
                 min_idle: 2
                 max_size: 5
             url: rediss://localhost:6379
             response_timeout: 50ms
             connection_timeout: 5s
-        "#, &Default::default()).expect("should parse");
+        "#,
+            &Default::default(),
+        )
+        .expect("should parse");
     }
 
     #[test]
