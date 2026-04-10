@@ -8,10 +8,9 @@ expression: schema
       "additionalProperties": false,
       "description": "Configuration for connecting to Redis Cluster.",
       "properties": {
-        "read_from_replicas": {
-          "default": true,
-          "description": "When true (the default), read requests are sent to replicas, and write requests are sent to\nthe primary node. This is usually good for performance.",
-          "type": "boolean"
+        "read_routing_strategy": {
+          "$ref": "#/$defs/ReadRoutingStrategy",
+          "description": "Strategy for routing read commands. Replica strategies improve read performance by\ndistributing load across replica nodes."
         },
         "urls": {
           "description": "URLs of the servers in the cluster.",
@@ -49,6 +48,26 @@ expression: schema
         }
       },
       "type": "object"
+    },
+    "ReadRoutingStrategy": {
+      "description": "Strategy for routing read commands in a Redis Cluster.",
+      "oneOf": [
+        {
+          "const": "primary",
+          "description": "Route all reads to the primary node.",
+          "type": "string"
+        },
+        {
+          "const": "random_replica",
+          "description": "Route reads to a random replica. Falls back to the primary if no replica is available.",
+          "type": "string"
+        },
+        {
+          "const": "round_robin",
+          "description": "Route reads to replicas in round-robin order. Falls back to the primary if no replica is available.",
+          "type": "string"
+        }
+      ]
     },
     "ServerConfig": {
       "additionalProperties": false,

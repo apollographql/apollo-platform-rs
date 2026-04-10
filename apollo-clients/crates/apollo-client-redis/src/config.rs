@@ -20,6 +20,18 @@ pub struct PoolConfig {
     pub min_idle: Option<u32>,
 }
 
+/// Strategy for routing read commands in a Redis Cluster.
+#[configuration]
+pub enum ReadRoutingStrategy {
+    /// Route all reads to the primary node.
+    Primary,
+    /// Route reads to a random replica. Falls back to the primary if no replica is available.
+    #[config(default)]
+    RandomReplica,
+    /// Route reads to replicas in round-robin order. Falls back to the primary if no replica is available.
+    RoundRobin,
+}
+
 /// Configuration for connecting to Redis Cluster.
 #[configuration]
 pub struct ClusterConfig {
@@ -27,10 +39,9 @@ pub struct ClusterConfig {
     #[config(range(min = 1), validate = vec_can_be_connection_info)]
     pub urls: Vec<Redacted<Url>>,
 
-    /// When true (the default), read requests are sent to replicas, and write requests are sent to
-    /// the primary node. This is usually good for performance.
-    #[config(default = true)]
-    pub read_from_replicas: bool,
+    /// Strategy for routing read commands. Replica strategies improve read performance by
+    /// distributing load across replica nodes.
+    pub read_routing_strategy: ReadRoutingStrategy,
 }
 
 /// Configuration for connecting to a single Redis server.

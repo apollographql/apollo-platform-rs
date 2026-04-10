@@ -274,10 +274,13 @@ impl RedisClient {
                         .into_iter()
                         .map(|url| (**url.unredact()).clone()),
                 );
-                let builder = if cluster.read_from_replicas {
-                    builder.read_from_replicas()
-                } else {
-                    builder
+                let builder = match cluster.read_routing_strategy {
+                    config::ReadRoutingStrategy::Primary => builder,
+                    config::ReadRoutingStrategy::RandomReplica => builder
+                        .read_routing_strategy(redis::cluster_read_routing::RandomReplicaStrategy),
+                    config::ReadRoutingStrategy::RoundRobin => builder.read_routing_strategy(
+                        redis::cluster_read_routing::RoundRobinReplicaStrategy::default(),
+                    ),
                 };
                 let client = builder
                     .response_timeout(*config.response_timeout)
