@@ -76,3 +76,7 @@ runs:
       uses: docker/setup-docker-action@v4
       with:
         set-host: true
+
+    - name: Set CI build flags
+      shell: bash
+      run: echo "RUSTFLAGS=${RUSTFLAGS} --cfg ci" >> $GITHUB_ENV

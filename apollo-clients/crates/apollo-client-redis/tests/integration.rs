@@ -25,6 +25,10 @@ If you are running Colima on macOS, you may need to configure your $DOCKER_HOST 
 panic reason"#;
 
 #[tokio::test]
+#[cfg_attr(
+    all(ci, target_os = "macos"),
+    ignore = "Docker not available in macOS CI"
+)]
 async fn test_single_redis_server() {
     let cx = TelemetryContext::new();
 
@@ -75,6 +79,10 @@ async fn test_single_redis_server() {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    all(ci, target_os = "macos"),
+    ignore = "Docker not available in macOS CI"
+)]
 async fn test_single_valkey_server() {
     let instance = Valkey::default().start().await.expect(REDIS_SETUP_ERR);
     let host_ip = instance.get_host().await.unwrap();
@@ -102,6 +110,10 @@ async fn test_single_valkey_server() {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    all(ci, target_os = "macos"),
+    ignore = "Docker not available in macOS CI"
+)]
 async fn test_server_error() {
     let cx = TelemetryContext::new();
 
@@ -170,6 +182,10 @@ async fn test_server_error() {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    all(ci, target_os = "macos"),
+    ignore = "Docker not available in macOS CI"
+)]
 async fn test_connection_timeout() {
     let cx = TelemetryContext::new();
 
@@ -206,6 +222,10 @@ async fn test_connection_timeout() {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    all(ci, target_os = "macos"),
+    ignore = "Docker not available in macOS CI"
+)]
 async fn test_response_timeout() {
     let cx = TelemetryContext::new();
 
