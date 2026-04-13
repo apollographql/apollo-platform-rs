@@ -212,7 +212,7 @@ where
     T: Debug,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WithUseTime")
+        f.debug_struct("WithBorrowedConnectionTelemetry")
             .field("inner", &self.inner)
             .finish_non_exhaustive()
     }
@@ -419,8 +419,8 @@ mod tests {
 
         let mut conn = pool.get().await.expect("a connection");
 
-        // Without the `ConnectionLike` impl for `WithUseTime<PooledConnection>`, we would need to
-        // explicitly deref `conn` here.
+        // Without the `ConnectionLike` impl for `WithBorrowedConnectionTelemetry<PooledConnection>`,
+        // we would need to explicitly deref `conn` here.
         redis::cmd("PING")
             .exec_async(&mut conn)
             .await

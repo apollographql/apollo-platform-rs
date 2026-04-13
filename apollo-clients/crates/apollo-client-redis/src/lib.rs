@@ -300,17 +300,16 @@ impl RedisClient {
 
         // We need to add instrumentation on several levels, which is achieved by using various
         // wrapper types:
-        // - `WithCreateTime` instruments the redis-rs client, which is responsible for
-        // establishing connections. Additionally, it wraps connections in
-        // `WithOperationTelemetry`.
-        // - `WithOperationTelemetry` instruments connections established by a redis-rs client,
+        // - `WithConnectionCreateTelemetry` instruments the redis-rs client, which is responsible
+        // for establishing connections. It records the `create_time` metric.
+        // - `WithConnectionOperationTelemetry` wraps connections established by a redis-rs client,
         // emitting spans and metrics when redis commands are issued.
-        // - `Pool` instruments a bb8 pool with connection metrics, and wraps pooled connections in
-        // `WithUseTime`.
-        // - `WithUseTime` instruments a connection returned from the connection pool, emitting
-        // the `use_time` metric. Importantly this is different from `WithOperationTelmetry`, which
-        // wraps connections _inside_ the pool; `WithUseTime` only wraps connections _borrowed
-        // from_ the pool.
+        // - `WithPoolTelemetry` instruments a bb8 pool with connection metrics, and wraps pooled
+        // connections in `WithBorrowedConnectionTelemetry`.
+        // - `WithBorrowedConnectionTelemetry` instruments a connection returned from the pool,
+        // emitting the `use_time` metric. This is different from `WithConnectionOperationTelemetry`,
+        // which wraps connections _inside_ the pool; `WithBorrowedConnectionTelemetry` only wraps
+        // connections _borrowed from_ the pool.
 
         let metrics = Arc::new(Metrics::new(base_attributes(pool_name)));
 
