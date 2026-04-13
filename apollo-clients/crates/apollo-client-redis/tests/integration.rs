@@ -127,7 +127,7 @@ async fn test_server_error() {
     ]);
     let config: RedisConfig = parse_yaml(
         r#"
-            url: valkey://${env.HOST}:${env.PORT}
+            url: redis://${env.HOST}:${env.PORT}
         "#,
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
@@ -199,7 +199,7 @@ async fn test_connection_timeout() {
     ]);
     let config: RedisConfig = parse_yaml(
         r#"
-            url: valkey://${env.HOST}:${env.PORT}
+            url: redis://${env.HOST}:${env.PORT}
             connection_timeout: 1ns
         "#,
         &ParseYamlOptions::default().variables(MapVariables(variables)),
@@ -247,7 +247,7 @@ async fn test_response_timeout() {
     ]);
     let config: RedisConfig = parse_yaml(
         r#"
-            url: valkey://${env.HOST}:${env.PORT}
+            url: redis://${env.HOST}:${env.PORT}
             response_timeout: 100ms
         "#,
         &ParseYamlOptions::default().variables(MapVariables(variables)),
