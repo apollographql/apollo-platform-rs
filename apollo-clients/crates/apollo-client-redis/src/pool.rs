@@ -113,7 +113,7 @@ where
 }
 
 /// A wrapper for using [`redis`] clients that records the `db.client.connection.create_time` metric
-/// when establishing a connection. Connections are also instrumented with operation telemetry.
+/// when establishing a connection.
 #[derive(Clone, Debug)]
 pub struct WithConnectionCreateTelemetry<P> {
     inner: P,

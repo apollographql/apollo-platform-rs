@@ -75,11 +75,7 @@ where
 }
 
 /// Any kind of Redis connection: either to a single server or to a cluster.
-///
-/// You can use all the redis commands provided by redis-rs on this type through the redis-rs
-/// traits:
-/// - [redis::AsyncCommands]
-/// - [redis::AsyncTypedCommands]
+#[doc(hidden)]
 pub enum RedisConnection {
     /// A connection to a single Redis server.
     Single(redis::aio::MultiplexedConnection),
