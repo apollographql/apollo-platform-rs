@@ -1,6 +1,5 @@
 ---
 source: apollo-clients/crates/apollo-client-redis/src/config.rs
-assertion_line: 336
 expression: schema
 ---
 {
@@ -125,6 +124,6 @@ expression: schema
       "description": "Connect to a Redis Cluster."
     }
   ],
-  "description": "Configuration for connecting to Redis.\n\nCan be constructed programmatically via [`RedisConfig::single_builder`] or\n[`RedisConfig::cluster_builder`], or parsed from YAML.\n\n# YAML — single server\n\n```yaml\nurl: redis://127.0.0.1:6379/0\nresponse_timeout: 500ms\nconnection_timeout: 1s\npool:\n  max_size: 10\n```\n\n# YAML — cluster\n\n```yaml\nurls: [redis://node1:6379, redis://node2:6379]\nread_routing_strategy: random_replica\nresponse_timeout: 500ms\nconnection_timeout: 1s\npool:\n  max_size: 10\n```",
+  "description": "Configuration for connecting to Redis.",
   "title": "RedisConfig"
 }

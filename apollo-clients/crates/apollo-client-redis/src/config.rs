@@ -3,9 +3,11 @@
 use std::num::NonZeroU32;
 
 use apollo_configuration::ErrorCollector;
+use apollo_configuration::ValidationErrors;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
 use apollo_configuration::types::Url;
+use apollo_configuration::validate;
 use apollo_redaction::Redacted;
 use redis::IntoConnectionInfo;
 
@@ -125,56 +127,44 @@ impl RedisConfig {
 ///
 /// Obtain one with [`RedisConfig::single_builder`].
 pub struct SingleRedisConfigBuilder {
-    url: Url,
-    response_timeout: Duration,
-    connection_timeout: Duration,
-    pool: PoolConfig,
+    config: SingleRedisConfig,
 }
 
 impl SingleRedisConfigBuilder {
     fn new() -> Self {
         Self {
-            url: "redis://127.0.0.1:6397/0".parse().unwrap(),
-            response_timeout: "500ms".parse().unwrap(),
-            connection_timeout: "1s".parse().unwrap(),
-            pool: PoolConfig::default(),
+            config: Default::default(),
         }
     }
 
     /// Sets the Redis server URL.
     pub fn url(mut self, url: Url) -> Self {
-        self.url = url;
+        self.config.url = Redacted::new(url);
         self
     }
 
     /// Sets the response timeout.
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
-        self.response_timeout = timeout;
+        self.config.connection.response_timeout = timeout;
         self
     }
 
     /// Sets the connection timeout.
     pub fn connection_timeout(mut self, timeout: Duration) -> Self {
-        self.connection_timeout = timeout;
+        self.config.connection.connection_timeout = timeout;
         self
     }
 
     /// Sets the connection pool configuration.
     pub fn pool(mut self, pool: PoolConfig) -> Self {
-        self.pool = pool;
+        self.config.connection.pool = pool;
         self
     }
 
-    /// Builds the [`RedisConfig`].
-    pub fn build(self) -> RedisConfig {
-        RedisConfig::Single(SingleRedisConfig {
-            url: Redacted::new(self.url),
-            connection: RedisConnectionSettings {
-                response_timeout: self.response_timeout,
-                connection_timeout: self.connection_timeout,
-                pool: self.pool,
-            },
-        })
+    /// Builds the [`RedisConfig`], returning an error if validation fails.
+    pub fn build(self) -> Result<RedisConfig, ValidationErrors> {
+        let config = validate(self.config)?;
+        Ok(RedisConfig::Single(config))
     }
 }
 
@@ -182,59 +172,47 @@ impl SingleRedisConfigBuilder {
 ///
 /// Obtain one with [`RedisConfig::cluster_builder`].
 pub struct ClusterRedisConfigBuilder {
-    urls: Vec<Url>,
-    read_routing_strategy: ReadRoutingStrategy,
-    response_timeout: Duration,
-    connection_timeout: Duration,
-    pool: PoolConfig,
+    config: ClusterRedisConfig,
 }
 
 impl ClusterRedisConfigBuilder {
     fn new(urls: Vec<Url>) -> Self {
         Self {
-            urls,
-            read_routing_strategy: ReadRoutingStrategy::default(),
-            response_timeout: "500ms".parse().unwrap(),
-            connection_timeout: "1s".parse().unwrap(),
-            pool: PoolConfig::default(),
+            config: ClusterRedisConfig {
+                urls: urls.into_iter().map(Redacted::new).collect(),
+                ..Default::default()
+            },
         }
     }
 
     /// Sets the read routing strategy.
     pub fn read_routing_strategy(mut self, strategy: ReadRoutingStrategy) -> Self {
-        self.read_routing_strategy = strategy;
+        self.config.read_routing_strategy = strategy;
         self
     }
 
     /// Sets the response timeout.
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
-        self.response_timeout = timeout;
+        self.config.connection.response_timeout = timeout;
         self
     }
 
     /// Sets the connection timeout.
     pub fn connection_timeout(mut self, timeout: Duration) -> Self {
-        self.connection_timeout = timeout;
+        self.config.connection.connection_timeout = timeout;
         self
     }
 
     /// Sets the connection pool configuration.
     pub fn pool(mut self, pool: PoolConfig) -> Self {
-        self.pool = pool;
+        self.config.connection.pool = pool;
         self
     }
 
-    /// Builds the [`RedisConfig`].
-    pub fn build(self) -> RedisConfig {
-        RedisConfig::Cluster(ClusterRedisConfig {
-            urls: self.urls.into_iter().map(Redacted::new).collect(),
-            read_routing_strategy: self.read_routing_strategy,
-            connection: RedisConnectionSettings {
-                response_timeout: self.response_timeout,
-                connection_timeout: self.connection_timeout,
-                pool: self.pool,
-            },
-        })
+    /// Builds the [`RedisConfig`], returning an error if validation fails.
+    pub fn build(self) -> Result<RedisConfig, ValidationErrors> {
+        let config = validate(self.config)?;
+        Ok(RedisConfig::Cluster(config))
     }
 }
 
