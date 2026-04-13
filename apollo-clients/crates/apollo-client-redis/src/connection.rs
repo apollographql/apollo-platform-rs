@@ -128,8 +128,6 @@ where
             error
                 .code()
                 .map(|code| KeyValue::new(attribute::DB_RESPONSE_STATUS_CODE, code.to_string())),
-            // TODO: error.category() is too fine-grained
-            // Some(KeyValue::new("redis.client.errors.category", error.category().to_string())),
         ]
         .into_iter()
         .flatten()
