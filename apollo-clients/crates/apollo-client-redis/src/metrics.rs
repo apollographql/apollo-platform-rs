@@ -50,7 +50,8 @@ impl DerefMut for CancellableDurationGuard {
 impl Drop for CancellableDurationGuard {
     fn drop(&mut self) {
         if !self.completed {
-            self.inner.set(KeyValue::new(attribute::ERROR_TYPE, "aborted"));
+            self.inner
+                .set(KeyValue::new(attribute::ERROR_TYPE, "aborted"));
         }
     }
 }
