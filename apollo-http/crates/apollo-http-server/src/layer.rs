@@ -166,7 +166,6 @@ where
     }
 }
 
-// Type alias for the composed inner service, used in HttpServerTelemetryService.
 type InnerService<S> = TracedService<ServerResponseService<S>, ServerMakeSpan>;
 
 /// Tower [`Layer`] that instruments HTTP servers with OpenTelemetry telemetry.
@@ -279,8 +278,8 @@ where
             .spans
             .request_body_size
             .then(|| BodySpanAttr::new(semconv::HTTP_REQUEST_BODY_SIZE));
-        // Response body: context must be bound proactively here so that even empty bodies
-        // (which have no data frames to trigger lazy binding) record http.response.body.size=0.
+        // Response body: context bound proactively in ServerResponseHandler::poll so that
+        // even empty bodies (no data frames) record http.response.body.size=0.
         let res_body_span_attr = self
             .config
             .spans
