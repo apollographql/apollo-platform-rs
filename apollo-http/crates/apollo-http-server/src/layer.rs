@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use apollo_http_shared::body::CountingBody;
+use apollo_http_shared::body::{BodySpanAttr, CountingBody};
 use apollo_http_shared::protocol::ProtocolVersionCell;
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{
@@ -77,6 +77,7 @@ struct RequestTelemetryState {
     base_metric_attrs: Vec<KeyValue>,
     req_body_size: Option<u64>,
     protocol_version: &'static str,
+    res_body_span_attr: Option<BodySpanAttr>,
 }
 
 /// Implements [`MakeSpan`] for HTTP server requests.
@@ -159,6 +160,7 @@ where
             metrics: Arc::clone(&self.metrics),
             base_metric_attrs: state.base_metric_attrs.into_boxed_slice(),
             protocol_version: state.protocol_version,
+            res_body_span_attr: state.res_body_span_attr,
             _res: std::marker::PhantomData,
         }
     }
@@ -269,18 +271,35 @@ where
             .metrics
             .request_body_guard(&self.config.metrics, &metric_attrs);
 
+        // Request body: context bound lazily in CountingBody::poll_frame on first data frame,
+        // which is guaranteed to run inside TracedFuture::poll where the span is current.
+        // If the handler never reads the body (bytes=0), no span attribute is written.
+        let req_body_span_attr = self
+            .config
+            .spans
+            .request_body_size
+            .then(|| BodySpanAttr::new(semconv::HTTP_REQUEST_BODY_SIZE));
+        // Response body: context must be bound proactively here so that even empty bodies
+        // (which have no data frames to trigger lazy binding) record http.response.body.size=0.
+        let res_body_span_attr = self
+            .config
+            .spans
+            .response_body_size
+            .then(|| BodySpanAttr::new(semconv::HTTP_RESPONSE_BODY_SIZE));
+
         let (mut parts, body) = req.into_parts();
         parts.extensions.insert(RequestTelemetryState {
             base_metric_attrs: metric_attrs,
             req_body_size,
             protocol_version,
+            res_body_span_attr: res_body_span_attr.clone(),
         });
         let counting_body = CountingBody::new(
             body,
             req_body_guard,
             (),
             ProtocolVersionCell::new(protocol_version),
-            None, // span not started yet; request body size comes from Content-Length in build_request_span
+            req_body_span_attr,
         );
         let req = Request::from_parts(parts, counting_body);
 
@@ -304,6 +323,7 @@ pin_project! {
         metrics: Arc<HttpServerMetrics>,
         base_metric_attrs: Box<[KeyValue]>,
         protocol_version: &'static str,
+        res_body_span_attr: Option<BodySpanAttr>,
         // PhantomData to bind ResBody without storing it.
         _res: std::marker::PhantomData<fn() -> ResBody>,
     }
@@ -322,8 +342,7 @@ where
         let this = self.project();
 
         // TracedFuture attaches the span before polling us, so OtelContext::current()
-        // returns the active span on this first poll. We start the timer here,
-        // on first poll, when the request begins processing.
+        // returns the active span on the first poll.
         let guards = this.guards.get_or_insert_with(|| {
             let span_cx = OtelContext::current();
             let attrs = this.base_metric_attrs.to_vec();
@@ -335,6 +354,11 @@ where
                 _active: active,
             }
         });
+        // Bind the response body span attr proactively so even empty bodies record
+        // http.response.body.size=0. OnceLock ignores subsequent calls on re-polls.
+        if let Some(attr) = this.res_body_span_attr.as_ref() {
+            attr.bind(guards._span_cx.clone());
+        }
 
         match this.inner.poll(cx) {
             Poll::Pending => Poll::Pending,
@@ -349,12 +373,6 @@ where
                     status_code,
                 );
 
-                let res_span_attr = this
-                    .config
-                    .spans
-                    .response_body_size
-                    .then(|| (semconv::HTTP_RESPONSE_BODY_SIZE, OtelContext::current()));
-
                 let guards = this.guards.take().expect("initialized above");
                 let (parts, body) = response.into_parts();
                 let counting_body = ServerResponseBody {
@@ -363,7 +381,7 @@ where
                         res_guard,
                         guards,
                         ProtocolVersionCell::new(this.protocol_version),
-                        res_span_attr,
+                        this.res_body_span_attr.take(),
                     ),
                 };
                 Poll::Ready(Ok(Response::from_parts(parts, counting_body)))
@@ -785,6 +803,55 @@ mod tests {
             http.request.body.size: "42"
             http.request.method: POST
             http.response.body.size: "0"
+            http.response.status_code: "200"
+            network.protocol.version: "1.1"
+            server.address: example.com
+            url.path: /data
+            url.scheme: http
+        "#);
+    }
+
+    // tower_test::mock drives the inner service from outside the service call, so the span is
+    // not current when we manually consume the body in test code. Use service_fn instead so
+    // the body is consumed inside the handler future, where TracedFuture has the span attached.
+    #[tokio::test]
+    async fn test_request_body_size_uses_actual_bytes() {
+        use http_body_util::{BodyExt, Full};
+        use tower::ServiceExt;
+
+        let ctx = TelemetryContext::new();
+
+        let inner = tower::service_fn(|req: Request<CountingBody<Full<Bytes>>>| async move {
+            req.into_body().collect().await?;
+            Ok::<_, tower::BoxError>(Response::new(Empty::<Bytes>::new()))
+        });
+
+        let svc = ServiceBuilder::new()
+            .http_server_telemetry(
+                HttpServerTelemetryConfig::builder()
+                    .spans_request_body_size(true)
+                    .build(),
+            )
+            .service(inner);
+
+        // No Content-Length header — body size must come from actual bytes counted by
+        // CountingBody, not from the header.
+        let req = Request::builder()
+            .method("POST")
+            .uri("http://example.com/data")
+            .header(http::header::HOST, "example.com")
+            .body(Full::new(Bytes::from("hello world")))
+            .unwrap();
+
+        svc.oneshot(req).await.unwrap();
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: POST
+          span_kind: Server
+          is_sampled: true
+          attributes:
+            http.request.body.size: "11"
+            http.request.method: POST
             http.response.status_code: "200"
             network.protocol.version: "1.1"
             server.address: example.com
