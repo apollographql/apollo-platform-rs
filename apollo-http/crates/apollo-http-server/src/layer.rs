@@ -565,7 +565,7 @@ mod tests {
             server.address: example.com
             url.path: /users
             url.scheme: http
-          status: "Error { description: \"\" }"
+          status: Error
         "#);
     }
 
@@ -640,7 +640,7 @@ mod tests {
             server.address: example.com
             url.path: /users
             url.scheme: http
-          status: "Error { description: \"connection reset\" }"
+          status: "Error: connection reset"
         "#);
     }
 

@@ -724,7 +724,7 @@ mod tests {
         - name: with-error
           span_kind: Internal
           is_sampled: true
-          status: "Error { description: \"something went wrong\" }"
+          status: "Error: something went wrong"
         "#);
     }
 
@@ -740,7 +740,7 @@ mod tests {
         - name: with-formatted-error
           span_kind: Internal
           is_sampled: true
-          status: "Error { description: \"failed to process id 42: not found\" }"
+          status: "Error: failed to process id 42: not found"
         "#);
     }
 
@@ -784,7 +784,7 @@ mod tests {
         - name: result-err
           span_kind: Internal
           is_sampled: true
-          status: "Error { description: \"something failed\" }"
+          status: "Error: something failed"
         "#);
     }
 
@@ -839,7 +839,7 @@ mod tests {
         - name: async-result-err
           span_kind: Internal
           is_sampled: true
-          status: "Error { description: \"async failure\" }"
+          status: "Error: async failure"
         "#);
     }
 
@@ -873,7 +873,7 @@ mod tests {
         - name: with-question-mark
           span_kind: Internal
           is_sampled: true
-          status: "Error { description: \"inner error\" }"
+          status: "Error: inner error"
         "#);
     }
 
@@ -895,7 +895,7 @@ mod tests {
         - name: async-with-question-mark
           span_kind: Internal
           is_sampled: true
-          status: "Error { description: \"async inner error\" }"
+          status: "Error: async inner error"
         "#);
     }
 
