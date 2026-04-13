@@ -5,6 +5,7 @@ use apollo_opentelemetry::metrics::RecordDurationGuard;
 use http::{Request, Response};
 use opentelemetry::trace::{SpanBuilder, SpanKind, Status, TraceContextExt};
 use opentelemetry::{Context as OtelContext, KeyValue};
+use opentelemetry_semantic_conventions::attribute as semconv;
 
 /// Span configuration for HTTP server telemetry.
 ///
@@ -167,63 +168,64 @@ pub(crate) fn build_request_span<B>(
     let conn = req.extensions().get::<HttpConnectionInfo>();
 
     let mut attrs: Vec<KeyValue> = Vec::with_capacity(14);
-    attrs.push(KeyValue::new("http.request.method", method.to_owned()));
+    attrs.push(KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()));
     if let Some(orig) = original_method {
-        attrs.push(KeyValue::new("http.request.method_original", orig));
+        attrs.push(KeyValue::new(semconv::HTTP_REQUEST_METHOD_ORIGINAL, orig));
     }
-    attrs.push(KeyValue::new("url.scheme", scheme.to_owned()));
-    attrs.push(KeyValue::new("url.path", req.uri().path().to_owned()));
+    attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_owned()));
+    attrs.push(KeyValue::new(semconv::URL_PATH, req.uri().path().to_owned()));
     if let Some(h) = host {
-        attrs.push(KeyValue::new("server.address", h.clone()));
+        attrs.push(KeyValue::new(semconv::SERVER_ADDRESS, h.clone()));
     }
     if let Some(p) = port {
-        attrs.push(KeyValue::new("server.port", p as i64));
+        attrs.push(KeyValue::new(semconv::SERVER_PORT, p as i64));
     }
     if let Some(r) = route {
-        attrs.push(KeyValue::new("http.route", r.clone()));
+        attrs.push(KeyValue::new(semconv::HTTP_ROUTE, r.clone()));
     }
     attrs.push(KeyValue::new(
-        "network.protocol.version",
+        semconv::NETWORK_PROTOCOL_VERSION,
         protocol_version.to_owned(),
     ));
     if let Some(ua) = user_agent {
-        attrs.push(KeyValue::new("user_agent.original", ua));
+        attrs.push(KeyValue::new(semconv::USER_AGENT_ORIGINAL, ua));
     }
     if config.url_query
         && let Some(q) = req.uri().query()
     {
-        attrs.push(KeyValue::new("url.query", q.to_owned()));
+        attrs.push(KeyValue::new(semconv::URL_QUERY, q.to_owned()));
     }
     if let Some(conn) = conn {
         if let Some(addr) = conn.client_address {
-            attrs.push(KeyValue::new("client.address", addr.to_string()));
+            attrs.push(KeyValue::new(semconv::CLIENT_ADDRESS, addr.to_string()));
         }
         if config.client_port
             && let Some(port) = conn.client_port
         {
-            attrs.push(KeyValue::new("client.port", port as i64));
+            attrs.push(KeyValue::new(semconv::CLIENT_PORT, port as i64));
         }
         if config.network_peer_address
             && let Some(addr) = conn.peer_address
         {
-            attrs.push(KeyValue::new("network.peer.address", addr.to_string()));
+            attrs.push(KeyValue::new(semconv::NETWORK_PEER_ADDRESS, addr.to_string()));
         }
         if config.network_peer_port
             && let Some(port) = conn.peer_port
         {
-            attrs.push(KeyValue::new("network.peer.port", port as i64));
+            attrs.push(KeyValue::new(semconv::NETWORK_PEER_PORT, port as i64));
         }
     }
     if config.network_transport {
-        attrs.push(KeyValue::new("network.transport", "tcp"));
+        attrs.push(KeyValue::new(semconv::NETWORK_TRANSPORT, "tcp"));
     }
     if let Some(addr) = &config.network_local_address {
-        attrs.push(KeyValue::new("network.local.address", addr.clone()));
+        attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_ADDRESS, addr.clone()));
     }
     if let Some(port) = config.network_local_port {
-        attrs.push(KeyValue::new("network.local.port", port as i64));
+        attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, port as i64));
     }
     if let Some(size) = req_body_size {
+        // http.request.body.size is gated behind semconv_experimental in the crate.
         attrs.push(KeyValue::new("http.request.body.size", size as i64));
     }
     for name in &config.request_headers {
@@ -250,13 +252,13 @@ pub(crate) fn record_response<ResBody>(
     let span_cx = OtelContext::current();
     let span = span_cx.span();
 
-    span.set_attribute(KeyValue::new("http.response.status_code", status_code));
-    duration.set(KeyValue::new("http.response.status_code", status_code));
+    span.set_attribute(KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code));
+    duration.set(KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code));
 
     if status.is_client_error() || status.is_server_error() {
         let error_type = status_code.to_string();
-        span.set_attribute(KeyValue::new("error.type", error_type.clone()));
-        duration.set(KeyValue::new("error.type", error_type));
+        span.set_attribute(KeyValue::new(semconv::ERROR_TYPE, error_type.clone()));
+        duration.set(KeyValue::new(semconv::ERROR_TYPE, error_type));
     }
 
     // Per OTel semconv for server spans: 5xx → Error; 4xx leaves status Unset.
@@ -279,7 +281,7 @@ pub(crate) fn record_response<ResBody>(
 pub(crate) fn record_error(error: &dyn std::fmt::Display, duration: &mut RecordDurationGuard) {
     let span_cx = OtelContext::current();
     let span = span_cx.span();
-    span.set_attribute(KeyValue::new("error.type", "_OTHER"));
+    span.set_attribute(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
     span.set_status(Status::error(error.to_string()));
-    duration.set(KeyValue::new("error.type", "_OTHER"));
+    duration.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
 }

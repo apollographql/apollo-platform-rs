@@ -347,14 +347,13 @@ where
                     status_code,
                 );
 
+                // http.response.body.size is gated behind semconv_experimental in the crate.
                 let res_span_attr = this
                     .config
                     .spans
                     .response_body_size
                     .then(|| ("http.response.body.size", OtelContext::current()));
 
-                // Release the borrow from get_or_insert_with so we can take() ownership.
-                drop(guards);
                 let guards = this.guards.take().expect("initialized above");
                 let (parts, body) = response.into_parts();
                 let counting_body = ServerResponseBody {

@@ -54,6 +54,7 @@ tonic = "0.14"
 
 # OpenTelemetry
 opentelemetry = "0.31.0"
+opentelemetry-semantic-conventions = "0.31.0"
 opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio", "spec_unstable_metrics_views"] }
 opentelemetry-otlp = { version = "0.31.0", features = ["grpc-tonic"] }
 opentelemetry-stdout = "0.31.0"
