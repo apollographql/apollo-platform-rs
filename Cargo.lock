@@ -345,6 +345,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "opentelemetry",
+ "opentelemetry-semantic-conventions",
  "pin-project-lite",
  "tokio",
  "tower",
