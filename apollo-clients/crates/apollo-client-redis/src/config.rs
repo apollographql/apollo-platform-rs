@@ -78,30 +78,6 @@ pub struct ClusterRedisConfig {
 }
 
 /// Configuration for connecting to Redis.
-///
-/// Can be constructed programmatically via [`RedisConfig::single_builder`] or
-/// [`RedisConfig::cluster_builder`], or parsed from YAML.
-///
-/// # YAML — single server
-///
-/// ```yaml
-/// url: redis://127.0.0.1:6379/0
-/// response_timeout: 500ms
-/// connection_timeout: 1s
-/// pool:
-///   max_size: 10
-/// ```
-///
-/// # YAML — cluster
-///
-/// ```yaml
-/// urls: [redis://node1:6379, redis://node2:6379]
-/// read_routing_strategy: random_replica
-/// response_timeout: 500ms
-/// connection_timeout: 1s
-/// pool:
-///   max_size: 10
-/// ```
 #[configuration]
 #[serde(untagged)]
 #[non_exhaustive]
