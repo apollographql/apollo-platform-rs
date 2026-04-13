@@ -27,7 +27,7 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 ///
 /// | Attribute | Builder method |
 /// |-----------|----------------|
-/// | `http.request.body.size` (from `Content-Length`) | [`spans_request_body_size`](crate::HttpServerTelemetryConfigBuilder::spans_request_body_size) |
+/// | `http.request.body.size` (actual bytes; `Content-Length` if unread) | [`spans_request_body_size`](crate::HttpServerTelemetryConfigBuilder::spans_request_body_size) |
 /// | `http.response.body.size` (actual bytes) | [`spans_response_body_size`](crate::HttpServerTelemetryConfigBuilder::spans_response_body_size) |
 /// | `url.query` | [`spans_url_query`](crate::HttpServerTelemetryConfigBuilder::spans_url_query) |
 /// | `client.port` | [`spans_client_port`](crate::HttpServerTelemetryConfigBuilder::spans_client_port) |
@@ -45,8 +45,10 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 #[non_exhaustive]
 #[configuration]
 pub(crate) struct SpanConfig {
-    /// Capture `http.request.body.size` as a span attribute, read from the request
-    /// `Content-Length` header. Opt-in per OTel semconv. Disabled by default.
+    /// Capture `http.request.body.size` as a span attribute. Records actual bytes consumed
+    /// from the request body; falls back to `Content-Length` if no bytes flow through
+    /// (e.g. the body is empty or the handler does not read it). Opt-in per OTel semconv.
+    /// Disabled by default.
     pub(crate) request_body_size: bool,
     /// Capture `http.response.body.size` as a span attribute (actual bytes sent).
     /// Opt-in per OTel semconv. Disabled by default.

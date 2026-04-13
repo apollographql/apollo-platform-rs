@@ -59,7 +59,8 @@ pub struct HttpServerTelemetryConfigBuilder {
 }
 
 impl HttpServerTelemetryConfigBuilder {
-    /// Capture `http.request.body.size` as a span attribute.
+    /// Capture `http.request.body.size` as a span attribute (actual bytes consumed;
+    /// falls back to `Content-Length` if the body is not read).
     pub fn spans_request_body_size(mut self, value: bool) -> Self {
         self.spans.request_body_size = value;
         self
