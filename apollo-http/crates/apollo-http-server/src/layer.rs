@@ -38,9 +38,7 @@ pub(crate) struct ServerGuards {
     _active: TrackGuard<i64>,
 }
 
-/// The response body type returned by [`HttpServerTelemetryService`].
-///
-/// Keeps the request span active until the body is fully consumed or dropped.
+/// Response body type returned by the HTTP server telemetry layer.
 #[derive(Debug)]
 pub struct ServerResponseBody<B> {
     inner: CountingBody<B, ServerGuards>,

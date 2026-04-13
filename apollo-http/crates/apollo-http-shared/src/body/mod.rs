@@ -19,7 +19,7 @@ use crate::protocol::ProtocolVersionCell;
 ///
 /// Create one at request construction time (before the span exists) and clone it into the
 /// [`CountingBody`]. Call [`bind`](Self::bind) once the span context becomes available — for
-/// HTTP server requests this is on the first poll of the traced future. If [`bind`] is never
+/// HTTP server requests this is on the first poll of the traced future. If [`bind`](Self::bind) is never
 /// called, no span attribute is written.
 ///
 /// Cheap to clone: all clones share the same underlying context cell.
