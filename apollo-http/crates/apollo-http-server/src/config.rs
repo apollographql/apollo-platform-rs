@@ -7,8 +7,7 @@ use crate::spans::SpanConfig;
 /// Configuration for HTTP server telemetry.
 ///
 /// Construct via [`HttpServerTelemetryConfig::builder()`] for programmatic use, or via
-/// [`apollo_configuration::parse_yaml`] to load from YAML. All settings default to off;
-/// telemetry works out of the box with no configuration needed.
+/// [`apollo_configuration::parse_yaml`] to load from YAML.
 ///
 /// # Example — programmatic
 ///
