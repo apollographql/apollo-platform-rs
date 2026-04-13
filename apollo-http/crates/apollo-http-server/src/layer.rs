@@ -319,27 +319,26 @@ where
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
 
-        if this.guards.is_none() {
-            // TracedFuture attaches the span before polling us, so OtelContext::current()
-            // returns the active span on this first poll. We start the timer here,
-            // on first poll, when the request begins processing.
+        // TracedFuture attaches the span before polling us, so OtelContext::current()
+        // returns the active span on this first poll. We start the timer here,
+        // on first poll, when the request begins processing.
+        let guards = this.guards.get_or_insert_with(|| {
             let span_cx = OtelContext::current();
             let attrs = this.base_metric_attrs.to_vec();
             let active = this.metrics.active_requests.track(attrs.clone());
             let duration = this.metrics.request_duration.record_duration_on_drop(attrs);
-            *this.guards = Some(ServerGuards {
+            ServerGuards {
                 _span_cx: span_cx,
                 duration,
                 _active: active,
-            });
-        }
+            }
+        });
 
         match this.inner.poll(cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Ok(response)) => {
                 let status = response.status();
                 let status_code = status.as_u16() as i64;
-                let guards = this.guards.as_mut().expect("guards initialized above");
                 spans::record_response(&response, &this.config.spans, status, &mut guards.duration);
 
                 let res_guard = this.metrics.response_body_guard(
@@ -354,7 +353,9 @@ where
                     .response_body_size
                     .then(|| ("http.response.body.size", OtelContext::current()));
 
-                let guards = this.guards.take().expect("guards initialized above");
+                // Release the borrow from get_or_insert_with so we can take() ownership.
+                drop(guards);
+                let guards = this.guards.take().expect("initialized above");
                 let (parts, body) = response.into_parts();
                 let counting_body = ServerResponseBody {
                     inner: CountingBody::new(
@@ -368,7 +369,6 @@ where
                 Poll::Ready(Ok(Response::from_parts(parts, counting_body)))
             }
             Poll::Ready(Err(e)) => {
-                let guards = this.guards.as_mut().expect("guards initialized above");
                 spans::record_error(&e, &mut guards.duration);
                 Poll::Ready(Err(e))
             }
