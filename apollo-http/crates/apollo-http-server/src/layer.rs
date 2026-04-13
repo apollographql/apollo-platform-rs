@@ -416,40 +416,23 @@ fn extract_scheme<B>(req: &Request<B>) -> &'static str {
 }
 
 fn extract_host_port<B>(req: &Request<B>, scheme: &str) -> (Option<String>, Option<u16>) {
-    // Prefer the URI authority, fall back to the Host header.
-    let authority = req
-        .uri()
-        .authority()
-        .map(|a| a.as_str().to_owned())
-        .or_else(|| {
-            req.headers()
-                .get(http::header::HOST)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned)
-        });
+    // Prefer the URI authority (already parsed), fall back to the Host header.
+    // Parsing the Host value as Authority handles IPv6 brackets, ports, and
+    // all other edge cases uniformly.
+    let authority = req.uri().authority().cloned().or_else(|| {
+        req.headers()
+            .get(http::header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<http::uri::Authority>().ok())
+    });
 
     let Some(authority) = authority else {
         return (None, None);
     };
 
-    // IPv6 addresses: [::1] or [::1]:8080
-    if let Some(bracket_end) = authority.rfind(']') {
-        let host = authority[..=bracket_end].to_owned();
-        let port = authority
-            .get(bracket_end + 1..)
-            .and_then(|s| s.strip_prefix(':'))
-            .and_then(|p| p.parse::<u16>().ok());
-        return (Some(host), suppress_default_port(port, scheme));
-    }
-
-    // host[:port]
-    match authority.rsplit_once(':') {
-        Some((host, port_str)) => {
-            let port = port_str.parse::<u16>().ok();
-            (Some(host.to_owned()), suppress_default_port(port, scheme))
-        }
-        None => (Some(authority), None),
-    }
+    let host = authority.host().to_owned();
+    let port = suppress_default_port(authority.port_u16(), scheme);
+    (Some(host), port)
 }
 
 fn suppress_default_port(port: Option<u16>, scheme: &str) -> Option<u16> {
