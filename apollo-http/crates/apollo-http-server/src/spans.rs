@@ -168,12 +168,18 @@ pub(crate) fn build_request_span<B>(
     let conn = req.extensions().get::<HttpConnectionInfo>();
 
     let mut attrs: Vec<KeyValue> = Vec::with_capacity(14);
-    attrs.push(KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()));
+    attrs.push(KeyValue::new(
+        semconv::HTTP_REQUEST_METHOD,
+        method.to_owned(),
+    ));
     if let Some(orig) = original_method {
         attrs.push(KeyValue::new(semconv::HTTP_REQUEST_METHOD_ORIGINAL, orig));
     }
     attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_owned()));
-    attrs.push(KeyValue::new(semconv::URL_PATH, req.uri().path().to_owned()));
+    attrs.push(KeyValue::new(
+        semconv::URL_PATH,
+        req.uri().path().to_owned(),
+    ));
     if let Some(h) = host {
         attrs.push(KeyValue::new(semconv::SERVER_ADDRESS, h.clone()));
     }
@@ -207,7 +213,10 @@ pub(crate) fn build_request_span<B>(
         if config.network_peer_address
             && let Some(addr) = conn.peer_address
         {
-            attrs.push(KeyValue::new(semconv::NETWORK_PEER_ADDRESS, addr.to_string()));
+            attrs.push(KeyValue::new(
+                semconv::NETWORK_PEER_ADDRESS,
+                addr.to_string(),
+            ));
         }
         if config.network_peer_port
             && let Some(port) = conn.peer_port
@@ -252,8 +261,14 @@ pub(crate) fn record_response<ResBody>(
     let span_cx = OtelContext::current();
     let span = span_cx.span();
 
-    span.set_attribute(KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code));
-    duration.set(KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code));
+    span.set_attribute(KeyValue::new(
+        semconv::HTTP_RESPONSE_STATUS_CODE,
+        status_code,
+    ));
+    duration.set(KeyValue::new(
+        semconv::HTTP_RESPONSE_STATUS_CODE,
+        status_code,
+    ));
 
     if status.is_client_error() || status.is_server_error() {
         let error_type = status_code.to_string();
