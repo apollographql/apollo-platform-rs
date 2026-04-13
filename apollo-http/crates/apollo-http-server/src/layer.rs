@@ -23,6 +23,8 @@ use opentelemetry::{Context as OtelContext, KeyValue};
 use pin_project_lite::pin_project;
 use tower::{BoxError, Layer, Service, ServiceBuilder};
 
+use opentelemetry_semantic_conventions::attribute as semconv;
+
 use crate::config::HttpServerTelemetryConfig;
 use crate::metrics::{self, HttpServerMetrics};
 use crate::spans;
@@ -347,12 +349,11 @@ where
                     status_code,
                 );
 
-                // http.response.body.size is gated behind semconv_experimental in the crate.
                 let res_span_attr = this
                     .config
                     .spans
                     .response_body_size
-                    .then(|| ("http.response.body.size", OtelContext::current()));
+                    .then(|| (semconv::HTTP_RESPONSE_BODY_SIZE, OtelContext::current()));
 
                 let guards = this.guards.take().expect("initialized above");
                 let (parts, body) = response.into_parts();

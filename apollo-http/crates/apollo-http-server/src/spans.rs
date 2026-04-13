@@ -234,8 +234,7 @@ pub(crate) fn build_request_span<B>(
         attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, port as i64));
     }
     if let Some(size) = req_body_size {
-        // http.request.body.size is gated behind semconv_experimental in the crate.
-        attrs.push(KeyValue::new("http.request.body.size", size as i64));
+        attrs.push(KeyValue::new(semconv::HTTP_REQUEST_BODY_SIZE, size as i64));
     }
     for name in &config.request_headers {
         if let Some(kv) = header_attr("http.request.header", req.headers(), name.as_str()) {
