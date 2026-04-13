@@ -104,6 +104,7 @@ pub struct ClusterRedisConfig {
 /// ```
 #[configuration]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum RedisConfig {
     /// Connect to a single Redis server.
     #[config(default)]
