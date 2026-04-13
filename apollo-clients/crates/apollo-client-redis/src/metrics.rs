@@ -30,7 +30,6 @@ impl CancellableDurationGuard {
 
     pub(crate) fn finish(mut self) {
         self.completed = true;
-        drop(self);
     }
 }
 
@@ -51,7 +50,7 @@ impl DerefMut for CancellableDurationGuard {
 impl Drop for CancellableDurationGuard {
     fn drop(&mut self) {
         if !self.completed {
-            self.inner.set(KeyValue::new("error.type", "aborted"));
+            self.inner.set(KeyValue::new(attribute::ERROR_TYPE, "aborted"));
         }
     }
 }
