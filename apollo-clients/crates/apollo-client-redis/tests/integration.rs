@@ -8,6 +8,7 @@ use apollo_configuration::parse_yaml;
 use apollo_opentelemetry_test::TelemetryContext;
 use apollo_opentelemetry_test::assert_metric;
 use apollo_opentelemetry_test::assert_span;
+use indoc::indoc;
 use opentelemetry::trace::SpanKind;
 use opentelemetry::trace::Status;
 use std::collections::HashMap;
@@ -41,9 +42,9 @@ async fn test_single_redis_server() {
         ("PORT".to_string(), host_port.to_string()),
     ]);
     let config: RedisConfig = parse_yaml(
-        r#"
+        indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
-        "#,
+        "#},
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
     .expect("config should parse");
@@ -93,9 +94,9 @@ async fn test_single_valkey_server() {
         ("PORT".to_string(), host_port.to_string()),
     ]);
     let config: RedisConfig = parse_yaml(
-        r#"
+        indoc! {r#"
             url: valkey://${env.HOST}:${env.PORT}
-        "#,
+        "#},
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
     .expect("config should parse");
@@ -126,9 +127,9 @@ async fn test_server_error() {
         ("PORT".to_string(), host_port.to_string()),
     ]);
     let config: RedisConfig = parse_yaml(
-        r#"
+        indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
-        "#,
+        "#},
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
     .expect("config should parse");
@@ -198,10 +199,10 @@ async fn test_connection_timeout() {
         ("PORT".to_string(), host_port.to_string()),
     ]);
     let config: RedisConfig = parse_yaml(
-        r#"
+        indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
             connection_timeout: 1ns
-        "#,
+        "#},
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
     .expect("config should parse");
@@ -246,10 +247,10 @@ async fn test_response_timeout() {
         ("PORT".to_string(), host_port.to_string()),
     ]);
     let config: RedisConfig = parse_yaml(
-        r#"
+        indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
             response_timeout: 100ms
-        "#,
+        "#},
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
     .expect("config should parse");

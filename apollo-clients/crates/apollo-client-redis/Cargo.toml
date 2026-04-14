@@ -20,6 +20,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
 insta = { workspace = true }
+indoc = "2"
 quanta = "0.12.6"
 testcontainers-modules = { version = "0.15.0", features = ["redis", "valkey"] }
 tokio = { workspace = true }

@@ -3,11 +3,9 @@
 use std::num::NonZeroU32;
 
 use apollo_configuration::ErrorCollector;
-use apollo_configuration::ValidationErrors;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
 use apollo_configuration::types::Url;
-use apollo_configuration::validate;
 use apollo_redaction::Redacted;
 use redis::IntoConnectionInfo;
 
@@ -99,18 +97,6 @@ pub enum RedisConfig {
 }
 
 impl RedisConfig {
-    /// Returns a builder for single-server Redis configuration.
-    pub fn single_builder() -> SingleRedisConfigBuilder {
-        SingleRedisConfigBuilder::new()
-    }
-
-    /// Returns a builder for Redis Cluster configuration.
-    ///
-    /// `urls` must contain at least one cluster node URL.
-    pub fn cluster_builder(urls: Vec<Url>) -> ClusterRedisConfigBuilder {
-        ClusterRedisConfigBuilder::new(urls)
-    }
-
     /// Returns a value for the `db.connection.pool.name` attribute according to OTel semantic
     /// convention recommendation.
     ///
@@ -127,102 +113,6 @@ impl RedisConfig {
             return format!("{}/{}", info.addr(), info.redis_settings().db());
         }
         "redis".to_string()
-    }
-}
-
-/// Builder for single-server Redis configuration.
-///
-/// Obtain one with [`RedisConfig::single_builder`].
-pub struct SingleRedisConfigBuilder {
-    config: SingleRedisConfig,
-}
-
-impl SingleRedisConfigBuilder {
-    fn new() -> Self {
-        Self {
-            config: Default::default(),
-        }
-    }
-
-    /// Sets the Redis server URL.
-    pub fn url(mut self, url: Url) -> Self {
-        self.config.url = Redacted::new(url);
-        self
-    }
-
-    /// Sets the response timeout.
-    pub fn response_timeout(mut self, timeout: Duration) -> Self {
-        self.config.base.response_timeout = timeout;
-        self
-    }
-
-    /// Sets the connection timeout.
-    pub fn connection_timeout(mut self, timeout: Duration) -> Self {
-        self.config.base.connection_timeout = timeout;
-        self
-    }
-
-    /// Sets the connection pool configuration.
-    pub fn pool(mut self, pool: PoolConfig) -> Self {
-        self.config.base.pool = pool;
-        self
-    }
-
-    /// Builds the [`RedisConfig`], returning an error if validation fails.
-    pub fn build(self) -> Result<RedisConfig, ValidationErrors> {
-        let config = validate(self.config)?;
-        Ok(RedisConfig::Single(config))
-    }
-}
-
-/// Builder for Redis Cluster configuration.
-///
-/// Obtain one with [`RedisConfig::cluster_builder`].
-pub struct ClusterRedisConfigBuilder {
-    config: ClusterRedisConfig,
-}
-
-impl ClusterRedisConfigBuilder {
-    fn new(urls: Vec<Url>) -> Self {
-        Self {
-            config: ClusterRedisConfig {
-                cluster: ClusterConnectionConfig {
-                    urls: urls.into_iter().map(Redacted::new).collect(),
-                    ..Default::default()
-                },
-                base: Default::default(),
-            },
-        }
-    }
-
-    /// Sets the read routing strategy.
-    pub fn read_routing_strategy(mut self, strategy: ReadRoutingStrategy) -> Self {
-        self.config.cluster.read_routing_strategy = strategy;
-        self
-    }
-
-    /// Sets the response timeout.
-    pub fn response_timeout(mut self, timeout: Duration) -> Self {
-        self.config.base.response_timeout = timeout;
-        self
-    }
-
-    /// Sets the connection timeout.
-    pub fn connection_timeout(mut self, timeout: Duration) -> Self {
-        self.config.base.connection_timeout = timeout;
-        self
-    }
-
-    /// Sets the connection pool configuration.
-    pub fn pool(mut self, pool: PoolConfig) -> Self {
-        self.config.base.pool = pool;
-        self
-    }
-
-    /// Builds the [`RedisConfig`], returning an error if validation fails.
-    pub fn build(self) -> Result<RedisConfig, ValidationErrors> {
-        let config = validate(self.config)?;
-        Ok(RedisConfig::Cluster(config))
     }
 }
 
@@ -243,19 +133,20 @@ mod tests {
     use super::*;
     use apollo_configuration::export_json_schema;
     use apollo_configuration::parse_yaml;
+    use indoc::indoc;
     use insta::assert_json_snapshot;
 
     #[test]
     fn parse_single_server_config() {
         parse_yaml::<RedisConfig>(
-            r#"
-            pool:
-                min_idle: 2
-                max_size: 5
-            url: redis://localhost:6379
-            response_timeout: 50ms
-            connection_timeout: 5s
-        "#,
+            indoc! {r#"
+                pool:
+                    min_idle: 2
+                    max_size: 5
+                url: redis://localhost:6379
+                response_timeout: 50ms
+                connection_timeout: 5s
+            "#},
             &Default::default(),
         )
         .expect("should parse");
@@ -264,7 +155,7 @@ mod tests {
     #[test]
     fn parse_cluster_server_config() {
         parse_yaml::<RedisConfig>(
-            r#"
+            indoc! {r#"
             cluster:
                 urls: [redis://127.0.0.1:6379, redis://127.0.0.2:6379, redis://127.0.0.3:6379, redis://127.0.0.4:6379]
             pool:
@@ -272,7 +163,7 @@ mod tests {
                 max_size: 5
             response_timeout: 50ms
             connection_timeout: 5s
-        "#,
+            "#},
             &Default::default(),
         )
         .expect("should parse");
@@ -281,21 +172,31 @@ mod tests {
     #[test]
     fn default_pool_name() {
         // w/ explicit database ID
-        let config: RedisConfig =
-            parse_yaml("url: redis://10.1.2.8/0", &Default::default()).expect("valid");
+        let config: RedisConfig = parse_yaml(
+            indoc! {r#"
+                url: redis://10.1.2.8/0
+            "#},
+            &Default::default(),
+        )
+        .expect("valid");
         assert_eq!(config.default_pool_name(), "10.1.2.8:6379/0");
 
         // w/ explicit port
-        let config: RedisConfig =
-            parse_yaml("url: redis://10.1.2.8:6378", &Default::default()).expect("valid");
+        let config: RedisConfig = parse_yaml(
+            indoc! {r#"
+                url: redis://10.1.2.8:6378
+            "#},
+            &Default::default(),
+        )
+        .expect("valid");
         assert_eq!(config.default_pool_name(), "10.1.2.8:6378/0");
 
         // use first cluster node
         let config: RedisConfig = parse_yaml(
-            r#"
-            cluster:
-                urls: [redis://10.1.2.1, redis://10.1.2.2, redis://10.1.2.3]
-            "#,
+            indoc! {r#"
+                cluster:
+                    urls: [redis://10.1.2.1, redis://10.1.2.2, redis://10.1.2.3]
+            "#},
             &Default::default(),
         )
         .expect("valid");

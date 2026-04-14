@@ -203,6 +203,7 @@ dependencies = [
  "apollo-opentelemetry-test",
  "apollo-redaction",
  "bb8",
+ "indoc",
  "insta",
  "opentelemetry",
  "opentelemetry-semantic-conventions",

@@ -342,6 +342,7 @@ impl RedisClient {
 mod tests {
     use super::*;
     use apollo_configuration::parse_yaml;
+    use indoc::indoc;
 
     struct NoopConnection;
     /// A noop connection manager that immediately returns a mock connection object.
@@ -366,10 +367,10 @@ mod tests {
     #[tokio::test]
     async fn pool_config_propagates() {
         let config = parse_yaml::<PoolConfig>(
-            r#"
-            max_size: 5
-            min_idle: 2
-        "#,
+            indoc! {r#"
+                max_size: 5
+                min_idle: 2
+            "#},
             &Default::default(),
         )
         .expect("should parse");
