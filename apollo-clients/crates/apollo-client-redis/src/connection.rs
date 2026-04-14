@@ -105,10 +105,13 @@ where
     fn pipeline_attributes(&self, pipeline: &Pipeline) -> Vec<KeyValue> {
         let mut attrs = self.metrics.attributes.to_vec();
         attrs.push(KeyValue::new(attribute::DB_NAMESPACE, self.inner.get_db()));
-        attrs.push(KeyValue::new(
-            attribute::DB_OPERATION_BATCH_SIZE,
-            pipeline.len() as i64,
-        ));
+        // Semconv says db.operation.batch.size SHOULD NOT be 1
+        if pipeline.len() > 1 {
+            attrs.push(KeyValue::new(
+                attribute::DB_OPERATION_BATCH_SIZE,
+                pipeline.len() as i64,
+            ));
+        }
         attrs.push(KeyValue::new(
             attribute::DB_OPERATION_NAME,
             pipeline_operation_name(pipeline),
@@ -357,9 +360,9 @@ mod tests {
             &'a mut self,
             _pipeline: &'a Pipeline,
             _offset: usize,
-            _count: usize,
+            count: usize,
         ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
-            unimplemented!()
+            Box::pin(std::future::ready(self.responses.drain(0..count).collect()))
         }
     }
 
@@ -521,6 +524,67 @@ mod tests {
             db.system.name: redis
             error.type: ReadOnly
           status: "Error { description: \"server error - Server(ReadOnly)\" }"
+        "#);
+    }
+
+    #[tokio::test]
+    async fn db_operation_batch_size() {
+        let cx = TelemetryContext::new();
+
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+        let connection = MockConnection::new(vec![
+            Ok(redis::Value::Int(161)),
+            Ok(redis::Value::Int(161)),
+        ]);
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
+
+        redis::pipe()
+            .get("key")
+            .get("key")
+            .query_async::<()>(&mut connection)
+            .await
+            .expect("mocked response");
+
+        // We should _not_ have a batch size here
+        assert_spans_snapshot!(cx, @r#"
+        - name: PIPELINE GET
+          span_kind: Client
+          is_sampled: true
+          attributes:
+            db.client.connection.pool.name: test_pool
+            db.namespace: "0"
+            db.operation.batch.size: "2"
+            db.operation.name: PIPELINE GET
+            db.system.name: redis
+          status: Ok
+        "#);
+    }
+
+    #[tokio::test]
+    async fn db_operation_batch_size_on_single_command_pipeline() {
+        let cx = TelemetryContext::new();
+
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+        let connection = MockConnection::new(vec![Ok(redis::Value::Okay)]);
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
+
+        redis::pipe()
+            .set("key", 1)
+            .query_async::<()>(&mut connection)
+            .await
+            .expect("mocked response");
+
+        // We should _not_ have a batch size here
+        assert_spans_snapshot!(cx, @r#"
+        - name: PIPELINE SET
+          span_kind: Client
+          is_sampled: true
+          attributes:
+            db.client.connection.pool.name: test_pool
+            db.namespace: "0"
+            db.operation.name: PIPELINE SET
+            db.system.name: redis
+          status: Ok
         "#);
     }
 }
