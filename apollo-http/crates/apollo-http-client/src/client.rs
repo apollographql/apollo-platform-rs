@@ -296,17 +296,9 @@ impl HttpClient {
             Protocol::Http2 => Box::new(move |key| {
                 crate::protocol::h2::new_sender(h2_connector.clone(), h2_idle_timeout, key)
             }),
-            Protocol::Http1 => {
-                let connector = H1Connector::new(https, conn_metrics, connect_timeout);
-                Box::new(move |key| {
-                    crate::protocol::h1::new_sender(
-                        connector.clone(),
-                        h1_max_idle,
-                        h1_idle_timeout,
-                        key,
-                    )
-                })
-            }
+            Protocol::Http1 => Box::new(move |key| {
+                crate::protocol::h1::new_sender(h1_connector.clone(), h1_max_idle, h1_idle_timeout, key)
+            }),
             Protocol::Alpn => Box::new(move |key| {
                 crate::protocol::alpn::new_sender(
                     h1_connector.clone(),
