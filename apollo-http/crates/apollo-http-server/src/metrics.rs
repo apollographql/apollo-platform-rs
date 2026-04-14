@@ -4,15 +4,13 @@ use apollo_opentelemetry::metrics::HistogramExt;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Histogram, UpDownCounter};
 
-/// Metrics configuration for HTTP server telemetry.
+/// Opt-in metrics for HTTP server requests.
 #[non_exhaustive]
 #[configuration]
 pub(crate) struct MetricsConfig {
-    /// Record the `http.server.request.body.size` histogram by counting actual bytes
-    /// flowing through the request body stream. Disabled by default.
+    /// Record the `http.server.request.body.size` histogram.
     pub(crate) request_body_size: bool,
-    /// Record the `http.server.response.body.size` histogram by counting actual bytes
-    /// flowing through the response body stream. Disabled by default.
+    /// Record the `http.server.response.body.size` histogram.
     pub(crate) response_body_size: bool,
 }
 

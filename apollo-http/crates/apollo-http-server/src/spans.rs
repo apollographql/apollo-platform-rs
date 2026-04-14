@@ -7,78 +7,34 @@ use opentelemetry::trace::{SpanBuilder, SpanKind, Status, TraceContextExt};
 use opentelemetry::{Context as OtelContext, KeyValue};
 use opentelemetry_semantic_conventions::attribute as semconv;
 
-/// Span configuration for HTTP server telemetry.
-///
-/// Controls opt-in span attributes per the
-/// [OTel HTTP server span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
-///
-/// # Always recorded
-///
-/// `http.request.method`, `url.scheme`, `url.path`, `network.protocol.version`,
-/// `server.address`, `server.port` (non-default only), `http.route` (when [`HttpRoute`]
-/// extension is present), `user_agent.original` (when `User-Agent` header is present),
-/// `client.address` (when [`HttpConnectionInfo::client_address`] is set),
-/// `http.response.status_code`, `error.type` (4xx/5xx/transport).
-/// Non-standard methods use `_OTHER` and set `http.request.method_original`.
-///
-/// # Opt-in
-///
-/// Disabled by default; enable via the `spans` section of [`HttpServerTelemetryConfig`](crate::HttpServerTelemetryConfig):
-///
-/// | Attribute | YAML key |
-/// |-----------|----------|
-/// | `http.request.body.size` (actual bytes; `Content-Length` if unread) | `spans.request_body_size` |
-/// | `http.response.body.size` (actual bytes) | `spans.response_body_size` |
-/// | `url.query` | `spans.url_query` |
-/// | `client.port` | `spans.client_port` |
-/// | `network.transport` (always `"tcp"`) | `spans.network_transport` |
-/// | `network.local.address` | `spans.network_local_address` |
-/// | `network.local.port` | `spans.network_local_port` |
-/// | `network.peer.address` | `spans.network_peer_address` |
-/// | `network.peer.port` | `spans.network_peer_port` |
-/// | `http.request.header.<name>` | `spans.request_headers` |
-/// | `http.response.header.<name>` | `spans.response_headers` |
-///
-/// # Not supported
-///
-/// `http.request.size`, `http.response.size`, `user_agent.synthetic.type`.
+/// Opt-in span attributes for HTTP server requests.
 #[non_exhaustive]
 #[configuration]
 pub(crate) struct SpanConfig {
-    /// Capture `http.request.body.size` as a span attribute. Records actual bytes consumed
-    /// from the request body; falls back to `Content-Length` if no bytes flow through
-    /// (e.g. the body is empty or the handler does not read it). Opt-in per OTel semconv.
-    /// Disabled by default.
+    /// Record `http.request.body.size` on spans. Uses actual bytes consumed by the request
+    /// body; falls back to `Content-Length` if the body is not read.
     pub(crate) request_body_size: bool,
-    /// Capture `http.response.body.size` as a span attribute (actual bytes sent).
-    /// Opt-in per OTel semconv. Disabled by default.
+    /// Record `http.response.body.size` on spans.
     pub(crate) response_body_size: bool,
-    /// Capture `url.query` as a span attribute. Opt-in per OTel semconv because query
-    /// strings may contain sensitive data. Disabled by default.
+    /// Record `url.query` on spans. Disabled by default because query strings may contain
+    /// sensitive data.
     pub(crate) url_query: bool,
-    /// Capture `client.port` from [`HttpConnectionInfo::client_port`].
-    /// Opt-in per OTel semconv. Disabled by default.
+    /// Record `client.port` on spans.
     pub(crate) client_port: bool,
-    /// Capture `network.transport` as a span attribute. Always `"tcp"` for HTTP/1.1 and HTTP/2.
-    /// Opt-in per OTel semconv. Disabled by default.
+    /// Record `network.transport` on spans. Always `tcp` for HTTP/1.1 and HTTP/2.
     pub(crate) network_transport: bool,
-    /// Record as `network.local.address`. Set to the address the server is bound to
-    /// (e.g. `"0.0.0.0"` or `"192.168.1.10"`). Opt-in per OTel semconv. `None` by default.
+    /// Record `network.local.address` on spans. Set to the address the server is bound to
+    /// (e.g. `"0.0.0.0"` or `"192.168.1.10"`).
     pub(crate) network_local_address: Option<String>,
-    /// Record as `network.local.port`. Set to the port the server is listening on.
-    /// Opt-in per OTel semconv. `None` by default.
+    /// Record `network.local.port` on spans. Set to the port the server is listening on.
     pub(crate) network_local_port: Option<u16>,
-    /// Capture `network.peer.address` from [`HttpConnectionInfo::peer_address`].
-    /// Opt-in per OTel semconv. Disabled by default.
+    /// Record `network.peer.address` on spans.
     pub(crate) network_peer_address: bool,
-    /// Capture `network.peer.port` from [`HttpConnectionInfo::peer_port`].
-    /// Opt-in per OTel semconv. Disabled by default.
+    /// Record `network.peer.port` on spans.
     pub(crate) network_peer_port: bool,
-    /// Request header names to capture as `http.request.header.<name>` span attributes.
-    /// Opt-in per OTel semconv. Empty by default.
+    /// Request headers to record as `http.request.header.<name>` span attributes.
     pub(crate) request_headers: Vec<HeaderName>,
-    /// Response header names to capture as `http.response.header.<name>` span attributes.
-    /// Opt-in per OTel semconv. Empty by default.
+    /// Response headers to record as `http.response.header.<name>` span attributes.
     pub(crate) response_headers: Vec<HeaderName>,
 }
 
