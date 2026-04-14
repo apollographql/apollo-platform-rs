@@ -20,5 +20,6 @@ tower = { workspace = true }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
+indoc = "2"
 tokio = { workspace = true }
 tower-test = { workspace = true }

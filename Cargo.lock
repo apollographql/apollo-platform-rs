@@ -344,6 +344,7 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
+ "indoc",
  "opentelemetry",
  "opentelemetry-semantic-conventions",
  "pin-project-lite",

@@ -23,21 +23,21 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 ///
 /// # Opt-in
 ///
-/// Disabled by default; enable via [`HttpServerTelemetryConfigBuilder`](crate::HttpServerTelemetryConfigBuilder):
+/// Disabled by default; enable via the `spans` section of [`HttpServerTelemetryConfig`](crate::HttpServerTelemetryConfig):
 ///
-/// | Attribute | Builder method |
-/// |-----------|----------------|
-/// | `http.request.body.size` (actual bytes; `Content-Length` if unread) | [`spans_request_body_size`](crate::HttpServerTelemetryConfigBuilder::spans_request_body_size) |
-/// | `http.response.body.size` (actual bytes) | [`spans_response_body_size`](crate::HttpServerTelemetryConfigBuilder::spans_response_body_size) |
-/// | `url.query` | [`spans_url_query`](crate::HttpServerTelemetryConfigBuilder::spans_url_query) |
-/// | `client.port` | [`spans_client_port`](crate::HttpServerTelemetryConfigBuilder::spans_client_port) |
-/// | `network.transport` (always `"tcp"`) | [`spans_network_transport`](crate::HttpServerTelemetryConfigBuilder::spans_network_transport) |
-/// | `network.local.address` | [`spans_network_local_address`](crate::HttpServerTelemetryConfigBuilder::spans_network_local_address) |
-/// | `network.local.port` | [`spans_network_local_port`](crate::HttpServerTelemetryConfigBuilder::spans_network_local_port) |
-/// | `network.peer.address` | [`spans_network_peer_address`](crate::HttpServerTelemetryConfigBuilder::spans_network_peer_address) |
-/// | `network.peer.port` | [`spans_network_peer_port`](crate::HttpServerTelemetryConfigBuilder::spans_network_peer_port) |
-/// | `http.request.header.<name>` | [`spans_request_headers`](crate::HttpServerTelemetryConfigBuilder::spans_request_headers) |
-/// | `http.response.header.<name>` | [`spans_response_headers`](crate::HttpServerTelemetryConfigBuilder::spans_response_headers) |
+/// | Attribute | YAML key |
+/// |-----------|----------|
+/// | `http.request.body.size` (actual bytes; `Content-Length` if unread) | `spans.request_body_size` |
+/// | `http.response.body.size` (actual bytes) | `spans.response_body_size` |
+/// | `url.query` | `spans.url_query` |
+/// | `client.port` | `spans.client_port` |
+/// | `network.transport` (always `"tcp"`) | `spans.network_transport` |
+/// | `network.local.address` | `spans.network_local_address` |
+/// | `network.local.port` | `spans.network_local_port` |
+/// | `network.peer.address` | `spans.network_peer_address` |
+/// | `network.peer.port` | `spans.network_peer_port` |
+/// | `http.request.header.<name>` | `spans.request_headers` |
+/// | `http.response.header.<name>` | `spans.response_headers` |
 ///
 /// # Not supported
 ///
@@ -104,7 +104,7 @@ pub struct HttpRoute(pub String);
 /// Request extension providing client and peer connection addresses for telemetry.
 ///
 /// Insert this into request extensions to populate `client.address`, `client.port`,
-/// `network.peer.address`, and `network.peer.port` on spans (subject to opt-in config via [`HttpServerTelemetryConfigBuilder`](crate::HttpServerTelemetryConfigBuilder)).
+/// `network.peer.address`, and `network.peer.port` on spans (subject to opt-in config via [`HttpServerTelemetryConfig`](crate::HttpServerTelemetryConfig)).
 ///
 /// - `peer_*` fields represent the actual TCP connection peer.
 /// - `client_*` fields represent the logical originating client, which may differ

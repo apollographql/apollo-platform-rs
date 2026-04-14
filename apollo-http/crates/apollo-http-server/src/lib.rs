@@ -12,13 +12,13 @@
 //!   available. Required and recommended attributes from the OTel semconv are recorded
 //!   automatically. Opt-in span attributes (`http.request.body.size`,
 //!   `http.response.body.size`, `url.query`) can be enabled via
-//!   [`HttpServerTelemetryConfigBuilder`].
+//!   [`HttpServerTelemetryConfig`].
 //!
 //! - Four **metrics**:
 //!   - `http.server.request.duration` — request duration in seconds
 //!   - `http.server.active_requests` — number of in-flight requests
-//!   - `http.server.request.body.size` — request body size in bytes (opt-in via [`HttpServerTelemetryConfigBuilder`])
-//!   - `http.server.response.body.size` — response body size in bytes (opt-in via [`HttpServerTelemetryConfigBuilder`])
+//!   - `http.server.request.body.size` — request body size in bytes (opt-in via [`HttpServerTelemetryConfig`])
+//!   - `http.server.response.body.size` — response body size in bytes (opt-in via [`HttpServerTelemetryConfig`])
 //!
 //! # Example
 //!
@@ -94,7 +94,7 @@ mod layer;
 pub(crate) mod metrics;
 pub(crate) mod spans;
 
-pub use config::{HttpServerTelemetryConfig, HttpServerTelemetryConfigBuilder};
+pub use config::HttpServerTelemetryConfig;
 pub use layer::{HttpServerTelemetryLayer, HttpServerTelemetryService, ServerResponseBody};
 pub use spans::{HttpConnectionInfo, HttpRoute};
 
