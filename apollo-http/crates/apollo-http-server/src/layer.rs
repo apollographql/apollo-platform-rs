@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use apollo_http_shared::body::{BodySpanAttr, CountingBody};
+use apollo_http_shared::method::normalize_method;
+use apollo_http_shared::port::suppress_default_port;
 use apollo_http_shared::protocol::ProtocolVersionCell;
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{
@@ -371,21 +373,6 @@ where
 
 // --- Private helpers ---
 
-fn normalize_method(method: &http::Method) -> &'static str {
-    match method.as_str() {
-        "GET" => "GET",
-        "HEAD" => "HEAD",
-        "POST" => "POST",
-        "PUT" => "PUT",
-        "DELETE" => "DELETE",
-        "CONNECT" => "CONNECT",
-        "OPTIONS" => "OPTIONS",
-        "TRACE" => "TRACE",
-        "PATCH" => "PATCH",
-        _ => "_OTHER",
-    }
-}
-
 fn extract_scheme<B>(req: &Request<B>) -> &'static str {
     // Prefer the URI scheme for absolute-form requests (e.g. proxy requests).
     if let Some(scheme) = req.uri().scheme_str() {
@@ -426,13 +413,6 @@ fn extract_host_port<B>(req: &Request<B>, scheme: &str) -> (Option<String>, Opti
     let host = authority.host().to_owned();
     let port = suppress_default_port(authority.port_u16(), scheme);
     (Some(host), port)
-}
-
-fn suppress_default_port(port: Option<u16>, scheme: &str) -> Option<u16> {
-    match (port, scheme) {
-        (Some(80), "http") | (Some(443), "https") => None,
-        (p, _) => p,
-    }
 }
 
 fn extract_protocol_version(version: Version) -> &'static str {

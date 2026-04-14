@@ -10,26 +10,8 @@ use http_body_util::combinators::BoxBody;
 use hyper::body::Incoming;
 use tower::BoxError;
 
+pub(crate) use apollo_http_shared::method::normalize_method;
 pub(crate) use apollo_http_shared::protocol::{HTTP_1_1, HTTP_2, ProtocolVersionCell};
-
-/// Normalizes an HTTP method to one of the well-known values or `"_OTHER"`.
-///
-/// Per OTel semconv, `http.request.method` must be one of the enumerated standard methods
-/// or `"_OTHER"` for non-standard ones.
-pub(crate) fn normalize_method(method: &http::Method) -> &'static str {
-    match method.as_str() {
-        "GET" => "GET",
-        "HEAD" => "HEAD",
-        "POST" => "POST",
-        "PUT" => "PUT",
-        "DELETE" => "DELETE",
-        "CONNECT" => "CONNECT",
-        "OPTIONS" => "OPTIONS",
-        "TRACE" => "TRACE",
-        "PATCH" => "PATCH",
-        _ => "_OTHER",
-    }
-}
 
 pub(crate) mod alpn;
 pub(crate) mod h1;
@@ -62,13 +44,8 @@ pub(crate) fn span_port(
     scheme: &http::uri::Scheme,
     authority: &http::uri::Authority,
 ) -> Option<i64> {
-    let port = authority.port_u16()?;
-    let default: u16 = if *scheme == http::uri::Scheme::HTTPS {
-        443
-    } else {
-        80
-    };
-    (port != default).then_some(port as i64)
+    apollo_http_shared::port::suppress_default_port(authority.port_u16(), scheme.as_str())
+        .map(|p| p as i64)
 }
 
 /// HTTP request body type for [`crate::HttpClient`].
