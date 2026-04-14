@@ -4,6 +4,8 @@ use apollo_opentelemetry::metrics::HistogramExt;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Histogram, UpDownCounter};
 
+use crate::spans::RequestInfo;
+
 /// Opt-in metrics for HTTP server requests.
 #[non_exhaustive]
 #[configuration]
@@ -85,29 +87,22 @@ impl HttpServerMetrics {
 }
 
 /// Builds the base metric attribute set shared by all HTTP server metrics.
-pub(crate) fn base_attrs(
-    method: &str,
-    scheme: &str,
-    host: &Option<String>,
-    port: Option<u16>,
-    route: &Option<String>,
-    protocol_version: &str,
-) -> Vec<KeyValue> {
+pub(crate) fn base_attrs(info: &RequestInfo) -> Vec<KeyValue> {
     let mut attrs: Vec<KeyValue> = Vec::with_capacity(6);
-    attrs.push(KeyValue::new("http.request.method", method.to_owned()));
-    attrs.push(KeyValue::new("url.scheme", scheme.to_owned()));
-    if let Some(h) = host {
+    attrs.push(KeyValue::new("http.request.method", info.method.to_owned()));
+    attrs.push(KeyValue::new("url.scheme", info.scheme.to_owned()));
+    if let Some(h) = &info.host {
         attrs.push(KeyValue::new("server.address", h.clone()));
     }
-    if let Some(p) = port {
+    if let Some(p) = info.port {
         attrs.push(KeyValue::new("server.port", p as i64));
     }
-    if let Some(r) = route {
+    if let Some(r) = &info.route {
         attrs.push(KeyValue::new("http.route", r.clone()));
     }
     attrs.push(KeyValue::new(
         "network.protocol.version",
-        protocol_version.to_owned(),
+        info.protocol_version.to_owned(),
     ));
     attrs
 }

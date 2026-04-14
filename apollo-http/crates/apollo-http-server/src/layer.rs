@@ -27,7 +27,7 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::config::HttpServerTelemetryConfig;
 use crate::metrics::{self, HttpServerMetrics};
-use crate::spans;
+use crate::spans::{self, RequestInfo};
 
 pub use crate::spans::HttpRoute;
 
@@ -72,8 +72,8 @@ where
 // ServerResponseService via request extensions.
 #[derive(Clone)]
 struct RequestTelemetryState {
+    info: RequestInfo,
     base_metric_attrs: Vec<KeyValue>,
-    protocol_version: &'static str,
     res_body_span_attr: Option<BodySpanAttr>,
 }
 
@@ -85,27 +85,11 @@ pub(crate) struct ServerMakeSpan {
 
 impl<B> MakeSpan<Request<B>> for ServerMakeSpan {
     fn make_span(&self, req: &Request<B>) -> SpanBuilder {
-        let method = normalize_method(req.method());
-        let original_method = if method == "_OTHER" {
-            Some(req.method().as_str().to_owned())
-        } else {
-            None
-        };
-        let scheme = extract_scheme(req);
-        let (host, port) = extract_host_port(req, scheme);
-        let route = req.extensions().get::<HttpRoute>().map(|r| r.0.clone());
-        let protocol_version = extract_protocol_version(req.version());
-        spans::build_request_span(
-            req,
-            &self.config.spans,
-            method,
-            original_method,
-            scheme,
-            &host,
-            port,
-            &route,
-            protocol_version,
-        )
+        let info = req
+            .extensions()
+            .get::<RequestTelemetryState>()
+            .expect("RequestTelemetryState missing from extensions; this is a bug in HttpServerTelemetryService");
+        spans::build_request_span(req, &self.config.spans, &info.info)
     }
 }
 
@@ -146,7 +130,7 @@ where
             config: Arc::clone(&self.config),
             metrics: Arc::clone(&self.metrics),
             base_metric_attrs: state.base_metric_attrs.into_boxed_slice(),
-            protocol_version: state.protocol_version,
+            protocol_version: state.info.protocol_version,
             res_body_span_attr: state.res_body_span_attr,
             _res: std::marker::PhantomData,
         }
@@ -244,8 +228,15 @@ where
         let (host, port) = extract_host_port(&req, scheme);
         let route = req.extensions().get::<HttpRoute>().map(|r| r.0.clone());
         let protocol_version = extract_protocol_version(req.version());
-        let metric_attrs =
-            metrics::base_attrs(method, scheme, &host, port, &route, protocol_version);
+        let info = RequestInfo {
+            method,
+            scheme,
+            host,
+            port,
+            route,
+            protocol_version,
+        };
+        let metric_attrs = metrics::base_attrs(&info);
         let req_body_guard = self
             .metrics
             .request_body_guard(&self.config.metrics, &metric_attrs);
@@ -268,8 +259,8 @@ where
 
         let (mut parts, body) = req.into_parts();
         parts.extensions.insert(RequestTelemetryState {
+            info,
             base_metric_attrs: metric_attrs,
-            protocol_version,
             res_body_span_attr: res_body_span_attr.clone(),
         });
         let counting_body = CountingBody::new(

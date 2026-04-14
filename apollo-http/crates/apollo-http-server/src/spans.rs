@@ -94,28 +94,34 @@ pub struct HttpConnectionInfo {
     pub peer_port: Option<u16>,
 }
 
+/// Pre-extracted HTTP request fields used for span and metric attribute building.
+#[derive(Clone)]
+pub(crate) struct RequestInfo {
+    pub(crate) method: &'static str,
+    pub(crate) scheme: &'static str,
+    pub(crate) host: Option<String>,
+    pub(crate) port: Option<u16>,
+    pub(crate) route: Option<String>,
+    pub(crate) protocol_version: &'static str,
+}
+
 /// Builds a [`SpanBuilder`] from an incoming HTTP request.
-///
-/// The shared fields (method, scheme, host, port, route, protocol_version) are
-/// pre-extracted by the caller so they can be reused for metric attributes.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_request_span<B>(
     req: &Request<B>,
     config: &SpanConfig,
-    method: &'static str,
-    original_method: Option<String>,
-    scheme: &'static str,
-    host: &Option<String>,
-    port: Option<u16>,
-    route: &Option<String>,
-    protocol_version: &'static str,
+    info: &RequestInfo,
 ) -> SpanBuilder {
     // Per OTel semconv: non-standard methods use "HTTP" as the span name verb.
-    let span_name_method = if method == "_OTHER" { "HTTP" } else { method };
-    let span_name: String = match route {
+    let span_name_method = if info.method == "_OTHER" {
+        "HTTP"
+    } else {
+        info.method
+    };
+    let span_name: String = match &info.route {
         Some(r) => format!("{span_name_method} {r}"),
         None => span_name_method.to_owned(),
     };
+    let original_method = (info.method == "_OTHER").then(|| req.method().as_str().to_owned());
 
     let user_agent = req
         .headers()
@@ -127,28 +133,28 @@ pub(crate) fn build_request_span<B>(
     let mut attrs: Vec<KeyValue> = Vec::with_capacity(14);
     attrs.push(KeyValue::new(
         semconv::HTTP_REQUEST_METHOD,
-        method.to_owned(),
+        info.method.to_owned(),
     ));
     if let Some(orig) = original_method {
         attrs.push(KeyValue::new(semconv::HTTP_REQUEST_METHOD_ORIGINAL, orig));
     }
-    attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_owned()));
+    attrs.push(KeyValue::new(semconv::URL_SCHEME, info.scheme.to_owned()));
     attrs.push(KeyValue::new(
         semconv::URL_PATH,
         req.uri().path().to_owned(),
     ));
-    if let Some(h) = host {
+    if let Some(h) = &info.host {
         attrs.push(KeyValue::new(semconv::SERVER_ADDRESS, h.clone()));
     }
-    if let Some(p) = port {
+    if let Some(p) = info.port {
         attrs.push(KeyValue::new(semconv::SERVER_PORT, p as i64));
     }
-    if let Some(r) = route {
+    if let Some(r) = &info.route {
         attrs.push(KeyValue::new(semconv::HTTP_ROUTE, r.clone()));
     }
     attrs.push(KeyValue::new(
         semconv::NETWORK_PROTOCOL_VERSION,
-        protocol_version.to_owned(),
+        info.protocol_version.to_owned(),
     ));
     if let Some(ua) = user_agent {
         attrs.push(KeyValue::new(semconv::USER_AGENT_ORIGINAL, ua));
