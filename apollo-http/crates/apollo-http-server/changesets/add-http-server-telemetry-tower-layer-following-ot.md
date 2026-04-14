@@ -11,6 +11,3 @@ Each request produces a `Server` span and four metrics:
 - `http.server.active_requests`
 - `http.server.request.body.size` (opt-in)
 - `http.server.response.body.size` (opt-in)
-
-Insert `HttpRoute` into request extensions to populate `http.route` and include the route
-template in the span name. Insert `HttpConnectionInfo` to capture client and peer addresses.
