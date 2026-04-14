@@ -1,0 +1,141 @@
+---
+source: apollo-clients/crates/apollo-client-redis/src/config.rs
+assertion_line: 308
+expression: schema
+---
+{
+  "$defs": {
+    "ClusterConnectionConfig": {
+      "additionalProperties": false,
+      "description": "Cluster node configuration for a Redis Cluster connection.",
+      "properties": {
+        "read_routing_strategy": {
+          "$ref": "#/$defs/ReadRoutingStrategy",
+          "description": "Strategy for routing read commands. Replica strategies improve read performance by\ndistributing load across replica nodes."
+        },
+        "urls": {
+          "description": "URLs of the servers in the cluster.",
+          "items": {
+            "$ref": "#/$defs/Url"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ClusterRedisConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for a Redis Cluster connection.",
+      "properties": {
+        "cluster": {
+          "$ref": "#/$defs/ClusterConnectionConfig",
+          "description": "Cluster node configuration."
+        },
+        "connection_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "1s",
+          "description": "Timeout for establishing connections to Redis."
+        },
+        "pool": {
+          "$ref": "#/$defs/PoolConfig",
+          "description": "Configuration for connection pooling."
+        },
+        "response_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "500ms",
+          "description": "Timeout waiting for responses to Redis commands."
+        }
+      },
+      "type": "object"
+    },
+    "Duration": {
+      "type": "string"
+    },
+    "PoolConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for connection pooling.",
+      "properties": {
+        "max_size": {
+          "default": 10,
+          "description": "Maximum number of open connections in the pool.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "min_idle": {
+          "default": null,
+          "description": "Minimum idle open connections maintained in the pool.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ReadRoutingStrategy": {
+      "description": "Strategy for routing read commands in a Redis Cluster.",
+      "oneOf": [
+        {
+          "const": "primary",
+          "description": "Route all reads to the primary node.",
+          "type": "string"
+        },
+        {
+          "const": "random_replica",
+          "description": "Route reads to a random replica. Falls back to the primary if no replica is available.",
+          "type": "string"
+        },
+        {
+          "const": "round_robin",
+          "description": "Route reads to replicas in round-robin order. Falls back to the primary if no replica is\navailable.",
+          "type": "string"
+        }
+      ]
+    },
+    "SingleRedisConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for a single Redis server connection.",
+      "properties": {
+        "connection_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "1s",
+          "description": "Timeout for establishing connections to Redis."
+        },
+        "pool": {
+          "$ref": "#/$defs/PoolConfig",
+          "description": "Configuration for connection pooling."
+        },
+        "response_timeout": {
+          "$ref": "#/$defs/Duration",
+          "default": "500ms",
+          "description": "Timeout waiting for responses to Redis commands."
+        },
+        "url": {
+          "$ref": "#/$defs/Url",
+          "description": "Redis connection URL."
+        }
+      },
+      "type": "object"
+    },
+    "Url": {
+      "format": "uri",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/SingleRedisConfig",
+      "description": "Connect to a single Redis server."
+    },
+    {
+      "$ref": "#/$defs/ClusterRedisConfig",
+      "description": "Connect to a Redis Cluster."
+    }
+  ],
+  "description": "Configuration for connecting to Redis.",
+  "title": "RedisConfig"
+}

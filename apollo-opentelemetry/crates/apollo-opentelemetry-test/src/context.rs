@@ -305,6 +305,46 @@ impl TelemetryContext {
     pub fn metrics(&self) -> Vec<ResourceMetrics> {
         self.providers.collect_metrics()
     }
+
+    /// Polls until a metric with the given name appears in the captured metrics, or the timeout
+    /// elapses.
+    ///
+    /// Useful when a metric is recorded by a background task (e.g. `tokio::spawn`) rather than
+    /// inline with the code under test, so the metric may not be present immediately.
+    ///
+    /// After calling this, use [`assert_metric!`](crate::assert_metric) to assert the full metric
+    /// value and attributes.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use std::time::Duration;
+    /// # use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
+    /// # async fn example() {
+    /// let ctx = TelemetryContext::new();
+    /// // ... trigger some background work ...
+    /// ctx.wait_for_metric("my.metric", Duration::from_secs(5)).await;
+    /// assert_metric!(ctx, "my.metric", count: 1);
+    /// # }
+    /// ```
+    pub async fn wait_for_metric(&self, name: &str, timeout: std::time::Duration) {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let metrics = self.metrics();
+            let found = metrics.iter().any(|rm| {
+                rm.scope_metrics()
+                    .flat_map(|sm| sm.metrics())
+                    .any(|m: &opentelemetry_sdk::metrics::data::Metric| m.name() == name)
+            });
+            if found {
+                return;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
 }
 
 impl Drop for TelemetryContext {

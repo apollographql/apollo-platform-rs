@@ -158,7 +158,7 @@ macro_rules! assert_span {
     (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, status = $status:pat, $($tail:tt)*) => {
         assert_span!(@munch $s {
             $($assertion);+;
-            assert!(matches!(&$s.status, $status), "span {:?} found but has the wrong status", $s.name)
+            assert!(matches!(&$s.status, $status), "span {:?} found but has the wrong status: {:?}", $s.name, $s.status)
         }, $ctx, $name, $($tail)*);
     };
 
@@ -166,7 +166,7 @@ macro_rules! assert_span {
     (@munch $s:ident { $($assertion:stmt);+ }, $ctx:expr, $name:expr, status = $status:pat if $guard:expr, $($tail:tt)*) => {
         assert_span!(@munch $s {
             $($assertion);+;
-            assert!(matches!(&$s.status, $status if $guard), "span {:?} found but has the wrong status", $s.name)
+            assert!(matches!(&$s.status, $status if $guard), "span {:?} found but has the wrong status: {:?}", $s.name, $s.status)
         }, $ctx, $name, $($tail)*);
     };
 
