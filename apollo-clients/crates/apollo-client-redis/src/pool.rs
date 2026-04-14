@@ -455,7 +455,7 @@ mod tests {
           description: Current connections by state
           unit: "{connection}"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   db.client.connection.pool.name: test_pool
@@ -465,42 +465,52 @@ mod tests {
                   db.client.connection.pool.name: test_pool
                   db.client.connection.state: used
                 value: 0
+            is_monotonic: false
+            temporality: Cumulative
         - name: db.client.connection.idle.max
           description: The maximum number of idle open connections allowed
           unit: "{connection}"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   db.client.connection.pool.name: test_pool
                 value: 10
+            is_monotonic: false
+            temporality: Cumulative
         - name: db.client.connection.idle.min
           description: The minimum number of idle open connections allowed
           unit: "{connection}"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   db.client.connection.pool.name: test_pool
                 value: 2
+            is_monotonic: false
+            temporality: Cumulative
         - name: db.client.connection.max
           description: The maximum number of open connections allowed
           unit: "{connection}"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   db.client.connection.pool.name: test_pool
                 value: 10
+            is_monotonic: false
+            temporality: Cumulative
         - name: db.client.connection.pending_requests
           description: Current pending requests for an open connection
           unit: "{request}"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   db.client.connection.pool.name: test_pool
                 value: 0
+            is_monotonic: false
+            temporality: Cumulative
         "#);
     }
 

@@ -5,7 +5,7 @@ use apollo_opentelemetry::metrics::RecordDurationGuard;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 use opentelemetry::metrics::Histogram;
-use opentelemetry::metrics::ObservableGauge;
+use opentelemetry::metrics::ObservableUpDownCounter;
 use opentelemetry_semantic_conventions::attribute;
 use opentelemetry_semantic_conventions::metric;
 use std::ops::Deref;
@@ -168,11 +168,11 @@ impl Metrics {
 /// Contains gauges for bb8 pool metrics.
 #[derive(Debug)]
 pub(crate) struct PoolMetricsGuard {
-    _db_client_connection_count: ObservableGauge<u64>,
-    _db_client_connection_idle_max: ObservableGauge<u64>,
-    _db_client_connection_idle_min: ObservableGauge<u64>,
-    _db_client_connection_max: ObservableGauge<u64>,
-    _db_client_connection_pending_requests: ObservableGauge<u64>,
+    _db_client_connection_count: ObservableUpDownCounter<i64>,
+    _db_client_connection_idle_max: ObservableUpDownCounter<i64>,
+    _db_client_connection_idle_min: ObservableUpDownCounter<i64>,
+    _db_client_connection_max: ObservableUpDownCounter<i64>,
+    _db_client_connection_pending_requests: ObservableUpDownCounter<i64>,
 }
 
 impl PoolMetricsGuard {
@@ -191,7 +191,7 @@ impl PoolMetricsGuard {
 
         Self {
             _db_client_connection_count: meter
-                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_COUNT)
+                .i64_observable_up_down_counter(metric::DB_CLIENT_CONNECTION_COUNT)
                 .with_description("Current connections by state")
                 .with_unit("{connection}")
                 .with_callback({
@@ -203,61 +203,61 @@ impl PoolMetricsGuard {
                             ..
                         } = pool.state();
 
-                        let used_connections = u64::from(connections - idle_connections);
+                        let used_connections = i64::from(connections - idle_connections);
                         instrument.observe(used_connections, &used_attrs);
 
-                        let idle_connections = u64::from(idle_connections);
+                        let idle_connections = i64::from(idle_connections);
                         instrument.observe(idle_connections, &idle_attrs);
                     }
                 })
                 .build(),
             _db_client_connection_idle_max: meter
-                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_IDLE_MAX)
+                .i64_observable_up_down_counter(metric::DB_CLIENT_CONNECTION_IDLE_MAX)
                 .with_description("The maximum number of idle open connections allowed")
                 .with_unit("{connection}")
                 .with_callback({
                     let pool = pool.clone();
                     let attributes = attributes.clone();
                     move |instrument| {
-                        let max_idle = u64::from(pool.config().max_size);
+                        let max_idle = i64::from(pool.config().max_size);
                         instrument.observe(max_idle, &attributes);
                     }
                 })
                 .build(),
             _db_client_connection_idle_min: meter
-                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_IDLE_MIN)
+                .i64_observable_up_down_counter(metric::DB_CLIENT_CONNECTION_IDLE_MIN)
                 .with_description("The minimum number of idle open connections allowed")
                 .with_unit("{connection}")
                 .with_callback({
                     let pool = pool.clone();
                     let attributes = attributes.clone();
                     move |instrument| {
-                        let min_idle = u64::from(pool.config().min_idle.unwrap_or(0));
+                        let min_idle = i64::from(pool.config().min_idle.unwrap_or(0));
                         instrument.observe(min_idle, &attributes);
                     }
                 })
                 .build(),
             _db_client_connection_max: meter
-                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_MAX)
+                .i64_observable_up_down_counter(metric::DB_CLIENT_CONNECTION_MAX)
                 .with_description("The maximum number of open connections allowed")
                 .with_unit("{connection}")
                 .with_callback({
                     let pool = pool.clone();
                     let attributes = attributes.clone();
                     move |instrument| {
-                        let max = u64::from(pool.config().max_size);
+                        let max = i64::from(pool.config().max_size);
                         instrument.observe(max, &attributes);
                     }
                 })
                 .build(),
             _db_client_connection_pending_requests: meter
-                .u64_observable_gauge(metric::DB_CLIENT_CONNECTION_PENDING_REQUESTS)
+                .i64_observable_up_down_counter(metric::DB_CLIENT_CONNECTION_PENDING_REQUESTS)
                 .with_description("Current pending requests for an open connection")
                 .with_unit("{request}")
                 .with_callback({
                     let pool = pool.clone();
                     move |instrument| {
-                        let pending_requests = pool.state().statistics.pending_gets();
+                        let pending_requests = pool.state().statistics.pending_gets() as i64;
                         instrument.observe(pending_requests, &attributes);
                     }
                 })
