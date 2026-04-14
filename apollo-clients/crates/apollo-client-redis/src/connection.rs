@@ -35,13 +35,14 @@ fn cmd_operation_name(cmd: &Cmd) -> Option<&str> {
 }
 
 /// Return the name for a pipeline per OTel semantic conventions for `db.operation.name`.
-fn pipeline_operation_name(pipeline: &Pipeline) -> &str {
+fn pipeline_operation_name(pipeline: &Pipeline) -> String {
     let mut operation_names = pipeline.cmd_iter().map(cmd_operation_name);
     operation_names
         .next()
         .filter(|a| operation_names.all(|b| *a == b))
         .flatten()
-        .unwrap_or("PIPELINE")
+        .map(|name| format!("PIPELINE {name}"))
+        .unwrap_or_else(|| "PIPELINE".to_string())
 }
 
 /// Return the name for a database operation span per OTel semantic conventions.
@@ -110,7 +111,7 @@ where
         ));
         attrs.push(KeyValue::new(
             attribute::DB_OPERATION_NAME,
-            pipeline_operation_name(pipeline).to_string(),
+            pipeline_operation_name(pipeline),
         ));
         // TODO: retry attempts
         attrs
@@ -322,7 +323,7 @@ mod tests {
     fn pipeline_name() {
         assert_eq!(
             pipeline_operation_name(redis::pipe().get("key").get("key2")),
-            "GET"
+            "PIPELINE GET"
         );
         assert_eq!(
             pipeline_operation_name(redis::pipe().get("key").set("key", 2)),
