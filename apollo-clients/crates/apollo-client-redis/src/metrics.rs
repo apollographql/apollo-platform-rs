@@ -93,11 +93,13 @@ impl Metrics {
                 .f64_histogram(metric::DB_CLIENT_CONNECTION_CREATE_TIME)
                 .with_description("The time it took to create a new connection")
                 .with_unit("s")
+                .with_boundaries(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0])
                 .build(),
             db_client_connection_wait_time: meter
                 .f64_histogram(metric::DB_CLIENT_CONNECTION_WAIT_TIME)
                 .with_description("The time it took to obtain an open connection from the pool")
                 .with_unit("s")
+                .with_boundaries(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0])
                 .build(),
             db_client_connection_use_time: meter
                 .f64_histogram(metric::DB_CLIENT_CONNECTION_USE_TIME)
@@ -105,6 +107,7 @@ impl Metrics {
                     "The time between borrowing a connection and returning it to the pool",
                 )
                 .with_unit("s")
+                .with_boundaries(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0])
                 .build(),
             db_client_operation_duration: meter
                 .f64_histogram(metric::DB_CLIENT_OPERATION_DURATION)
@@ -112,6 +115,7 @@ impl Metrics {
                     "Command duration from the application's point of view (includes retries)",
                 )
                 .with_unit("s")
+                .with_boundaries(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0])
                 .build(),
         }
     }
