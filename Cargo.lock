@@ -341,6 +341,7 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
+ "indoc",
  "insta",
  "opentelemetry",
  "opentelemetry_sdk",

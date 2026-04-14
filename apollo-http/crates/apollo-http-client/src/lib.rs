@@ -21,18 +21,18 @@
 //!
 //! # Example
 //! ```rust,no_run
-//! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody, Protocol};
+//! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
+//! use apollo_configuration::parse_yaml;
 //! use http_body_util::{BodyExt, Empty};
 //! use bytes::Bytes;
-//! use std::time::Duration;
 //! use tower::ServiceExt;
 //!
 //! # #[tokio::main]
 //! # async fn main() {
-//! let config = HttpClientConfig::builder()
-//!     .protocol(Protocol::Alpn)
-//!     .connect_timeout(Duration::from_secs(5))
-//!     .build();
+//! let config: HttpClientConfig = parse_yaml(
+//!     "protocol: alpn\nconnect_timeout: 5s",
+//!     &Default::default(),
+//! ).expect("valid config");
 //! let client = HttpClient::new("my-upstream", &config).expect("valid config");
 //!
 //! let body: HttpBody = Empty::<Bytes>::new()
@@ -63,29 +63,13 @@ mod tls;
 
 pub use apollo_configuration::types::HeaderName;
 pub use client::HttpClient;
-pub use config::{HttpClientConfig, HttpClientConfigBuilder, Protocol};
+pub use config::{HttpClientConfig, Protocol};
 pub use error::HttpClientError;
 pub use protocol::HttpBody;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn config_can_be_constructed_programmatically() {
-        use std::num::NonZeroUsize;
-        use std::time::Duration;
-        let _config = HttpClientConfig::builder()
-            .protocol(Protocol::Http2)
-            .connect_timeout(Duration::from_secs(5))
-            .http1_pool_max_idle_per_host(NonZeroUsize::new(5).unwrap())
-            .http1_pool_idle_timeout(Duration::from_secs(60))
-            .http2_connection_idle_timeout(Duration::from_secs(300))
-            .http2_keep_alive_interval(Duration::from_secs(30))
-            .http2_keep_alive_timeout(Duration::from_secs(20))
-            .http2_keep_alive_while_idle(true)
-            .build();
-    }
 
     #[test]
     fn config_parses_from_yaml() {

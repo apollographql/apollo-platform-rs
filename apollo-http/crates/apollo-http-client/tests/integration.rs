@@ -26,6 +26,7 @@ use axum::routing::{get, post};
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use indoc::indoc;
 use opentelemetry_sdk::metrics::{Aggregation, Instrument, StreamBuilder};
 use tower::ServiceExt as _;
 
@@ -108,11 +109,13 @@ fn default_config() -> HttpClientConfig {
 }
 
 fn config_with_body_size() -> HttpClientConfig {
-    HttpClientConfig::builder()
-        .metrics_request_body_size(true)
-        .metrics_response_body_size(true)
-        .metrics_url_scheme(true)
-        .build()
+    parse_config(indoc! {"
+        telemetry:
+          metrics:
+            request_body_size: true
+            response_body_size: true
+            url_scheme: true
+    "})
 }
 
 fn empty_body() -> HttpBody {
@@ -2346,12 +2349,14 @@ async fn h2_successful_get_records_all_metrics() {
     let ctx = integration_context();
 
     let addr = spawn_h2c_server(Router::new().route("/", get(|| async { "hello" }))).await;
-    let config = HttpClientConfig::builder()
-        .protocol(apollo_http_client::Protocol::Http2)
-        .metrics_request_body_size(true)
-        .metrics_response_body_size(true)
-        .metrics_url_scheme(true)
-        .build();
+    let config = parse_config(indoc! {"
+        protocol: http2
+        telemetry:
+          metrics:
+            request_body_size: true
+            response_body_size: true
+            url_scheme: true
+    "});
     let client = new_client(&config);
     let req = http::Request::builder()
         .method(http::Method::GET)
@@ -3233,10 +3238,14 @@ async fn h1_captures_request_and_response_headers() {
         }),
     ))
     .await;
-    let config = HttpClientConfig::builder()
-        .spans_request_headers([http::HeaderName::from_static("x-request-id")])
-        .spans_response_headers([http::HeaderName::from_static("x-trace-id")])
-        .build();
+    let config = parse_config(indoc! {"
+        telemetry:
+          spans:
+            request_headers:
+              - x-request-id
+            response_headers:
+              - x-trace-id
+    "});
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("http://{addr}/"))

@@ -163,9 +163,8 @@ pub(crate) struct TelemetryConfig {
 
 /// Configuration for [`HttpClient`](crate::HttpClient).
 ///
-/// Create via [`HttpClientConfig::builder()`] for programmatic construction, or
-/// via [`apollo_configuration::parse_yaml`] to load from YAML. All settings have
-/// sensible defaults; [`HttpClientConfig::default()`] produces a working HTTP/1.1 client.
+/// Load via [`apollo_configuration::parse_yaml`] or use [`HttpClientConfig::default()`]
+/// for an HTTP/1.1 client with sensible defaults.
 ///
 /// # Span attributes
 ///
@@ -193,18 +192,7 @@ pub(crate) struct TelemetryConfig {
 /// **Not supported:** `url.template`, `http.request.size`, `http.response.size`,
 /// `network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.
 ///
-/// # Example — programmatic
-/// ```rust
-/// use apollo_http_client::{HttpClientConfig, Protocol};
-/// use std::time::Duration;
-///
-/// let config = HttpClientConfig::builder()
-///     .protocol(Protocol::Alpn)
-///     .connect_timeout(Duration::from_secs(5))
-///     .build();
-/// ```
-///
-/// # Example — YAML
+/// # Example
 /// ```yaml
 /// protocol: alpn
 /// connect_timeout: 5s
@@ -244,158 +232,4 @@ pub struct HttpClientConfig {
 
     /// Skip TLS certificate verification. Only use in development or testing.
     pub(crate) danger_accept_invalid_certs: bool,
-}
-
-impl HttpClientConfig {
-    /// Returns a builder for programmatic construction of [`HttpClientConfig`].
-    ///
-    /// All settings default to the same values as [`HttpClientConfig::default()`].
-    pub fn builder() -> HttpClientConfigBuilder {
-        HttpClientConfigBuilder(Default::default())
-    }
-}
-
-/// Builder for [`HttpClientConfig`].
-///
-/// Obtain via [`HttpClientConfig::builder()`]. All settings are optional and
-/// default to the same values as [`HttpClientConfig::default()`].
-pub struct HttpClientConfigBuilder(pub(crate) HttpClientConfig);
-
-impl HttpClientConfigBuilder {
-    /// Sets the HTTP protocol version. Defaults to [`Protocol::Http1`].
-    pub fn protocol(mut self, protocol: Protocol) -> Self {
-        self.0.protocol = protocol;
-        self
-    }
-
-    /// Sets the TCP + TLS connection timeout. Defaults to 10 seconds.
-    pub fn connect_timeout(mut self, timeout: StdDuration) -> Self {
-        self.0.connect_timeout = timeout.into();
-        self
-    }
-
-    /// Sets the maximum number of idle HTTP/1.1 connections per host. Defaults to 10.
-    pub fn http1_pool_max_idle_per_host(mut self, n: NonZeroUsize) -> Self {
-        self.0.http1.pool_max_idle_per_host = n;
-        self
-    }
-
-    /// Sets how long idle HTTP/1.1 connections are kept before being closed. Defaults to 90 seconds.
-    pub fn http1_pool_idle_timeout(mut self, timeout: StdDuration) -> Self {
-        self.0.http1.pool_idle_timeout = timeout.into();
-        self
-    }
-
-    /// Sets how long an idle HTTP/2 connection is kept before being closed. Defaults to 5 minutes.
-    pub fn http2_connection_idle_timeout(mut self, timeout: StdDuration) -> Self {
-        self.0.http2.connection_idle_timeout = timeout.into();
-        self
-    }
-
-    /// Sets the HTTP/2 keep-alive ping interval. Defaults to 30 seconds.
-    pub fn http2_keep_alive_interval(mut self, interval: StdDuration) -> Self {
-        self.0.http2.keep_alive_interval = interval.into();
-        self
-    }
-
-    /// Sets how long to wait for a keep-alive ping acknowledgement. Defaults to 20 seconds.
-    pub fn http2_keep_alive_timeout(mut self, timeout: StdDuration) -> Self {
-        self.0.http2.keep_alive_timeout = timeout.into();
-        self
-    }
-
-    /// Sets whether to send keep-alive pings when there are no active streams. Defaults to `true`.
-    pub fn http2_keep_alive_while_idle(mut self, enabled: bool) -> Self {
-        self.0.http2.keep_alive_while_idle = enabled;
-        self
-    }
-
-    /// Disables TLS certificate verification. Only use in development or testing.
-    pub fn danger_accept_invalid_certs(mut self, accept: bool) -> Self {
-        self.0.danger_accept_invalid_certs = accept;
-        self
-    }
-
-    /// Captures `url.scheme` as a span attribute. Disabled by default (Opt-In per OTel spec).
-    pub fn spans_url_scheme(mut self, enabled: bool) -> Self {
-        self.0.telemetry.spans.url_scheme = enabled;
-        self
-    }
-
-    /// Captures `http.request.body.size` as a span attribute. Disabled by default (Opt-In per OTel spec).
-    pub fn spans_request_body_size(mut self, enabled: bool) -> Self {
-        self.0.telemetry.spans.request_body_size = enabled;
-        self
-    }
-
-    /// Captures `http.response.body.size` as a span attribute. Disabled by default (Opt-In per OTel spec).
-    pub fn spans_response_body_size(mut self, enabled: bool) -> Self {
-        self.0.telemetry.spans.response_body_size = enabled;
-        self
-    }
-
-    /// Captures `user_agent.original` from the outgoing `User-Agent` header. Disabled by default (Opt-In per OTel spec).
-    pub fn spans_user_agent(mut self, enabled: bool) -> Self {
-        self.0.telemetry.spans.user_agent = enabled;
-        self
-    }
-
-    /// Captures `network.transport` as a span attribute. Disabled by default (Opt-In per OTel spec).
-    pub fn spans_network_transport(mut self, enabled: bool) -> Self {
-        self.0.telemetry.spans.network_transport = enabled;
-        self
-    }
-
-    /// Sets `network.local.address` on every span (the outbound IP address of this service).
-    pub fn spans_network_local_address(mut self, address: impl Into<String>) -> Self {
-        self.0.telemetry.spans.network_local_address = Some(address.into());
-        self
-    }
-
-    /// Sets `network.local.port` on every span (the source port this service binds to).
-    pub fn spans_network_local_port(mut self, port: u16) -> Self {
-        self.0.telemetry.spans.network_local_port = Some(port);
-        self
-    }
-
-    /// Enables recording of `http.client.request.body.size`. Disabled by default (Opt-In per OTel spec).
-    pub fn metrics_request_body_size(mut self, enabled: bool) -> Self {
-        self.0.telemetry.metrics.request_body_size = enabled;
-        self
-    }
-
-    /// Enables recording of `http.client.response.body.size`. Disabled by default (Opt-In per OTel spec).
-    pub fn metrics_response_body_size(mut self, enabled: bool) -> Self {
-        self.0.telemetry.metrics.response_body_size = enabled;
-        self
-    }
-
-    /// Includes the `url.scheme` attribute on all metrics. Disabled by default (Opt-In per OTel spec).
-    pub fn metrics_url_scheme(mut self, enabled: bool) -> Self {
-        self.0.telemetry.metrics.url_scheme = enabled;
-        self
-    }
-
-    /// Sets the request header names to capture as span attributes. Empty by default (Opt-In per OTel spec).
-    pub fn spans_request_headers(
-        mut self,
-        headers: impl IntoIterator<Item = impl Into<HeaderName>>,
-    ) -> Self {
-        self.0.telemetry.spans.request_headers = headers.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Sets the response header names to capture as span attributes. Empty by default (Opt-In per OTel spec).
-    pub fn spans_response_headers(
-        mut self,
-        headers: impl IntoIterator<Item = impl Into<HeaderName>>,
-    ) -> Self {
-        self.0.telemetry.spans.response_headers = headers.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Builds the [`HttpClientConfig`].
-    pub fn build(self) -> HttpClientConfig {
-        self.0
-    }
 }
