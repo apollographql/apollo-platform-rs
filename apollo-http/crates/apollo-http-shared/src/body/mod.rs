@@ -119,7 +119,7 @@ where
                     this.bytes += data.len() as u64;
                     // Lazily bind the span context on first data frame. This call is made
                     // inside the handler future which runs inside TracedFuture::poll, so
-                    // OtelContext::current() is the active request span. OnceLock ignores
+                    // OtelContext::current() is the active request span. `bind()` ignores
                     // subsequent calls, so re-polling is a no-op.
                     if let Some(attr) = &this.span_attr {
                         attr.bind(OtelContext::current());
