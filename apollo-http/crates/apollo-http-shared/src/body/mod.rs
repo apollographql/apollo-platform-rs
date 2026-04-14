@@ -51,8 +51,7 @@ impl BodySpanAttr {
 /// If the stream yields an error frame, `error.type = "_OTHER"` is added to the recorded
 /// attributes. Any guards held in `G` are dropped alongside the body.
 ///
-/// Pass a [`BodySpanAttr`] to also write the byte count as a span attribute on drop. The
-/// attribute is only written if the context has been bound via [`BodySpanAttr::bind`].
+/// Pass a [`BodySpanAttr`] to also write the byte count as a span attribute on drop.
 pub struct CountingBody<B, G = ()> {
     inner: B,
     bytes: u64,
