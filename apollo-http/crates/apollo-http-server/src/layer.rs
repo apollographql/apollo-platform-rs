@@ -204,7 +204,7 @@ impl<S> Layer<S> for HttpServerTelemetryLayer {
 
 /// Tower [`Service`] that instruments HTTP requests with OpenTelemetry telemetry.
 ///
-/// This is typically created via [`HttpServerTelemetryLayer`] rather than constructed directly.
+/// This is created via [`HttpServerTelemetryLayer`].
 #[derive(Clone)]
 pub struct HttpServerTelemetryService<S> {
     inner: InnerService<S>,
