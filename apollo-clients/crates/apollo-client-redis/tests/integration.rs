@@ -69,6 +69,8 @@ async fn test_single_redis_server() {
         cx,
         "db.client.operation.duration",
         "db.operation.name" = "CLIENT",
+        "server.address" = host_ip.to_string(),
+        "server.port" = i64::from(host_port),
     );
     // and connection telemetry once the connection is returned to the pool:
     drop(connection);

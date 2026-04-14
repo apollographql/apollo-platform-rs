@@ -55,12 +55,41 @@ use redis::AsyncConnectionConfig;
 pub type PoolError = bb8::RunError<redis::RedisError>;
 
 const SYSTEM_NAME: &str = "redis";
+const DEFAULT_PORT: u16 = 6379;
 
-fn base_attributes(pool_name: impl Into<Arc<str>>) -> Arc<[KeyValue]> {
-    Arc::from(vec![
+fn base_attributes(config: &RedisConfig, client: &RedisClientKind) -> Arc<[KeyValue]> {
+    let pool_name = config.default_pool_name();
+
+    let mut attrs = vec![
         KeyValue::new(attribute::DB_SYSTEM_NAME, SYSTEM_NAME),
-        KeyValue::new(attribute::DB_CLIENT_CONNECTION_POOL_NAME, pool_name.into()),
-    ])
+        KeyValue::new(
+            attribute::DB_CLIENT_CONNECTION_POOL_NAME,
+            Arc::from(pool_name),
+        ),
+    ];
+    if let RedisClientKind::Single { client, .. } = client {
+        match client.get_connection_info().addr() {
+            redis::ConnectionAddr::Tcp(host, port)
+            | redis::ConnectionAddr::TcpTls { host, port, .. } => {
+                attrs.push(KeyValue::new(
+                    attribute::SERVER_ADDRESS,
+                    Arc::from(host.clone()),
+                ));
+                if *port != DEFAULT_PORT {
+                    attrs.push(KeyValue::new(attribute::SERVER_PORT, i64::from(*port)));
+                }
+            }
+            redis::ConnectionAddr::Unix(path) => {
+                attrs.push(KeyValue::new(
+                    attribute::SERVER_ADDRESS,
+                    Arc::from(path.to_string_lossy().to_owned()),
+                ));
+            }
+            // non-exhaustive
+            _ => {}
+        }
+    }
+    Arc::from(attrs)
 }
 
 fn configure_pool<M>(config: PoolConfig) -> bb8::Builder<M>
@@ -250,9 +279,7 @@ impl RedisClient {
     /// through apollo-configuration, it is guaranteed to be valid, so this constructor can only
     /// fail if the configuration was created programmatically.
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
-        let pool_name = config.default_pool_name();
-
-        let (client, pool_config, connection_timeout) = match config {
+        let (client, pool_config, connection_timeout) = match &config {
             config::RedisConfig::Single(single) => {
                 let client = redis::Client::open((**single.url.unredact()).clone())?;
                 let connection_config = AsyncConnectionConfig::new()
@@ -263,7 +290,7 @@ impl RedisClient {
                         client,
                         connection_config,
                     },
-                    single.base.pool,
+                    single.base.pool.clone(),
                     single.base.connection_timeout,
                 )
             }
@@ -272,7 +299,7 @@ impl RedisClient {
                     cluster
                         .cluster
                         .urls
-                        .into_iter()
+                        .iter()
                         .map(|url| (**url.unredact()).clone()),
                 );
                 let builder = match cluster.cluster.read_routing_strategy {
@@ -289,7 +316,7 @@ impl RedisClient {
                     .build()?;
                 (
                     RedisClientKind::Cluster(client),
-                    cluster.base.pool,
+                    cluster.base.pool.clone(),
                     cluster.base.connection_timeout,
                 )
             }
@@ -308,7 +335,7 @@ impl RedisClient {
         // which wraps connections _inside_ the pool; `WithBorrowedConnectionTelemetry` only wraps
         // connections _borrowed from_ the pool.
 
-        let metrics = Arc::new(Metrics::new(base_attributes(pool_name)));
+        let metrics = Arc::new(Metrics::new(base_attributes(&config, &client)));
 
         let client = WithConnectionOperationTelemetry::new(client, metrics.clone());
         let client = WithConnectionCreateTelemetry::new(client, metrics.clone());

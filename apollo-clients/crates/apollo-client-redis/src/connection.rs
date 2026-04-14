@@ -302,11 +302,21 @@ mod tests {
     use apollo_opentelemetry_test::assert_span;
     use apollo_opentelemetry_test::assert_spans_snapshot;
     use opentelemetry::trace::Status;
+    use opentelemetry_semantic_conventions::attribute;
     use redis::AsyncTypedCommands;
 
-    use crate::base_attributes;
-
     use super::*;
+
+    fn base_attributes(pool_name: &str) -> Arc<[KeyValue]> {
+        vec![
+            KeyValue::new(attribute::DB_SYSTEM_NAME, "redis"),
+            KeyValue::new(
+                attribute::DB_CLIENT_CONNECTION_POOL_NAME,
+                Arc::from(pool_name),
+            ),
+        ]
+        .into()
+    }
 
     #[test]
     fn cmd_name() {
