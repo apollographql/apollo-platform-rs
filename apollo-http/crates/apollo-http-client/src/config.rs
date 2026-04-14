@@ -17,14 +17,13 @@ pub enum Protocol {
     /// Over HTTPS, ALPN is configured automatically — the server selects HTTP/2 during
     /// the TLS handshake if it supports it. Over plain HTTP, h2c (HTTP/2 cleartext) is
     /// used with prior knowledge: the client speaks HTTP/2 directly without an Upgrade
-    /// round trip. Use this variant only when you know the server supports h2c.
+    /// round trip. Use this only when you know the server supports h2c.
     Http2,
     /// Negotiate HTTP/1.1 or HTTP/2 automatically.
     ///
     /// Over HTTPS, ALPN is used: the server selects a protocol during the TLS handshake
     /// at no extra cost. Over plain HTTP, ALPN is unavailable and the connection always
-    /// falls back to HTTP/1.1 — use [`Http2`](Protocol::Http2) explicitly if the server
-    /// supports h2c.
+    /// falls back to HTTP/1.1 — use `http2` explicitly if the server supports h2c.
     Alpn,
 }
 
@@ -77,8 +76,7 @@ pub(crate) struct Http1Config {
 /// Metrics opt-in settings.
 ///
 /// Controls which optional OTel HTTP client metrics are recorded and which opt-in attributes
-/// are included. All are disabled by default, as required by the
-/// [HTTP semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/).
+/// are included. All are disabled by default, as required by the OTel HTTP semantic conventions.
 #[non_exhaustive]
 #[configuration]
 pub(crate) struct MetricsConfig {
@@ -127,12 +125,12 @@ pub(crate) struct SpansConfig {
     /// Opt-In per the OTel HTTP semantic conventions.
     pub(crate) network_transport: bool,
 
-    /// Record as `network.local.address`. Set to the outbound IP address of this service
-    /// (e.g. `"192.168.1.10"`). Opt-In per the OTel HTTP semantic conventions. `None` by default.
+    /// Static `network.local.address` span attribute: the outbound IP address of this service
+    /// (e.g. `"192.168.1.10"`). Opt-In per the OTel HTTP semantic conventions.
     pub(crate) network_local_address: Option<String>,
 
-    /// Record as `network.local.port`. Set to the source port this service binds to, if fixed.
-    /// Opt-In per the OTel HTTP semantic conventions. `None` by default.
+    /// Static `network.local.port` span attribute: the source port this service binds to, if fixed.
+    /// Opt-In per the OTel HTTP semantic conventions.
     pub(crate) network_local_port: Option<u16>,
 
     /// HTTP request header names to capture as span attributes (case-insensitive).
@@ -161,56 +159,9 @@ pub(crate) struct TelemetryConfig {
     pub(crate) spans: SpansConfig,
 }
 
-/// Configuration for [`HttpClient`](crate::HttpClient).
+/// HTTP client configuration.
 ///
-/// Load via [`apollo_configuration::parse_yaml`] or use [`HttpClientConfig::default()`]
-/// for an HTTP/1.1 client with sensible defaults.
-///
-/// # Span attributes
-///
-/// Follows the [OTel HTTP client span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
-///
-/// **Always recorded:**
-/// `http.request.method`, `url.full`, `server.address`, `server.port` (non-default only),
-/// `http.response.status_code`, `network.protocol.version`, `error.type` (4xx/5xx/transport).
-/// Non-standard methods use `_OTHER` and set `http.request.method_original`.
-///
-/// **Opt-in** (disabled by default, configure under `telemetry.spans`):
-///
-/// | Attribute | Setting |
-/// |-----------|---------|
-/// | `url.scheme` | `url_scheme` |
-/// | `http.request.body.size` | `request_body_size` |
-/// | `http.response.body.size` | `response_body_size` |
-/// | `user_agent.original` | `user_agent` |
-/// | `network.transport` | `network_transport` (always `"tcp"`) |
-/// | `network.local.address` | `network_local_address` (static value, set at startup) |
-/// | `network.local.port` | `network_local_port` (static value, set at startup) |
-/// | `http.request.header.<name>` | `request_headers` |
-/// | `http.response.header.<name>` | `response_headers` |
-///
-/// **Not supported:** `url.template`, `http.request.size`, `http.response.size`,
-/// `network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.
-///
-/// # Example
-/// ```yaml
-/// protocol: alpn
-/// connect_timeout: 5s
-/// http1:
-///   pool_max_idle_per_host: 20
-/// http2:
-///   connection_idle_timeout: 5m
-/// telemetry:
-///   metrics:
-///     request_body_size: true
-///     response_body_size: true
-///     url_scheme: true
-///   spans:
-///     request_headers:
-///       - x-request-id
-///     response_headers:
-///       - x-trace-id
-/// ```
+/// Controls the protocol, connection pool, timeouts, and opt-in OTel telemetry.
 #[non_exhaustive]
 #[configuration]
 pub struct HttpClientConfig {

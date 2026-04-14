@@ -19,6 +19,32 @@
 //!
 //! All metrics also include `url.scheme` when `telemetry.metrics.url_scheme` is enabled.
 //!
+//! # Span attributes
+//!
+//! Follows the [OTel HTTP client span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
+//!
+//! **Always recorded:**
+//! `http.request.method`, `url.full`, `server.address`, `server.port` (non-default only),
+//! `http.response.status_code`, `network.protocol.version`, `error.type` (4xx/5xx/transport).
+//! Non-standard methods use `_OTHER` and set `http.request.method_original`.
+//!
+//! **Opt-in** (disabled by default, configure under `telemetry.spans`):
+//!
+//! | Attribute | Setting |
+//! |-----------|---------|
+//! | `url.scheme` | `url_scheme` |
+//! | `http.request.body.size` | `request_body_size` |
+//! | `http.response.body.size` | `response_body_size` |
+//! | `user_agent.original` | `user_agent` |
+//! | `network.transport` | `network_transport` (always `"tcp"`) |
+//! | `network.local.address` | `network_local_address` (static value, set at startup) |
+//! | `network.local.port` | `network_local_port` (static value, set at startup) |
+//! | `http.request.header.<name>` | `request_headers` |
+//! | `http.response.header.<name>` | `response_headers` |
+//!
+//! **Not supported:** `url.template`, `http.request.size`, `http.response.size`,
+//! `network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.
+//!
 //! # Example
 //! ```rust,no_run
 //! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
