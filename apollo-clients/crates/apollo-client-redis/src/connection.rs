@@ -98,7 +98,6 @@ where
                 operation_name.to_string(),
             ));
         }
-        // TODO: retry attempts
         attrs
     }
 
@@ -116,7 +115,6 @@ where
             attribute::DB_OPERATION_NAME,
             pipeline_operation_name(pipeline),
         ));
-        // TODO: retry attempts
         attrs
     }
 

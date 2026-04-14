@@ -188,12 +188,8 @@ async fn test_server_error() {
 async fn test_connection_timeout() {
     let cx = TelemetryContext::new();
 
-    // Bind a local TCP listener that accepts TCP connections (the kernel completes the 3-way
-    // handshake) but never sends any data. This causes the redis client to hang waiting for the
-    // server greeting, so the connection always times out at the redis protocol level regardless
-    // of how fast the underlying TCP is — eliminating the race that made this test flaky.
-    //
-    // TODO: Split `connection_timeout` into separate bb8 pool and redis-level timeouts
+    // Bind a local TCP listener that accepts TCP connections but never sends any data.
+    // This causes the redis client to hang waiting for the server greeting, so the connection always times out.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("failed to bind test listener");
