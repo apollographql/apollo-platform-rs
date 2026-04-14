@@ -251,7 +251,7 @@ async fn test_response_timeout() {
     let config: RedisConfig = parse_yaml(
         indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
-            response_timeout: 100ms
+            response_timeout: 1ns
         "#},
         &ParseYamlOptions::default().variables(MapVariables(variables)),
     )
