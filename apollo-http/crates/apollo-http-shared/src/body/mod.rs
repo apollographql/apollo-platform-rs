@@ -1,4 +1,5 @@
 use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
@@ -14,6 +15,35 @@ pub use metrics::BodySizeGuard;
 
 use crate::protocol::ProtocolVersionCell;
 
+/// Span attribute name + a lazily-bound context for recording body byte counts on drop.
+///
+/// Create one at request construction time (before the span exists) and clone it into the
+/// [`CountingBody`]. Call [`bind`](Self::bind) once the span context becomes available — for
+/// HTTP server requests this is on the first poll of the traced future. If [`bind`](Self::bind) is never
+/// called, no span attribute is written.
+///
+/// Cheap to clone: all clones share the same underlying context cell.
+#[derive(Clone)]
+pub struct BodySpanAttr {
+    name: &'static str,
+    cx: Arc<OnceLock<OtelContext>>,
+}
+
+impl BodySpanAttr {
+    /// Creates a new unbound `BodySpanAttr` for the given span attribute name.
+    pub fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            cx: Arc::new(OnceLock::new()),
+        }
+    }
+
+    /// Binds the span context. Only the first call takes effect; subsequent calls are no-ops.
+    pub fn bind(&self, cx: OtelContext) {
+        let _ = self.cx.set(cx);
+    }
+}
+
 /// Wraps a streaming body, counting bytes as they flow through and holding telemetry guards
 /// alive until the body is consumed or dropped.
 ///
@@ -21,8 +51,7 @@ use crate::protocol::ProtocolVersionCell;
 /// If the stream yields an error frame, `error.type = "_OTHER"` is added to the recorded
 /// attributes. Any guards held in `G` are dropped alongside the body.
 ///
-/// If `span_attr` is provided, the byte count is also written to the active span as an integer
-/// attribute with the given name (e.g. `"http.client.response.body.size"`).
+/// Pass a [`BodySpanAttr`] to also write the byte count as a span attribute on drop.
 pub struct CountingBody<B, G = ()> {
     inner: B,
     bytes: u64,
@@ -30,7 +59,7 @@ pub struct CountingBody<B, G = ()> {
     guard: BodySizeGuard,
     _guards: G,
     version: ProtocolVersionCell,
-    span_attr: Option<(&'static str, OtelContext)>,
+    span_attr: Option<BodySpanAttr>,
 }
 
 impl<B: std::fmt::Debug, G> std::fmt::Debug for CountingBody<B, G> {
@@ -47,14 +76,15 @@ impl<B: std::fmt::Debug, G> std::fmt::Debug for CountingBody<B, G> {
 impl<B, G> CountingBody<B, G> {
     /// Creates a new `CountingBody` wrapping `inner`.
     ///
-    /// `span_attr`: if `Some((name, cx))`, the final byte count is written to the span in `cx`
-    /// as `cx.span().set_attribute(name, bytes)` on drop.
+    /// Pass `guards` to hold additional drop guards alive for the body's lifetime (use `()` if
+    /// none are needed). Pass `span_attr` to write the byte count as a span attribute on drop;
+    /// the attribute is only written if [`BodySpanAttr::bind`] has been called on the cell.
     pub fn new(
         inner: B,
         guard: BodySizeGuard,
         guards: G,
         version: ProtocolVersionCell,
-        span_attr: Option<(&'static str, OtelContext)>,
+        span_attr: Option<BodySpanAttr>,
     ) -> Self {
         Self {
             inner,
@@ -86,6 +116,13 @@ where
             Poll::Ready(Some(Ok(frame))) => {
                 if let Some(data) = frame.data_ref() {
                     this.bytes += data.len() as u64;
+                    // Lazily bind the span context on first data frame. This call is made
+                    // inside the handler future which runs inside TracedFuture::poll, so
+                    // OtelContext::current() is the active request span. `bind()` ignores
+                    // subsequent calls, so re-polling is a no-op.
+                    if let Some(attr) = &this.span_attr {
+                        attr.bind(OtelContext::current());
+                    }
                 }
                 Poll::Ready(Some(Ok(frame)))
             }
@@ -117,9 +154,11 @@ impl<B, G> Drop for CountingBody<B, G> {
             self.guard.set(KeyValue::new("error.type", "_OTHER"));
         }
         self.guard.value(self.bytes as f64);
-        if let Some((name, cx)) = &self.span_attr {
+        if let Some(attr) = &self.span_attr
+            && let Some(cx) = attr.cx.get()
+        {
             cx.span()
-                .set_attribute(KeyValue::new(*name, self.bytes as i64));
+                .set_attribute(KeyValue::new(attr.name, self.bytes as i64));
         }
     }
 }
@@ -135,7 +174,7 @@ mod tests {
 
     use crate::protocol::{HTTP_1_1, HTTP_2, ProtocolVersionCell};
 
-    use super::{BodySizeGuard, CountingBody};
+    use super::{BodySizeGuard, BodySpanAttr, CountingBody};
 
     fn make_guard() -> BodySizeGuard {
         BodySizeGuard::new(
@@ -212,22 +251,52 @@ mod tests {
         assert_metric!(ctx, "test.body.size", sum: 2.0, "network.protocol.version" = "2");
     }
 
-    /// span_attr writes the byte count as an integer attribute on the given span context.
+    /// span_attr writes the byte count to the span once the context has been bound.
     #[tokio::test]
-    async fn writes_span_attribute_when_provided() {
+    async fn writes_span_attribute_when_bound() {
         let ctx = TelemetryContext::new();
         let span_cx =
             opentelemetry::Context::current_with_span(global::tracer("test").start("test-span"));
+        let attr = BodySpanAttr::new("http.response.body.size");
+        attr.bind(span_cx.clone());
         let body = CountingBody::new(
             Full::new(Bytes::from("hello")),
             make_guard(),
             (),
             make_version(),
-            Some(("http.response.body.size", span_cx.clone())),
+            Some(attr),
         );
         body.collect().await.unwrap();
         // Drop the body first (sets the span attribute), then end the span.
         drop(span_cx);
         assert_span!(ctx, "test-span", "http.response.body.size" = 5_i64);
+    }
+
+    /// span_attr is not written when the context has not been bound.
+    #[tokio::test]
+    async fn no_span_attribute_when_unbound() {
+        let ctx = TelemetryContext::new();
+        let span_cx =
+            opentelemetry::Context::current_with_span(global::tracer("test").start("test-span"));
+        let attr = BodySpanAttr::new("http.response.body.size");
+        // Deliberately do NOT call attr.bind(...)
+        let body = CountingBody::new(
+            Full::new(Bytes::from("hello")),
+            make_guard(),
+            (),
+            make_version(),
+            Some(attr),
+        );
+        body.collect().await.unwrap();
+        drop(span_cx);
+        let spans = ctx.spans();
+        let span = spans.iter().find(|s| s.name == "test-span").unwrap();
+        assert!(
+            !span
+                .attributes
+                .iter()
+                .any(|kv| kv.key.as_str() == "http.response.body.size"),
+            "span attribute should not be written when context is unbound"
+        );
     }
 }

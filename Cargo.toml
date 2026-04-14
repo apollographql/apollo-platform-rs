@@ -54,6 +54,7 @@ tonic = "0.14"
 
 # OpenTelemetry
 opentelemetry = "0.31.0"
+opentelemetry-semantic-conventions = { version = "0.31.0", features = ["semconv_experimental"] }
 opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio", "spec_unstable_metrics_views"] }
 opentelemetry-otlp = { version = "0.31.0", features = ["grpc-tonic"] }
 opentelemetry-stdout = "0.31.0"
@@ -98,6 +99,7 @@ url = "2.5.8"
 
 # Internal crates - apollo-http
 apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" }
+apollo-http-server = { path = "apollo-http/crates/apollo-http-server" }
 
 # Internal crates - apollo-cache
 apollo-cache = { path = "apollo-cache/crates/apollo-cache" }

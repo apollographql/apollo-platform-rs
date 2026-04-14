@@ -333,6 +333,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-http-server"
+version = "0.1.0"
+dependencies = [
+ "apollo-configuration",
+ "apollo-http-shared",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
+ "bytes",
+ "http",
+ "http-body",
+ "http-body-util",
+ "indoc",
+ "opentelemetry",
+ "opentelemetry-semantic-conventions",
+ "pin-project-lite",
+ "tokio",
+ "tower",
+ "tower-test",
+]
+
+[[package]]
 name = "apollo-http-shared"
 version = "0.1.0"
 dependencies = [
