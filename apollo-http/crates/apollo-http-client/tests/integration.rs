@@ -3229,14 +3229,16 @@ async fn h1_records_client_span() {
 async fn h1_4xx_sets_span_error_status() {
     let ctx = integration_context();
     let addr =
-        spawn_server(Router::new().route("/", get(|| async { http::StatusCode::NOT_FOUND })))
-            .await;
+        spawn_server(Router::new().route("/", get(|| async { http::StatusCode::NOT_FOUND }))).await;
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("http://{addr}/"))
         .body(empty_body())
         .unwrap();
-    let _ = new_client(&default_config()).oneshot(req).await.expect("ok");
+    let _ = new_client(&default_config())
+        .oneshot(req)
+        .await
+        .expect("ok");
 
     span_snapshot!(ctx, @r#"
     - name: GET
@@ -3258,11 +3260,9 @@ async fn h1_4xx_sets_span_error_status() {
 #[tokio::test]
 async fn h1_span_records_opt_in_body_sizes() {
     let ctx = integration_context();
-    let addr = spawn_server(Router::new().route(
-        "/",
-        post(|_body: axum::body::Bytes| async { "hello" }),
-    ))
-    .await;
+    let addr =
+        spawn_server(Router::new().route("/", post(|_body: axum::body::Bytes| async { "hello" })))
+            .await;
     let config = parse_config(indoc! {"
         telemetry:
           spans:

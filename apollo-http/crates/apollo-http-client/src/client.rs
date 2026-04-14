@@ -297,7 +297,12 @@ impl HttpClient {
                 crate::protocol::h2::new_sender(h2_connector.clone(), h2_idle_timeout, key)
             }),
             Protocol::Http1 => Box::new(move |key| {
-                crate::protocol::h1::new_sender(h1_connector.clone(), h1_max_idle, h1_idle_timeout, key)
+                crate::protocol::h1::new_sender(
+                    h1_connector.clone(),
+                    h1_max_idle,
+                    h1_idle_timeout,
+                    key,
+                )
             }),
             Protocol::Alpn => Box::new(move |key| {
                 crate::protocol::alpn::new_sender(
