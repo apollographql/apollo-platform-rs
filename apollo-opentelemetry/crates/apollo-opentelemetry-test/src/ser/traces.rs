@@ -39,6 +39,19 @@ fn is_status_unset(status: &str) -> bool {
     status == "Unset"
 }
 
+fn format_status(status: &opentelemetry::trace::Status) -> String {
+    match status {
+        opentelemetry::trace::Status::Unset => "Unset".to_string(),
+        opentelemetry::trace::Status::Ok => "Ok".to_string(),
+        opentelemetry::trace::Status::Error { description } if description.is_empty() => {
+            "Error".to_string()
+        }
+        opentelemetry::trace::Status::Error { description } => {
+            format!("Error: {description}")
+        }
+    }
+}
+
 impl From<SpanData> for Span {
     fn from(span: SpanData) -> Self {
         Self {
@@ -66,7 +79,7 @@ impl From<SpanData> for Span {
                 .collect(),
             events: span.events.iter().map(Event::from).collect(),
             links: span.links.iter().map(Link::from).collect(),
-            status: format!("{:?}", span.status),
+            status: format_status(&span.status),
         }
     }
 }
