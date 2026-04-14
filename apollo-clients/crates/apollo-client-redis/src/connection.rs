@@ -523,7 +523,7 @@ mod tests {
             db.response.status_code: READONLY
             db.system.name: redis
             error.type: ReadOnly
-          status: "Error { description: \"server error - Server(ReadOnly)\" }"
+          status: "Error: server error - Server(ReadOnly)"
         "#);
     }
 
@@ -560,7 +560,7 @@ mod tests {
             db.response.status_code: ERR
             db.system.name: redis
             error.type: ResponseError
-          status: "Error { description: \"ResponseError: it broke\" }"
+          status: "Error: ResponseError: it broke"
         "#);
     }
 
