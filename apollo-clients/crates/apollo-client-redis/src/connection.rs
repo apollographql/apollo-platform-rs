@@ -528,14 +528,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn db_operation_batch_size() {
+    async fn db_client_operation_span_error_pipeline() {
         let cx = TelemetryContext::new();
 
         let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
         let connection = MockConnection::new(vec![
             Ok(redis::Value::Int(161)),
+            Ok(redis::parse_redis_value(b"-ERR it broke\r\n").unwrap()),
             Ok(redis::Value::Int(161)),
         ]);
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
+
+        redis::pipe()
+            .get("key")
+            .get("key")
+            .get("key")
+            .query_async::<()>(&mut connection)
+            .await
+            .expect_err("mocked error");
+
+        // We should _not_ have a batch size here
+        assert_spans_snapshot!(cx, @r#"
+        - name: PIPELINE GET
+          span_kind: Client
+          is_sampled: true
+          attributes:
+            db.client.connection.pool.name: test_pool
+            db.namespace: "0"
+            db.operation.batch.size: "3"
+            db.operation.name: PIPELINE GET
+            db.response.status_code: ERR
+            db.system.name: redis
+            error.type: ResponseError
+          status: "Error { description: \"ResponseError: it broke\" }"
+        "#);
+    }
+
+    #[tokio::test]
+    async fn db_operation_batch_size() {
+        let cx = TelemetryContext::new();
+
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+        let connection =
+            MockConnection::new(vec![Ok(redis::Value::Int(161)), Ok(redis::Value::Int(161))]);
         let mut connection = WithOperationTelemetry::new(connection, metrics);
 
         redis::pipe()
