@@ -1,13 +1,36 @@
 ---
 source: apollo-clients/crates/apollo-client-redis/src/config.rs
+assertion_line: 308
 expression: schema
 ---
 {
   "$defs": {
+    "ClusterConnectionConfig": {
+      "additionalProperties": false,
+      "description": "Cluster node configuration for a Redis Cluster connection.",
+      "properties": {
+        "read_routing_strategy": {
+          "$ref": "#/$defs/ReadRoutingStrategy",
+          "description": "Strategy for routing read commands. Replica strategies improve read performance by\ndistributing load across replica nodes."
+        },
+        "urls": {
+          "description": "URLs of the servers in the cluster.",
+          "items": {
+            "$ref": "#/$defs/Url"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "ClusterRedisConfig": {
       "additionalProperties": false,
       "description": "Configuration for a Redis Cluster connection.",
       "properties": {
+        "cluster": {
+          "$ref": "#/$defs/ClusterConnectionConfig",
+          "description": "Cluster node configuration."
+        },
         "connection_timeout": {
           "$ref": "#/$defs/Duration",
           "default": "1s",
@@ -17,21 +40,10 @@ expression: schema
           "$ref": "#/$defs/PoolConfig",
           "description": "Configuration for connection pooling."
         },
-        "read_routing_strategy": {
-          "$ref": "#/$defs/ReadRoutingStrategy",
-          "description": "Strategy for routing read commands. Replica strategies improve read performance by\ndistributing load across replica nodes."
-        },
         "response_timeout": {
           "$ref": "#/$defs/Duration",
           "default": "500ms",
           "description": "Timeout waiting for responses to Redis commands."
-        },
-        "urls": {
-          "description": "URLs of the servers in the cluster.",
-          "items": {
-            "$ref": "#/$defs/Url"
-          },
-          "type": "array"
         }
       },
       "type": "object"

@@ -256,25 +256,26 @@ impl RedisClient {
             config::RedisConfig::Single(single) => {
                 let client = redis::Client::open((**single.url.unredact()).clone())?;
                 let connection_config = AsyncConnectionConfig::new()
-                    .set_response_timeout(Some(*single.connection.response_timeout))
-                    .set_connection_timeout(Some(*single.connection.connection_timeout));
+                    .set_response_timeout(Some(*single.base.response_timeout))
+                    .set_connection_timeout(Some(*single.base.connection_timeout));
                 (
                     RedisClientKind::Single {
                         client,
                         connection_config,
                     },
-                    single.connection.pool,
-                    single.connection.connection_timeout,
+                    single.base.pool,
+                    single.base.connection_timeout,
                 )
             }
             config::RedisConfig::Cluster(cluster) => {
                 let builder = redis::cluster::ClusterClient::builder(
                     cluster
+                        .cluster
                         .urls
                         .into_iter()
                         .map(|url| (**url.unredact()).clone()),
                 );
-                let builder = match cluster.read_routing_strategy {
+                let builder = match cluster.cluster.read_routing_strategy {
                     config::ReadRoutingStrategy::Primary => builder,
                     config::ReadRoutingStrategy::RandomReplica => builder
                         .read_routing_strategy(redis::cluster_read_routing::RandomReplicaStrategy),
@@ -283,13 +284,13 @@ impl RedisClient {
                     ),
                 };
                 let client = builder
-                    .response_timeout(*cluster.connection.response_timeout)
-                    .connection_timeout(*cluster.connection.connection_timeout)
+                    .response_timeout(*cluster.base.response_timeout)
+                    .connection_timeout(*cluster.base.connection_timeout)
                     .build()?;
                 (
                     RedisClientKind::Cluster(client),
-                    cluster.connection.pool,
-                    cluster.connection.connection_timeout,
+                    cluster.base.pool,
+                    cluster.base.connection_timeout,
                 )
             }
         };

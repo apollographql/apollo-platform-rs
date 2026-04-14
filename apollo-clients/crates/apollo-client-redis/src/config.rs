@@ -35,9 +35,9 @@ pub enum ReadRoutingStrategy {
     RoundRobin,
 }
 
-/// Shared connection settings for both single-server and cluster Redis configurations.
+/// Shared configuration for both single-server and cluster Redis configurations.
 #[configuration]
-pub(crate) struct RedisConnectionSettings {
+pub(crate) struct BaseRedisConfig {
     /// Timeout waiting for responses to Redis commands.
     #[config(default = "500ms".parse().unwrap())]
     pub(crate) response_timeout: Duration,
@@ -61,12 +61,12 @@ pub struct SingleRedisConfig {
     pub(crate) url: Redacted<Url>,
 
     #[serde(flatten)]
-    pub(crate) connection: RedisConnectionSettings,
+    pub(crate) base: BaseRedisConfig,
 }
 
-/// Configuration for a Redis Cluster connection.
+/// Cluster node configuration for a Redis Cluster connection.
 #[configuration]
-pub struct ClusterRedisConfig {
+pub struct ClusterConnectionConfig {
     /// URLs of the servers in the cluster.
     #[config(range(min = 1), validate = vec_can_be_connection_info)]
     pub(crate) urls: Vec<Redacted<Url>>,
@@ -74,9 +74,16 @@ pub struct ClusterRedisConfig {
     /// Strategy for routing read commands. Replica strategies improve read performance by
     /// distributing load across replica nodes.
     pub(crate) read_routing_strategy: ReadRoutingStrategy,
+}
+
+/// Configuration for a Redis Cluster connection.
+#[configuration]
+pub struct ClusterRedisConfig {
+    /// Cluster node configuration.
+    pub(crate) cluster: ClusterConnectionConfig,
 
     #[serde(flatten)]
-    pub(crate) connection: RedisConnectionSettings,
+    pub(crate) base: BaseRedisConfig,
 }
 
 /// Configuration for connecting to Redis.
@@ -111,7 +118,7 @@ impl RedisConfig {
     pub(crate) fn default_pool_name(&self) -> String {
         let url = match self {
             RedisConfig::Single(single) => (**single.url.unredact()).clone(),
-            RedisConfig::Cluster(cluster) => match cluster.urls.first() {
+            RedisConfig::Cluster(cluster) => match cluster.cluster.urls.first() {
                 Some(url) => (**url.unredact()).clone(),
                 None => return "redis".to_string(),
             },
@@ -145,19 +152,19 @@ impl SingleRedisConfigBuilder {
 
     /// Sets the response timeout.
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
-        self.config.connection.response_timeout = timeout;
+        self.config.base.response_timeout = timeout;
         self
     }
 
     /// Sets the connection timeout.
     pub fn connection_timeout(mut self, timeout: Duration) -> Self {
-        self.config.connection.connection_timeout = timeout;
+        self.config.base.connection_timeout = timeout;
         self
     }
 
     /// Sets the connection pool configuration.
     pub fn pool(mut self, pool: PoolConfig) -> Self {
-        self.config.connection.pool = pool;
+        self.config.base.pool = pool;
         self
     }
 
@@ -179,33 +186,36 @@ impl ClusterRedisConfigBuilder {
     fn new(urls: Vec<Url>) -> Self {
         Self {
             config: ClusterRedisConfig {
-                urls: urls.into_iter().map(Redacted::new).collect(),
-                ..Default::default()
+                cluster: ClusterConnectionConfig {
+                    urls: urls.into_iter().map(Redacted::new).collect(),
+                    ..Default::default()
+                },
+                base: Default::default(),
             },
         }
     }
 
     /// Sets the read routing strategy.
     pub fn read_routing_strategy(mut self, strategy: ReadRoutingStrategy) -> Self {
-        self.config.read_routing_strategy = strategy;
+        self.config.cluster.read_routing_strategy = strategy;
         self
     }
 
     /// Sets the response timeout.
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
-        self.config.connection.response_timeout = timeout;
+        self.config.base.response_timeout = timeout;
         self
     }
 
     /// Sets the connection timeout.
     pub fn connection_timeout(mut self, timeout: Duration) -> Self {
-        self.config.connection.connection_timeout = timeout;
+        self.config.base.connection_timeout = timeout;
         self
     }
 
     /// Sets the connection pool configuration.
     pub fn pool(mut self, pool: PoolConfig) -> Self {
-        self.config.connection.pool = pool;
+        self.config.base.pool = pool;
         self
     }
 
@@ -255,10 +265,11 @@ mod tests {
     fn parse_cluster_server_config() {
         parse_yaml::<RedisConfig>(
             r#"
+            cluster:
+                urls: [redis://127.0.0.1:6379, redis://127.0.0.2:6379, redis://127.0.0.3:6379, redis://127.0.0.4:6379]
             pool:
                 min_idle: 2
                 max_size: 5
-            urls: [redis://127.0.0.1:6379, redis://127.0.0.2:6379, redis://127.0.0.3:6379, redis://127.0.0.4:6379]
             response_timeout: 50ms
             connection_timeout: 5s
         "#,
@@ -281,7 +292,10 @@ mod tests {
 
         // use first cluster node
         let config: RedisConfig = parse_yaml(
-            "urls: [redis://10.1.2.1, redis://10.1.2.2, redis://10.1.2.3]",
+            r#"
+            cluster:
+                urls: [redis://10.1.2.1, redis://10.1.2.2, redis://10.1.2.3]
+            "#,
             &Default::default(),
         )
         .expect("valid");
