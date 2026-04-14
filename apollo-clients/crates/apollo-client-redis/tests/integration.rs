@@ -185,20 +185,29 @@ async fn test_server_error() {
 }
 
 #[tokio::test]
-#[cfg_attr(
-    all(ci, target_os = "macos"),
-    ignore = "Docker not available in macOS CI"
-)]
 async fn test_connection_timeout() {
     let cx = TelemetryContext::new();
 
-    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
-    let host_ip = instance.get_host().await.unwrap();
-    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+    // Bind a local TCP listener that accepts TCP connections (the kernel completes the 3-way
+    // handshake) but never sends any data. This causes the redis client to hang waiting for the
+    // server greeting, so the connection always times out at the redis protocol level regardless
+    // of how fast the underlying TCP is — eliminating the race that made this test flaky.
+    //
+    // TODO: Split `connection_timeout` into separate bb8 pool and redis-level timeouts
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("failed to bind test listener");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream); // accepted but never written to
+        }
+    });
 
     let variables = HashMap::from([
-        ("HOST".to_string(), host_ip.to_string()),
-        ("PORT".to_string(), host_port.to_string()),
+        ("HOST".to_string(), addr.ip().to_string()),
+        ("PORT".to_string(), addr.port().to_string()),
     ]);
     let config: RedisConfig = parse_yaml(
         indoc! {r#"
