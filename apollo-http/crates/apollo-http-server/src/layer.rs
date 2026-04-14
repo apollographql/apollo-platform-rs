@@ -111,7 +111,8 @@ impl<B> MakeSpan<Request<B>> for ServerMakeSpan {
 
 /// Inner service that processes the response and wraps it in [`ServerResponseBody`].
 ///
-/// Reads per-request state from request extensions (inserted by [`HttpServerTelemetryService`]).
+/// The request must have a [`RequestTelemetryState`] in extensions (typically inserted by [`HttpServerTelemetryService`]),
+/// else this service will panic.
 #[derive(Clone)]
 pub(crate) struct ServerResponseService<S> {
     inner: S,
