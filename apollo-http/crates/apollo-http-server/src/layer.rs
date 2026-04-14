@@ -144,6 +144,12 @@ type InnerService<S> = TracedService<ServerResponseService<S>, ServerMakeSpan>;
 /// Records spans and metrics following the
 /// [OpenTelemetry HTTP semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/).
 ///
+/// # Placement
+///
+/// This layer should be the outermost layer in the pipeline — added first in the
+/// [`ServiceBuilder`] chain — so that the span and metrics cover the full request lifecycle,
+/// including any middleware that runs inside it.
+///
 /// Prefer using [`ServiceBuilderExt::http_server_telemetry`](crate::ServiceBuilderExt::http_server_telemetry)
 /// over constructing this directly.
 #[derive(Clone)]

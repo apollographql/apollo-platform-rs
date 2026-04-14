@@ -20,6 +20,11 @@
 //!   - `http.server.request.body.size` — request body size in bytes (opt-in via [`HttpServerTelemetryConfig`])
 //!   - `http.server.response.body.size` — response body size in bytes (opt-in via [`HttpServerTelemetryConfig`])
 //!
+//! # Placement
+//!
+//! Call `.http_server_telemetry()` first in the [`ServiceBuilder`] chain so the span and
+//! metrics cover the full request lifecycle, including any middleware added after it.
+//!
 //! # Example
 //!
 //! ```no_run
