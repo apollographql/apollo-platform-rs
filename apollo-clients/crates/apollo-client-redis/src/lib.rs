@@ -26,6 +26,15 @@
 //!   including retries).
 //!
 //! And an operation span, which is named for the Redis command being executed.
+//!
+//! ## Limitations
+//!
+//! Some attributes from the OTel semantic conventions are not available, or only available in
+//! some situations.
+//!
+//! - `server.address` and `server.port` are not available for Redis Cluster connections.
+//! - `network.peer.*` are not available.
+//! - `db.stored_procedure.name` is not populated when executing Lua functions or scripts.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
