@@ -57,9 +57,7 @@ pub type PoolError = bb8::RunError<redis::RedisError>;
 const SYSTEM_NAME: &str = "redis";
 const DEFAULT_PORT: u16 = 6379;
 
-fn base_attributes(config: &RedisConfig, client: &RedisClientKind) -> Arc<[KeyValue]> {
-    let pool_name = config.default_pool_name();
-
+fn base_attributes(pool_name: &str, client: &RedisClientKind) -> Arc<[KeyValue]> {
     let mut attrs = vec![
         KeyValue::new(attribute::DB_SYSTEM_NAME, SYSTEM_NAME),
         KeyValue::new(
@@ -82,7 +80,7 @@ fn base_attributes(config: &RedisConfig, client: &RedisClientKind) -> Arc<[KeyVa
             redis::ConnectionAddr::Unix(path) => {
                 attrs.push(KeyValue::new(
                     attribute::SERVER_ADDRESS,
-                    Arc::from(path.to_string_lossy().to_owned()),
+                    Arc::from(path.to_string_lossy()),
                 ));
             }
             // non-exhaustive
@@ -279,7 +277,8 @@ impl RedisClient {
     /// through apollo-configuration, it is guaranteed to be valid, so this constructor can only
     /// fail if the configuration was created programmatically.
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
-        let (client, pool_config, connection_timeout) = match &config {
+        let pool_name = config.default_pool_name();
+        let (client, base_config) = match config {
             config::RedisConfig::Single(single) => {
                 let client = redis::Client::open((**single.url.unredact()).clone())?;
                 let connection_config = AsyncConnectionConfig::new()
@@ -290,8 +289,7 @@ impl RedisClient {
                         client,
                         connection_config,
                     },
-                    single.base.pool.clone(),
-                    single.base.connection_timeout,
+                    single.base,
                 )
             }
             config::RedisConfig::Cluster(cluster) => {
@@ -314,11 +312,7 @@ impl RedisClient {
                     .response_timeout(*cluster.base.response_timeout)
                     .connection_timeout(*cluster.base.connection_timeout)
                     .build()?;
-                (
-                    RedisClientKind::Cluster(client),
-                    cluster.base.pool.clone(),
-                    cluster.base.connection_timeout,
-                )
+                (RedisClientKind::Cluster(client), cluster.base)
             }
         };
 
@@ -335,14 +329,14 @@ impl RedisClient {
         // which wraps connections _inside_ the pool; `WithBorrowedConnectionTelemetry` only wraps
         // connections _borrowed from_ the pool.
 
-        let metrics = Arc::new(Metrics::new(base_attributes(&config, &client)));
+        let metrics = Arc::new(Metrics::new(base_attributes(&pool_name, &client)));
 
         let client = WithConnectionOperationTelemetry::new(client, metrics.clone());
         let client = WithConnectionCreateTelemetry::new(client, metrics.clone());
 
         let pool = WithPoolTelemetry::new(
-            configure_pool(pool_config)
-                .connection_timeout(*connection_timeout)
+            configure_pool(base_config.pool)
+                .connection_timeout(*base_config.connection_timeout)
                 .build_unchecked(client),
             metrics,
         );
