@@ -16,7 +16,7 @@ use apollo_opentelemetry::metrics::{
 };
 use apollo_opentelemetry::tower::{MakeSpan, ServiceBuilderExt, TracedFuture, TracedService};
 use bytes::Bytes;
-use http::{HeaderMap, Request, Response, Version};
+use http::{Request, Response, Version};
 use http_body::{Body, Frame, SizeHint};
 use opentelemetry::trace::SpanBuilder;
 use opentelemetry::{Context as OtelContext, KeyValue};
@@ -73,16 +73,11 @@ where
 #[derive(Clone)]
 struct RequestTelemetryState {
     base_metric_attrs: Vec<KeyValue>,
-    req_body_size: Option<u64>,
     protocol_version: &'static str,
     res_body_span_attr: Option<BodySpanAttr>,
 }
 
 /// Implements [`MakeSpan`] for HTTP server requests.
-///
-/// Reads per-request metadata from the request directly (method, scheme, host/port, route,
-/// protocol version) and `req_body_size` from the [`RequestTelemetryState`] extension inserted
-/// by [`HttpServerTelemetryService`].
 #[derive(Clone)]
 pub(crate) struct ServerMakeSpan {
     config: Arc<HttpServerTelemetryConfig>,
@@ -100,12 +95,6 @@ impl<B> MakeSpan<Request<B>> for ServerMakeSpan {
         let (host, port) = extract_host_port(req, scheme);
         let route = req.extensions().get::<HttpRoute>().map(|r| r.0.clone());
         let protocol_version = extract_protocol_version(req.version());
-        // req_body_size is pre-computed during preprocessing and stored in extensions to avoid
-        // re-reading the Content-Length header and re-checking config flags.
-        let req_body_size = req
-            .extensions()
-            .get::<RequestTelemetryState>()
-            .and_then(|s| s.req_body_size);
         spans::build_request_span(
             req,
             &self.config.spans,
@@ -116,7 +105,6 @@ impl<B> MakeSpan<Request<B>> for ServerMakeSpan {
             port,
             &route,
             protocol_version,
-            req_body_size,
         )
     }
 }
@@ -255,13 +243,6 @@ where
         let (host, port) = extract_host_port(&req, scheme);
         let route = req.extensions().get::<HttpRoute>().map(|r| r.0.clone());
         let protocol_version = extract_protocol_version(req.version());
-        let req_body_size =
-            if self.config.spans.request_body_size || self.config.metrics.request_body_size {
-                extract_content_length(req.headers())
-            } else {
-                None
-            };
-
         let metric_attrs =
             metrics::base_attrs(method, scheme, &host, port, &route, protocol_version);
         let req_body_guard = self
@@ -287,7 +268,6 @@ where
         let (mut parts, body) = req.into_parts();
         parts.extensions.insert(RequestTelemetryState {
             base_metric_attrs: metric_attrs,
-            req_body_size,
             protocol_version,
             res_body_span_attr: res_body_span_attr.clone(),
         });
@@ -466,13 +446,6 @@ fn extract_protocol_version(version: Version) -> &'static str {
         Version::HTTP_3 => "3",
         _ => "1.1",
     }
-}
-
-fn extract_content_length(headers: &HeaderMap) -> Option<u64> {
-    headers
-        .get(http::header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
 }
 
 #[cfg(test)]
@@ -789,19 +762,13 @@ mod tests {
             .method("POST")
             .uri("http://example.com/data")
             .header(http::header::HOST, "example.com")
-            .header(http::header::CONTENT_LENGTH, "42")
             .body(Empty::<Bytes>::new())
             .unwrap();
 
         assert!(service.poll_ready().is_ready());
         let response_fut = service.call(req);
         let (_req, send) = handle.next_request().await.unwrap();
-        send.send_response(
-            Response::builder()
-                .header(http::header::CONTENT_LENGTH, "100")
-                .body(Empty::<Bytes>::new())
-                .unwrap(),
-        );
+        send.send_response(Response::new(Empty::<Bytes>::new()));
         response_fut.await.unwrap();
 
         assert_spans_snapshot!(ctx, @r#"
@@ -809,7 +776,6 @@ mod tests {
           span_kind: Server
           is_sampled: true
           attributes:
-            http.request.body.size: "42"
             http.request.method: POST
             http.response.body.size: "0"
             http.response.status_code: "200"

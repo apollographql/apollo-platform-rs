@@ -11,8 +11,8 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 #[non_exhaustive]
 #[configuration]
 pub(crate) struct SpanConfig {
-    /// Record `http.request.body.size` on spans. Uses actual bytes consumed by the request
-    /// body; falls back to `Content-Length` if the body is not read.
+    /// Record `http.request.body.size` on spans. Only set when the request body is actually
+    /// read; omitted if the body is not consumed.
     pub(crate) request_body_size: bool,
     /// Record `http.response.body.size` on spans.
     pub(crate) response_body_size: bool,
@@ -109,7 +109,6 @@ pub(crate) fn build_request_span<B>(
     port: Option<u16>,
     route: &Option<String>,
     protocol_version: &'static str,
-    req_body_size: Option<u64>,
 ) -> SpanBuilder {
     // Per OTel semconv: non-standard methods use "HTTP" as the span name verb.
     let span_name_method = if method == "_OTHER" { "HTTP" } else { method };
@@ -190,9 +189,6 @@ pub(crate) fn build_request_span<B>(
     }
     if let Some(port) = config.network_local_port {
         attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, port as i64));
-    }
-    if let Some(size) = req_body_size {
-        attrs.push(KeyValue::new(semconv::HTTP_REQUEST_BODY_SIZE, size as i64));
     }
     for name in &config.request_headers {
         if let Some(kv) = header_attr("http.request.header", req.headers(), name.as_str()) {
