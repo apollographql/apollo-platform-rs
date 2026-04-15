@@ -859,4 +859,3 @@ async fn h2_connections_freed_immediately_on_client_drop() {
         "network.protocol.version" = "2"
     );
 }
-

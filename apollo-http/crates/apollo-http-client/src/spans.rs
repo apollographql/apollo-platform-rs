@@ -174,7 +174,10 @@ mod tests {
             .unwrap();
         let builder = make_builder(SpansConfig::default(), &req);
         assert_eq!(builder.name.as_ref(), "GET");
-        assert_eq!(attr(&builder, "http.request.method"), Some(&Value::from("GET")));
+        assert_eq!(
+            attr(&builder, "http.request.method"),
+            Some(&Value::from("GET"))
+        );
         assert_eq!(
             attr(&builder, "url.full"),
             Some(&Value::from("http://example.com/path")),
@@ -194,7 +197,10 @@ mod tests {
             .unwrap();
         let builder = make_builder(SpansConfig::default(), &req);
         assert_eq!(builder.name.as_ref(), "HTTP");
-        assert_eq!(attr(&builder, "http.request.method"), Some(&Value::from("_OTHER")));
+        assert_eq!(
+            attr(&builder, "http.request.method"),
+            Some(&Value::from("_OTHER"))
+        );
         assert_eq!(
             attr(&builder, "http.request.method_original"),
             Some(&Value::from("PURGE")),
@@ -281,7 +287,10 @@ mod tests {
             },
             &req,
         );
-        assert_eq!(attr(&builder, "network.transport"), Some(&Value::from("tcp")));
+        assert_eq!(
+            attr(&builder, "network.transport"),
+            Some(&Value::from("tcp"))
+        );
     }
 
     /// A configured `network_local_address` is recorded as a span attribute.
@@ -320,6 +329,9 @@ mod tests {
             },
             &req,
         );
-        assert_eq!(attr(&builder, "network.local.port"), Some(&Value::I64(8080)));
+        assert_eq!(
+            attr(&builder, "network.local.port"),
+            Some(&Value::I64(8080))
+        );
     }
 }

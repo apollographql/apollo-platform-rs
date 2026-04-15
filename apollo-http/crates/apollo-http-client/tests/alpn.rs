@@ -429,4 +429,3 @@ async fn auto_negotiates_h2_over_tls() {
         temporality: Cumulative
     "#);
 }
-

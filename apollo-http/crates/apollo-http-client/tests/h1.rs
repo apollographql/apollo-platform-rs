@@ -1124,7 +1124,6 @@ async fn spawn_stall_server() -> SocketAddr {
     addr
 }
 
-
 /// Cancelling a request mid-flight must not leak metric guards.
 ///
 /// All RAII guards (`ActiveGuard`, `RecordDurationGuard`, `RecordValueGuard`)
@@ -1820,4 +1819,3 @@ async fn h1_server_drops_connection_after_headers() {
         temporality: Cumulative
     "#);
 }
-

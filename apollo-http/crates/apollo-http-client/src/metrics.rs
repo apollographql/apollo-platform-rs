@@ -310,7 +310,10 @@ mod tests {
     }
 
     fn find<'a>(attrs: &'a [KeyValue], key: &str) -> Option<&'a Value> {
-        attrs.iter().find(|kv| kv.key.as_str() == key).map(|kv| &kv.value)
+        attrs
+            .iter()
+            .find(|kv| kv.key.as_str() == key)
+            .map(|kv| &kv.value)
     }
 
     /// The four required fields are always present regardless of optional flags.
@@ -325,9 +328,15 @@ mod tests {
             "http".to_owned(),
             None,
         );
-        assert_eq!(find(&attrs, "network.protocol.version"), Some(&Value::from("1.1")));
+        assert_eq!(
+            find(&attrs, "network.protocol.version"),
+            Some(&Value::from("1.1"))
+        );
         assert_eq!(find(&attrs, "pool.name"), Some(&Value::from("test-pool")));
-        assert_eq!(find(&attrs, "server.address"), Some(&Value::from("example.com")));
+        assert_eq!(
+            find(&attrs, "server.address"),
+            Some(&Value::from("example.com"))
+        );
         assert_eq!(find(&attrs, "server.port"), Some(&Value::I64(8080)));
     }
 
@@ -336,13 +345,8 @@ mod tests {
     fn url_scheme_absent_by_default() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs(
-            "1.1",
-            "example.com".to_owned(),
-            80,
-            "http".to_owned(),
-            None,
-        );
+        let attrs =
+            metrics.connection_attrs("1.1", "example.com".to_owned(), 80, "http".to_owned(), None);
         assert!(find(&attrs, "url.scheme").is_none());
     }
 
@@ -351,13 +355,8 @@ mod tests {
     fn url_scheme_present_when_enabled() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(true);
-        let attrs = metrics.connection_attrs(
-            "1.1",
-            "example.com".to_owned(),
-            80,
-            "http".to_owned(),
-            None,
-        );
+        let attrs =
+            metrics.connection_attrs("1.1", "example.com".to_owned(), 80, "http".to_owned(), None);
         assert_eq!(find(&attrs, "url.scheme"), Some(&Value::from("http")));
     }
 
@@ -366,13 +365,8 @@ mod tests {
     fn state_absent_when_none() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs(
-            "2",
-            "example.com".to_owned(),
-            443,
-            "https".to_owned(),
-            None,
-        );
+        let attrs =
+            metrics.connection_attrs("2", "example.com".to_owned(), 443, "https".to_owned(), None);
         assert!(find(&attrs, "http.connection.state").is_none());
     }
 
