@@ -325,7 +325,7 @@ impl HttpClient {
         let service = ServiceBuilder::new()
             .traced(
                 apollo_opentelemetry::default_instrumentation_scope!(),
-                spans.make_span_fn(),
+                spans,
             )
             .http_client_propagation()
             .service(dispatch);

@@ -1,12 +1,11 @@
 use apollo_http_shared::header::header_attr;
+use apollo_opentelemetry::tower::MakeSpan;
 use opentelemetry::KeyValue;
 use opentelemetry::trace::{SpanBuilder, SpanKind, Status, TraceContextExt};
 use opentelemetry_semantic_conventions::attribute as semconv;
 
-use crate::protocol::normalize_method;
-
 use crate::config::SpansConfig;
-use crate::protocol::HttpBody;
+use crate::protocol::{HttpBody, normalize_method};
 
 /// Manages OTel span creation and attribute recording for HTTP client requests.
 #[derive(Clone)]
@@ -17,60 +16,6 @@ pub(crate) struct HttpSpans {
 impl HttpSpans {
     pub(crate) fn new(spans_config: SpansConfig) -> Self {
         Self { spans_config }
-    }
-
-    /// Returns a closure for [`ServiceBuilderExt::traced`] that builds a client
-    /// [`SpanBuilder`] from an outgoing HTTP request.
-    pub(crate) fn make_span_fn(
-        &self,
-    ) -> impl Fn(&http::Request<HttpBody>) -> SpanBuilder + Clone + Send + 'static {
-        let config = self.spans_config.clone();
-        move |req: &http::Request<HttpBody>| {
-            let method = normalize_method(req.method());
-            let mut attrs = vec![
-                KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
-                KeyValue::new(semconv::URL_FULL, req.uri().to_string()),
-            ];
-            if method == "_OTHER" {
-                attrs.push(KeyValue::new(
-                    semconv::HTTP_REQUEST_METHOD_ORIGINAL,
-                    req.method().as_str().to_owned(),
-                ));
-            }
-            // https://opentelemetry.io/docs/specs/semconv/http/http-spans/
-            if config.url_scheme {
-                attrs.push(KeyValue::new(
-                    semconv::URL_SCHEME,
-                    req.uri().scheme_str().unwrap_or("").to_owned(),
-                ));
-            }
-            if config.user_agent
-                && let Some(ua) = req
-                    .headers()
-                    .get(http::header::USER_AGENT)
-                    .and_then(|v| v.to_str().ok())
-            {
-                attrs.push(KeyValue::new(semconv::USER_AGENT_ORIGINAL, ua.to_owned()));
-            }
-            if config.network_transport {
-                attrs.push(KeyValue::new(semconv::NETWORK_TRANSPORT, "tcp"));
-            }
-            if let Some(addr) = &config.network_local_address {
-                attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_ADDRESS, addr.clone()));
-            }
-            if let Some(port) = config.network_local_port {
-                attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, port as i64));
-            }
-            for name in &config.request_headers {
-                if let Some(kv) = header_attr("http.request.header", req.headers(), name.as_str()) {
-                    attrs.push(kv);
-                }
-            }
-            let span_name = if method == "_OTHER" { "HTTP" } else { method };
-            SpanBuilder::from_name(span_name.to_owned())
-                .with_kind(SpanKind::Client)
-                .with_attributes(attrs)
-        }
     }
 
     pub(crate) fn request_body_size(&self) -> bool {
@@ -140,8 +85,58 @@ impl HttpSpans {
     }
 }
 
+impl MakeSpan<http::Request<HttpBody>> for HttpSpans {
+    fn make_span(&self, req: &http::Request<HttpBody>) -> SpanBuilder {
+        let method = normalize_method(req.method());
+        let mut attrs = vec![
+            KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
+            KeyValue::new(semconv::URL_FULL, req.uri().to_string()),
+        ];
+        if method == "_OTHER" {
+            attrs.push(KeyValue::new(
+                semconv::HTTP_REQUEST_METHOD_ORIGINAL,
+                req.method().as_str().to_owned(),
+            ));
+        }
+        // https://opentelemetry.io/docs/specs/semconv/http/http-spans/
+        if self.spans_config.url_scheme {
+            attrs.push(KeyValue::new(
+                semconv::URL_SCHEME,
+                req.uri().scheme_str().unwrap_or("").to_owned(),
+            ));
+        }
+        if self.spans_config.user_agent
+            && let Some(ua) = req
+                .headers()
+                .get(http::header::USER_AGENT)
+                .and_then(|v| v.to_str().ok())
+        {
+            attrs.push(KeyValue::new(semconv::USER_AGENT_ORIGINAL, ua.to_owned()));
+        }
+        if self.spans_config.network_transport {
+            attrs.push(KeyValue::new(semconv::NETWORK_TRANSPORT, "tcp"));
+        }
+        if let Some(addr) = &self.spans_config.network_local_address {
+            attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_ADDRESS, addr.clone()));
+        }
+        if let Some(port) = self.spans_config.network_local_port {
+            attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, port as i64));
+        }
+        for name in &self.spans_config.request_headers {
+            if let Some(kv) = header_attr("http.request.header", req.headers(), name.as_str()) {
+                attrs.push(kv);
+            }
+        }
+        let span_name = if method == "_OTHER" { "HTTP" } else { method };
+        SpanBuilder::from_name(span_name.to_owned())
+            .with_kind(SpanKind::Client)
+            .with_attributes(attrs)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use apollo_opentelemetry::tower::MakeSpan as _;
     use bytes::Bytes;
     use http_body_util::{BodyExt as _, Full};
     use opentelemetry::Value;
@@ -157,7 +152,7 @@ mod tests {
     }
 
     fn make_builder(config: SpansConfig, req: &http::Request<HttpBody>) -> SpanBuilder {
-        super::HttpSpans::new(config).make_span_fn()(req)
+        super::HttpSpans::new(config).make_span(req)
     }
 
     fn attr<'a>(builder: &'a SpanBuilder, key: &str) -> Option<&'a Value> {
