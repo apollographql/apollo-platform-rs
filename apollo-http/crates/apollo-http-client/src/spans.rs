@@ -130,3 +130,196 @@ impl HttpSpans {
         cx.span().set_status(Status::error(error.to_owned()));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use http_body_util::{BodyExt as _, Full};
+    use opentelemetry::Value;
+    use opentelemetry::trace::SpanBuilder;
+
+    use crate::config::SpansConfig;
+    use crate::protocol::HttpBody;
+
+    fn empty_body() -> HttpBody {
+        Full::new(Bytes::new())
+            .map_err(|e: std::convert::Infallible| match e {})
+            .boxed()
+    }
+
+    fn make_builder(config: SpansConfig, req: &http::Request<HttpBody>) -> SpanBuilder {
+        super::HttpSpans::new(config).make_span_fn()(req)
+    }
+
+    fn attr<'a>(builder: &'a SpanBuilder, key: &str) -> Option<&'a Value> {
+        builder
+            .attributes
+            .as_ref()?
+            .iter()
+            .find(|kv| kv.key.as_str() == key)
+            .map(|kv| &kv.value)
+    }
+
+    fn has_attr(builder: &SpanBuilder, key: &str) -> bool {
+        attr(builder, key).is_some()
+    }
+
+    /// Standard HTTP methods map directly; span name matches the method string.
+    #[test]
+    fn standard_method_sets_method_attr_and_span_name() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("http://example.com/path")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(SpansConfig::default(), &req);
+        assert_eq!(builder.name.as_ref(), "GET");
+        assert_eq!(attr(&builder, "http.request.method"), Some(&Value::from("GET")));
+        assert_eq!(
+            attr(&builder, "url.full"),
+            Some(&Value::from("http://example.com/path")),
+        );
+        assert!(!has_attr(&builder, "http.request.method_original"));
+    }
+
+    /// Non-standard methods produce `_OTHER`; the original method is preserved and
+    /// the span name falls back to the generic `"HTTP"`.
+    #[test]
+    fn non_standard_method_uses_other_and_preserves_original() {
+        let method = http::Method::from_bytes(b"PURGE").unwrap();
+        let req = http::Request::builder()
+            .method(method)
+            .uri("http://example.com/")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(SpansConfig::default(), &req);
+        assert_eq!(builder.name.as_ref(), "HTTP");
+        assert_eq!(attr(&builder, "http.request.method"), Some(&Value::from("_OTHER")));
+        assert_eq!(
+            attr(&builder, "http.request.method_original"),
+            Some(&Value::from("PURGE")),
+        );
+    }
+
+    /// `url.scheme` is absent by default per OTel opt-in rules.
+    #[test]
+    fn url_scheme_absent_by_default() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("http://example.com/")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(SpansConfig::default(), &req);
+        assert!(!has_attr(&builder, "url.scheme"));
+    }
+
+    /// Enabling `url_scheme` adds the scheme from the request URI.
+    #[test]
+    fn url_scheme_opt_in_adds_attribute() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("https://example.com/")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(
+            SpansConfig {
+                url_scheme: true,
+                ..Default::default()
+            },
+            &req,
+        );
+        assert_eq!(attr(&builder, "url.scheme"), Some(&Value::from("https")));
+    }
+
+    /// `user_agent.original` is absent by default even when the header is present.
+    #[test]
+    fn user_agent_absent_by_default() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("http://example.com/")
+            .header(http::header::USER_AGENT, "my-agent/1.0")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(SpansConfig::default(), &req);
+        assert!(!has_attr(&builder, "user_agent.original"));
+    }
+
+    /// Enabling `user_agent` captures the `User-Agent` header value.
+    #[test]
+    fn user_agent_opt_in_captures_header() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("http://example.com/")
+            .header(http::header::USER_AGENT, "my-agent/1.0")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(
+            SpansConfig {
+                user_agent: true,
+                ..Default::default()
+            },
+            &req,
+        );
+        assert_eq!(
+            attr(&builder, "user_agent.original"),
+            Some(&Value::from("my-agent/1.0")),
+        );
+    }
+
+    /// `network.transport` is opt-in and always `"tcp"` when enabled.
+    #[test]
+    fn network_transport_opt_in_is_tcp() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("http://example.com/")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(
+            SpansConfig {
+                network_transport: true,
+                ..Default::default()
+            },
+            &req,
+        );
+        assert_eq!(attr(&builder, "network.transport"), Some(&Value::from("tcp")));
+    }
+
+    /// A configured `network_local_address` is recorded as a span attribute.
+    #[test]
+    fn network_local_address_opt_in() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("http://example.com/")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(
+            SpansConfig {
+                network_local_address: Some("10.0.0.1".to_owned()),
+                ..Default::default()
+            },
+            &req,
+        );
+        assert_eq!(
+            attr(&builder, "network.local.address"),
+            Some(&Value::from("10.0.0.1")),
+        );
+    }
+
+    /// A configured `network_local_port` is recorded as an `i64` span attribute.
+    #[test]
+    fn network_local_port_opt_in() {
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri("http://example.com/")
+            .body(empty_body())
+            .unwrap();
+        let builder = make_builder(
+            SpansConfig {
+                network_local_port: Some(8080),
+                ..Default::default()
+            },
+            &req,
+        );
+        assert_eq!(attr(&builder, "network.local.port"), Some(&Value::I64(8080)));
+    }
+}
