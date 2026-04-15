@@ -344,6 +344,7 @@ dependencies = [
  "indoc",
  "insta",
  "opentelemetry",
+ "opentelemetry-semantic-conventions",
  "opentelemetry_sdk",
  "rcgen",
  "rustls",
@@ -389,6 +390,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "opentelemetry",
+ "opentelemetry-semantic-conventions",
  "tokio",
  "tower",
 ]

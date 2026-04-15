@@ -6,6 +6,7 @@ use bytes::Bytes;
 use http_body::{Body, Frame, SizeHint};
 use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{Context as OtelContext, KeyValue};
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::BoxError;
 
 #[doc(hidden)]
@@ -147,11 +148,11 @@ where
 impl<B, G> Drop for CountingBody<B, G> {
     fn drop(&mut self) {
         self.guard.set(KeyValue::new(
-            "network.protocol.version",
+            semconv::NETWORK_PROTOCOL_VERSION,
             self.version.get(),
         ));
         if self.errored {
-            self.guard.set(KeyValue::new("error.type", "_OTHER"));
+            self.guard.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
         }
         self.guard.value(self.bytes as f64);
         if let Some(attr) = &self.span_attr

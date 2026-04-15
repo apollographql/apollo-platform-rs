@@ -19,6 +19,7 @@ hyper-util = { workspace = true }
 rustls = { workspace = true }
 rustls-native-certs = { workspace = true }
 opentelemetry = { workspace = true }
+opentelemetry-semantic-conventions = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

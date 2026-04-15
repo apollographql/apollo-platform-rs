@@ -1,6 +1,7 @@
 use apollo_http_shared::header::header_attr;
 use opentelemetry::KeyValue;
 use opentelemetry::trace::{SpanBuilder, SpanKind, Status, TraceContextExt};
+use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::protocol::normalize_method;
 
@@ -27,19 +28,19 @@ impl HttpSpans {
         move |req: &http::Request<HttpBody>| {
             let method = normalize_method(req.method());
             let mut attrs = vec![
-                KeyValue::new("http.request.method", method),
-                KeyValue::new("url.full", req.uri().to_string()),
+                KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
+                KeyValue::new(semconv::URL_FULL, req.uri().to_string()),
             ];
             if method == "_OTHER" {
                 attrs.push(KeyValue::new(
-                    "http.request.method_original",
+                    semconv::HTTP_REQUEST_METHOD_ORIGINAL,
                     req.method().as_str().to_owned(),
                 ));
             }
             // https://opentelemetry.io/docs/specs/semconv/http/http-spans/
             if config.url_scheme {
                 attrs.push(KeyValue::new(
-                    "url.scheme",
+                    semconv::URL_SCHEME,
                     req.uri().scheme_str().unwrap_or("").to_owned(),
                 ));
             }
@@ -49,16 +50,16 @@ impl HttpSpans {
                     .get(http::header::USER_AGENT)
                     .and_then(|v| v.to_str().ok())
             {
-                attrs.push(KeyValue::new("user_agent.original", ua.to_owned()));
+                attrs.push(KeyValue::new(semconv::USER_AGENT_ORIGINAL, ua.to_owned()));
             }
             if config.network_transport {
-                attrs.push(KeyValue::new("network.transport", "tcp"));
+                attrs.push(KeyValue::new(semconv::NETWORK_TRANSPORT, "tcp"));
             }
             if let Some(addr) = &config.network_local_address {
-                attrs.push(KeyValue::new("network.local.address", addr.clone()));
+                attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_ADDRESS, addr.clone()));
             }
             if let Some(port) = config.network_local_port {
-                attrs.push(KeyValue::new("network.local.port", port as i64));
+                attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, port as i64));
             }
             for name in &config.request_headers {
                 if let Some(kv) = header_attr("http.request.header", req.headers(), name.as_str()) {
@@ -91,15 +92,20 @@ impl HttpSpans {
     ) {
         let status_code = status.as_u16() as i64;
         let cx = opentelemetry::Context::current();
-        cx.span()
-            .set_attribute(KeyValue::new("server.address", server_address.to_owned()));
-        if let Some(port) = server_port {
-            cx.span().set_attribute(KeyValue::new("server.port", port));
-        }
-        cx.span()
-            .set_attribute(KeyValue::new("http.response.status_code", status_code));
         cx.span().set_attribute(KeyValue::new(
-            "network.protocol.version",
+            semconv::SERVER_ADDRESS,
+            server_address.to_owned(),
+        ));
+        if let Some(port) = server_port {
+            cx.span()
+                .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
+        }
+        cx.span().set_attribute(KeyValue::new(
+            semconv::HTTP_RESPONSE_STATUS_CODE,
+            status_code,
+        ));
+        cx.span().set_attribute(KeyValue::new(
+            semconv::NETWORK_PROTOCOL_VERSION,
             protocol_version.to_owned(),
         ));
         for name in &self.spans_config.response_headers {
@@ -112,7 +118,7 @@ impl HttpSpans {
         // https://opentelemetry.io/docs/specs/semconv/http/http-spans/#status
         if status.is_client_error() || status.is_server_error() {
             cx.span()
-                .set_attribute(KeyValue::new("error.type", status_code.to_string()));
+                .set_attribute(KeyValue::new(semconv::ERROR_TYPE, status_code.to_string()));
             cx.span().set_status(Status::error(""));
         }
     }
@@ -120,13 +126,16 @@ impl HttpSpans {
     /// Sets error attributes on the current span after a transport-level failure.
     pub(crate) fn on_error(&self, server_address: &str, server_port: Option<i64>, error: &str) {
         let cx = opentelemetry::Context::current();
-        cx.span()
-            .set_attribute(KeyValue::new("server.address", server_address.to_owned()));
+        cx.span().set_attribute(KeyValue::new(
+            semconv::SERVER_ADDRESS,
+            server_address.to_owned(),
+        ));
         if let Some(port) = server_port {
-            cx.span().set_attribute(KeyValue::new("server.port", port));
+            cx.span()
+                .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
         }
         cx.span()
-            .set_attribute(KeyValue::new("error.type", "_OTHER"));
+            .set_attribute(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
         cx.span().set_status(Status::error(error.to_owned()));
     }
 }

@@ -11,6 +11,7 @@ use http_body_util::BodyExt as _;
 use http_body_util::combinators::UnsyncBoxBody;
 use hyper_util::client::legacy::connect::HttpConnector;
 use opentelemetry::{Context as OtelContext, KeyValue};
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::util::BoxCloneService;
 use tower::{BoxError, Service, ServiceBuilder};
 
@@ -118,7 +119,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
             );
 
             let req_span_attr = spans.request_body_size().then(|| {
-                let attr = BodySpanAttr::new("http.request.body.size");
+                let attr = BodySpanAttr::new(semconv::HTTP_REQUEST_BODY_SIZE);
                 attr.bind(span_cx.clone());
                 attr
             });
@@ -141,7 +142,10 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                     let status = resp.status();
                     let status_code = status.as_u16() as i64;
                     req_metrics.on_success(status);
-                    req_body_size.set(KeyValue::new("http.response.status_code", status_code));
+                    req_body_size.set(KeyValue::new(
+                        semconv::HTTP_RESPONSE_STATUS_CODE,
+                        status_code,
+                    ));
                     spans.on_response(
                         status,
                         &server_address,
@@ -159,7 +163,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                     );
 
                     let resp_span_attr = spans.response_body_size().then(|| {
-                        let attr = BodySpanAttr::new("http.response.body.size");
+                        let attr = BodySpanAttr::new(semconv::HTTP_RESPONSE_BODY_SIZE);
                         attr.bind(span_cx.clone());
                         attr
                     });
@@ -181,7 +185,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                 }
                 Err(e) => {
                     req_metrics.on_error();
-                    req_body_size.set(KeyValue::new("error.type", "_OTHER"));
+                    req_body_size.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
                     spans.on_error(&server_address, server_port_span, &e.to_string());
                     Err(e)
                 }

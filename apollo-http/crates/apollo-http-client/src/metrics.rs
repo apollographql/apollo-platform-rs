@@ -6,6 +6,7 @@ use apollo_opentelemetry::metrics::{
 };
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Histogram, UpDownCounter};
+use opentelemetry_semantic_conventions::{attribute as semconv, metric as metric_semconv};
 
 use apollo_http_shared::body::BodySizeGuard;
 
@@ -65,41 +66,41 @@ impl HttpMetrics {
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
 
         let active_requests = meter
-            .i64_up_down_counter("http.client.active_requests")
+            .i64_up_down_counter(metric_semconv::HTTP_CLIENT_ACTIVE_REQUESTS)
             .with_description("Number of HTTP requests currently in flight")
             .with_unit("{request}")
             .build();
 
         let request_duration = meter
-            .f64_histogram("http.client.request.duration")
+            .f64_histogram(metric_semconv::HTTP_CLIENT_REQUEST_DURATION)
             .with_description("Duration of HTTP client requests")
             .with_unit("s")
             .with_boundaries(REQUEST_DURATION_BOUNDARIES.to_vec())
             .build();
 
         let request_body_size = meter
-            .f64_histogram("http.client.request.body.size")
+            .f64_histogram(metric_semconv::HTTP_CLIENT_REQUEST_BODY_SIZE)
             .with_description("Size of HTTP request bodies sent by the client")
             .with_unit("By")
             .with_boundaries(BODY_SIZE_BOUNDARIES.to_vec())
             .build();
 
         let response_body_size = meter
-            .f64_histogram("http.client.response.body.size")
+            .f64_histogram(metric_semconv::HTTP_CLIENT_RESPONSE_BODY_SIZE)
             .with_description("Size of HTTP response bodies received by the client")
             .with_unit("By")
             .with_boundaries(BODY_SIZE_BOUNDARIES.to_vec())
             .build();
 
         let connection_duration = meter
-            .f64_histogram("http.client.connection.duration")
+            .f64_histogram(metric_semconv::HTTP_CLIENT_CONNECTION_DURATION)
             .with_description("Duration of outbound HTTP connections from establishment to close")
             .with_unit("s")
             .with_boundaries(CONNECTION_DURATION_BOUNDARIES.to_vec())
             .build();
 
         let open_connections = meter
-            .i64_up_down_counter("http.client.open_connections")
+            .i64_up_down_counter(metric_semconv::HTTP_CLIENT_OPEN_CONNECTIONS)
             .with_description("Number of open connections in the HTTP client pool")
             .with_unit("{connection}")
             .build();
@@ -136,21 +137,21 @@ impl HttpMetrics {
         // request body size guard. `active_requests` uses a separate set without `network.protocol.version` —
         // the OTel HTTP client spec does not include it on that instrument.
         let mut base = vec![
-            KeyValue::new("http.request.method", method.to_owned()),
-            KeyValue::new("network.protocol.version", version.get()),
+            KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
+            KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, version.get()),
             KeyValue::new("pool.name", self.pool_name.clone()),
-            KeyValue::new("server.address", server_address.to_owned()),
-            KeyValue::new("server.port", server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
+            KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
         let mut active_attrs = vec![
-            KeyValue::new("http.request.method", method.to_owned()),
+            KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
             KeyValue::new("pool.name", self.pool_name.clone()),
-            KeyValue::new("server.address", server_address.to_owned()),
-            KeyValue::new("server.port", server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
+            KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
         if self.record_url_scheme {
-            base.push(KeyValue::new("url.scheme", url_scheme.to_owned()));
-            active_attrs.push(KeyValue::new("url.scheme", url_scheme.to_owned()));
+            base.push(KeyValue::new(semconv::URL_SCHEME, url_scheme.to_owned()));
+            active_attrs.push(KeyValue::new(semconv::URL_SCHEME, url_scheme.to_owned()));
         }
         let req_metrics = RequestMetrics {
             _active: self.active_requests.track(active_attrs),
@@ -181,14 +182,14 @@ impl HttpMetrics {
     ) -> BodySizeGuard {
         if self.record_response_body_size {
             let mut attrs = vec![
-                KeyValue::new("http.request.method", method.to_owned()),
-                KeyValue::new("http.response.status_code", status_code),
+                KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
+                KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code),
                 KeyValue::new("pool.name", self.pool_name.clone()),
-                KeyValue::new("server.address", server_address.to_owned()),
-                KeyValue::new("server.port", server_port),
+                KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
+                KeyValue::new(semconv::SERVER_PORT, server_port),
             ];
             if self.record_url_scheme {
-                attrs.push(KeyValue::new("url.scheme", url_scheme.to_owned()));
+                attrs.push(KeyValue::new(semconv::URL_SCHEME, url_scheme.to_owned()));
             }
             BodySizeGuard::new(self.response_body_size.record_on_drop(0.0, attrs))
         } else {
@@ -233,16 +234,16 @@ impl ConnectionMetrics {
         state: Option<&'static str>,
     ) -> Vec<KeyValue> {
         let mut attrs = vec![
-            KeyValue::new("network.protocol.version", protocol_version),
+            KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, protocol_version),
             KeyValue::new("pool.name", self.pool_name.clone()),
-            KeyValue::new("server.address", server_address),
-            KeyValue::new("server.port", server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address),
+            KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
         if self.record_url_scheme {
-            attrs.push(KeyValue::new("url.scheme", url_scheme));
+            attrs.push(KeyValue::new(semconv::URL_SCHEME, url_scheme));
         }
         if let Some(s) = state {
-            attrs.push(KeyValue::new("http.connection.state", s));
+            attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, s));
         }
         attrs
     }
@@ -271,7 +272,7 @@ pub(crate) struct RequestMetrics {
 impl Drop for RequestMetrics {
     fn drop(&mut self) {
         self.timer.set(KeyValue::new(
-            "network.protocol.version",
+            semconv::NETWORK_PROTOCOL_VERSION,
             self.version.get(),
         ));
     }
@@ -281,17 +282,19 @@ impl RequestMetrics {
     /// Sets the response status code. Also sets `error.type` for 4xx/5xx responses.
     pub(crate) fn on_success(&mut self, status: http::StatusCode) {
         let code = status.as_u16();
-        self.timer
-            .set(KeyValue::new("http.response.status_code", code as i64));
+        self.timer.set(KeyValue::new(
+            semconv::HTTP_RESPONSE_STATUS_CODE,
+            code as i64,
+        ));
         if status.is_client_error() || status.is_server_error() {
             self.timer
-                .set(KeyValue::new("error.type", code.to_string()));
+                .set(KeyValue::new(semconv::ERROR_TYPE, code.to_string()));
         }
     }
 
     /// Records a transport-level error outcome.
     pub(crate) fn on_error(&mut self) {
-        self.timer.set(KeyValue::new("error.type", "_OTHER"));
+        self.timer.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
     }
 }
 
