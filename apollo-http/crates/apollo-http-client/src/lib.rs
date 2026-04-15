@@ -59,7 +59,7 @@
 //!     "protocol: alpn\nconnect_timeout: 5s",
 //!     &Default::default(),
 //! ).expect("valid config");
-//! let client = HttpClient::new("my-upstream", &config).expect("valid config");
+//! let client = HttpClient::new(&config).expect("valid config");
 //!
 //! let body: HttpBody = Empty::<Bytes>::new()
 //!     .map_err(|e: std::convert::Infallible| match e {})

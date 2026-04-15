@@ -196,8 +196,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 
 /// A Tower [`Service`] that sends HTTP requests to upstream services.
 ///
-/// Create one per logical upstream, passing a `name` that labels all metrics emitted
-/// for that upstream (as `pool.name`). The protocol is selected via [`HttpClientConfig`].
+/// The protocol is selected via [`HttpClientConfig`].
 ///
 /// `HttpClient` is cheap to clone — all clones share the same underlying connections
 /// and configuration.
@@ -212,7 +211,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 /// # #[tokio::main]
 /// # async fn main() {
 /// let config = HttpClientConfig::default();
-/// let client = HttpClient::new("my-upstream", &config).expect("valid config");
+/// let client = HttpClient::new(&config).expect("valid config");
 ///
 /// let body: HttpBody = Empty::<Bytes>::new()
 ///     .map_err(|e: std::convert::Infallible| match e {})
@@ -247,20 +246,14 @@ impl Clone for HttpClient {
 impl HttpClient {
     /// Creates a new [`HttpClient`].
     ///
-    /// `name` identifies this connection pool in metrics (e.g. `"auth-service"`).
-    ///
     /// Returns [`HttpClientError::Build`] if the TLS connector cannot be constructed.
-    pub fn new(name: &str, config: &HttpClientConfig) -> Result<Self, HttpClientError> {
-        Self::with_clock(name, config, Clock::new())
+    pub fn new(config: &HttpClientConfig) -> Result<Self, HttpClientError> {
+        Self::with_clock(config, Clock::new())
     }
 
     /// Creates a new [`HttpClient`] with a custom clock. For testing only.
     #[doc(hidden)]
-    pub fn with_clock(
-        name: &str,
-        config: &HttpClientConfig,
-        clock: Clock,
-    ) -> Result<Self, HttpClientError> {
+    pub fn with_clock(config: &HttpClientConfig, clock: Clock) -> Result<Self, HttpClientError> {
         let mut http = HttpConnector::new();
         http.enforce_http(false);
 
@@ -275,7 +268,6 @@ impl HttpClient {
             Protocol::Http1 | Protocol::Alpn => HTTP_1_1,
         };
         let metrics = HttpMetrics::new(
-            name,
             clock,
             config.telemetry.metrics.request_body_size,
             config.telemetry.metrics.response_body_size,
@@ -389,7 +381,7 @@ mod tests {
     #[test]
     fn new_with_default_config_succeeds() {
         let config = HttpClientConfig::default();
-        assert!(HttpClient::new("test", &config).is_ok());
+        assert!(HttpClient::new(&config).is_ok());
     }
 
     #[tokio::test]
@@ -401,7 +393,7 @@ mod tests {
                 .expect("valid config");
 
         let (clock, _mock) = Clock::mock();
-        let client = HttpClient::with_clock("test-pool", &config, clock).expect("valid config");
+        let client = HttpClient::with_clock(&config, clock).expect("valid config");
         let req = http::Request::builder()
             .method(http::Method::GET)
             .uri("http://127.0.0.1:1")
@@ -423,7 +415,6 @@ mod tests {
             data_points:
               - attributes:
                   http.request.method: GET
-                  pool.name: test-pool
                   server.address: 127.0.0.1
                   server.port: "1"
                 value: 0
@@ -439,7 +430,6 @@ mod tests {
                   error.type: _OTHER
                   http.request.method: GET
                   network.protocol.version: "1.1"
-                  pool.name: test-pool
                   server.address: 127.0.0.1
                   server.port: "1"
                 count: 1

@@ -104,7 +104,7 @@ pub async fn spawn_drop_server() -> SocketAddr {
 /// deterministic across all test runs.
 pub fn new_client(config: &HttpClientConfig) -> HttpClient {
     let (clock, _mock) = Clock::mock();
-    HttpClient::with_clock("test-pool", config, clock).expect("valid config")
+    HttpClient::with_clock(config, clock).expect("valid config")
 }
 
 pub fn parse_config(yaml: &str) -> HttpClientConfig {

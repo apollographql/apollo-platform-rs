@@ -54,7 +54,6 @@ async fn h1_successful_get_records_all_metrics() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -70,7 +69,6 @@ async fn h1_successful_get_records_all_metrics() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -78,7 +76,6 @@ async fn h1_successful_get_records_all_metrics() {
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -95,7 +92,6 @@ async fn h1_successful_get_records_all_metrics() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -135,7 +131,6 @@ async fn h1_successful_get_records_all_metrics() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -185,7 +180,6 @@ async fn h1_successful_get_records_all_metrics() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -248,7 +242,6 @@ async fn h1_post_request_body_size_recorded() {
         data_points:
           - attributes:
               http.request.method: POST
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -264,7 +257,6 @@ async fn h1_post_request_body_size_recorded() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -272,7 +264,6 @@ async fn h1_post_request_body_size_recorded() {
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -289,7 +280,6 @@ async fn h1_post_request_body_size_recorded() {
               http.request.method: POST
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -329,7 +319,6 @@ async fn h1_post_request_body_size_recorded() {
               http.request.method: POST
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -379,7 +368,6 @@ async fn h1_post_request_body_size_recorded() {
               http.request.method: POST
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -440,7 +428,6 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -456,7 +443,6 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -464,7 +450,6 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -481,7 +466,6 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -521,7 +505,6 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -571,7 +554,6 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -637,7 +619,6 @@ async fn h1_4xx_response_records_status_and_error_type() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -652,14 +633,12 @@ async fn h1_4xx_response_records_status_and_error_type() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -676,7 +655,6 @@ async fn h1_4xx_response_records_status_and_error_type() {
               http.request.method: GET
               http.response.status_code: "404"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -751,7 +729,6 @@ async fn h1_5xx_response_records_error_type() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -766,14 +743,12 @@ async fn h1_5xx_response_records_error_type() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -790,7 +765,6 @@ async fn h1_5xx_response_records_error_type() {
               http.request.method: GET
               http.response.status_code: "500"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -864,7 +838,6 @@ async fn h1_open_connections_tracked() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -879,14 +852,12 @@ async fn h1_open_connections_tracked() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -902,7 +873,6 @@ async fn h1_open_connections_tracked() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -1022,7 +992,6 @@ async fn h1_pool_reuses_connection_for_same_host() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1037,14 +1006,12 @@ async fn h1_pool_reuses_connection_for_same_host() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 1
@@ -1060,7 +1027,6 @@ async fn h1_pool_reuses_connection_for_same_host() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 2
@@ -1185,7 +1151,6 @@ async fn h1_request_cancelled_guards_fire() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1200,14 +1165,12 @@ async fn h1_request_cancelled_guards_fire() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1222,7 +1185,6 @@ async fn h1_request_cancelled_guards_fire() {
           - attributes:
               http.request.method: GET
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -1306,7 +1268,6 @@ async fn h1_server_closes_during_request_body() {
         data_points:
           - attributes:
               http.request.method: POST
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1321,14 +1282,12 @@ async fn h1_server_closes_during_request_body() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1344,7 +1303,6 @@ async fn h1_server_closes_during_request_body() {
               error.type: _OTHER
               http.request.method: POST
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -1419,7 +1377,6 @@ async fn h1_connection_refused_records_error() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "1"
             value: 0
@@ -1435,7 +1392,6 @@ async fn h1_connection_refused_records_error() {
               error.type: _OTHER
               http.request.method: GET
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "1"
             count: 1
@@ -1511,7 +1467,6 @@ async fn connect_timeout_fires_during_tls_handshake() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1527,7 +1482,6 @@ async fn connect_timeout_fires_during_tls_handshake() {
               error.type: _OTHER
               http.request.method: GET
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -1602,7 +1556,6 @@ async fn h1_server_closes_before_response() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1617,14 +1570,12 @@ async fn h1_server_closes_before_response() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1640,7 +1591,6 @@ async fn h1_server_closes_before_response() {
               error.type: _OTHER
               http.request.method: GET
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -1740,7 +1690,6 @@ async fn h1_server_drops_connection_after_headers() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1755,14 +1704,12 @@ async fn h1_server_drops_connection_after_headers() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -1778,7 +1725,6 @@ async fn h1_server_drops_connection_after_headers() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1

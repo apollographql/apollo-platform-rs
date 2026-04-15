@@ -105,7 +105,6 @@ async fn h2_connection_refused_records_error() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "1"
             value: 0
@@ -121,7 +120,6 @@ async fn h2_connection_refused_records_error() {
               error.type: _OTHER
               http.request.method: GET
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "1"
             count: 1
@@ -197,7 +195,6 @@ async fn h2_server_closes_before_handshake() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -212,14 +209,12 @@ async fn h2_server_closes_before_handshake() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -235,7 +230,6 @@ async fn h2_server_closes_before_handshake() {
               error.type: _OTHER
               http.request.method: GET
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -337,7 +331,6 @@ async fn h2_server_closes_connection_during_request() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -352,14 +345,12 @@ async fn h2_server_closes_connection_during_request() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -375,7 +366,6 @@ async fn h2_server_closes_connection_during_request() {
               error.type: _OTHER
               http.request.method: GET
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -454,7 +444,6 @@ async fn h2_successful_get_records_all_metrics() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -470,7 +459,6 @@ async fn h2_successful_get_records_all_metrics() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -478,7 +466,6 @@ async fn h2_successful_get_records_all_metrics() {
           - attributes:
               http.connection.state: idle
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -495,7 +482,6 @@ async fn h2_successful_get_records_all_metrics() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -535,7 +521,6 @@ async fn h2_successful_get_records_all_metrics() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -585,7 +570,6 @@ async fn h2_successful_get_records_all_metrics() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
               url.scheme: http
@@ -649,7 +633,6 @@ async fn h2_4xx_response_records_status_and_error_type() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -664,14 +647,12 @@ async fn h2_4xx_response_records_status_and_error_type() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -688,7 +669,6 @@ async fn h2_4xx_response_records_status_and_error_type() {
               http.request.method: GET
               http.response.status_code: "404"
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -766,14 +746,12 @@ async fn h2_connection_stays_idle_between_requests() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 1
@@ -794,14 +772,12 @@ async fn h2_connection_stays_idle_between_requests() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0

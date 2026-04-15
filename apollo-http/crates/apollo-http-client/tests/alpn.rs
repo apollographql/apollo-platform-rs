@@ -120,7 +120,6 @@ async fn auto_connection_refused_records_error() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "1"
             value: 0
@@ -135,7 +134,6 @@ async fn auto_connection_refused_records_error() {
           - attributes:
               http.connection.state: connecting
               network.protocol.version: unknown
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "1"
             value: 0
@@ -151,7 +149,6 @@ async fn auto_connection_refused_records_error() {
               error.type: _OTHER
               http.request.method: GET
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "1"
             count: 1
@@ -223,7 +220,6 @@ async fn auto_plain_http_uses_h1() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -238,21 +234,18 @@ async fn auto_plain_http_uses_h1() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: connecting
               network.protocol.version: unknown
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -268,7 +261,6 @@ async fn auto_plain_http_uses_h1() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "1.1"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
@@ -343,7 +335,6 @@ async fn auto_negotiates_h2_over_tls() {
         data_points:
           - attributes:
               http.request.method: GET
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -358,21 +349,18 @@ async fn auto_negotiates_h2_over_tls() {
           - attributes:
               http.connection.state: active
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: connecting
               network.protocol.version: unknown
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -388,7 +376,6 @@ async fn auto_negotiates_h2_over_tls() {
               http.request.method: GET
               http.response.status_code: "200"
               network.protocol.version: "2"
-              pool.name: test-pool
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1

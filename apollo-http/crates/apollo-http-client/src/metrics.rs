@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{
     Clock, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
@@ -31,7 +29,7 @@ const BODY_SIZE_BOUNDARIES: &[f64] = &[
     16_777_216.0,
 ];
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct HttpMetrics {
     active_requests: UpDownCounter<i64>,
     request_duration: Histogram<f64>,
@@ -39,24 +37,14 @@ pub(crate) struct HttpMetrics {
     response_body_size: Histogram<f64>,
     connection_duration: Histogram<f64>,
     open_connections: UpDownCounter<i64>,
-    pool_name: Arc<str>,
     clock: Clock,
     record_request_body_size: bool,
     record_response_body_size: bool,
     record_url_scheme: bool,
 }
 
-impl std::fmt::Debug for HttpMetrics {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HttpMetrics")
-            .field("pool_name", &self.pool_name)
-            .finish_non_exhaustive()
-    }
-}
-
 impl HttpMetrics {
     pub(crate) fn new(
-        pool_name: &str,
         clock: Clock,
         record_request_body_size: bool,
         record_response_body_size: bool,
@@ -112,7 +100,6 @@ impl HttpMetrics {
             response_body_size,
             connection_duration,
             open_connections,
-            pool_name: Arc::from(pool_name),
             clock,
             record_request_body_size,
             record_response_body_size,
@@ -139,13 +126,11 @@ impl HttpMetrics {
         let mut base = vec![
             KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
             KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, version.get()),
-            KeyValue::new("pool.name", self.pool_name.clone()),
             KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
         let mut active_attrs = vec![
             KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
-            KeyValue::new("pool.name", self.pool_name.clone()),
             KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
@@ -184,7 +169,6 @@ impl HttpMetrics {
             let mut attrs = vec![
                 KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
                 KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code),
-                KeyValue::new("pool.name", self.pool_name.clone()),
                 KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
                 KeyValue::new(semconv::SERVER_PORT, server_port),
             ];
@@ -202,7 +186,6 @@ impl HttpMetrics {
         ConnectionMetrics {
             counter: self.open_connections.clone(),
             duration: self.connection_duration.clone(),
-            pool_name: self.pool_name.clone(),
             record_url_scheme: self.record_url_scheme,
         }
     }
@@ -215,7 +198,6 @@ impl HttpMetrics {
 pub(crate) struct ConnectionMetrics {
     counter: UpDownCounter<i64>,
     duration: Histogram<f64>,
-    pool_name: Arc<str>,
     record_url_scheme: bool,
 }
 
@@ -235,7 +217,6 @@ impl ConnectionMetrics {
     ) -> Vec<KeyValue> {
         let mut attrs = vec![
             KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, protocol_version),
-            KeyValue::new("pool.name", self.pool_name.clone()),
             KeyValue::new(semconv::SERVER_ADDRESS, server_address),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
@@ -308,8 +289,7 @@ mod tests {
     /// Must be called after `TelemetryContext::new()` is live in the test scope.
     fn make_conn_metrics(record_url_scheme: bool) -> super::ConnectionMetrics {
         let (clock, _mock) = Clock::mock();
-        super::HttpMetrics::new("test-pool", clock, false, false, record_url_scheme)
-            .connection_metrics()
+        super::HttpMetrics::new(clock, false, false, record_url_scheme).connection_metrics()
     }
 
     fn find<'a>(attrs: &'a [KeyValue], key: &str) -> Option<&'a Value> {
@@ -319,7 +299,7 @@ mod tests {
             .map(|kv| &kv.value)
     }
 
-    /// The four required fields are always present regardless of optional flags.
+    /// The three required fields are always present regardless of optional flags.
     #[test]
     fn standard_fields_always_present() {
         let _ctx = TelemetryContext::new();
@@ -335,7 +315,6 @@ mod tests {
             find(&attrs, "network.protocol.version"),
             Some(&Value::from("1.1"))
         );
-        assert_eq!(find(&attrs, "pool.name"), Some(&Value::from("test-pool")));
         assert_eq!(
             find(&attrs, "server.address"),
             Some(&Value::from("example.com"))
