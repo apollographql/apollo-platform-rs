@@ -16,13 +16,14 @@ use hyper_util::client::pool;
 use hyper_util::rt::TokioExecutor;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
+use tower::Service;
 use tower::ServiceExt as _;
-use tower::{BoxError, Service};
 
 use super::{
     HTTP_1_1, HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate,
     spawn_eviction_task,
 };
+use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
 
 // ---- Connection state -------------------------------------------------------
@@ -197,7 +198,7 @@ impl H1Connector {
 
 impl Service<PoolKey> for H1Connector {
     type Response = H1Connection;
-    type Error = BoxError;
+    type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
@@ -217,13 +218,20 @@ impl Service<PoolKey> for H1Connector {
                 .authority(authority.clone())
                 .path_and_query("/")
                 .build()
-                .map_err(BoxError::from)?;
+                .map_err(HttpClientError::InvalidUri)?;
 
-            let io = tokio::time::timeout(connect_timeout, connector.ready().await?.call(uri))
+            connector
+                .ready()
                 .await
-                .map_err(|_| BoxError::from("connection timed out"))??;
+                .map_err(HttpClientError::Transport)?;
+            let io = tokio::time::timeout(connect_timeout, connector.call(uri))
+                .await
+                .map_err(|_| HttpClientError::ConnectionTimeout)?
+                .map_err(HttpClientError::Transport)?;
 
-            let (sender, conn) = http1::handshake(io).await.map_err(BoxError::from)?;
+            let (sender, conn) = http1::handshake(io)
+                .await
+                .map_err(HttpClientError::Handshake)?;
 
             tokio::spawn(async move {
                 let _ = conn.await;
@@ -284,10 +292,10 @@ pub(crate) fn new_sender(
             let resp = conn
                 .ready()
                 .await
-                .map_err(BoxError::from)?
+                .map_err(HttpClientError::Request)?
                 .call(req)
                 .await
-                .map_err(BoxError::from)?;
+                .map_err(HttpClientError::Request)?;
             Ok(resp)
         })
     })

@@ -46,9 +46,13 @@ impl HttpClientState {
 fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
     match (uri.scheme().cloned(), uri.authority().cloned()) {
         (Some(scheme), Some(authority)) => Ok((scheme, authority)),
-        _ => Err(HttpClientError::Request(
-            format!("request URI must be absolute (scheme + host): \"{uri}\"").into(),
-        )),
+        _ => {
+            // Produce an http::Error by parsing an invalid (empty) URI — the
+            // error type is opaque and has no public constructor, so this is
+            // the only way to obtain one for a missing scheme/authority.
+            let err: http::uri::InvalidUri = http::Uri::try_from("").unwrap_err();
+            Err(HttpClientError::InvalidUri(err.into()))
+        }
     }
 }
 
@@ -125,10 +129,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                 .boxed()
             });
 
-            match per_host(req, protocol_version.clone())
-                .await
-                .map_err(HttpClientError::Request)
-            {
+            match per_host(req, protocol_version.clone()).await {
                 Ok(resp) => {
                     let status = resp.status();
                     req_metrics.on_success(status);
@@ -356,11 +357,10 @@ mod tests {
     }
 
     #[test]
-    fn extract_pool_key_relative_uri_returns_request_error() {
+    fn extract_pool_key_relative_uri_returns_invalid_uri_error() {
         let uri: http::Uri = "/path/only".parse().unwrap();
         let err = extract_pool_key(&uri).unwrap_err();
-        assert!(matches!(err, HttpClientError::Request(_)));
-        assert!(err.to_string().contains("absolute"));
+        assert!(matches!(err, HttpClientError::InvalidUri(_)));
     }
 
     #[test]
