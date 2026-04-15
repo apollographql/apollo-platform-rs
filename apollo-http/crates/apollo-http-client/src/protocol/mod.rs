@@ -144,7 +144,7 @@ pub(crate) fn retain_predicate(
 }
 
 #[cfg(test)]
-mod retain_predicate_tests {
+mod tests {
     use std::time::Duration;
 
     use super::retain_predicate;
