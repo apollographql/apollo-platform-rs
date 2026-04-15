@@ -270,9 +270,7 @@ pub(crate) fn new_sender(
         ))
         .inspect(|io: &_| match io {
             // Inspect the ALPN protocol negotiated during the TLS handshake.
-            // MaybeHttpsStream::Https wraps TokioIo<TlsStream<...>>, so we
-            // call .inner() to get the TlsStream, then .get_ref() for the
-            // rustls ClientConnection. Plain HTTP has no ALPN and falls back to H1.
+            // Plain HTTP has no ALPN and falls back to H1.
             hyper_rustls::MaybeHttpsStream::Https(tls_io) => {
                 let (_, rustls_conn) = tls_io.inner().get_ref();
                 rustls_conn.alpn_protocol() == Some(b"h2")
