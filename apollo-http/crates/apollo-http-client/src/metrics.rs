@@ -294,3 +294,106 @@ impl RequestMetrics {
         self.timer.set(KeyValue::new("error.type", "_OTHER"));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use apollo_opentelemetry::metrics::Clock;
+    use apollo_opentelemetry_test::TelemetryContext;
+    use opentelemetry::{KeyValue, Value};
+
+    /// Creates a `ConnectionMetrics` with the given `record_url_scheme` flag.
+    /// Must be called after `TelemetryContext::new()` is live in the test scope.
+    fn make_conn_metrics(record_url_scheme: bool) -> super::ConnectionMetrics {
+        let (clock, _mock) = Clock::mock();
+        super::HttpMetrics::new("test-pool", clock, false, false, record_url_scheme)
+            .connection_metrics()
+    }
+
+    fn find<'a>(attrs: &'a [KeyValue], key: &str) -> Option<&'a Value> {
+        attrs.iter().find(|kv| kv.key.as_str() == key).map(|kv| &kv.value)
+    }
+
+    /// The four required fields are always present regardless of optional flags.
+    #[test]
+    fn standard_fields_always_present() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs(
+            "1.1",
+            "example.com".to_owned(),
+            8080,
+            "http".to_owned(),
+            None,
+        );
+        assert_eq!(find(&attrs, "network.protocol.version"), Some(&Value::from("1.1")));
+        assert_eq!(find(&attrs, "pool.name"), Some(&Value::from("test-pool")));
+        assert_eq!(find(&attrs, "server.address"), Some(&Value::from("example.com")));
+        assert_eq!(find(&attrs, "server.port"), Some(&Value::I64(8080)));
+    }
+
+    /// `url.scheme` is absent when the flag is off.
+    #[test]
+    fn url_scheme_absent_by_default() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs(
+            "1.1",
+            "example.com".to_owned(),
+            80,
+            "http".to_owned(),
+            None,
+        );
+        assert!(find(&attrs, "url.scheme").is_none());
+    }
+
+    /// `url.scheme` is present when the flag is on.
+    #[test]
+    fn url_scheme_present_when_enabled() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(true);
+        let attrs = metrics.connection_attrs(
+            "1.1",
+            "example.com".to_owned(),
+            80,
+            "http".to_owned(),
+            None,
+        );
+        assert_eq!(find(&attrs, "url.scheme"), Some(&Value::from("http")));
+    }
+
+    /// `http.connection.state` is absent when `state` is `None`.
+    #[test]
+    fn state_absent_when_none() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs(
+            "2",
+            "example.com".to_owned(),
+            443,
+            "https".to_owned(),
+            None,
+        );
+        assert!(find(&attrs, "http.connection.state").is_none());
+    }
+
+    /// `http.connection.state` is present for each valid state value.
+    #[test]
+    fn state_present_when_provided() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        for state in ["active", "idle", "connecting"] {
+            let attrs = metrics.connection_attrs(
+                "1.1",
+                "example.com".to_owned(),
+                80,
+                "http".to_owned(),
+                Some(state),
+            );
+            assert_eq!(
+                find(&attrs, "http.connection.state"),
+                Some(&Value::from(state)),
+                "state={state}",
+            );
+        }
+    }
+}
