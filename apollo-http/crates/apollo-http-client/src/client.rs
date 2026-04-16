@@ -20,7 +20,7 @@ use crate::error::HttpClientError;
 use crate::metrics::{HttpMetrics, RequestMetrics};
 use crate::protocol::h1::H1Connector;
 use crate::protocol::h2::H2Connector;
-use crate::protocol::{HTTP_1_1, HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell};
+use crate::protocol::{HostSender, HttpBody, PoolKey, ProtocolVersionCell};
 use crate::spans::HttpSpans;
 use crate::tls::build_https_connector;
 use apollo_http_shared::body::{BodySpanAttr, CountingBody};
@@ -69,7 +69,7 @@ struct HttpClientDispatch {
     state: Arc<Mutex<HttpClientState>>,
     metrics: HttpMetrics,
     spans: HttpSpans,
-    configured_protocol_version: &'static str,
+    configured_protocol_version: http::Version,
 }
 
 type HttpClientDispatchFuture = Pin<
@@ -249,8 +249,8 @@ impl HttpClient {
         let connect_timeout = *config.connect_timeout;
 
         let configured_protocol_version = match config.protocol {
-            Protocol::Http2 => HTTP_2,
-            Protocol::Http1 | Protocol::Alpn => HTTP_1_1,
+            Protocol::Http2 => http::Version::HTTP_2,
+            Protocol::Http1 | Protocol::Alpn => http::Version::HTTP_11,
         };
         let metrics = HttpMetrics::new(
             clock,

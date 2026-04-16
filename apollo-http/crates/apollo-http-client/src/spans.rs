@@ -1,4 +1,5 @@
 use apollo_http_shared::header::header_attr;
+use apollo_http_shared::protocol::version_str;
 use apollo_opentelemetry::tower::MakeSpan;
 use http::uri::{Authority, Scheme};
 use opentelemetry::KeyValue;
@@ -39,7 +40,7 @@ impl HttpSpans {
     /// Sets response attributes on the current span after a successful HTTP exchange.
     pub(crate) fn on_response(
         &self,
-        protocol_version: &str,
+        protocol_version: http::Version,
         scheme: &Scheme,
         authority: &Authority,
         status: http::StatusCode,
@@ -64,7 +65,7 @@ impl HttpSpans {
         ));
         cx.span().set_attribute(KeyValue::new(
             semconv::NETWORK_PROTOCOL_VERSION,
-            protocol_version.to_owned(),
+            version_str(protocol_version),
         ));
         for name in &self.spans_config.response_headers {
             if let Some(kv) = header_attr("http.response.header", resp_headers, name.as_str()) {

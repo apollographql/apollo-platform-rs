@@ -17,10 +17,7 @@ use tower::{BoxError, Service};
 
 use super::h1::{H1Connection, H1Connector};
 use super::h2::{H2Connection, H2Connector};
-use super::{
-    HTTP_1_1, HTTP_2, HTTP_CONNECTING, HostSender, PoolKey, ProtocolVersionCell, retain_predicate,
-    spawn_eviction_task,
-};
+use super::{HostSender, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task};
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 
 // ---- TLS connector ----------------------------------------------------------
@@ -72,12 +69,8 @@ impl Service<PoolKey> for TlsConnector {
         Box::pin(async move {
             // Track as connecting while TCP+TLS handshake runs.
             // Dropped when TLS completes and raw IO is returned to the caller.
-            let attrs = metrics.connection_attrs(
-                HTTP_CONNECTING,
-                &scheme,
-                &authority,
-                Some(STATE_CUSTOM_CONNECTING),
-            );
+            let attrs =
+                metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
             let _connecting = metrics.counter().track(attrs);
 
             // The connector uses only scheme + authority to establish the TCP/TLS
@@ -313,9 +306,9 @@ pub(crate) fn new_sender(
             pool.ready().await?;
             let mut svc = pool.call(k).await?;
             if svc.upgraded_ref().is_some() {
-                version.set(HTTP_2);
+                version.set(http::Version::HTTP_2);
             } else {
-                version.set(HTTP_1_1);
+                version.set(http::Version::HTTP_11);
             }
             svc.ready()
                 .await

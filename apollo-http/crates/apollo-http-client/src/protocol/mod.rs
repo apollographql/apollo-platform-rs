@@ -11,17 +11,13 @@ use hyper::body::Incoming;
 use tower::BoxError;
 
 pub(crate) use apollo_http_shared::method::normalize_method;
-pub(crate) use apollo_http_shared::protocol::{HTTP_1_1, HTTP_2, ProtocolVersionCell};
+pub(crate) use apollo_http_shared::protocol::{ProtocolVersionCell, version_str};
 
 pub(crate) mod alpn;
 pub(crate) mod h1;
 pub(crate) mod h2;
 
 pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
-
-/// Protocol version reported while a TLS connection is being established, before
-/// ALPN negotiation completes.
-pub(crate) const HTTP_CONNECTING: &str = "unknown";
 
 /// HTTP request body type for [`crate::HttpClient`].
 ///

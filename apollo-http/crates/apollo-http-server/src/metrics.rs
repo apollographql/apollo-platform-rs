@@ -1,5 +1,6 @@
 use apollo_configuration::configuration;
 use apollo_http_shared::body::metrics::BodySizeGuard;
+use apollo_http_shared::protocol::version_str;
 use apollo_opentelemetry::metrics::HistogramExt;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Histogram, UpDownCounter};
@@ -109,7 +110,7 @@ pub(crate) fn base_attrs(info: &RequestInfo) -> Vec<KeyValue> {
     }
     attrs.push(KeyValue::new(
         semconv::NETWORK_PROTOCOL_VERSION,
-        info.protocol_version.to_owned(),
+        version_str(info.protocol_version),
     ));
     attrs
 }

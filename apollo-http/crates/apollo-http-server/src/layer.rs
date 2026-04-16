@@ -18,7 +18,7 @@ use apollo_opentelemetry::metrics::{
 };
 use apollo_opentelemetry::tower::{MakeSpan, ServiceBuilderExt, TracedFuture, TracedService};
 use bytes::Bytes;
-use http::{Request, Response, Version};
+use http::{Request, Response};
 use http_body::{Body, Frame, SizeHint};
 use opentelemetry::trace::SpanBuilder;
 use opentelemetry::{Context as OtelContext, KeyValue};
@@ -235,7 +235,7 @@ where
         let scheme = extract_scheme(&req);
         let (host, port) = extract_host_port(&req, scheme);
         let route = req.extensions().get::<HttpRoute>().map(|r| r.0.clone());
-        let protocol_version = extract_protocol_version(req.version());
+        let protocol_version = req.version();
         let info = RequestInfo {
             method,
             scheme,
@@ -299,7 +299,7 @@ pin_project! {
         config: Arc<HttpServerTelemetryConfig>,
         metrics: Arc<HttpServerMetrics>,
         base_metric_attrs: Box<[KeyValue]>,
-        protocol_version: &'static str,
+        protocol_version: http::Version,
         res_body_span_attr: Option<BodySpanAttr>,
         // PhantomData to bind ResBody without storing it.
         _res: std::marker::PhantomData<fn() -> ResBody>,
@@ -357,7 +357,7 @@ where
                         body,
                         res_guard,
                         guards,
-                        ProtocolVersionCell::new(this.protocol_version),
+                        ProtocolVersionCell::new(*this.protocol_version),
                         this.res_body_span_attr.take(),
                     ),
                 };
@@ -413,17 +413,6 @@ fn extract_host_port<B>(req: &Request<B>, scheme: &str) -> (Option<String>, Opti
     let host = authority.host().to_owned();
     let port = suppress_default_port(authority.port_u16(), scheme);
     (Some(host), port)
-}
-
-fn extract_protocol_version(version: Version) -> &'static str {
-    match version {
-        Version::HTTP_09 => "0.9",
-        Version::HTTP_10 => "1.0",
-        Version::HTTP_11 => "1.1",
-        Version::HTTP_2 => "2",
-        Version::HTTP_3 => "3",
-        _ => "1.1",
-    }
 }
 
 #[cfg(test)]

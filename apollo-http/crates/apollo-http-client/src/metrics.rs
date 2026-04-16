@@ -11,7 +11,7 @@ use opentelemetry_semantic_conventions::{attribute as semconv, metric as metric_
 use apollo_http_shared::body::BodySizeGuard;
 use apollo_http_shared::method::normalize_method;
 
-use crate::protocol::ProtocolVersionCell;
+use crate::protocol::{ProtocolVersionCell, version_str};
 
 /// Returns the effective port for a connection for use in the OTel `server.port` metric attribute,
 /// defaulting to 443 for HTTPS and 80 for HTTP.
@@ -150,7 +150,10 @@ impl HttpMetrics {
         // the OTel HTTP client spec does not include it on that instrument.
         let mut base = vec![
             KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
-            KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, version.get()),
+            KeyValue::new(
+                semconv::NETWORK_PROTOCOL_VERSION,
+                version_str(version.get()),
+            ),
             KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
@@ -240,16 +243,17 @@ impl ConnectionMetrics {
     /// Pass `None` for instruments where state is not an attribute (e.g. connection duration).
     pub(crate) fn connection_attrs(
         &self,
-        protocol_version: &'static str,
+        protocol_version: Option<http::Version>,
         scheme: &Scheme,
         authority: &Authority,
         state: Option<&'static str>,
     ) -> Vec<KeyValue> {
         let server_address = authority.host();
         let server_port = default_port(scheme, authority);
+        let protocol_str = protocol_version.map_or("unknown", version_str);
 
         let mut attrs = vec![
-            KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, protocol_version),
+            KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, protocol_str),
             KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
@@ -287,7 +291,7 @@ impl Drop for RequestMetrics {
     fn drop(&mut self) {
         self.timer.set(KeyValue::new(
             semconv::NETWORK_PROTOCOL_VERSION,
-            self.version.get(),
+            version_str(self.version.get()),
         ));
     }
 }
@@ -343,7 +347,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
         let attrs = metrics.connection_attrs(
-            "1.1",
+            Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:8080"),
             None,
@@ -365,7 +369,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
         let attrs = metrics.connection_attrs(
-            "1.1",
+            Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
             None,
@@ -379,7 +383,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(true);
         let attrs = metrics.connection_attrs(
-            "1.1",
+            Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
             None,
@@ -393,7 +397,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
         let attrs = metrics.connection_attrs(
-            "2",
+            Some(http::Version::HTTP_2),
             &Scheme::HTTPS,
             &Authority::from_static("example.com:443"),
             None,
@@ -408,7 +412,7 @@ mod tests {
         let metrics = make_conn_metrics(false);
         for state in [STATE_ACTIVE, STATE_IDLE, STATE_CUSTOM_CONNECTING] {
             let attrs = metrics.connection_attrs(
-                "1.1",
+                Some(http::Version::HTTP_11),
                 &Scheme::HTTP,
                 &Authority::from_static("example.com:80"),
                 Some(state),
