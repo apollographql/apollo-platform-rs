@@ -109,8 +109,8 @@ impl H1Connection {
         authority: Authority,
     ) -> Self {
         let counter_attrs =
-            metrics.connection_attrs(Some(HTTP_1_1), &scheme, &authority, Some(STATE_ACTIVE));
-        let duration_attrs = metrics.connection_attrs(Some(HTTP_1_1), &scheme, &authority, None);
+            metrics.connection_attrs(HTTP_1_1, &scheme, &authority, Some(STATE_ACTIVE));
+        let duration_attrs = metrics.connection_attrs(HTTP_1_1, &scheme, &authority, None);
         Self {
             inner: sender,
             state: Arc::new(Mutex::new(ConnectionState::new(

@@ -133,6 +133,7 @@ async fn auto_connection_refused_records_error() {
         data_points:
           - attributes:
               http.connection.state: connecting
+              network.protocol.version: unknown
               server.address: 127.0.0.1
               server.port: "1"
             value: 0
@@ -238,6 +239,7 @@ async fn auto_plain_http_uses_h1() {
             value: 0
           - attributes:
               http.connection.state: connecting
+              network.protocol.version: unknown
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
@@ -352,6 +354,7 @@ async fn auto_negotiates_h2_over_tls() {
             value: 0
           - attributes:
               http.connection.state: connecting
+              network.protocol.version: unknown
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0

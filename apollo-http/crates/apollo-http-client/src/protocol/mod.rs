@@ -21,6 +21,10 @@ pub(crate) mod h2;
 
 pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
 
+/// Protocol version reported while a TLS connection is being established, before
+/// ALPN negotiation completes.
+pub(crate) const HTTP_CONNECTING: &str = "unknown";
+
 /// HTTP request body type for [`crate::HttpClient`].
 ///
 /// Use `http_body_util` to construct bodies and call `.map_err(…).boxed()` to convert:

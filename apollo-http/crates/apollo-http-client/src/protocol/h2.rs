@@ -126,9 +126,8 @@ impl H2Connection {
         scheme: Scheme,
         authority: Authority,
     ) -> Self {
-        let counter_attrs =
-            metrics.connection_attrs(Some(HTTP_2), &scheme, &authority, Some(STATE_IDLE));
-        let duration_attrs = metrics.connection_attrs(Some(HTTP_2), &scheme, &authority, None);
+        let counter_attrs = metrics.connection_attrs(HTTP_2, &scheme, &authority, Some(STATE_IDLE));
+        let duration_attrs = metrics.connection_attrs(HTTP_2, &scheme, &authority, None);
         Self {
             sender,
             inner: Arc::new(H2ConnectionInner {
