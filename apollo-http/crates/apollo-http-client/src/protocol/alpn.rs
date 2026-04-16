@@ -21,7 +21,7 @@ use super::{
     HTTP_1_1, HTTP_2, HTTP_CONNECTING, HostSender, PoolKey, ProtocolVersionCell, retain_predicate,
     spawn_eviction_task,
 };
-use crate::metrics::ConnectionMetrics;
+use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 
 // ---- TLS connector ----------------------------------------------------------
 
@@ -72,8 +72,12 @@ impl Service<PoolKey> for TlsConnector {
         Box::pin(async move {
             // Track as connecting while TCP+TLS handshake runs.
             // Dropped when TLS completes and raw IO is returned to the caller.
-            let attrs =
-                metrics.connection_attrs(HTTP_CONNECTING, &scheme, &authority, Some("connecting"));
+            let attrs = metrics.connection_attrs(
+                HTTP_CONNECTING,
+                &scheme,
+                &authority,
+                Some(STATE_CUSTOM_CONNECTING),
+            );
             let _connecting = metrics.counter().track(attrs);
 
             // The connector uses only scheme + authority to establish the TCP/TLS

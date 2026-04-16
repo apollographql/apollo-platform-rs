@@ -23,7 +23,7 @@ use super::{
     HTTP_1_1, HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate,
     spawn_eviction_task,
 };
-use crate::metrics::ConnectionMetrics;
+use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
 
 // ---- Connection state -------------------------------------------------------
 
@@ -49,7 +49,7 @@ impl ConnectionState {
     fn transition_to_idle(&mut self) {
         if self.is_active {
             self.guard
-                .set(KeyValue::new("http.connection.state", "idle"));
+                .set(KeyValue::new("http.connection.state", STATE_IDLE));
             self.is_active = false;
             self.idle_since = Some(Instant::now());
         }
@@ -58,7 +58,7 @@ impl ConnectionState {
     fn transition_to_active(&mut self) {
         if !self.is_active {
             self.guard
-                .set(KeyValue::new("http.connection.state", "active"));
+                .set(KeyValue::new("http.connection.state", STATE_ACTIVE));
             self.is_active = true;
             self.idle_since = None;
         }
@@ -107,7 +107,8 @@ impl H1Connection {
         scheme: Scheme,
         authority: Authority,
     ) -> Self {
-        let counter_attrs = metrics.connection_attrs(HTTP_1_1, &scheme, &authority, Some("active"));
+        let counter_attrs =
+            metrics.connection_attrs(HTTP_1_1, &scheme, &authority, Some(STATE_ACTIVE));
         let duration_attrs = metrics.connection_attrs(HTTP_1_1, &scheme, &authority, None);
         Self {
             inner: sender,
@@ -300,6 +301,8 @@ mod tests {
     use opentelemetry::KeyValue;
     use opentelemetry::global;
 
+    use crate::metrics::STATE_ACTIVE;
+
     use super::{ConnectionState, RequestGuard};
 
     fn make_counter() -> opentelemetry::metrics::UpDownCounter<i64> {
@@ -312,7 +315,7 @@ mod tests {
     fn base_attrs() -> Vec<KeyValue> {
         vec![
             KeyValue::new("server.address", "test-host"),
-            KeyValue::new("http.connection.state", "active"),
+            KeyValue::new("http.connection.state", STATE_ACTIVE),
         ]
     }
 

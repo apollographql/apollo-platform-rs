@@ -44,6 +44,13 @@ const BODY_SIZE_BOUNDARIES: &[f64] = &[
     16_777_216.0,
 ];
 
+/// OTel semconv standard value for `http.connection.state` attribute.
+pub(crate) const STATE_IDLE: &str = "idle";
+/// OTel semconv standard value for `http.connection.state` attribute.
+pub(crate) const STATE_ACTIVE: &str = "active";
+/// Custom value for `http.connection.state` attribute while a connection is being created.
+pub(crate) const STATE_CUSTOM_CONNECTING: &str = "connecting";
+
 #[derive(Clone, Debug)]
 pub(crate) struct HttpMetrics {
     active_requests: UpDownCounter<i64>,
@@ -312,6 +319,10 @@ mod tests {
     use http::uri::{Authority, Scheme};
     use opentelemetry::{KeyValue, Value};
 
+    use super::STATE_ACTIVE;
+    use super::STATE_CUSTOM_CONNECTING;
+    use super::STATE_IDLE;
+
     /// Creates a `ConnectionMetrics` with the given `record_url_scheme` flag.
     /// Must be called after `TelemetryContext::new()` is live in the test scope.
     fn make_conn_metrics(record_url_scheme: bool) -> super::ConnectionMetrics {
@@ -395,7 +406,7 @@ mod tests {
     fn state_present_when_provided() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        for state in ["active", "idle", "connecting"] {
+        for state in [STATE_ACTIVE, STATE_IDLE, STATE_CUSTOM_CONNECTING] {
             let attrs = metrics.connection_attrs(
                 "1.1",
                 &Scheme::HTTP,
