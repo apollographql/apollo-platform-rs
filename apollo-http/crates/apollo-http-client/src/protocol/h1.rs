@@ -20,8 +20,7 @@ use tower::Service;
 use tower::ServiceExt as _;
 
 use super::{
-    HTTP_1_1, HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate,
-    spawn_eviction_task,
+    HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task,
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
@@ -108,9 +107,14 @@ impl H1Connection {
         scheme: Scheme,
         authority: Authority,
     ) -> Self {
-        let counter_attrs =
-            metrics.connection_attrs(HTTP_1_1, &scheme, &authority, Some(STATE_ACTIVE));
-        let duration_attrs = metrics.connection_attrs(HTTP_1_1, &scheme, &authority, None);
+        let counter_attrs = metrics.connection_attrs(
+            Some(http::Version::HTTP_11),
+            &scheme,
+            &authority,
+            Some(STATE_ACTIVE),
+        );
+        let duration_attrs =
+            metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, None);
         Self {
             inner: sender,
             state: Arc::new(Mutex::new(ConnectionState::new(
@@ -287,7 +291,7 @@ pub(crate) fn new_sender(
         let mut c = cache.lock().unwrap().clone();
         let k = key.clone();
         Box::pin(async move {
-            version.set(HTTP_1_1);
+            version.set(http::Version::HTTP_11);
             let mut conn = c.ready().await?.call(k).await?;
             let resp = conn
                 .ready()

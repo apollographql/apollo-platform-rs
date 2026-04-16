@@ -21,8 +21,7 @@ use tower::Service;
 use tower::ServiceExt as _;
 
 use super::{
-    HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate,
-    spawn_eviction_task,
+    HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task,
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
@@ -126,8 +125,14 @@ impl H2Connection {
         scheme: Scheme,
         authority: Authority,
     ) -> Self {
-        let counter_attrs = metrics.connection_attrs(HTTP_2, &scheme, &authority, Some(STATE_IDLE));
-        let duration_attrs = metrics.connection_attrs(HTTP_2, &scheme, &authority, None);
+        let counter_attrs = metrics.connection_attrs(
+            Some(http::Version::HTTP_2),
+            &scheme,
+            &authority,
+            Some(STATE_IDLE),
+        );
+        let duration_attrs =
+            metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, None);
         Self {
             sender,
             inner: Arc::new(H2ConnectionInner {
@@ -289,7 +294,7 @@ pub(crate) fn new_sender(
         let mut s = singleton.lock().unwrap().clone();
         let k = key.clone();
         Box::pin(async move {
-            version.set(HTTP_2);
+            version.set(http::Version::HTTP_2);
             let mut conn = s
                 .ready()
                 .await

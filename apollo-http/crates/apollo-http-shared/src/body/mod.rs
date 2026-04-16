@@ -14,7 +14,7 @@ pub mod metrics;
 
 pub use metrics::BodySizeGuard;
 
-use crate::protocol::ProtocolVersionCell;
+use crate::protocol::{ProtocolVersionCell, version_str};
 
 /// Span attribute name + a lazily-bound context for recording body byte counts on drop.
 ///
@@ -149,7 +149,7 @@ impl<B, G> Drop for CountingBody<B, G> {
     fn drop(&mut self) {
         self.guard.set(KeyValue::new(
             semconv::NETWORK_PROTOCOL_VERSION,
-            self.version.get(),
+            version_str(self.version.get()),
         ));
         if self.errored {
             self.guard.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
@@ -173,7 +173,9 @@ mod tests {
     use opentelemetry::global;
     use opentelemetry::trace::{TraceContextExt as _, Tracer as _};
 
-    use crate::protocol::{HTTP_1_1, HTTP_2, ProtocolVersionCell};
+    use http::Version;
+
+    use crate::protocol::ProtocolVersionCell;
 
     use super::{BodySizeGuard, BodySpanAttr, CountingBody};
 
@@ -188,7 +190,7 @@ mod tests {
     }
 
     fn make_version() -> ProtocolVersionCell {
-        ProtocolVersionCell::new(HTTP_1_1)
+        ProtocolVersionCell::new(Version::HTTP_11)
     }
 
     /// Dropping the body without reading records zero bytes.
@@ -239,8 +241,8 @@ mod tests {
     #[tokio::test]
     async fn records_protocol_version_attribute() {
         let ctx = TelemetryContext::new();
-        let version = ProtocolVersionCell::new(HTTP_1_1);
-        version.set(HTTP_2);
+        let version = ProtocolVersionCell::new(Version::HTTP_11);
+        version.set(Version::HTTP_2);
         let body = CountingBody::new(
             Full::new(Bytes::from("hi")),
             make_guard(),
