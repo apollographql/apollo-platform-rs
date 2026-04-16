@@ -1,5 +1,5 @@
 ---
-source: apollo-clients/crates/apollo-client-redis/src/config.rs
+source: apollo-redis-client/src/config.rs
 assertion_line: 308
 expression: schema
 ---

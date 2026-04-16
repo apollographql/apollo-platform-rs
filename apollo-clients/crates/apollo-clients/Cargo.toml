@@ -7,7 +7,7 @@ description = "Unified client interface for Apollo platform"
 
 [dependencies]
 apollo-client-http = { workspace = true, optional = true }
-apollo-client-redis = { workspace = true, optional = true }
+apollo-redis-client = { workspace = true, optional = true }
 apollo-client-sql = { workspace = true, optional = true }
 apollo-client-mcp = { workspace = true, optional = true }
 apollo-client-jsonrpc = { workspace = true, optional = true }
@@ -21,7 +21,7 @@ tokio = { workspace = true }
 default = []
 full = ["http", "redis", "sql", "mcp", "jsonrpc", "grpc", "sockets"]
 http = ["dep:apollo-client-http"]
-redis = ["dep:apollo-client-redis"]
+redis = ["dep:apollo-redis-client"]
 sql = ["dep:apollo-client-sql"]
 mcp = ["dep:apollo-client-mcp"]
 jsonrpc = ["dep:apollo-client-jsonrpc"]

@@ -28,7 +28,7 @@
 pub use apollo_client_http as http;
 
 #[cfg(feature = "redis")]
-pub use apollo_client_redis as redis;
+pub use apollo_redis_client as redis;
 
 #[cfg(feature = "sql")]
 pub use apollo_client_sql as sql;

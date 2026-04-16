@@ -225,10 +225,10 @@ pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClie
 /// # Example
 ///
 /// ```no_run
-/// use apollo_client_redis::RedisClient;
-/// use apollo_client_redis::config::RedisConfig;
-/// use apollo_client_redis::redis;
-/// use apollo_client_redis::redis::AsyncTypedCommands as _;
+/// use apollo_redis_client::RedisClient;
+/// use apollo_redis_client::config::RedisConfig;
+/// use apollo_redis_client::redis;
+/// use apollo_redis_client::redis::AsyncTypedCommands as _;
 ///
 /// #[tokio::main]
 /// async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -271,8 +271,8 @@ impl RedisClient {
     /// ```no_run
     /// # #[tokio::main]
     /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// # let config = apollo_client_redis::config::RedisConfig::default();
-    /// use apollo_client_redis::RedisClient;
+    /// # let config = apollo_redis_client::config::RedisConfig::default();
+    /// use apollo_redis_client::RedisClient;
     ///
     /// let client = RedisClient::new(config)?;
     /// // Check that we can connect.

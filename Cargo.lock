@@ -195,25 +195,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apollo-client-redis"
-version = "0.0.0"
-dependencies = [
- "apollo-configuration",
- "apollo-opentelemetry",
- "apollo-opentelemetry-test",
- "apollo-redaction",
- "bb8",
- "indoc",
- "insta",
- "opentelemetry",
- "opentelemetry-semantic-conventions",
- "quanta",
- "redis",
- "testcontainers-modules",
- "tokio",
-]
-
-[[package]]
 name = "apollo-client-sockets"
 version = "0.1.0"
 dependencies = [
@@ -235,9 +216,9 @@ dependencies = [
  "apollo-client-http",
  "apollo-client-jsonrpc",
  "apollo-client-mcp",
- "apollo-client-redis",
  "apollo-client-sockets",
  "apollo-client-sql",
+ "apollo-redis-client",
  "tokio",
 ]
 
@@ -540,6 +521,25 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "apollo-redis-client"
+version = "0.0.0"
+dependencies = [
+ "apollo-configuration",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
+ "apollo-redaction",
+ "bb8",
+ "indoc",
+ "insta",
+ "opentelemetry",
+ "opentelemetry-semantic-conventions",
+ "quanta",
+ "redis",
+ "testcontainers-modules",
+ "tokio",
 ]
 
 [[package]]
