@@ -16,7 +16,7 @@ use crate::protocol::ProtocolVersionCell;
 /// Returns the effective port for a connection for use in the OTel `server.port` metric attribute,
 /// defaulting to 443 for HTTPS and 80 for HTTP.
 fn default_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> i64 {
-    authority.port_u16().map(|p| p as i64).unwrap_or_else(|| {
+    authority.port_u16().map(i64::from).unwrap_or_else(|| {
         if *scheme == http::uri::Scheme::HTTPS {
             443
         } else {
@@ -288,14 +288,14 @@ impl Drop for RequestMetrics {
 impl RequestMetrics {
     /// Sets the response status code. Also sets `error.type` for 4xx/5xx responses.
     pub(crate) fn on_success(&mut self, status: http::StatusCode) {
-        let code = status.as_u16();
+        let status_code = status.as_u16();
         self.timer.set(KeyValue::new(
             semconv::HTTP_RESPONSE_STATUS_CODE,
-            code as i64,
+            i64::from(status_code),
         ));
         if status.is_client_error() || status.is_server_error() {
             self.timer
-                .set(KeyValue::new(semconv::ERROR_TYPE, code.to_string()));
+                .set(KeyValue::new(semconv::ERROR_TYPE, status_code.to_string()));
         }
     }
 

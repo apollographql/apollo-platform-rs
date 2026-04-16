@@ -14,7 +14,7 @@ use crate::protocol::{HttpBody, normalize_method};
 /// default port (443 for HTTPS, 80 for HTTP).
 fn span_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> Option<i64> {
     apollo_http_shared::port::suppress_default_port(authority.port_u16(), scheme.as_str())
-        .map(|p| p as i64)
+        .map(i64::from)
 }
 
 /// Manages OTel span creation and attribute recording for HTTP client requests.
@@ -45,7 +45,7 @@ impl HttpSpans {
         status: http::StatusCode,
         resp_headers: &http::HeaderMap,
     ) {
-        let status_code = status.as_u16() as i64;
+        let status_code = i64::from(status.as_u16());
         let server_address = authority.host();
         let server_port = span_port(scheme, authority);
 
@@ -110,7 +110,7 @@ impl MakeSpan<http::Request<HttpBody>> for HttpSpans {
         if method == "_OTHER" {
             attrs.push(KeyValue::new(
                 semconv::HTTP_REQUEST_METHOD_ORIGINAL,
-                req.method().as_str().to_owned(),
+                req.method().to_string(),
             ));
         }
         // https://opentelemetry.io/docs/specs/semconv/http/http-spans/
@@ -135,7 +135,7 @@ impl MakeSpan<http::Request<HttpBody>> for HttpSpans {
             attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_ADDRESS, addr.clone()));
         }
         if let Some(port) = self.spans_config.network_local_port {
-            attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, port as i64));
+            attrs.push(KeyValue::new(semconv::NETWORK_LOCAL_PORT, i64::from(port)));
         }
         for name in &self.spans_config.request_headers {
             if let Some(kv) = header_attr("http.request.header", req.headers(), name.as_str()) {
