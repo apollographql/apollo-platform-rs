@@ -7,6 +7,7 @@ description = "HTTP client for Apollo platform"
 
 [dependencies]
 apollo-configuration = { workspace = true }
+apollo-errors = { workspace = true }
 apollo-http-shared = { workspace = true }
 apollo-opentelemetry = { workspace = true, features = ["tower"] }
 bytes = { workspace = true }
@@ -22,7 +23,6 @@ opentelemetry = { workspace = true }
 opentelemetry-semantic-conventions = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tower = { workspace = true }

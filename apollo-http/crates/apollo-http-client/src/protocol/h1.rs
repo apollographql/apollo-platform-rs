@@ -222,20 +222,20 @@ impl Service<PoolKey> for H1Connector {
                 .authority(authority.clone())
                 .path_and_query("/")
                 .build()
-                .map_err(HttpClientError::InvalidUri)?;
+                .map_err(|source| HttpClientError::InvalidUri { source })?;
 
             connector
                 .ready()
                 .await
-                .map_err(HttpClientError::Transport)?;
+                .map_err(|source| HttpClientError::Transport { source })?;
             let io = tokio::time::timeout(connect_timeout, connector.call(uri))
                 .await
                 .map_err(|_| HttpClientError::ConnectionTimeout)?
-                .map_err(HttpClientError::Transport)?;
+                .map_err(|source| HttpClientError::Transport { source })?;
 
             let (sender, conn) = http1::handshake(io)
                 .await
-                .map_err(HttpClientError::Handshake)?;
+                .map_err(|source| HttpClientError::Handshake { source })?;
 
             tokio::spawn(async move {
                 let _ = conn.await;
@@ -296,10 +296,10 @@ pub(crate) fn new_sender(
             let resp = conn
                 .ready()
                 .await
-                .map_err(HttpClientError::Request)?
+                .map_err(|source| HttpClientError::Request { source })?
                 .call(req)
                 .await
-                .map_err(HttpClientError::Request)?;
+                .map_err(|source| HttpClientError::Request { source })?;
             Ok(resp)
         })
     })

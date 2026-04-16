@@ -16,7 +16,7 @@ pub(crate) fn build_https_connector(
     http: HttpConnector,
     protocol: Protocol,
     danger_accept_invalid_certs: bool,
-) -> Result<HttpsConnector<HttpConnector>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<HttpsConnector<HttpConnector>, rustls::Error> {
     let provider = Arc::new(ring_crypto::default_provider());
 
     let tls_config = if danger_accept_invalid_certs {

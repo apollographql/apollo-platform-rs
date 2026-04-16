@@ -234,4 +234,38 @@ pub mod private {
     }
 
     impl_to_header_value_for_int!(u16, u32, u64, i16, i32, i64);
+
+    /// Converts a source error reference to `&dyn Error + 'static`.
+    ///
+    /// This trait exists to handle `Box<dyn Error + Send + Sync>` in `#[source]` fields
+    /// without requiring the blanket `impl<E: Error> Error for Box<E>` (which requires
+    /// `E: Sized` and fails for `dyn Error + Send + Sync`). Method-call auto-deref walks
+    /// through `Box<T>` to `T = dyn Error + Send + Sync`, where the specific impls below apply.
+    pub trait AsDynError<'a> {
+        fn as_dyn_error(&self) -> &(dyn ::std::error::Error + 'a);
+    }
+
+    impl<'a, T: ::std::error::Error + 'a> AsDynError<'a> for T {
+        fn as_dyn_error(&self) -> &(dyn ::std::error::Error + 'a) {
+            self
+        }
+    }
+
+    impl<'a> AsDynError<'a> for dyn ::std::error::Error + 'a {
+        fn as_dyn_error(&self) -> &(dyn ::std::error::Error + 'a) {
+            self
+        }
+    }
+
+    impl<'a> AsDynError<'a> for dyn ::std::error::Error + Send + 'a {
+        fn as_dyn_error(&self) -> &(dyn ::std::error::Error + 'a) {
+            self
+        }
+    }
+
+    impl<'a> AsDynError<'a> for dyn ::std::error::Error + Send + Sync + 'a {
+        fn as_dyn_error(&self) -> &(dyn ::std::error::Error + 'a) {
+            self
+        }
+    }
 }

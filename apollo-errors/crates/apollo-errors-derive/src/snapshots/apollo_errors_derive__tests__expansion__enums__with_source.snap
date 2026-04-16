@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 168
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -19,9 +18,8 @@ impl ::std::error::Error for ErrorWithSource {
     fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
         match self {
             Self::IoError { source } => {
-                ::std::option::Option::Some(
-                    source as &(dyn ::std::error::Error + 'static),
-                )
+                use ::apollo_errors::private::AsDynError as _;
+                ::std::option::Option::Some(source.as_dyn_error())
             }
         }
     }

@@ -51,7 +51,7 @@ fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
             // error type is opaque and has no public constructor, so this is
             // the only way to obtain one for a missing scheme/authority.
             let err: http::uri::InvalidUri = http::Uri::try_from("").unwrap_err();
-            Err(HttpClientError::InvalidUri(err.into()))
+            Err(HttpClientError::InvalidUri { source: err.into() })
         }
     }
 }
@@ -245,7 +245,7 @@ impl HttpClient {
 
         let https =
             build_https_connector(http, config.protocol, config.danger_accept_invalid_certs)
-                .map_err(HttpClientError::Build)?;
+                .map_err(|source| HttpClientError::Build { source })?;
 
         let connect_timeout = *config.connect_timeout;
 
@@ -360,7 +360,7 @@ mod tests {
     fn extract_pool_key_relative_uri_returns_invalid_uri_error() {
         let uri: http::Uri = "/path/only".parse().unwrap();
         let err = extract_pool_key(&uri).unwrap_err();
-        assert!(matches!(err, HttpClientError::InvalidUri(_)));
+        assert!(matches!(err, HttpClientError::InvalidUri { .. }));
     }
 
     #[test]

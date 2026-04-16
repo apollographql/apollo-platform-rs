@@ -1365,7 +1365,7 @@ async fn h1_connection_refused_records_error() {
         .expect_err("should fail");
     assert!(matches!(
         err,
-        apollo_http_client::HttpClientError::Transport(_)
+        apollo_http_client::HttpClientError::Transport { .. }
     ));
 
     assert_metrics_snapshot!(ctx, @r#"
@@ -1544,7 +1544,7 @@ async fn h1_server_closes_before_response() {
         .expect_err("should fail");
     assert!(matches!(
         err,
-        apollo_http_client::HttpClientError::Request(_)
+        apollo_http_client::HttpClientError::Request { .. }
     ));
 
     snapshot!(ctx, @r#"

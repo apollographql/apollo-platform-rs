@@ -183,7 +183,7 @@ async fn h2_server_closes_before_handshake() {
         .expect_err("should fail");
     assert!(matches!(
         err,
-        apollo_http_client::HttpClientError::Request(_)
+        apollo_http_client::HttpClientError::Request { .. }
     ));
 
     snapshot!(ctx, @r#"
@@ -319,7 +319,7 @@ async fn h2_server_closes_connection_during_request() {
         .expect_err("should fail");
     assert!(matches!(
         err,
-        apollo_http_client::HttpClientError::Request(_)
+        apollo_http_client::HttpClientError::Request { .. }
     ));
 
     snapshot!(ctx, @r#"

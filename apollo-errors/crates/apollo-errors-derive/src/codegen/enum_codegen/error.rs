@@ -28,7 +28,10 @@ pub fn generate_error_impl(ir: &EnumDefinition) -> TokenStream {
                         let field_name = &field.rust_name;
                         quote! {
                             Self::#variant_name #pattern => {
-                                ::std::option::Option::Some(#field_name as &(dyn ::std::error::Error + 'static))
+                                {
+                                    use ::apollo_errors::private::AsDynError as _;
+                                    ::std::option::Option::Some(#field_name.as_dyn_error())
+                                }
                             }
                         }
                     } else {

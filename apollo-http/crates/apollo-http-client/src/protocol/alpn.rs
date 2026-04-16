@@ -82,16 +82,16 @@ impl Service<PoolKey> for TlsConnector {
                 .authority(authority)
                 .path_and_query("/")
                 .build()
-                .map_err(HttpClientError::InvalidUri)?;
+                .map_err(|source| HttpClientError::InvalidUri { source })?;
 
             connector
                 .ready()
                 .await
-                .map_err(HttpClientError::Transport)?;
+                .map_err(|source| HttpClientError::Transport { source })?;
             let io = tokio::time::timeout(connect_timeout, connector.call(uri))
                 .await
                 .map_err(|_| HttpClientError::ConnectionTimeout)?
-                .map_err(HttpClientError::Transport)?;
+                .map_err(|source| HttpClientError::Transport { source })?;
 
             Ok(io)
         })
@@ -310,8 +310,13 @@ pub(crate) fn new_sender(
         let mut pool = negotiate.clone();
         let k = key.clone();
         Box::pin(async move {
-            pool.ready().await.map_err(HttpClientError::Transport)?;
-            let mut svc = pool.call(k).await.map_err(HttpClientError::Transport)?;
+            pool.ready()
+                .await
+                .map_err(|source| HttpClientError::Transport { source })?;
+            let mut svc = pool
+                .call(k)
+                .await
+                .map_err(|source| HttpClientError::Transport { source })?;
             if svc.upgraded_ref().is_some() {
                 version.set(http::Version::HTTP_2);
             } else {
@@ -319,10 +324,10 @@ pub(crate) fn new_sender(
             }
             svc.ready()
                 .await
-                .map_err(HttpClientError::Request)?
+                .map_err(|source| HttpClientError::Request { source })?
                 .call(req)
                 .await
-                .map_err(HttpClientError::Request)
+                .map_err(|source| HttpClientError::Request { source })
         })
     })
 }

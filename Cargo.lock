@@ -330,6 +330,7 @@ name = "apollo-http-client"
 version = "0.1.0"
 dependencies = [
  "apollo-configuration",
+ "apollo-errors",
  "apollo-http-shared",
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
@@ -351,7 +352,6 @@ dependencies = [
  "rustls-native-certs",
  "schemars",
  "serde",
- "thiserror",
  "tokio",
  "tokio-rustls",
  "tokio-util",
