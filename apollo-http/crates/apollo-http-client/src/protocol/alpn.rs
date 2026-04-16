@@ -26,13 +26,8 @@ use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 
 /// Establishes a TCP/TLS connection and returns the raw IO stream.
 ///
-/// ALPN is negotiated during the TLS handshake. The [`pool::negotiate`] inspector
-/// reads the negotiated protocol and routes to the appropriate HTTP layer.
-///
-/// Plain HTTP connections always use HTTP/1.1. h2c (HTTP/2 cleartext) requires
-/// either an HTTP Upgrade round trip or prior knowledge — neither fits a general-purpose
-/// connector, so plain HTTP falls back to H1.
-/// Use [`Protocol::Http2`](crate::Protocol::Http2) if h2c is required.
+/// Plain HTTP connections always fall back to HTTP/1.1 — h2c is not supported here.
+/// Use [`Protocol::Http2`](crate::Protocol::Http2) for HTTP/2 cleartext.
 #[derive(Clone)]
 struct TlsConnector {
     inner: HttpsConnector<HttpConnector>,
@@ -151,8 +146,8 @@ where
 
 // ---- H2 handshake -----------------------------------------------------------
 
-/// Wraps the slot-reader service from [`pool::negotiate`]'s upgrade path and
-/// performs the HTTP/2 handshake, returning an instrumented [`H2Connection`].
+/// Performs the HTTP/2 handshake on an established connection, returning an
+/// instrumented [`H2Connection`].
 #[derive(Clone)]
 struct Http2Handshake<S> {
     inner: S,
@@ -213,32 +208,14 @@ where
 // ---- Pool -------------------------------------------------------------------
 
 /// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN and routes
-/// requests to the appropriate pool.
+/// requests to the appropriate connection pool.
 ///
-/// # Protocol detection
+/// The protocol is determined during the TLS handshake. HTTP/2 connections are
+/// multiplexed over a single TCP connection; HTTP/1.1 connections use a pool.
+/// If the HTTP/2 connection dies, the next request transparently re-negotiates.
 ///
-/// Uses [`pool::negotiate`] to route each connection: a [`pool::cache`] of
-/// [`H1Connection`]s (fallback, HTTP/1.1) or a [`Singleton`] [`H2Connection`]
-/// (upgrade, HTTP/2 multiplexed).
-///
-/// On the first request (or after reconnection), the TLS handshake completes and
-/// the negotiate pool inspects the negotiated ALPN protocol. If H2 is detected,
-/// the `Singleton` performs the H2 handshake, caches the connection, and returns
-/// clones for all subsequent requests. If H1 is detected, the `Cache` performs the
-/// H1 handshake and returns a pooled connection.
-///
-/// If the H2 connection dies (GOAWAY, TCP RST), [`Singleton`]'s internal
-/// `poll_ready` error clears the singleton on the next request, which re-probes
-/// ALPN transparently.
-///
-/// # Eviction
-///
-/// Two background tasks run independently:
-/// - The H2 singleton is cleared when idle longer than `h2_idle_timeout`.
-/// - The H1 cache evicts connections past `h1_idle_timeout` or `h1_max_idle`.
-///
-/// When the [`HostSender`] is dropped, both `DropGuard`s cancel the background
-/// tasks promptly without waiting for the next interval.
+/// Idle connections are evicted based on the configured timeouts, and both pools
+/// are cleaned up when the sender is dropped.
 pub(crate) fn new_sender(
     h1: H1Connector,
     h1_max_idle: usize,

@@ -26,8 +26,6 @@ use crate::tls::build_https_connector;
 use apollo_http_shared::body::{BodySpanAttr, CountingBody};
 
 /// Mutable state shared across [`HttpClient`] clones.
-///
-/// Pools are keyed by `(scheme, authority)` and created on first use via `make_sender`.
 struct HttpClientState {
     pools: HashMap<PoolKey, HostSender>,
     make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send>,
@@ -64,10 +62,6 @@ struct ClientGuards {
 }
 
 /// The inner service that handles connection pool dispatch, metrics, and span attribute recording.
-///
-/// The outer [`TracedLayer`] starts the span lazily on first poll. The span is attached as the
-/// current context before this future's async block runs, so [`OtelContext::current()`] returns
-/// the active span and header injection via [`inject_current_context`] propagates it.
 #[derive(Clone)]
 struct HttpClientDispatch {
     state: Arc<Mutex<HttpClientState>>,

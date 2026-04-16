@@ -131,9 +131,8 @@ impl HttpMetrics {
 
     /// Starts tracking a single in-flight request.
     ///
-    /// Returns `(metrics, body_size_guard)`. Pass `body_size_guard` to [`CountingBody`](apollo_http_shared::body::CountingBody).
-    /// Call [`RequestMetrics::on_success`] or [`RequestMetrics::on_error`] before dropping to
-    /// record the outcome. The protocol version and duration are flushed to OTel on drop.
+    /// Returns OTel metric guards for the request. Call [`RequestMetrics::on_success`] or
+    /// [`RequestMetrics::on_error`] to record the outcome before dropping.
     pub(crate) fn begin_request(
         &self,
         method: &Method,
@@ -181,10 +180,7 @@ impl HttpMetrics {
         (req_metrics, body_size)
     }
 
-    /// Starts tracking the response body for a completed request.
-    ///
-    /// Returns a guard that should be passed to [`CountingBody`](apollo_http_shared::body::CountingBody)
-    /// wrapping the response body. Records `http.client.response.body.size` when the body is dropped.
+    /// Returns a guard that records `http.client.response.body.size` when the response body is dropped.
     pub(crate) fn begin_response(
         &self,
         method: &Method,
@@ -226,8 +222,6 @@ impl HttpMetrics {
 }
 
 /// Metrics handles for tracking connection lifecycle.
-///
-/// Passed to connector types so that OTel attribute construction stays in this module.
 #[derive(Clone)]
 pub(crate) struct ConnectionMetrics {
     counter: UpDownCounter<i64>,
@@ -236,11 +230,9 @@ pub(crate) struct ConnectionMetrics {
 }
 
 impl ConnectionMetrics {
-    /// Builds the standard attribute set for a connection given its protocol and server info.
+    /// Builds the OTel attribute set for a connection.
     ///
-    /// Pass `Some(state)` (e.g. `"active"`, `"idle"`, `"connecting"`) to include
-    /// `http.connection.state` — required for the open-connections counter.
-    /// Pass `None` for instruments where state is not an attribute (e.g. connection duration).
+    /// Pass `Some(state)` to include `http.connection.state`; pass `None` to omit it.
     pub(crate) fn connection_attrs(
         &self,
         protocol_version: Option<http::Version>,
@@ -279,12 +271,11 @@ impl ConnectionMetrics {
     }
 }
 
-/// OTel guards for a single in-flight request.
+/// OTel metric guards for a single in-flight request.
 ///
 /// Call [`on_success`](Self::on_success) or [`on_error`](Self::on_error) to record the
-/// outcome. `network.protocol.version` is set in `Drop` so it is always captured —
-/// whether the request succeeds, errors, or is cancelled — and always reflects the
-/// version actually used rather than the configured placeholder.
+/// outcome. Metrics are finalized on drop, so they are always recorded even if the
+/// request is cancelled.
 pub(crate) struct RequestMetrics {
     _active: TrackGuard<i64>,
     timer: RecordDurationGuard,

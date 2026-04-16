@@ -28,11 +28,10 @@ use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
 
 // ---- Connection state -------------------------------------------------------
 
-/// Tracks `http.client.open_connections` for a multiplexed HTTP/2 connection.
+/// Tracks the `http.client.open_connections` state for an HTTP/2 connection.
 ///
-/// The connection starts idle. When the first request is sent it transitions to active;
-/// when the last in-flight request completes it returns to idle. On drop (connection closed)
-/// [`TrackGuard`] decrements whichever state is current.
+/// Starts idle. Transitions to active when the first request starts, and back to idle
+/// when the last in-flight request completes. Decrements the current state counter on drop.
 struct ConnectionState {
     guard: Mutex<TrackGuard<i64>>,
     inflight: AtomicI32,
@@ -94,8 +93,7 @@ impl Drop for RequestGuard {
     }
 }
 
-/// Shared state for a single HTTP/2 connection, kept alive as long as any
-/// `H2Connection` clone or in-flight request holds a reference.
+/// Shared state for a single HTTP/2 connection.
 struct H2ConnectionInner {
     state: ConnectionState,
     _connection_duration: RecordDurationGuard,
@@ -103,11 +101,9 @@ struct H2ConnectionInner {
 
 // ---- Connection -------------------------------------------------------------
 
-/// An HTTP/2 connection that can be cheaply cloned and used for concurrent requests.
+/// An HTTP/2 connection that can be cloned for concurrent requests.
 ///
-/// All clones share the same underlying TCP/TLS connection. The connection-lifetime
-/// metrics (`http.client.open_connections`, `http.client.connection.duration`) are
-/// recorded when the last clone is dropped.
+/// All clones share the same underlying TCP/TLS connection and its OTel metrics.
 #[derive(Clone)]
 pub(crate) struct H2Connection {
     sender: http2::SendRequest<HttpBody>,
@@ -263,16 +259,10 @@ impl Service<PoolKey> for H2Connector {
 
 // ---- Pool -------------------------------------------------------------------
 
-/// Creates a [`HostSender`] backed by an HTTP/2 connection cache for the given host.
+/// Creates a [`HostSender`] backed by an HTTP/2 connection pool for the given host.
 ///
-/// # Eviction
-///
-/// A background task holds a `Weak` reference to the pool and runs `retain()` every
-/// `idle_timeout`, keeping at most one idle H2 connection per host.
-///
-/// When the [`HostSender`] is dropped, the pool's `Arc` refcount hits zero so idle
-/// connections are freed immediately, and a `DropGuard` fires `cancel()` so the
-/// background task wakes and exits without waiting for the next interval.
+/// At most one TCP connection is maintained per host. Idle connections are evicted
+/// based on `idle_timeout`, and the pool is cleaned up when the sender is dropped.
 pub(crate) fn new_sender(
     connector: H2Connector,
     idle_timeout: Duration,

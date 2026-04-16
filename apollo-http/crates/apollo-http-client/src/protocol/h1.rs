@@ -27,10 +27,10 @@ use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
 
 // ---- Connection state -------------------------------------------------------
 
-/// Tracks an H1 connection's `http.client.open_connections` state.
+/// Tracks the `http.client.open_connections` state for an HTTP/1.1 connection.
 ///
 /// Starts active on construction. Transitions between active and idle as requests
-/// start and complete. On drop, [`TrackGuard`] decrements whichever state is current.
+/// start and complete. Decrements the current state counter on drop.
 struct ConnectionState {
     guard: TrackGuard<i64>,
     idle_since: Option<Instant>,
@@ -89,9 +89,6 @@ impl Drop for RequestGuard {
 // ---- Connection -------------------------------------------------------------
 
 /// An HTTP/1.1 connection with instrumented open-connection and duration metrics.
-///
-/// Wraps hyper's [`http1::SendRequest`] and transitions the `http.client.open_connections`
-/// gauge between active and idle as requests are sent and completed.
 pub(crate) struct H1Connection {
     inner: http1::SendRequest<HttpBody>,
     state: Arc<Mutex<ConnectionState>>,
@@ -247,18 +244,10 @@ impl Service<PoolKey> for H1Connector {
 
 // ---- Pool -------------------------------------------------------------------
 
-/// Creates a [`HostSender`] backed by an HTTP/1.1 connection cache for the given host.
+/// Creates a [`HostSender`] backed by an HTTP/1.1 connection pool for the given host.
 ///
-/// # Eviction
-///
-/// The cache is owned by `Arc<Mutex<Cache>>`, held by the returned [`HostSender`] closure.
-/// A background task holds only a `Weak` reference and runs `retain()` every `idle_timeout`,
-/// dropping connections that have been idle too long or exceed `max_idle`.
-///
-/// When the [`HostSender`] is dropped (i.e. the [`HttpClient`](crate::HttpClient) is dropped),
-/// two things happen simultaneously: the `Arc` refcount hits zero so all idle connections are
-/// freed immediately, and a `DropGuard` fires `cancel()` on the token so the background task
-/// wakes from its sleep and exits without waiting for the next interval.
+/// Idle connections are evicted periodically based on `idle_timeout` and `max_idle`.
+/// The pool and its eviction task are cleaned up when the sender is dropped.
 pub(crate) fn new_sender(
     connector: H1Connector,
     max_idle: usize,

@@ -6,10 +6,8 @@ use rustls::{ClientConfig, crypto::ring as ring_crypto};
 
 use crate::config::Protocol;
 
-/// Builds an [`HttpsConnector`] backed by rustls with ring as the crypto provider.
+/// Builds an HTTPS connector configured for the given protocol.
 ///
-/// ALPN protocols advertised during the TLS handshake are derived from `protocol`:
-/// `Http1` → `["http/1.1"]`, `Http2` → `["h2"]`, `Alpn` → `["h2", "http/1.1"]`.
 /// When `danger_accept_invalid_certs` is true the connector accepts any certificate
 /// without verification — only for development or testing.
 pub(crate) fn build_https_connector(

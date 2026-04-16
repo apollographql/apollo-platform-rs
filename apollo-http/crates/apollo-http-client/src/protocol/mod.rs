@@ -61,11 +61,8 @@ pub(crate) type HostSender =
 /// Spawns a background task that calls `evict` every `interval` to prune stale
 /// connections from the pool.
 ///
-/// The cache is accessed via a `Weak` reference so that dropping the [`HostSender`]
-/// frees idle connections immediately without waiting for the task to wake. The
-/// returned [`DropGuard`](tokio_util::sync::DropGuard) should be captured by the
-/// [`HostSender`] closure: when the closure is dropped, the guard fires `cancel()`,
-/// waking the task from its sleep so it exits promptly.
+/// Returns a guard that, when dropped, cancels the task promptly rather than waiting
+/// for the next interval. The task also exits automatically when the pool is dropped.
 pub(super) fn spawn_eviction_task<C>(
     cache: &Arc<Mutex<C>>,
     interval: Duration,
