@@ -20,9 +20,7 @@ use crate::error::HttpClientError;
 use crate::metrics::{HttpMetrics, RequestMetrics};
 use crate::protocol::h1::H1Connector;
 use crate::protocol::h2::H2Connector;
-use crate::protocol::{
-    HTTP_1_1, HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell, span_port,
-};
+use crate::protocol::{HTTP_1_1, HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell};
 use crate::spans::HttpSpans;
 use crate::tls::build_https_connector;
 use apollo_http_shared::body::{BodySpanAttr, CountingBody};
@@ -39,8 +37,8 @@ impl HttpClientState {
     /// Returns the [`HostSender`] for `key`, creating and caching it on first use.
     fn get_or_create(&mut self, key: PoolKey) -> HostSender {
         self.pools
-            .entry(key.clone())
-            .or_insert_with(|| (self.make_sender)(key))
+            .entry(key)
+            .or_insert_with_key(|key| (self.make_sender)(key.clone()))
             .clone()
     }
 }
@@ -102,8 +100,6 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
             // and inject_current_context propagates it into the outgoing request headers.
             let span_cx = OtelContext::current();
             let (scheme, authority) = extract_pool_key(req.uri())?;
-            let server_address = authority.host().to_owned();
-            let server_port_span = span_port(&scheme, &authority);
             let per_host = state
                 .lock()
                 .unwrap()
@@ -135,22 +131,21 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
             {
                 Ok(resp) => {
                     let status = resp.status();
-                    let status_code = status.as_u16() as i64;
                     req_metrics.on_success(status);
                     req_body_size.set(KeyValue::new(
                         semconv::HTTP_RESPONSE_STATUS_CODE,
-                        status_code,
+                        i64::from(status.as_u16()),
                     ));
                     spans.on_response(
-                        status,
-                        &server_address,
-                        server_port_span,
                         protocol_version.get(),
+                        &scheme,
+                        &authority,
+                        status,
                         resp.headers(),
                     );
 
                     let resp_body_size =
-                        metrics.begin_response(&method, &scheme, &authority, status_code);
+                        metrics.begin_response(&method, &scheme, &authority, status);
 
                     let resp_span_attr = spans.response_body_size().then(|| {
                         let attr = BodySpanAttr::new(semconv::HTTP_RESPONSE_BODY_SIZE);
@@ -176,7 +171,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                 Err(e) => {
                     req_metrics.on_error();
                     req_body_size.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
-                    spans.on_error(&server_address, server_port_span, &e.to_string());
+                    spans.on_error(&scheme, &authority, &e.to_string());
                     Err(e)
                 }
             }

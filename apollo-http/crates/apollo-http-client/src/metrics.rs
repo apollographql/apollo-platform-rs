@@ -2,8 +2,8 @@ use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{
     Clock, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
 };
-use http::Method;
 use http::uri::{Authority, Scheme};
+use http::{Method, StatusCode};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Histogram, UpDownCounter};
 use opentelemetry_semantic_conventions::{attribute as semconv, metric as metric_semconv};
@@ -11,7 +11,19 @@ use opentelemetry_semantic_conventions::{attribute as semconv, metric as metric_
 use apollo_http_shared::body::BodySizeGuard;
 use apollo_http_shared::method::normalize_method;
 
-use crate::protocol::{ProtocolVersionCell, default_port};
+use crate::protocol::ProtocolVersionCell;
+
+/// Returns the effective port for a connection for use in the OTel `server.port` metric attribute,
+/// defaulting to 443 for HTTPS and 80 for HTTP.
+fn default_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> i64 {
+    authority.port_u16().map(|p| p as i64).unwrap_or_else(|| {
+        if *scheme == http::uri::Scheme::HTTPS {
+            443
+        } else {
+            80
+        }
+    })
+}
 
 // Suggested histogram boundaries from OTel HTTP semantic conventions.
 const REQUEST_DURATION_BOUNDARIES: &[f64] = &[
@@ -168,7 +180,7 @@ impl HttpMetrics {
         method: &Method,
         scheme: &Scheme,
         authority: &Authority,
-        status_code: i64,
+        status_code: StatusCode,
     ) -> BodySizeGuard {
         let method = normalize_method(method);
         let server_address = authority.host();
@@ -177,7 +189,10 @@ impl HttpMetrics {
         if self.record_response_body_size {
             let mut attrs = vec![
                 KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
-                KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code),
+                KeyValue::new(
+                    semconv::HTTP_RESPONSE_STATUS_CODE,
+                    i64::from(status_code.as_u16()),
+                ),
                 KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
                 KeyValue::new(semconv::SERVER_PORT, server_port),
             ];

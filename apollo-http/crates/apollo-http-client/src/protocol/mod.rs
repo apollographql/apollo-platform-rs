@@ -23,31 +23,6 @@ pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
 /// ALPN negotiation completes.
 pub(crate) const HTTP_CONNECTING: &str = "unknown";
 
-/// Returns the effective port for a connection, defaulting to 443 for HTTPS and 80 for HTTP.
-///
-/// Use this for metric attributes, where `server.port` is always required.
-pub(crate) fn default_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> i64 {
-    authority.port_u16().map(|p| p as i64).unwrap_or_else(|| {
-        if *scheme == http::uri::Scheme::HTTPS {
-            443
-        } else {
-            80
-        }
-    })
-}
-
-/// Returns the port for span attributes, or `None` if it is the default for the scheme.
-///
-/// Per OTel semconv, `server.port` on spans is conditionally required: only when not the
-/// default port (443 for HTTPS, 80 for HTTP).
-pub(crate) fn span_port(
-    scheme: &http::uri::Scheme,
-    authority: &http::uri::Authority,
-) -> Option<i64> {
-    apollo_http_shared::port::suppress_default_port(authority.port_u16(), scheme.as_str())
-        .map(|p| p as i64)
-}
-
 /// HTTP request body type for [`crate::HttpClient`].
 ///
 /// Use `http_body_util` to construct bodies and call `.map_err(…).boxed()` to convert:
