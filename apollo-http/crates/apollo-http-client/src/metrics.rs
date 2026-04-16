@@ -250,13 +250,17 @@ impl ConnectionMetrics {
     ) -> Vec<KeyValue> {
         let server_address = authority.host();
         let server_port = default_port(scheme, authority);
-        let protocol_str = protocol_version.map_or("unknown", version_str);
 
         let mut attrs = vec![
-            KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, protocol_str),
             KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
+        if let Some(protocol_version) = protocol_version {
+            attrs.push(KeyValue::new(
+                semconv::NETWORK_PROTOCOL_VERSION,
+                version_str(protocol_version),
+            ));
+        }
         if self.record_url_scheme {
             attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
         }
