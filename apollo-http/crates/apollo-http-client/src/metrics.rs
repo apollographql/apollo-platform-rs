@@ -240,7 +240,7 @@ impl ConnectionMetrics {
     /// Pass `None` for instruments where state is not an attribute (e.g. connection duration).
     pub(crate) fn connection_attrs(
         &self,
-        protocol_version: &'static str,
+        protocol_version: Option<&'static str>,
         scheme: &Scheme,
         authority: &Authority,
         state: Option<&'static str>,
@@ -249,10 +249,15 @@ impl ConnectionMetrics {
         let server_port = default_port(scheme, authority);
 
         let mut attrs = vec![
-            KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, protocol_version),
             KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
+        if let Some(protocol_version) = protocol_version {
+            attrs.push(KeyValue::new(
+                semconv::NETWORK_PROTOCOL_VERSION,
+                protocol_version,
+            ));
+        }
         if self.record_url_scheme {
             attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
         }
@@ -343,7 +348,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
         let attrs = metrics.connection_attrs(
-            "1.1",
+            Some("1.1"),
             &Scheme::HTTP,
             &Authority::from_static("example.com:8080"),
             None,
@@ -365,7 +370,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
         let attrs = metrics.connection_attrs(
-            "1.1",
+            Some("1.1"),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
             None,
@@ -379,7 +384,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(true);
         let attrs = metrics.connection_attrs(
-            "1.1",
+            Some("1.1"),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
             None,
@@ -393,7 +398,7 @@ mod tests {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
         let attrs = metrics.connection_attrs(
-            "2",
+            Some("2"),
             &Scheme::HTTPS,
             &Authority::from_static("example.com:443"),
             None,
@@ -408,7 +413,7 @@ mod tests {
         let metrics = make_conn_metrics(false);
         for state in [STATE_ACTIVE, STATE_IDLE, STATE_CUSTOM_CONNECTING] {
             let attrs = metrics.connection_attrs(
-                "1.1",
+                Some("1.1"),
                 &Scheme::HTTP,
                 &Authority::from_static("example.com:80"),
                 Some(state),
