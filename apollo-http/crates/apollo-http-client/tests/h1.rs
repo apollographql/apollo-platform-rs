@@ -1365,7 +1365,7 @@ async fn h1_connection_refused_records_error() {
         .expect_err("should fail");
     assert!(matches!(
         err,
-        apollo_http_client::HttpClientError::Request(_)
+        apollo_http_client::HttpClientError::Transport(_)
     ));
 
     assert_metrics_snapshot!(ctx, @r#"
@@ -1455,7 +1455,7 @@ async fn connect_timeout_fires_during_tls_handshake() {
         .expect_err("should fail");
     assert!(matches!(
         err,
-        apollo_http_client::HttpClientError::Request(_)
+        apollo_http_client::HttpClientError::ConnectionTimeout
     ));
 
     snapshot!(ctx, @r#"

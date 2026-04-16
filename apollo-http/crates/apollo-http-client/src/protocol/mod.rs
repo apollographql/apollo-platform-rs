@@ -13,6 +13,8 @@ use tower::BoxError;
 pub(crate) use apollo_http_shared::method::normalize_method;
 pub(crate) use apollo_http_shared::protocol::{ProtocolVersionCell, version_str};
 
+use crate::error::HttpClientError;
+
 pub(crate) mod alpn;
 pub(crate) mod h1;
 pub(crate) mod h2;
@@ -43,8 +45,9 @@ pub type HttpBody = BoxBody<Bytes, BoxError>;
 // ---- Host sender types ------------------------------------------------------
 
 /// The future returned when a [`HostSender`] dispatches a request.
-pub(crate) type SendFuture =
-    Pin<Box<dyn Future<Output = Result<http::Response<Incoming>, BoxError>> + Send + 'static>>;
+pub(crate) type SendFuture = Pin<
+    Box<dyn Future<Output = Result<http::Response<Incoming>, HttpClientError>> + Send + 'static>,
+>;
 
 /// Sends HTTP requests to a specific host via its connection pool.
 ///

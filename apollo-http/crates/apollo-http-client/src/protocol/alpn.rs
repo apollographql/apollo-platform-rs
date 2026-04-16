@@ -12,12 +12,14 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
+use tower::BoxError;
+use tower::Service;
 use tower::ServiceExt as _;
-use tower::{BoxError, Service};
 
 use super::h1::{H1Connection, H1Connector};
 use super::h2::{H2Connection, H2Connector};
 use super::{HostSender, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task};
+use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 
 // ---- TLS connector ----------------------------------------------------------
@@ -54,7 +56,7 @@ impl TlsConnector {
 
 impl Service<PoolKey> for TlsConnector {
     type Response = <HttpsConnector<HttpConnector> as Service<http::Uri>>::Response;
-    type Error = BoxError;
+    type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
@@ -80,11 +82,16 @@ impl Service<PoolKey> for TlsConnector {
                 .authority(authority)
                 .path_and_query("/")
                 .build()
-                .map_err(BoxError::from)?;
+                .map_err(HttpClientError::InvalidUri)?;
 
-            let io = tokio::time::timeout(connect_timeout, connector.ready().await?.call(uri))
+            connector
+                .ready()
                 .await
-                .map_err(|_| BoxError::from("connection timed out"))??;
+                .map_err(HttpClientError::Transport)?;
+            let io = tokio::time::timeout(connect_timeout, connector.call(uri))
+                .await
+                .map_err(|_| HttpClientError::ConnectionTimeout)?
+                .map_err(HttpClientError::Transport)?;
 
             Ok(io)
         })
@@ -303,8 +310,8 @@ pub(crate) fn new_sender(
         let mut pool = negotiate.clone();
         let k = key.clone();
         Box::pin(async move {
-            pool.ready().await?;
-            let mut svc = pool.call(k).await?;
+            pool.ready().await.map_err(HttpClientError::Transport)?;
+            let mut svc = pool.call(k).await.map_err(HttpClientError::Transport)?;
             if svc.upgraded_ref().is_some() {
                 version.set(http::Version::HTTP_2);
             } else {
@@ -312,10 +319,10 @@ pub(crate) fn new_sender(
             }
             svc.ready()
                 .await
-                .map_err(BoxError::from)?
+                .map_err(HttpClientError::Request)?
                 .call(req)
                 .await
-                .map_err(BoxError::from)
+                .map_err(HttpClientError::Request)
         })
     })
 }

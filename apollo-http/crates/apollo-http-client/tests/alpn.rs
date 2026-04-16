@@ -108,7 +108,7 @@ async fn auto_connection_refused_records_error() {
         .expect_err("should fail");
     assert!(matches!(
         err,
-        apollo_http_client::HttpClientError::Request(_)
+        apollo_http_client::HttpClientError::Transport(_)
     ));
 
     assert_metrics_snapshot!(ctx, @r#"
