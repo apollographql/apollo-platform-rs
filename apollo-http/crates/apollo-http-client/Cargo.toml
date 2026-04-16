@@ -13,6 +13,7 @@ apollo-opentelemetry = { workspace = true, features = ["tower"] }
 bytes = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
+log = { workspace = true, features = ["kv"] }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-rustls = { workspace = true }

@@ -344,6 +344,7 @@ dependencies = [
  "hyper-util",
  "indoc",
  "insta",
+ "log",
  "opentelemetry",
  "opentelemetry-semantic-conventions",
  "opentelemetry_sdk",

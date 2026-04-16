@@ -134,8 +134,15 @@ where
         Box::pin(async move {
             let io = io_fut.await?;
             let (sender, conn) = http1::handshake(io).await.map_err(BoxError::from)?;
+            // `conn` drives the connection's I/O loop. It must be polled concurrently
+            // with the sender; without it, no reads or writes happen. When `conn`
+            // completes the sender becomes broken, and the next request will fail.
+            // The connection result itself is discarded — there's nothing useful to do
+            // with it here.
             tokio::spawn(async move {
-                let _ = conn.await;
+                if let Err(e) = conn.await {
+                    log::debug!(error:% = e; "HTTP/1 connection error");
+                }
             });
             Ok(H1Connection::new(sender, &metrics, scheme, authority))
         })
@@ -190,8 +197,13 @@ where
                 .handshake(io)
                 .await
                 .map_err(BoxError::from)?;
+            // Same as H1: `conn` must be driven concurrently to keep the H2 connection
+            // alive. When `conn` completes the sender becomes broken, and the next
+            // request will fail. The connection result itself is discarded.
             tokio::spawn(async move {
-                let _ = conn.await;
+                if let Err(e) = conn.await {
+                    log::debug!(error:% = e; "HTTP/2 connection error");
+                }
             });
             Ok(H2Connection::new(sender, &metrics, scheme, authority))
         })
