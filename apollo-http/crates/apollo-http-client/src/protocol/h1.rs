@@ -205,12 +205,15 @@ impl Service<PoolKey> for H1Connector {
     type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner
+            .poll_ready(cx)
+            .map_err(|source| HttpClientError::Transport { source })
     }
 
     fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
-        let mut connector = self.inner.clone();
+        let connector = self.inner.clone();
+        let mut connector = std::mem::replace(&mut self.inner, connector);
         let metrics = self.metrics.clone();
         let connect_timeout = self.connect_timeout;
 
@@ -224,10 +227,6 @@ impl Service<PoolKey> for H1Connector {
                 .build()
                 .map_err(|source| HttpClientError::InvalidUri { source })?;
 
-            connector
-                .ready()
-                .await
-                .map_err(|source| HttpClientError::Transport { source })?;
             let io = tokio::time::timeout(connect_timeout, connector.call(uri))
                 .await
                 .map_err(|_| HttpClientError::ConnectionTimeout)?
