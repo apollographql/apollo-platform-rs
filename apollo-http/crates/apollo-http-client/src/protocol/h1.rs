@@ -1,3 +1,4 @@
+use http::uri::{Authority, Scheme};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -19,7 +20,7 @@ use tower::ServiceExt as _;
 use tower::{BoxError, Service};
 
 use super::{
-    HTTP_1_1, HostSender, HttpBody, PoolKey, ProtocolVersionCell, default_port, retain_predicate,
+    HTTP_1_1, HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate,
     spawn_eviction_task,
 };
 use crate::metrics::ConnectionMetrics;
@@ -103,19 +104,11 @@ impl H1Connection {
     pub(crate) fn new(
         sender: http1::SendRequest<HttpBody>,
         metrics: &ConnectionMetrics,
-        server_address: String,
-        server_port: i64,
-        url_scheme: String,
+        scheme: Scheme,
+        authority: Authority,
     ) -> Self {
-        let counter_attrs = metrics.connection_attrs(
-            HTTP_1_1,
-            server_address.clone(),
-            server_port,
-            url_scheme.clone(),
-            Some("active"),
-        );
-        let duration_attrs =
-            metrics.connection_attrs(HTTP_1_1, server_address, server_port, url_scheme, None);
+        let counter_attrs = metrics.connection_attrs(HTTP_1_1, &scheme, &authority, Some("active"));
+        let duration_attrs = metrics.connection_attrs(HTTP_1_1, &scheme, &authority, None);
         Self {
             inner: sender,
             state: Arc::new(Mutex::new(ConnectionState::new(
@@ -213,17 +206,14 @@ impl Service<PoolKey> for H1Connector {
     fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
         let mut connector = self.inner.clone();
         let metrics = self.metrics.clone();
-        let server_address = authority.host().to_owned();
-        let server_port = default_port(&scheme, &authority);
-        let url_scheme = scheme.as_str().to_owned();
         let connect_timeout = self.connect_timeout;
 
         Box::pin(async move {
             // The connector uses only scheme + authority to establish the TCP/TLS
             // connection; a path is required to build a syntactically valid URI.
             let uri = http::Uri::builder()
-                .scheme(scheme)
-                .authority(authority)
+                .scheme(scheme.clone())
+                .authority(authority.clone())
                 .path_and_query("/")
                 .build()
                 .map_err(BoxError::from)?;
@@ -238,13 +228,7 @@ impl Service<PoolKey> for H1Connector {
                 let _ = conn.await;
             });
 
-            Ok(H1Connection::new(
-                sender,
-                &metrics,
-                server_address,
-                server_port,
-                url_scheme,
-            ))
+            Ok(H1Connection::new(sender, &metrics, scheme, authority))
         })
     }
 }

@@ -5,6 +5,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use apollo_opentelemetry::metrics::UpDownCounterExt;
+use http::uri::{Authority, Scheme};
 use hyper::client::conn::{http1, http2};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -17,8 +18,8 @@ use tower::{BoxError, Service};
 use super::h1::{H1Connection, H1Connector};
 use super::h2::{H2Connection, H2Connector};
 use super::{
-    HTTP_1_1, HTTP_2, HTTP_CONNECTING, HostSender, PoolKey, ProtocolVersionCell, default_port,
-    retain_predicate, spawn_eviction_task,
+    HTTP_1_1, HTTP_2, HTTP_CONNECTING, HostSender, PoolKey, ProtocolVersionCell, retain_predicate,
+    spawn_eviction_task,
 };
 use crate::metrics::ConnectionMetrics;
 
@@ -66,12 +67,15 @@ impl Service<PoolKey> for TlsConnector {
     fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
         let mut connector = self.inner.clone();
         let metrics = self.metrics.clone();
-        let server_address = authority.host().to_owned();
-        let server_port = default_port(&scheme, &authority);
-        let url_scheme = scheme.as_str().to_owned();
         let connect_timeout = self.connect_timeout;
 
         Box::pin(async move {
+            // Track as connecting while TCP+TLS handshake runs.
+            // Dropped when TLS completes and raw IO is returned to the caller.
+            let attrs =
+                metrics.connection_attrs(HTTP_CONNECTING, &scheme, &authority, Some("connecting"));
+            let _connecting = metrics.counter().track(attrs);
+
             // The connector uses only scheme + authority to establish the TCP/TLS
             // connection; a path is required to build a syntactically valid URI.
             let uri = http::Uri::builder()
@@ -80,17 +84,6 @@ impl Service<PoolKey> for TlsConnector {
                 .path_and_query("/")
                 .build()
                 .map_err(BoxError::from)?;
-
-            // Track as connecting while TCP+TLS handshake runs.
-            // Dropped when TLS completes and raw IO is returned to the caller.
-            let attrs = metrics.connection_attrs(
-                HTTP_CONNECTING,
-                server_address,
-                server_port,
-                url_scheme,
-                Some("connecting"),
-            );
-            let _connecting = metrics.counter().track(attrs);
 
             let io = tokio::time::timeout(connect_timeout, connector.ready().await?.call(uri))
                 .await
@@ -134,9 +127,6 @@ where
     fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
         let io_fut = self.inner.call((scheme.clone(), authority.clone()));
         let metrics = self.metrics.clone();
-        let server_address = authority.host().to_owned();
-        let server_port = default_port(&scheme, &authority);
-        let url_scheme = scheme.as_str().to_owned();
 
         Box::pin(async move {
             let io = io_fut.await?;
@@ -144,13 +134,7 @@ where
             tokio::spawn(async move {
                 let _ = conn.await;
             });
-            Ok(H1Connection::new(
-                sender,
-                &metrics,
-                server_address,
-                server_port,
-                url_scheme,
-            ))
+            Ok(H1Connection::new(sender, &metrics, scheme, authority))
         })
     }
 }
@@ -163,9 +147,8 @@ where
 struct Http2Handshake<S> {
     inner: S,
     metrics: ConnectionMetrics,
-    server_address: String,
-    server_port: i64,
-    url_scheme: String,
+    scheme: Scheme,
+    authority: Authority,
     keep_alive_interval: Duration,
     keep_alive_timeout: Duration,
     keep_alive_while_idle: bool,
@@ -188,9 +171,8 @@ where
     fn call(&mut self, (): ()) -> Self::Future {
         let io_fut = self.inner.call(());
         let metrics = self.metrics.clone();
-        let server_address = self.server_address.clone();
-        let server_port = self.server_port;
-        let url_scheme = self.url_scheme.clone();
+        let scheme = self.scheme.clone();
+        let authority = self.authority.clone();
         let keep_alive_interval = self.keep_alive_interval;
         let keep_alive_timeout = self.keep_alive_timeout;
         let keep_alive_while_idle = self.keep_alive_while_idle;
@@ -208,13 +190,7 @@ where
             tokio::spawn(async move {
                 let _ = conn.await;
             });
-            Ok(H2Connection::new(
-                sender,
-                &metrics,
-                server_address,
-                server_port,
-                url_scheme,
-            ))
+            Ok(H2Connection::new(sender, &metrics, scheme, authority))
         })
     }
 }
@@ -257,9 +233,6 @@ pub(crate) fn new_sender(
     key: PoolKey,
 ) -> HostSender {
     let (scheme, authority) = &key;
-    let server_address = authority.host().to_owned();
-    let server_port = default_port(scheme, authority);
-    let url_scheme = scheme.as_str().to_owned();
 
     let (h1_inner, h1_metrics, h1_connect_timeout) = h1.into_parts();
     let mut negotiate = pool::negotiate::builder()
@@ -287,15 +260,14 @@ pub(crate) fn new_sender(
         }))
         .upgrade(tower::layer::layer_fn({
             let metrics = h1_metrics;
-            let server_address = server_address.clone();
-            let url_scheme = url_scheme.clone();
+            let scheme = scheme.clone();
+            let authority = authority.clone();
             move |inspected| {
                 Singleton::new(Http2Handshake {
                     inner: inspected,
                     metrics: metrics.clone(),
-                    server_address: server_address.clone(),
-                    server_port,
-                    url_scheme: url_scheme.clone(),
+                    scheme: scheme.clone(),
+                    authority: authority.clone(),
                     keep_alive_interval: h2.keep_alive_interval(),
                     keep_alive_timeout: h2.keep_alive_timeout(),
                     keep_alive_while_idle: h2.keep_alive_while_idle(),

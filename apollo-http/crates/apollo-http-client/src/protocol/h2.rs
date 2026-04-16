@@ -1,3 +1,4 @@
+use http::uri::{Authority, Scheme};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -20,7 +21,7 @@ use tower::ServiceExt as _;
 use tower::{BoxError, Service};
 
 use super::{
-    HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell, default_port, retain_predicate,
+    HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate,
     spawn_eviction_task,
 };
 use crate::metrics::ConnectionMetrics;
@@ -121,19 +122,11 @@ impl H2Connection {
     pub(crate) fn new(
         sender: http2::SendRequest<HttpBody>,
         metrics: &ConnectionMetrics,
-        server_address: String,
-        server_port: i64,
-        url_scheme: String,
+        scheme: Scheme,
+        authority: Authority,
     ) -> Self {
-        let counter_attrs = metrics.connection_attrs(
-            HTTP_2,
-            server_address.clone(),
-            server_port,
-            url_scheme.clone(),
-            Some("idle"),
-        );
-        let duration_attrs =
-            metrics.connection_attrs(HTTP_2, server_address, server_port, url_scheme, None);
+        let counter_attrs = metrics.connection_attrs(HTTP_2, &scheme, &authority, Some("idle"));
+        let duration_attrs = metrics.connection_attrs(HTTP_2, &scheme, &authority, None);
         Self {
             sender,
             inner: Arc::new(H2ConnectionInner {
@@ -221,9 +214,6 @@ impl Service<PoolKey> for H2Connector {
     fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
         let mut connector = self.inner.clone();
         let metrics = self.metrics.clone();
-        let server_address = authority.host().to_owned();
-        let server_port = default_port(&scheme, &authority);
-        let url_scheme = scheme.as_str().to_owned();
         let connect_timeout = self.connect_timeout;
         let keep_alive_interval = self.keep_alive_interval;
         let keep_alive_timeout = self.keep_alive_timeout;
@@ -233,8 +223,8 @@ impl Service<PoolKey> for H2Connector {
             // The connector uses only scheme + authority to establish the TCP/TLS
             // connection; a path is required to build a syntactically valid URI.
             let uri = http::Uri::builder()
-                .scheme(scheme)
-                .authority(authority)
+                .scheme(scheme.clone())
+                .authority(authority.clone())
                 .path_and_query("/")
                 .build()
                 .map_err(BoxError::from)?;
@@ -256,13 +246,7 @@ impl Service<PoolKey> for H2Connector {
                 let _ = conn.await;
             });
 
-            Ok(H2Connection::new(
-                sender,
-                &metrics,
-                server_address,
-                server_port,
-                url_scheme,
-            ))
+            Ok(H2Connection::new(sender, &metrics, scheme, authority))
         })
     }
 }

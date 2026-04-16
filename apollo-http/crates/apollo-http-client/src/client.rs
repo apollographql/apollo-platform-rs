@@ -21,8 +21,7 @@ use crate::metrics::{HttpMetrics, RequestMetrics};
 use crate::protocol::h1::H1Connector;
 use crate::protocol::h2::H2Connector;
 use crate::protocol::{
-    HTTP_1_1, HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell, default_port,
-    normalize_method, span_port,
+    HTTP_1_1, HTTP_2, HostSender, HttpBody, PoolKey, ProtocolVersionCell, span_port,
 };
 use crate::spans::HttpSpans;
 use crate::tls::build_https_connector;
@@ -103,20 +102,16 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
             // and inject_current_context propagates it into the outgoing request headers.
             let span_cx = OtelContext::current();
             let (scheme, authority) = extract_pool_key(req.uri())?;
-            let method = normalize_method(req.method());
             let server_address = authority.host().to_owned();
-            let server_port = default_port(&scheme, &authority);
             let server_port_span = span_port(&scheme, &authority);
-            let url_scheme = scheme.as_str().to_owned();
-            let per_host = state.lock().unwrap().get_or_create((scheme, authority));
+            let per_host = state
+                .lock()
+                .unwrap()
+                .get_or_create((scheme.clone(), authority.clone()));
+            let method = req.method().clone();
 
-            let (mut req_metrics, req_body_size) = metrics.begin_request(
-                method,
-                &server_address,
-                server_port,
-                &url_scheme,
-                protocol_version.clone(),
-            );
+            let (mut req_metrics, req_body_size) =
+                metrics.begin_request(&method, &scheme, &authority, protocol_version.clone());
 
             let req_span_attr = spans.request_body_size().then(|| {
                 let attr = BodySpanAttr::new(semconv::HTTP_REQUEST_BODY_SIZE);
@@ -154,13 +149,8 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                         resp.headers(),
                     );
 
-                    let resp_body_size = metrics.begin_response(
-                        method,
-                        &server_address,
-                        server_port,
-                        &url_scheme,
-                        status_code,
-                    );
+                    let resp_body_size =
+                        metrics.begin_response(&method, &scheme, &authority, status_code);
 
                     let resp_span_attr = spans.response_body_size().then(|| {
                         let attr = BodySpanAttr::new(semconv::HTTP_RESPONSE_BODY_SIZE);

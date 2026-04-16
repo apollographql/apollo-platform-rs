@@ -2,13 +2,16 @@ use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{
     Clock, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
 };
+use http::Method;
+use http::uri::{Authority, Scheme};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Histogram, UpDownCounter};
 use opentelemetry_semantic_conventions::{attribute as semconv, metric as metric_semconv};
 
 use apollo_http_shared::body::BodySizeGuard;
+use apollo_http_shared::method::normalize_method;
 
-use crate::protocol::ProtocolVersionCell;
+use crate::protocol::{ProtocolVersionCell, default_port};
 
 // Suggested histogram boundaries from OTel HTTP semantic conventions.
 const REQUEST_DURATION_BOUNDARIES: &[f64] = &[
@@ -114,29 +117,32 @@ impl HttpMetrics {
     /// record the outcome. The protocol version and duration are flushed to OTel on drop.
     pub(crate) fn begin_request(
         &self,
-        method: &str,
-        server_address: &str,
-        server_port: i64,
-        url_scheme: &str,
+        method: &Method,
+        scheme: &Scheme,
+        authority: &Authority,
         version: ProtocolVersionCell,
     ) -> (RequestMetrics, BodySizeGuard) {
+        let method = normalize_method(method);
+        let server_address = authority.host();
+        let server_port = default_port(scheme, authority);
+
         // `base` is the common starting attribute set for both the duration timer and the
         // request body size guard. `active_requests` uses a separate set without `network.protocol.version` —
         // the OTel HTTP client spec does not include it on that instrument.
         let mut base = vec![
-            KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
+            KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
             KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, version.get()),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
         let mut active_attrs = vec![
-            KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
+            KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
         if self.record_url_scheme {
-            base.push(KeyValue::new(semconv::URL_SCHEME, url_scheme.to_owned()));
-            active_attrs.push(KeyValue::new(semconv::URL_SCHEME, url_scheme.to_owned()));
+            base.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
+            active_attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
         }
         let req_metrics = RequestMetrics {
             _active: self.active_requests.track(active_attrs),
@@ -159,21 +165,24 @@ impl HttpMetrics {
     /// wrapping the response body. Records `http.client.response.body.size` when the body is dropped.
     pub(crate) fn begin_response(
         &self,
-        method: &str,
-        server_address: &str,
-        server_port: i64,
-        url_scheme: &str,
+        method: &Method,
+        scheme: &Scheme,
+        authority: &Authority,
         status_code: i64,
     ) -> BodySizeGuard {
+        let method = normalize_method(method);
+        let server_address = authority.host();
+        let server_port = default_port(scheme, authority);
+
         if self.record_response_body_size {
             let mut attrs = vec![
-                KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.to_owned()),
+                KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
                 KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, status_code),
-                KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
+                KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
                 KeyValue::new(semconv::SERVER_PORT, server_port),
             ];
             if self.record_url_scheme {
-                attrs.push(KeyValue::new(semconv::URL_SCHEME, url_scheme.to_owned()));
+                attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
             }
             BodySizeGuard::new(self.response_body_size.record_on_drop(0.0, attrs))
         } else {
@@ -210,18 +219,20 @@ impl ConnectionMetrics {
     pub(crate) fn connection_attrs(
         &self,
         protocol_version: &'static str,
-        server_address: String,
-        server_port: i64,
-        url_scheme: String,
+        scheme: &Scheme,
+        authority: &Authority,
         state: Option<&'static str>,
     ) -> Vec<KeyValue> {
+        let server_address = authority.host();
+        let server_port = default_port(scheme, authority);
+
         let mut attrs = vec![
             KeyValue::new(semconv::NETWORK_PROTOCOL_VERSION, protocol_version),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
             KeyValue::new(semconv::SERVER_PORT, server_port),
         ];
         if self.record_url_scheme {
-            attrs.push(KeyValue::new(semconv::URL_SCHEME, url_scheme));
+            attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
         }
         if let Some(s) = state {
             attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, s));
@@ -283,6 +294,7 @@ impl RequestMetrics {
 mod tests {
     use apollo_opentelemetry::metrics::Clock;
     use apollo_opentelemetry_test::TelemetryContext;
+    use http::uri::{Authority, Scheme};
     use opentelemetry::{KeyValue, Value};
 
     /// Creates a `ConnectionMetrics` with the given `record_url_scheme` flag.
@@ -306,9 +318,8 @@ mod tests {
         let metrics = make_conn_metrics(false);
         let attrs = metrics.connection_attrs(
             "1.1",
-            "example.com".to_owned(),
-            8080,
-            "http".to_owned(),
+            &Scheme::HTTP,
+            &Authority::from_static("example.com:8080"),
             None,
         );
         assert_eq!(
@@ -327,8 +338,12 @@ mod tests {
     fn url_scheme_absent_by_default() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs =
-            metrics.connection_attrs("1.1", "example.com".to_owned(), 80, "http".to_owned(), None);
+        let attrs = metrics.connection_attrs(
+            "1.1",
+            &Scheme::HTTP,
+            &Authority::from_static("example.com:80"),
+            None,
+        );
         assert!(find(&attrs, "url.scheme").is_none());
     }
 
@@ -337,8 +352,12 @@ mod tests {
     fn url_scheme_present_when_enabled() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(true);
-        let attrs =
-            metrics.connection_attrs("1.1", "example.com".to_owned(), 80, "http".to_owned(), None);
+        let attrs = metrics.connection_attrs(
+            "1.1",
+            &Scheme::HTTP,
+            &Authority::from_static("example.com:80"),
+            None,
+        );
         assert_eq!(find(&attrs, "url.scheme"), Some(&Value::from("http")));
     }
 
@@ -347,8 +366,12 @@ mod tests {
     fn state_absent_when_none() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs =
-            metrics.connection_attrs("2", "example.com".to_owned(), 443, "https".to_owned(), None);
+        let attrs = metrics.connection_attrs(
+            "2",
+            &Scheme::HTTPS,
+            &Authority::from_static("example.com:443"),
+            None,
+        );
         assert!(find(&attrs, "http.connection.state").is_none());
     }
 
@@ -360,9 +383,8 @@ mod tests {
         for state in ["active", "idle", "connecting"] {
             let attrs = metrics.connection_attrs(
                 "1.1",
-                "example.com".to_owned(),
-                80,
-                "http".to_owned(),
+                &Scheme::HTTP,
+                &Authority::from_static("example.com:80"),
                 Some(state),
             );
             assert_eq!(
