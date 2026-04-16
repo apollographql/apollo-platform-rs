@@ -33,7 +33,6 @@ use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
 /// start and complete. On drop, [`TrackGuard`] decrements whichever state is current.
 struct ConnectionState {
     guard: TrackGuard<i64>,
-    is_active: bool,
     idle_since: Option<Instant>,
 }
 
@@ -41,25 +40,26 @@ impl ConnectionState {
     fn new(counter: &UpDownCounter<i64>, base_attrs: Vec<KeyValue>) -> Self {
         Self {
             guard: counter.track(base_attrs),
-            is_active: true,
             idle_since: None,
         }
     }
 
+    fn is_active(&self) -> bool {
+        self.idle_since.is_none()
+    }
+
     fn transition_to_idle(&mut self) {
-        if self.is_active {
+        if self.is_active() {
             self.guard
                 .set(KeyValue::new("http.connection.state", STATE_IDLE));
-            self.is_active = false;
             self.idle_since = Some(Instant::now());
         }
     }
 
     fn transition_to_active(&mut self) {
-        if !self.is_active {
+        if !self.is_active() {
             self.guard
                 .set(KeyValue::new("http.connection.state", STATE_ACTIVE));
-            self.is_active = true;
             self.idle_since = None;
         }
     }
