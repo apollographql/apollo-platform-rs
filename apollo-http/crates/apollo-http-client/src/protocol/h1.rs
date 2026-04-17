@@ -280,6 +280,11 @@ pub(crate) fn new_sender(
         let k = key.clone();
         Box::pin(async move {
             version.set(http::Version::HTTP_11);
+            // Backpressure is not propagated here: the pool selects a connection only at call time,
+            // so there is no single connection whose readiness we could poll in advance. A new
+            // connection also starts unready until established, which would cause spurious
+            // not-ready signals. Meaningful backpressure would require pinning each caller to
+            // exactly one target host.
             let mut conn = c.ready().await?.call(k).await?;
             let resp = conn
                 .ready()
