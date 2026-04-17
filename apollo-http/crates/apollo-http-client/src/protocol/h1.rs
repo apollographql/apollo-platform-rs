@@ -146,7 +146,15 @@ impl Service<http::Request<HttpBody>> for H1Connection {
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, req: http::Request<HttpBody>) -> Self::Future {
+    fn call(&mut self, mut req: http::Request<HttpBody>) -> Self::Future {
+        // It's easier to always compute the host name, even if we aren't going to use it, to avoid
+        // conflicting borrows.
+        if let Some(host) = get_host_name(&req) {
+            // If we already had a Host header, don't override it, the user might want to do
+            // something funky
+            req.headers_mut().entry(http::header::HOST).or_insert(host);
+        }
+
         Box::pin(
             self.inner
                 .send_request(req)
@@ -240,6 +248,12 @@ impl Service<PoolKey> for H1Connector {
             Ok(H1Connection::new(sender, &metrics, scheme, authority))
         })
     }
+}
+
+fn get_host_name<B>(req: &http::Request<B>) -> Option<http::HeaderValue> {
+    req.uri()
+        .authority()
+        .and_then(|authority| http::HeaderValue::from_str(authority.as_str()).ok())
 }
 
 // ---- Pool -------------------------------------------------------------------

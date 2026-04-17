@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use apollo_opentelemetry::metrics::Clock;
-use apollo_opentelemetry::tower::ServiceBuilderExt;
+use apollo_opentelemetry::tower::ServiceBuilderExt as _;
 use bytes::Bytes;
 use http_body_util::BodyExt as _;
 use http_body_util::combinators::UnsyncBoxBody;
