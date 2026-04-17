@@ -5,6 +5,7 @@
 mod common;
 
 use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use apollo_http_client::{HttpBody, HttpClient, HttpClientConfig};
@@ -13,7 +14,7 @@ use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_metrics_
 use axum::Router;
 use axum::routing::{get, post};
 use bytes::Bytes;
-use http_body_util::{BodyExt as _, Full};
+use http_body_util::{BodyExt, Full};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use indoc::indoc;
 use opentelemetry_sdk::metrics::{Aggregation, Instrument, StreamBuilder};
@@ -1764,4 +1765,48 @@ async fn h1_server_drops_connection_after_headers() {
               - 0
         temporality: Cumulative
     "#);
+}
+
+#[tokio::test]
+async fn h1_derives_host_header() {
+    let _ctx = TelemetryContext::new();
+
+    let addr = Arc::new(OnceLock::new());
+
+    let router = Router::new().route(
+        "/",
+        get({
+            let addr = addr.clone();
+            async move |req: axum::http::Request<axum::body::Body>| {
+                let addr = addr.get().expect("address should be populated");
+                let host = req.headers().get("host").expect("should have host header");
+                let host = host.to_str().expect("host header should be utf8");
+                assert_eq!(
+                    host,
+                    format!("{addr}"),
+                    "host header must be set to IP:PORT"
+                );
+                "hello world"
+            }
+        }),
+    );
+    addr.set(spawn_server(router).await).expect("only set once");
+
+    let req = http::Request::builder()
+        .method(http::Method::GET)
+        .uri(format!(
+            "http://{}/",
+            addr.get().expect("just populated it")
+        ))
+        .body(empty_body())
+        .unwrap();
+
+    let resp = new_client(&default_config())
+        .oneshot(req)
+        .await
+        .expect("request ok");
+
+    let body = resp.into_body().collect().await.expect("should read body");
+    let body = String::from_utf8(body.to_bytes().to_vec()).expect("body should be utf8");
+    assert_eq!(body, "hello world", "received the expected response");
 }

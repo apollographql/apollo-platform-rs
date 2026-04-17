@@ -835,3 +835,37 @@ async fn h2_connections_freed_immediately_on_client_drop() {
         "network.protocol.version" = "2"
     );
 }
+
+/// HTTP/2 doesn't use the Host header, but an :authority pseudo-header.
+/// It's tempting to put the Host derivation at the front of the HttpClient, but that's not where it
+/// belongs, and this test makes sure that we apply it to HTTP/1.1 only.
+#[tokio::test]
+async fn h2_does_not_derive_host_header() {
+    let _ctx = TelemetryContext::new();
+
+    let router = Router::new().route(
+        "/",
+        get(async move |req: axum::http::Request<axum::body::Body>| {
+            assert_eq!(
+                req.headers().get("host"),
+                None,
+                "should not have host header in http/2"
+            );
+            "hello world"
+        }),
+    );
+    let addr = spawn_h2c_server(router).await;
+
+    let client = new_client(&h2_config());
+    let req = http::Request::builder()
+        .method(http::Method::GET)
+        .uri(format!("http://{addr}/"))
+        .body(empty_body())
+        .unwrap();
+
+    let resp = client.oneshot(req).await.expect("request ok");
+
+    let body = resp.into_body().collect().await.expect("should read body");
+    let body = String::from_utf8(body.to_bytes().to_vec()).expect("body should be utf8");
+    assert_eq!(body, "hello world", "received the expected response");
+}
