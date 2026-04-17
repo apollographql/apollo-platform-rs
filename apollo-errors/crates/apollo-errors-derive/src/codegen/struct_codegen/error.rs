@@ -15,7 +15,10 @@ pub fn generate_error_impl(ir: &StructDefinition) -> TokenStream {
     let source_body = if let Some(field) = source_field {
         let field_name = &field.rust_name;
         quote! {
-            ::std::option::Option::Some(&self.#field_name as &(dyn ::std::error::Error + 'static))
+            {
+                use ::apollo_errors::private::AsDynError as _;
+                ::std::option::Option::Some(self.#field_name.as_dyn_error())
+            }
         }
     } else {
         quote! { ::std::option::Option::None }

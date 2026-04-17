@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 281
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -16,7 +15,10 @@ impl ::std::fmt::Display for DbError {
 #[automatically_derived]
 impl ::std::error::Error for DbError {
     fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
-        ::std::option::Option::Some(&self.source as &(dyn ::std::error::Error + 'static))
+        {
+            use ::apollo_errors::private::AsDynError as _;
+            ::std::option::Option::Some(self.source.as_dyn_error())
+        }
     }
 }
 #[automatically_derived]

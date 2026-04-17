@@ -1,6 +1,7 @@
 use apollo_configuration::configuration;
 use apollo_configuration::types::HeaderName;
 use apollo_http_shared::header::header_attr;
+use apollo_http_shared::protocol::version_str;
 use apollo_opentelemetry::metrics::RecordDurationGuard;
 use http::{Request, Response};
 use opentelemetry::trace::{SpanBuilder, SpanKind, Status, TraceContextExt};
@@ -102,7 +103,7 @@ pub(crate) struct RequestInfo {
     pub(crate) host: Option<String>,
     pub(crate) port: Option<u16>,
     pub(crate) route: Option<String>,
-    pub(crate) protocol_version: &'static str,
+    pub(crate) protocol_version: http::Version,
 }
 
 /// Builds a [`SpanBuilder`] from an incoming HTTP request.
@@ -154,7 +155,7 @@ pub(crate) fn build_request_span<B>(
     }
     attrs.push(KeyValue::new(
         semconv::NETWORK_PROTOCOL_VERSION,
-        info.protocol_version.to_owned(),
+        version_str(info.protocol_version),
     ));
     if let Some(ua) = user_agent {
         attrs.push(KeyValue::new(semconv::USER_AGENT_ORIGINAL, ua));
