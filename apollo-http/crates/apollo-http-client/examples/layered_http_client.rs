@@ -60,7 +60,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>
         .service(service);
 
     let request = http::Request::get("https://apollographql.com/")
-        .header("Host", "apollographql.com")
         .body(HttpBody::default())
         .expect("infallible");
     let response = service.oneshot(request).await?;
