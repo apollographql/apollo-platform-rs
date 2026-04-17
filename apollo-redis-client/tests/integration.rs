@@ -1,13 +1,13 @@
-use apollo_client_redis::RedisClient;
-use apollo_client_redis::config::RedisConfig;
-use apollo_client_redis::redis;
-use apollo_client_redis::redis::AsyncTypedCommands as _;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
 use apollo_configuration::parse_yaml;
 use apollo_opentelemetry_test::TelemetryContext;
 use apollo_opentelemetry_test::assert_metric;
 use apollo_opentelemetry_test::assert_span;
+use apollo_redis_client::RedisClient;
+use apollo_redis_client::config::RedisConfig;
+use apollo_redis_client::redis;
+use apollo_redis_client::redis::AsyncTypedCommands as _;
 use indoc::indoc;
 use opentelemetry::trace::SpanKind;
 use opentelemetry::trace::Status;
