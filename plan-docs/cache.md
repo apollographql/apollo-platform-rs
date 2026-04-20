@@ -75,6 +75,7 @@ Configuration sketch:
 ```yaml
 redis:
     ttl: 5 min # clean up cached entries after this time
+    namespace: router_cache # prefix for redis keys stored by this cache
     # + all apollo-client-redis options?
 ```
 
