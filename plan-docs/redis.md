@@ -6,9 +6,29 @@ The configuration shape of apollo-redis-client differs a bit from the one in the
 
 ---
 
-## apollo-redis-client: mutual TLS authentication
+## apollo-redis-client: custom TLS authentication
 
-The router supports mutual TLS authentication (mTLS) for Redis, allowing the server to verify the identity of the client. We should support this in apollo-redis-client. It's not clear to me how to do this in redis-rs so we have to investigate.
+The router supports custom certificates and mutual TLS authentication (mTLS) for Redis. We should support this in apollo-redis-client. We can use `build_with_tls`: https://docs.rs/redis/latest/redis/struct.Client.html#method.build_with_tls
+
+Add configuration akin to apollo-http-client:
+```yaml
+ca: ${file:./path/to/ca.crt}
+client_authentication:
+  certificate_chain: ${file:./path/to/ca.pem}
+  key: ${file:./path/to/key.pem}
+```
+
+This corresponds to redis-rs:
+
+```rust
+TlsCertificates {
+    root_cert: $config.ca,
+    client_tls: ClientTlsConfig {
+        client_cert: $config.client_authentication.certificate_chain,
+        client_key: $config.client_authentication.key,
+    },
+}
+```
 
 ---
 
