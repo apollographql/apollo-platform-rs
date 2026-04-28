@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 111
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -144,6 +143,9 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_VARIANTS: &[::apollo_errors::private::Var
         name: "DeprecatedApi",
         message: "Deprecated API usage",
         code: "api::deprecated",
+        code_screaming_snake: "API_DEPRECATED",
+        code_camel: "apiDeprecated",
+        code_pascal: "ApiDeprecated",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,

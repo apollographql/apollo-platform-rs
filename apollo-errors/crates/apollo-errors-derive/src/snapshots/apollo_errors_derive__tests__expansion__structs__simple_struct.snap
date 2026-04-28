@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 218
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -106,6 +105,9 @@ static _APOLLO_ERROR_SIMPLESTRUCTERROR_VARIANTS: &[::apollo_errors::private::Var
         name: "SimpleStructError",
         message: "Something went wrong",
         code: "errors::struct_error",
+        code_screaming_snake: "ERRORS_STRUCT_ERROR",
+        code_camel: "errorsStructError",
+        code_pascal: "ErrorsStructError",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,

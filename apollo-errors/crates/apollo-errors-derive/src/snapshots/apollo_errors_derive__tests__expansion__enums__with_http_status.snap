@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 97
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -274,6 +273,9 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::private::V
         name: "NotFound",
         message: "Resource not found",
         code: "resource::not_found",
+        code_screaming_snake: "RESOURCE_NOT_FOUND",
+        code_camel: "resourceNotFound",
+        code_pascal: "ResourceNotFound",
         http_status: 404u16,
         jsonrpc_code: -32000i32,
         help: None,
@@ -285,6 +287,9 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::private::V
         name: "Unauthorized",
         message: "Unauthorized access",
         code: "auth::unauthorized",
+        code_screaming_snake: "AUTH_UNAUTHORIZED",
+        code_camel: "authUnauthorized",
+        code_pascal: "AuthUnauthorized",
         http_status: 401u16,
         jsonrpc_code: -32000i32,
         help: None,
@@ -296,6 +301,9 @@ static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::private::V
         name: "InternalError",
         message: "Internal server error",
         code: "server::internal",
+        code_screaming_snake: "SERVER_INTERNAL",
+        code_camel: "serverInternal",
+        code_pascal: "ServerInternal",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,

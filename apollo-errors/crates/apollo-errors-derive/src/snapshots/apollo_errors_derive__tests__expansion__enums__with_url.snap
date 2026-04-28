@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 125
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -146,6 +145,9 @@ static _APOLLO_ERROR_ERRORWITHURL_VARIANTS: &[::apollo_errors::private::VariantM
         name: "ConnectionFailed",
         message: "Database connection failed",
         code: "db::connection_failed",
+        code_screaming_snake: "DB_CONNECTION_FAILED",
+        code_camel: "dbConnectionFailed",
+        code_pascal: "DbConnectionFailed",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,
