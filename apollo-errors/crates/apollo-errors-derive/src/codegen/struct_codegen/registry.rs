@@ -3,6 +3,8 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
+use heck::{ToLowerCamelCase, ToShoutySnakeCase, ToUpperCamelCase};
+
 use crate::codegen::helpers::{
     DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata, quote_option_str,
 };
@@ -35,6 +37,12 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let help = quote_option_str(&ir.help_text);
     let url = quote_option_str(&ir.url);
     let severity = quote_option_str(&ir.severity);
+
+    // Pre-compute code case variants: replace :: with _ then apply heck transforms
+    let code_base = code.replace("::", "_");
+    let code_screaming_snake = code_base.to_shouty_snake_case();
+    let code_camel = code_base.to_lower_camel_case();
+    let code_pascal = code_base.to_upper_camel_case();
 
     // Generate render function names
     let render_json_fn = syn::Ident::new(
@@ -93,6 +101,9 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
                     name: #name_str,
                     message: #message,
                     code: #code,
+                    code_screaming_snake: #code_screaming_snake,
+                    code_camel: #code_camel,
+                    code_pascal: #code_pascal,
                     http_status: #http_status,
                     jsonrpc_code: #jsonrpc_code,
                     help: #help,

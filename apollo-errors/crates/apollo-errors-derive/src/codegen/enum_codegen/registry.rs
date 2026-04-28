@@ -3,6 +3,8 @@
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
+use heck::{ToLowerCamelCase, ToShoutySnakeCase, ToUpperCamelCase};
+
 use crate::codegen::helpers::{
     DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata, quote_option_str,
 };
@@ -40,6 +42,12 @@ fn generate_regular_variant_metadata(
     let url = quote_option_str(&variant.url);
     let severity = quote_option_str(&variant.severity);
 
+    // Pre-compute code case variants: replace :: with _ then apply heck transforms
+    let code_base = code.replace("::", "_");
+    let code_screaming_snake = code_base.to_shouty_snake_case();
+    let code_camel = code_base.to_lower_camel_case();
+    let code_pascal = code_base.to_upper_camel_case();
+
     // Generate field metadata
     let field_metadata: Vec<_> = variant.fields.iter().map(generate_field_metadata).collect();
 
@@ -61,6 +69,9 @@ fn generate_regular_variant_metadata(
                 name: #variant_name,
                 message: #message,
                 code: #code,
+                code_screaming_snake: #code_screaming_snake,
+                code_camel: #code_camel,
+                code_pascal: #code_pascal,
                 http_status: #http_status,
                 jsonrpc_code: #jsonrpc_code,
                 help: #help,
