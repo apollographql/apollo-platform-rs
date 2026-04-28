@@ -5,7 +5,7 @@
 //! # Quick Start
 //!
 //! ```rust
-//! use apollo_errors::Error;
+//! use apollo_errors::{Error, FormatConfig};
 //! use miette::Diagnostic;
 //!
 //! #[derive(Debug, Error, Diagnostic)]
@@ -22,12 +22,14 @@
 //!     username: "alice".to_string(),
 //! };
 //!
+//! let config = FormatConfig::default();
+//!
 //! // Render to different formats
-//! let json = error.to_json().unwrap();
-//! let graphql = error.to_graphql().unwrap();
-//! let jsonrpc = error.to_jsonrpc().unwrap();
-//! let html = error.to_html();
-//! let text = error.to_text();
+//! let json = error.to_json(&config).unwrap();
+//! let graphql = error.to_graphql(&config).unwrap();
+//! let jsonrpc = error.to_jsonrpc(&config).unwrap();
+//! let html = error.to_html(&config);
+//! let text = error.to_text(&config);
 //! ```
 //!
 //! # Defining Errors
@@ -152,10 +154,10 @@
 //! Format any `std::error::Error` using the extension traits:
 //!
 //! ```rust
-//! use apollo_errors::{ErrorExt, HeapErrorExt};
+//! use apollo_errors::{ErrorExt, HeapErrorExt, FormatConfig};
 //!
 //! fn handle_error(error: Box<dyn std::error::Error + Send + Sync>) {
-//!     let json = error.to_json().unwrap();
+//!     let json = error.to_json(&FormatConfig::default()).unwrap();
 //!     println!("{}", json);
 //! }
 //! ```

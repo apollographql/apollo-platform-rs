@@ -1,4 +1,5 @@
 //! Tests for JSON-RPC format output (to_jsonrpc)
+use apollo_errors::FormatConfig;
 
 mod common;
 
@@ -11,7 +12,7 @@ fn test_custom_code_with_extension_field() {
     let error = JsonRpcError::MethodNotFound {
         method: "eth_call".to_string(),
     };
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32601,
@@ -28,7 +29,7 @@ fn test_custom_code_with_extension_field() {
 fn test_default_code() {
     // When no jsonrpc_code is specified, defaults to -32000
     let error = JsonRpcError::DefaultCode;
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -46,7 +47,7 @@ fn test_struct_error_with_extensions() {
         field: "amount".to_string(),
         reason: "must be positive".to_string(),
     };
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32602,
@@ -64,7 +65,7 @@ fn test_struct_error_with_extensions() {
 fn test_error_without_jsonrpc_attribute() {
     // SimpleError doesn't have jsonrpc_code, should use default -32000
     let error = SimpleError::Simple;
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,

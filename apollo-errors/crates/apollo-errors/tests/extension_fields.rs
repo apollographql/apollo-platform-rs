@@ -1,4 +1,5 @@
 //! Tests for extension field handling
+use apollo_errors::FormatConfig;
 
 mod common;
 
@@ -12,7 +13,7 @@ fn test_extension_fields_json() {
         port: 3000,
         config_file: "/app/config.json".to_string(),
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_file": "/app/config.json",
@@ -29,7 +30,7 @@ fn test_multiple_fields_graphql() {
         port: 443,
         config_file: "/etc/ssl/config.yaml".to_string(),
     };
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -47,7 +48,7 @@ fn test_single_field() {
     let error = ErrorWithFields::MissingConfig {
         expected_path: "/var/lib/app/settings.toml".to_string(),
     };
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -65,7 +66,7 @@ fn test_numeric_field() {
         port: 65535,
         config_file: String::new(),
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     // Verify numeric fields are serialized as numbers, not strings
     assert_json_snapshot!(json, @r#"
     {

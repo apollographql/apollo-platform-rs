@@ -1,4 +1,5 @@
 //! Tests for struct error support
+use apollo_errors::FormatConfig;
 
 mod common;
 
@@ -33,7 +34,7 @@ fn test_struct_with_fields_display() {
 #[test]
 fn test_simple_struct_json() {
     let error = SimpleStructError;
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "structs::simple",
@@ -48,7 +49,7 @@ fn test_struct_with_fields_json() {
         port: 8080,
         config_path: "/etc/config.toml".to_string(),
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_path": "/etc/config.toml",
@@ -66,7 +67,7 @@ fn test_struct_with_fields_json() {
 #[test]
 fn test_simple_struct_graphql() {
     let error = SimpleStructError;
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -83,7 +84,7 @@ fn test_struct_with_fields_graphql() {
         port: 8080,
         config_path: "/etc/config.toml".to_string(),
     };
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -123,7 +124,7 @@ fn test_struct_custom_http_status() {
 fn test_simple_struct_text() {
     let error = SimpleStructError;
     assert_eq!(
-        error.to_text(),
+        error.to_text(&FormatConfig::default()),
         "[structs::simple] Simple struct error occurred"
     );
 }
@@ -135,7 +136,7 @@ fn test_struct_with_fields_text() {
         config_path: "/etc/config.toml".to_string(),
     };
     assert_eq!(
-        error.to_text(),
+        error.to_text(&FormatConfig::default()),
         "[structs::config_error] Configuration error: invalid port 8080"
     );
 }

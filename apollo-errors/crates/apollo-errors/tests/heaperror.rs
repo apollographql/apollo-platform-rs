@@ -1,4 +1,5 @@
 //! Tests for HeapErrorExt trait on Box<dyn Error> and Arc<dyn Error>
+use apollo_errors::FormatConfig;
 
 mod common;
 
@@ -14,7 +15,7 @@ fn test_box_error_to_json() {
         config_file: "/etc/config.toml".to_string(),
     });
 
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
       "config_file": "/etc/config.toml",
@@ -32,7 +33,7 @@ fn test_box_error_to_html() {
         config_file: "/app/config.conf".to_string(),
     });
 
-    let html = error.to_html();
+    let html = error.to_html(&FormatConfig::default());
     insta::assert_snapshot!(html, @r###"
     <div class="error">
     <h3 class="error-code">config::invalid_port</h3>
@@ -52,7 +53,7 @@ fn test_box_error_to_graphql() {
         expected_path: "/etc/app.yaml".to_string(),
     });
 
-    let json = error.to_graphql().unwrap();
+    let json = error.to_graphql(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
       "extensions": {
@@ -71,7 +72,7 @@ fn test_box_error_to_text() {
         config_file: "/config.toml".to_string(),
     });
 
-    let text = error.to_text();
+    let text = error.to_text(&FormatConfig::default());
     insta::assert_snapshot!(text, @"[config::invalid_port] Invalid port");
 }
 
@@ -82,7 +83,7 @@ fn test_arc_error_to_json() {
         config_file: "/etc/config.toml".to_string(),
     });
 
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
       "config_file": "/etc/config.toml",
@@ -100,7 +101,7 @@ fn test_arc_error_to_html() {
             expected_path: "/app/config.yaml".to_string(),
         });
 
-    let html = error.to_html();
+    let html = error.to_html(&FormatConfig::default());
     insta::assert_snapshot!(html, @r###"
     <div class="error">
     <h3 class="error-code">config::missing</h3>
@@ -120,7 +121,7 @@ fn test_arc_error_to_graphql() {
         config_file: "/etc/server.conf".to_string(),
     });
 
-    let json = error.to_graphql().unwrap();
+    let json = error.to_graphql(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
       "extensions": {
@@ -140,7 +141,7 @@ fn test_arc_error_to_text() {
             expected_path: "/config/app.yaml".to_string(),
         });
 
-    let text = error.to_text();
+    let text = error.to_text(&FormatConfig::default());
     insta::assert_snapshot!(text, @"[config::missing] Missing configuration");
 }
 
@@ -151,7 +152,7 @@ fn test_box_error_to_jsonrpc() {
         config_file: "/etc/config.toml".to_string(),
     });
 
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -172,7 +173,7 @@ fn test_arc_error_to_jsonrpc() {
         config_file: "/app/server.toml".to_string(),
     });
 
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -195,7 +196,7 @@ fn test_box_with_nested_arc() {
         });
     let box_error: BoxError = Box::new(arc_error);
 
-    let json = box_error.to_json().unwrap();
+    let json = box_error.to_json(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
       "config_file": "/nested/config.toml",
@@ -210,7 +211,7 @@ fn test_box_with_nested_arc() {
 fn test_error_with_status_to_json() {
     let error: BoxError = Box::new(ErrorWithStatus::NotFound);
 
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
       "error": "resource::not_found",
@@ -234,7 +235,7 @@ fn test_unregistered_error_fallback() {
 
     let error: BoxError = Box::new(UnregisteredError);
 
-    let json = error.to_json().unwrap();
+    let json = error.to_json(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(json, @r###"
     {
       "error": "UNKNOWN_ERROR",
@@ -242,7 +243,7 @@ fn test_unregistered_error_fallback() {
     }
     "###);
 
-    let html = error.to_html();
+    let html = error.to_html(&FormatConfig::default());
     insta::assert_snapshot!(html, @r###"
     <div class="error">
     <h3 class="error-code">UNKNOWN_ERROR</h3>
@@ -250,7 +251,7 @@ fn test_unregistered_error_fallback() {
     </div>
     "###);
 
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(graphql, @r###"
     {
       "extensions": {
@@ -260,10 +261,10 @@ fn test_unregistered_error_fallback() {
     }
     "###);
 
-    let text = error.to_text();
+    let text = error.to_text(&FormatConfig::default());
     insta::assert_snapshot!(text, @"[UNKNOWN_ERROR] This error is not registered");
 
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
     insta::assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
