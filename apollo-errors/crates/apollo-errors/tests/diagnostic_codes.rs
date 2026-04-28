@@ -64,7 +64,10 @@ fn test_code_case_screaming_snake_in_graphql() {
         ..FormatConfig::default()
     };
     let graphql = error.to_graphql(&config).unwrap();
-    assert_eq!(graphql["extensions"]["code"].as_str().unwrap(), "CONFIG_INVALID_PORT");
+    assert_eq!(
+        graphql["extensions"]["code"].as_str().unwrap(),
+        "CONFIG_INVALID_PORT"
+    );
 }
 
 #[test]
