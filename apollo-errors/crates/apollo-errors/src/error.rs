@@ -1,5 +1,7 @@
 //! Core Error trait definition
 
+use crate::metadata::FormatConfig;
+
 /// Extract the diagnostic code from a `miette::Diagnostic` as a string.
 ///
 /// Returns `"UNKNOWN_ERROR"` if no code is present.
@@ -53,17 +55,17 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_json(&self) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_json(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Render this error in debug format
     ///
     /// Returns a detailed debug representation
-    fn to_debug(&self) -> String;
+    fn to_debug(&self, config: &FormatConfig) -> String;
 
     /// Render this error as HTML
     ///
     /// Returns an HTML representation suitable for browser display
-    fn to_html(&self) -> String;
+    fn to_html(&self, config: &FormatConfig) -> String;
 
     /// Render this error as GraphQL JSON format
     ///
@@ -75,12 +77,12 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_graphql(&self) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_graphql(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Render this error as plain text
     ///
     /// Returns a human-readable plain text representation
-    fn to_text(&self) -> String;
+    fn to_text(&self, config: &FormatConfig) -> String;
 
     /// Render this error as JSON-RPC 2.0 error format
     ///
@@ -92,7 +94,7 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_jsonrpc(&self) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Get the HTTP status code for this error
     ///
