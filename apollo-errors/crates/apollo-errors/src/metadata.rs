@@ -2,6 +2,50 @@
 
 use serde::Serialize;
 
+/// Field name case for configurable output formatting
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldCase {
+    /// `config_file` — default, preserves current behaviour
+    SnakeCase,
+    /// `configFile`
+    CamelCase,
+    /// `ConfigFile`
+    PascalCase,
+    /// `CONFIG_FILE`
+    ScreamingSnakeCase,
+    /// `config-file`
+    KebabCase,
+}
+
+/// Error code case for configurable output formatting
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeCase {
+    /// `config::invalid_port` — unchanged
+    Default,
+    /// `CONFIG_INVALID_PORT`
+    ScreamingSnakeCase,
+    /// `configInvalidPort`
+    CamelCase,
+    /// `ConfigInvalidPort`
+    PascalCase,
+}
+
+/// Configuration for error output formatting
+#[derive(Debug, Clone)]
+pub struct FormatConfig {
+    pub field_case: FieldCase,
+    pub code_case: CodeCase,
+}
+
+impl Default for FormatConfig {
+    fn default() -> Self {
+        Self {
+            field_case: FieldCase::SnakeCase,
+            code_case: CodeCase::Default,
+        }
+    }
+}
+
 /// Metadata for a field within an error variant
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -9,8 +53,20 @@ pub struct FieldMetadata {
     /// The field name in Rust (snake_case)
     pub rust_name: &'static str,
 
-    /// The output name for serialization
+    /// The output name for serialization — explicit rename if set, else equals `rust_name`
     pub output_name: &'static str,
+
+    /// Pre-computed camelCase variant, e.g. `"configFile"`
+    pub camel_case: &'static str,
+
+    /// Pre-computed PascalCase variant, e.g. `"ConfigFile"`
+    pub pascal_case: &'static str,
+
+    /// Pre-computed SCREAMING_SNAKE_CASE variant, e.g. `"CONFIG_FILE"`
+    pub screaming_snake_case: &'static str,
+
+    /// Pre-computed kebab-case variant, e.g. `"config-file"`
+    pub kebab_case: &'static str,
 
     /// The Rust type as a string
     pub ty: &'static str,
@@ -23,6 +79,25 @@ pub struct FieldMetadata {
     pub http_header: Option<&'static str>,
 }
 
+impl FieldMetadata {
+    /// Return the field name in the requested case.
+    ///
+    /// If the field has an explicit rename (`output_name != rust_name`), that value is
+    /// returned for every `FieldCase` — explicit renames are absolute overrides.
+    pub fn name_for(&self, case: FieldCase) -> &'static str {
+        if self.rust_name != self.output_name {
+            return self.output_name;
+        }
+        match case {
+            FieldCase::SnakeCase => self.rust_name,
+            FieldCase::CamelCase => self.camel_case,
+            FieldCase::PascalCase => self.pascal_case,
+            FieldCase::ScreamingSnakeCase => self.screaming_snake_case,
+            FieldCase::KebabCase => self.kebab_case,
+        }
+    }
+}
+
 /// Metadata for a regular error variant with its own message, code, and status
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,8 +108,17 @@ pub struct RegularVariantMetadata {
     /// Error message template
     pub message: &'static str,
 
-    /// Error code (e.g., "AUTH_FAILED")
+    /// Error code in its original form, e.g. `"config::invalid_port"`
     pub code: &'static str,
+
+    /// Pre-computed `CONFIG_INVALID_PORT` form
+    pub code_screaming_snake: &'static str,
+
+    /// Pre-computed `configInvalidPort` form
+    pub code_camel: &'static str,
+
+    /// Pre-computed `ConfigInvalidPort` form
+    pub code_pascal: &'static str,
 
     /// HTTP status code
     pub http_status: u16,
@@ -56,6 +140,18 @@ pub struct RegularVariantMetadata {
 
     /// Fields in this variant
     pub fields: &'static [FieldMetadata],
+}
+
+impl RegularVariantMetadata {
+    /// Return the error code in the requested case.
+    pub fn code_for(&self, case: CodeCase) -> &'static str {
+        match case {
+            CodeCase::Default => self.code,
+            CodeCase::ScreamingSnakeCase => self.code_screaming_snake,
+            CodeCase::CamelCase => self.code_camel,
+            CodeCase::PascalCase => self.code_pascal,
+        }
+    }
 }
 
 /// Metadata for a transparent variant that forwards to another error type
