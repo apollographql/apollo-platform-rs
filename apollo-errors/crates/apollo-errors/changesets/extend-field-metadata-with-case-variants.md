@@ -1,5 +1,5 @@
 ---
-type: feat
+type: feat!
 description: add FieldCase, CodeCase, FormatConfig and pre-computed case variants to metadata
 ---
 

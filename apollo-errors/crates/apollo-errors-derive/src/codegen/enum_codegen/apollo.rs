@@ -8,8 +8,65 @@ use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, Varia
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
 
-/// Generate code to serialize a field value.
-/// Returns `Option<(&str, Value)>` - None if the field is Option and value is None.
+/// Generate a runtime FieldCase match that resolves the field key from pre-computed literals.
+///
+/// All case variants are string literals baked in at macro-expand time, so there is no
+/// runtime cost beyond a single branch. For explicit renames, all arms return the same value
+/// (matching the behaviour of `FieldMetadata::name_for`).
+fn generate_field_key(field: &FieldDefinition) -> TokenStream {
+    let rust_name = field.rust_name.to_string();
+    let output_name = &field.output_name;
+
+    // Explicit rename: name_for() always returns output_name regardless of case
+    let (snake, camel, pascal, screaming, kebab) = if output_name != &rust_name {
+        let r = output_name.clone();
+        (r.clone(), r.clone(), r.clone(), r.clone(), r)
+    } else {
+        (
+            rust_name.clone(),
+            rust_name.to_lower_camel_case(),
+            rust_name.to_upper_camel_case(),
+            rust_name.to_shouty_snake_case(),
+            rust_name.to_kebab_case(),
+        )
+    };
+
+    quote! {
+        match config.field_case {
+            ::apollo_errors::private::FieldCase::SnakeCase => #snake,
+            ::apollo_errors::private::FieldCase::CamelCase => #camel,
+            ::apollo_errors::private::FieldCase::PascalCase => #pascal,
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => #screaming,
+            ::apollo_errors::private::FieldCase::KebabCase => #kebab,
+        }
+    }
+}
+
+/// Generate a runtime CodeCase match that resolves the error code from pre-computed literals.
+///
+/// Mirrors the pre-computation in `generate_regular_variant_metadata` so generated render
+/// code uses the same values as the registry metadata.
+fn generate_code_expr(variant: &RegularVariantDefinition) -> TokenStream {
+    let code = &variant.diagnostic_code;
+    let code_base = code.replace("::", "_");
+    let code_screaming = code_base.to_shouty_snake_case();
+    let code_camel = code_base.to_lower_camel_case();
+    let code_pascal = code_base.to_upper_camel_case();
+    let code_kebab = code_base.to_kebab_case();
+
+    quote! {
+        match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => #code,
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => #code_screaming,
+            ::apollo_errors::private::CodeCase::CamelCase => #code_camel,
+            ::apollo_errors::private::CodeCase::PascalCase => #code_pascal,
+            ::apollo_errors::private::CodeCase::KebabCase => #code_kebab,
+        }
+    }
+}
+
+/// Generate code to serialize a field value with a config-resolved key.
+/// Returns `Option<(&str, Value)>` — None if the field is Option and value is None.
 fn generate_field_value(field: &FieldDefinition) -> TokenStream {
     let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);

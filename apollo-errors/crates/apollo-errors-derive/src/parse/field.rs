@@ -66,52 +66,6 @@ fn has_attribute(attrs: &[Attribute], name: &str) -> bool {
     attrs.iter().any(|attr| attr.path().is_ident(name))
 }
 
-/// Parse `#[extension]` or `#[extension(rename = "...")]`.
-///
-/// Returns `(is_extension, rename)`.
-fn parse_extension(attrs: &[Attribute]) -> Result<(bool, Option<String>)> {
-    let mut is_extension = false;
-    let mut rename: Option<String> = None;
-
-    for attr in attrs {
-        if !attr.path().is_ident("extension") {
-            continue;
-        }
-
-        if is_extension {
-            return Err(syn::Error::new_spanned(
-                attr,
-                "duplicate #[extension] attribute",
-            ));
-        }
-        is_extension = true;
-
-        match &attr.meta {
-            syn::Meta::Path(_) => {}
-            syn::Meta::List(_) => {
-                attr.parse_nested_meta(|meta| {
-                    if meta.path.is_ident("rename") {
-                        let value = meta.value()?;
-                        let s: syn::LitStr = value.parse()?;
-                        rename = Some(s.value());
-                        Ok(())
-                    } else {
-                        Err(meta.error("unknown extension attribute, expected `rename = \"...\"`"))
-                    }
-                })?;
-            }
-            syn::Meta::NameValue(_) => {
-                return Err(syn::Error::new_spanned(
-                    attr,
-                    "expected #[extension] or #[extension(rename = \"...\")]",
-                ));
-            }
-        }
-    }
-
-    Ok((is_extension, rename))
-}
-
 /// Check if a type is `Option<T>`.
 /// Handles: `Option<T>`, `std::option::Option<T>`, `core::option::Option<T>`
 fn is_option_type(ty: &Type) -> bool {
@@ -128,5 +82,109 @@ fn is_option_type(ty: &Type) -> bool {
                     && path.segments[1].ident == "option"))
     } else {
         false
+    }
+}
+
+/// Parse `#[extension]` or `#[extension(rename = "...")]`.
+///
+/// Returns `(is_extension, rename)`.
+fn parse_extension(attrs: &[Attribute]) -> Result<(bool, Option<String>)> {
+    let mut is_extension = false;
+    let mut rename: Option<String> = None;
+
+    for attr in attrs {
+        if !attr.path().is_ident("extension") {
+            continue;
+        }
+
+        // Check for duplicate #[extension] attributes
+        // This catches the case where you have multiple #[extension] attributes on the same field
+        if is_extension {
+            return Err(syn::Error::new_spanned(
+                attr,
+                "duplicate #[extension] attribute",
+            ));
+        }
+        is_extension = true;
+
+        match &attr.meta {
+            syn::Meta::Path(_) => {}
+            // `#[extension(rename = "...")]`
+            syn::Meta::List(_) => {
+                attr.parse_nested_meta(|meta| {
+                    if meta.path.is_ident("rename") {
+                        let value = meta.value()?;
+                        let s: syn::LitStr = value.parse()?;
+                        rename = Some(s.value());
+                        Ok(())
+                    } else {
+                        Err(meta.error("unknown extension attribute, expected `rename = \"...\"`"))
+                    }
+                })?;
+            }
+            // `#[extension = "..."]` is not valid here
+            syn::Meta::NameValue(_) => {
+                return Err(syn::Error::new_spanned(
+                    attr,
+                    "expected #[extension] or #[extension(rename = \"...\")]",
+                ));
+            }
+        }
+    }
+
+    Ok((is_extension, rename))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use syn::parse_quote;
+
+    #[test]
+    fn bare_extension_is_detected() {
+        let attrs: Vec<Attribute> = vec![parse_quote!(#[extension])];
+        let (is_extension, rename) = parse_extension(&attrs).unwrap();
+        assert!(is_extension);
+        assert_eq!(rename, None);
+    }
+
+    #[test]
+    fn extension_with_rename() {
+        let attrs: Vec<Attribute> = vec![parse_quote!(#[extension(rename = "MY_FIELD")])];
+        let (is_extension, rename) = parse_extension(&attrs).unwrap();
+        assert!(is_extension);
+        assert_eq!(rename, Some("MY_FIELD".to_string()));
+    }
+
+    #[test]
+    fn no_extension_attribute() {
+        let attrs: Vec<Attribute> = vec![parse_quote!(#[source])];
+        let (is_extension, rename) = parse_extension(&attrs).unwrap();
+        assert!(!is_extension);
+        assert_eq!(rename, None);
+    }
+
+    #[test]
+    fn reject_duplicate_extension() {
+        let attrs: Vec<Attribute> = vec![parse_quote!(#[extension]), parse_quote!(#[extension])];
+        let err = parse_extension(&attrs).unwrap_err();
+        assert!(err.to_string().contains("duplicate #[extension] attribute"));
+    }
+
+    #[test]
+    fn reject_unknown_extension_key() {
+        let attrs: Vec<Attribute> = vec![parse_quote!(#[extension(unknown = "value")])];
+        let err = parse_extension(&attrs).unwrap_err();
+        assert!(err.to_string().contains("unknown extension attribute"));
+    }
+
+    #[test]
+    fn reject_extension_with_no_parens() {
+        let attrs: Vec<Attribute> = vec![parse_quote!(#[extension = "MyField"])];
+        let err = parse_extension(&attrs).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("expected #[extension] or #[extension(rename = \"...\")]")
+        );
     }
 }

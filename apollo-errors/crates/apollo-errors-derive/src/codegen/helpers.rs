@@ -51,8 +51,9 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let is_extension = field.is_extension;
     let http_header = quote_option_str(&field.http_header);
 
-    // If there's an explicit rename, all case variants use the renamed value so that
-    // FieldMetadata::name_for returns it for every FieldCase.
+    // If there's an explicit rename, set all pre-computed case fields to output_name.
+    // This ensures correct values whether callers use FieldMetadata::name_for() or access
+    // the case fields directly
     let has_explicit_rename = *output_name != rust_name;
     let (camel_case, pascal_case, screaming_snake_case, kebab_case) = if has_explicit_rename {
         let r = output_name.clone();
@@ -141,4 +142,13 @@ pub(crate) fn generate_http_headers_body(
             }
         }
     }
+}
+
+pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, String) {
+    let code_base = code.replace("::", "_");
+    let code_screaming_snake = code_base.to_shouty_snake_case();
+    let code_camel = code_base.to_lower_camel_case();
+    let code_pascal = code_base.to_upper_camel_case();
+    let code_kebab = code_base.to_kebab_case();
+    (code_screaming_snake, code_camel, code_pascal, code_kebab)
 }
