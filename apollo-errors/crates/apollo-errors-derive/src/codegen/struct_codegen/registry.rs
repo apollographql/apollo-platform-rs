@@ -75,13 +75,13 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     );
 
     // Generate downcast bodies
-    let json_body = generate_downcast_attempts(name, "to_json");
-    let debug_body = generate_downcast_attempts(name, "to_debug");
-    let html_body = generate_downcast_attempts(name, "to_html");
-    let graphql_body = generate_downcast_attempts(name, "to_graphql");
-    let text_body = generate_downcast_attempts(name, "to_text");
+    let json_body = generate_downcast_attempts_with_config(name, "to_json");
+    let debug_body = generate_downcast_attempts_with_config(name, "to_debug");
+    let html_body = generate_downcast_attempts_with_config(name, "to_html");
+    let graphql_body = generate_downcast_attempts_with_config(name, "to_graphql");
+    let text_body = generate_downcast_attempts_with_config(name, "to_text");
     let http_status_body = generate_downcast_attempts(name, "http_status");
-    let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc");
+    let jsonrpc_body = generate_downcast_attempts_with_config(name, "to_jsonrpc");
     let http_headers_body = generate_downcast_attempts(name, "http_headers");
 
     quote! {

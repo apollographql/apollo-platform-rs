@@ -19,10 +19,37 @@ pub(crate) fn quote_option_str(opt: &Option<String>) -> TokenStream {
     }
 }
 
-/// Generate downcast attempts for registry render functions
+/// Generate downcast attempts for format render functions that take `&FormatConfig`.
 ///
 /// This generates the downcast chain that tries to match the error type
-/// in various wrapper forms (direct, Box, Arc, Box<Arc>).
+/// in various wrapper forms (direct, Box, Arc, Box<Arc>). Used for the six
+/// format methods (to_json, to_graphql, etc.). The generated body references
+/// `config`, which the surrounding fn receives as a parameter.
+pub(crate) fn generate_downcast_attempts_with_config(
+    name: &syn::Ident,
+    method_name: &str,
+) -> TokenStream {
+    let method_ident = syn::Ident::new(method_name, name.span());
+    quote! {
+        if let Some(concrete) = error.downcast_ref::<#name>() {
+            return Some(::apollo_errors::Error::#method_ident(concrete, config));
+        }
+        if let Some(boxed) = error.downcast_ref::<Box<#name>>() {
+            return Some(::apollo_errors::Error::#method_ident(boxed.as_ref(), config));
+        }
+        if let Some(arc) = error.downcast_ref::<std::sync::Arc<#name>>() {
+            return Some(::apollo_errors::Error::#method_ident(arc.as_ref(), config));
+        }
+        if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<#name>>>() {
+            return Some(::apollo_errors::Error::#method_ident(box_arc.as_ref().as_ref(), config));
+        }
+        None
+    }
+}
+
+/// Generate downcast attempts for methods that do not take `&FormatConfig`.
+///
+/// Used for `http_status` and `http_headers`.
 pub(crate) fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> TokenStream {
     let method_ident = syn::Ident::new(method_name, name.span());
     quote! {
