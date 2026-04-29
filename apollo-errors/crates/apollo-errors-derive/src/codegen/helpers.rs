@@ -1,6 +1,6 @@
 //! Shared helper functions for code generation
 
-use heck::{ToKebabCase, ToLowerCamelCase, ToShoutySnakeCase, ToUpperCamelCase};
+use heck::{ToKebabCase, ToLowerCamelCase, ToShoutySnakeCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::quote;
 
@@ -51,17 +51,17 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let is_extension = field.is_extension;
     let http_header = quote_option_str(&field.http_header);
 
-    let (camel_case, pascal_case, screaming_snake_case, kebab_case) = (
-        output_name.to_lower_camel_case(),
-        output_name.to_upper_camel_case(),
-        output_name.to_shouty_snake_case(),
-        output_name.to_kebab_case(),
-    );
+    let snake_case = output_name.to_snake_case();
+    let camel_case = output_name.to_lower_camel_case();
+    let pascal_case = output_name.to_upper_camel_case();
+    let screaming_snake_case = output_name.to_shouty_snake_case();
+    let kebab_case = output_name.to_kebab_case();
 
     quote! {
         ::apollo_errors::private::FieldMetadata {
             rust_name: #rust_name,
             output_name: #output_name,
+            snake_case: #snake_case,
             camel_case: #camel_case,
             pascal_case: #pascal_case,
             screaming_snake_case: #screaming_snake_case,

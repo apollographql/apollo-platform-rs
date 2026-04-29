@@ -5,7 +5,7 @@ use serde::Serialize;
 /// Field name case for configurable output formatting
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldCase {
-    /// `config_file` — default, preserves current behaviour
+    /// `config_file` — default
     SnakeCase,
     /// `configFile`
     CamelCase,
@@ -58,6 +58,9 @@ pub struct FieldMetadata {
     /// The output name for serialization — explicit rename if set, else equals `rust_name`
     pub output_name: &'static str,
 
+    /// Pre-computed snake_case variant, e.g. `"config_file"`
+    pub snake_case: &'static str,
+
     /// Pre-computed camelCase variant, e.g. `"configFile"`
     pub camel_case: &'static str,
 
@@ -85,7 +88,7 @@ impl FieldMetadata {
     /// Return the field name in the requested case.
     pub fn name_for(&self, case: FieldCase) -> &'static str {
         match case {
-            FieldCase::SnakeCase => self.rust_name,
+            FieldCase::SnakeCase => self.snake_case,
             FieldCase::CamelCase => self.camel_case,
             FieldCase::PascalCase => self.pascal_case,
             FieldCase::ScreamingSnakeCase => self.screaming_snake_case,
@@ -196,6 +199,7 @@ mod tests {
         let field_metadata = FieldMetadata {
             rust_name: "my_field",
             output_name: "my_field",
+            snake_case: "my_field",
             camel_case: "myField",
             pascal_case: "MyField",
             screaming_snake_case: "MY_FIELD",
@@ -219,6 +223,7 @@ mod tests {
         let field = FieldMetadata {
             rust_name: "my_field",
             output_name: "myRenamedField",
+            snake_case: "my_renamed_field",
             camel_case: "myRenamedField",
             pascal_case: "MyRenamedField",
             screaming_snake_case: "MY_RENAMED_FIELD",
@@ -227,7 +232,7 @@ mod tests {
             is_extension: true,
             http_header: None,
         };
-        assert_eq!(field.name_for(FieldCase::SnakeCase), "my_field");
+        assert_eq!(field.name_for(FieldCase::SnakeCase), "my_renamed_field");
         assert_eq!(field.name_for(FieldCase::CamelCase), "myRenamedField");
         assert_eq!(field.name_for(FieldCase::PascalCase), "MyRenamedField");
         assert_eq!(

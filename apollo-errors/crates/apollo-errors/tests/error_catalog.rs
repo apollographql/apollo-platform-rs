@@ -67,6 +67,7 @@ fn test_error_with_fields_catalog() {
               "pascalCase": "Port",
               "rustName": "port",
               "screamingSnakeCase": "PORT",
+              "snakeCase": "port",
               "ty": "u16"
             },
             {
@@ -77,6 +78,7 @@ fn test_error_with_fields_catalog() {
               "pascalCase": "ConfigFile",
               "rustName": "config_file",
               "screamingSnakeCase": "CONFIG_FILE",
+              "snakeCase": "config_file",
               "ty": "String"
             }
           ],
@@ -95,6 +97,7 @@ fn test_error_with_fields_catalog() {
               "pascalCase": "ExpectedPath",
               "rustName": "expected_path",
               "screamingSnakeCase": "EXPECTED_PATH",
+              "snakeCase": "expected_path",
               "ty": "String"
             }
           ],
@@ -216,6 +219,7 @@ fn test_transparent_wrapper_error_catalog() {
               "pascalCase": "TimeoutMs",
               "rustName": "timeout_ms",
               "screamingSnakeCase": "TIMEOUT_MS",
+              "snakeCase": "timeout_ms",
               "ty": "u64"
             }
           ],
@@ -259,6 +263,7 @@ fn test_transparent_to_struct_error_catalog() {
               "pascalCase": "Port",
               "rustName": "port",
               "screamingSnakeCase": "PORT",
+              "snakeCase": "port",
               "ty": "u16"
             },
             {
@@ -269,6 +274,7 @@ fn test_transparent_to_struct_error_catalog() {
               "pascalCase": "ConfigPath",
               "rustName": "config_path",
               "screamingSnakeCase": "CONFIG_PATH",
+              "snakeCase": "config_path",
               "ty": "String"
             }
           ],
@@ -310,6 +316,7 @@ fn test_renamed_field_case_variants() {
               "pascalCase": "MyRenamedField",
               "rustName": "my_field",
               "screamingSnakeCase": "MY_RENAMED_FIELD",
+              "snakeCase": "my_renamed_field",
               "ty": "String"
             }
           ],

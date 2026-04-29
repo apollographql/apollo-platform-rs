@@ -155,6 +155,7 @@ static _APOLLO_ERROR_ERRORWITHFROM_FIELDS_IO: &[::apollo_errors::private::FieldM
     ::apollo_errors::private::FieldMetadata {
         rust_name: "source",
         output_name: "source",
+        snake_case: "source",
         camel_case: "source",
         pascal_case: "Source",
         screaming_snake_case: "SOURCE",

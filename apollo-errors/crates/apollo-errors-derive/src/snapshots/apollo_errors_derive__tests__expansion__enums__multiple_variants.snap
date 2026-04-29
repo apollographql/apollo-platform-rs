@@ -323,6 +323,7 @@ static _APOLLO_ERROR_MULTIERROR_FIELDS_SECOND: &[::apollo_errors::private::Field
     ::apollo_errors::private::FieldMetadata {
         rust_name: "value",
         output_name: "value",
+        snake_case: "value",
         camel_case: "value",
         pascal_case: "Value",
         screaming_snake_case: "VALUE",

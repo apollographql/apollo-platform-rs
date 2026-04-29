@@ -192,6 +192,7 @@ static _APOLLO_ERROR_CONFIGERROR_FIELDS: &[::apollo_errors::private::FieldMetada
     ::apollo_errors::private::FieldMetadata {
         rust_name: "field",
         output_name: "field",
+        snake_case: "field",
         camel_case: "field",
         pascal_case: "Field",
         screaming_snake_case: "FIELD",
@@ -203,6 +204,7 @@ static _APOLLO_ERROR_CONFIGERROR_FIELDS: &[::apollo_errors::private::FieldMetada
     ::apollo_errors::private::FieldMetadata {
         rust_name: "line",
         output_name: "line",
+        snake_case: "line",
         camel_case: "line",
         pascal_case: "Line",
         screaming_snake_case: "LINE",

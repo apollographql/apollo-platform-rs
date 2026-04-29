@@ -163,6 +163,7 @@ static _APOLLO_ERROR_MISSINGFIELDERROR_FIELDS: &[::apollo_errors::private::Field
     ::apollo_errors::private::FieldMetadata {
         rust_name: "field_name",
         output_name: "field_name",
+        snake_case: "field_name",
         camel_case: "fieldName",
         pascal_case: "FieldName",
         screaming_snake_case: "FIELD_NAME",

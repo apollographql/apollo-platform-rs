@@ -8,7 +8,7 @@ use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, Varia
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
 
-/// Generate code to serialize a field value with a config-resolved key.
+/// Generate code to serialize a field value.
 /// Returns `Option<(&str, Value)>` — None if the field is Option and value is None.
 fn generate_field_value(field: &FieldDefinition) -> TokenStream {
     let private = quote!(::apollo_errors::private);
