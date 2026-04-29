@@ -1,13 +1,14 @@
 //! apollo_errors::Error trait implementation generation
 
-use heck::{ToKebabCase, ToLowerCamelCase, ToShoutySnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::quote;
 
 use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, VariantDefinition};
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
-use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
+use crate::codegen::helpers::{
+    DEFAULT_JSONRPC_CODE, generate_code_expr, generate_field_key, generate_http_headers_body,
+};
 
 /// Generate code to serialize a field value.
 /// Returns `Option<(&str, Value)>` — None if the field is Option and value is None.
@@ -148,7 +149,7 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let field_values = generate_extension_field_values(variant);
-        let code_expr = generate_code_expr(variant);
+        let code_expr = generate_code_expr(&variant.diagnostic_code);
 
         if field_values.is_empty() {
             quote! {
@@ -235,7 +236,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
 
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let extension_fields = generate_extension_field_values(variant);
-        let code_expr = generate_code_expr(variant);
+        let code_expr = generate_code_expr(&variant.diagnostic_code);
 
         if extension_fields.is_empty() {
             quote! {
@@ -284,7 +285,7 @@ fn generate_to_graphql_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
 /// Generate match arms for to_text method
 fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
-        let code_expr = generate_code_expr(variant);
+        let code_expr = generate_code_expr(&variant.diagnostic_code);
         quote! {
             {
                 let __apollo_code = #code_expr;
@@ -305,7 +306,7 @@ fn generate_to_text_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 fn generate_to_html_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let extension_fields = generate_extension_field_html(variant);
-        let code_expr = generate_code_expr(variant);
+        let code_expr = generate_code_expr(&variant.diagnostic_code);
 
         quote! {
             {
@@ -392,7 +393,7 @@ fn generate_to_jsonrpc_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let extension_fields = generate_extension_field_values(variant);
         let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
-        let code_expr = generate_code_expr(variant);
+        let code_expr = generate_code_expr(&variant.diagnostic_code);
 
         quote! {
             {

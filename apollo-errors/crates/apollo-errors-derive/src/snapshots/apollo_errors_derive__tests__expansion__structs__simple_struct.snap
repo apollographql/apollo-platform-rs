@@ -33,6 +33,7 @@ impl ::apollo_errors::Error for SimpleStructError {
             }
             ::apollo_errors::private::CodeCase::CamelCase => "errorsStructError",
             ::apollo_errors::private::CodeCase::PascalCase => "ErrorsStructError",
+            ::apollo_errors::private::CodeCase::KebabCase => "errors-struct-error",
         };
         let __apollo_message = ::std::string::ToString::to_string(self);
         ::std::result::Result::Ok(
@@ -58,6 +59,7 @@ impl ::apollo_errors::Error for SimpleStructError {
             }
             ::apollo_errors::private::CodeCase::CamelCase => "errorsStructError",
             ::apollo_errors::private::CodeCase::PascalCase => "ErrorsStructError",
+            ::apollo_errors::private::CodeCase::KebabCase => "errors-struct-error",
         };
         let __apollo_message = ::std::string::ToString::to_string(self);
         let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
@@ -90,6 +92,7 @@ impl ::apollo_errors::Error for SimpleStructError {
             }
             ::apollo_errors::private::CodeCase::CamelCase => "errorsStructError",
             ::apollo_errors::private::CodeCase::PascalCase => "ErrorsStructError",
+            ::apollo_errors::private::CodeCase::KebabCase => "errors-struct-error",
         };
         let __apollo_message = ::std::string::ToString::to_string(self);
         ::std::result::Result::Ok(
@@ -110,6 +113,7 @@ impl ::apollo_errors::Error for SimpleStructError {
             }
             ::apollo_errors::private::CodeCase::CamelCase => "errorsStructError",
             ::apollo_errors::private::CodeCase::PascalCase => "ErrorsStructError",
+            ::apollo_errors::private::CodeCase::KebabCase => "errors-struct-error",
         };
         let __apollo_message = ::std::string::ToString::to_string(self);
         format!("[{__apollo_code}] {__apollo_message}")
@@ -128,6 +132,7 @@ impl ::apollo_errors::Error for SimpleStructError {
             }
             ::apollo_errors::private::CodeCase::CamelCase => "errorsStructError",
             ::apollo_errors::private::CodeCase::PascalCase => "ErrorsStructError",
+            ::apollo_errors::private::CodeCase::KebabCase => "errors-struct-error",
         };
         let __apollo_message = ::std::string::ToString::to_string(self);
         ::std::result::Result::Ok(

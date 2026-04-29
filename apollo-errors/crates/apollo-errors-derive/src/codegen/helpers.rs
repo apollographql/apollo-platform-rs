@@ -162,6 +162,56 @@ pub(crate) fn generate_http_headers_body(
     }
 }
 
+/// Generate a runtime `FieldCase` match that resolves the field key from pre-computed literals.
+///
+/// For explicit renames, all arms return the same value (matching `FieldMetadata::name_for` behaviour).
+pub(crate) fn generate_field_key(field: &FieldDefinition) -> TokenStream {
+    let rust_name = field.rust_name.to_string();
+    let output_name = &field.output_name;
+
+    let (snake, camel, pascal, screaming, kebab) = if output_name != &rust_name {
+        let r = output_name.clone();
+        (r.clone(), r.clone(), r.clone(), r.clone(), r)
+    } else {
+        (
+            rust_name.clone(),
+            rust_name.to_lower_camel_case(),
+            rust_name.to_upper_camel_case(),
+            rust_name.to_shouty_snake_case(),
+            rust_name.to_kebab_case(),
+        )
+    };
+
+    quote! {
+        match config.field_case {
+            ::apollo_errors::private::FieldCase::SnakeCase => #snake,
+            ::apollo_errors::private::FieldCase::CamelCase => #camel,
+            ::apollo_errors::private::FieldCase::PascalCase => #pascal,
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => #screaming,
+            ::apollo_errors::private::FieldCase::KebabCase => #kebab,
+        }
+    }
+}
+
+/// Generate a runtime `CodeCase` match that resolves the error code from pre-computed literals.
+pub(crate) fn generate_code_expr(code: &str) -> TokenStream {
+    let code_base = code.replace("::", "_");
+    let code_screaming = code_base.to_shouty_snake_case();
+    let code_camel = code_base.to_lower_camel_case();
+    let code_pascal = code_base.to_upper_camel_case();
+    let code_kebab = code_base.to_kebab_case();
+
+    quote! {
+        match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => #code,
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => #code_screaming,
+            ::apollo_errors::private::CodeCase::CamelCase => #code_camel,
+            ::apollo_errors::private::CodeCase::PascalCase => #code_pascal,
+            ::apollo_errors::private::CodeCase::KebabCase => #code_kebab,
+        }
+    }
+}
+
 pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, String) {
     let code_base = code.replace("::", "_");
     let code_screaming_snake = code_base.to_shouty_snake_case();

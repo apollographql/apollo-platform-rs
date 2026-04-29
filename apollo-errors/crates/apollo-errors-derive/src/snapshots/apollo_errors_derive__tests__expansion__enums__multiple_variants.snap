@@ -45,6 +45,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -61,6 +62,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let mut __apollo_obj = ::apollo_errors::private::serde_json::json!(
@@ -95,6 +97,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -133,6 +136,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
@@ -159,6 +163,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
@@ -209,6 +214,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
@@ -245,6 +251,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -262,6 +269,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let mut __apollo_extensions = ::apollo_errors::private::serde_json::json!(
@@ -301,6 +309,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -325,6 +334,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
@@ -337,6 +347,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
@@ -349,6 +360,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
@@ -372,6 +384,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
                 };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }
@@ -394,6 +407,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
                 };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }
@@ -432,6 +446,7 @@ impl ::apollo_errors::Error for MultiError {
                     }
                     ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
                     ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
                 };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }

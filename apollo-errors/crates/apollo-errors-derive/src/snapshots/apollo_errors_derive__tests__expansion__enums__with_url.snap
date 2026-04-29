@@ -45,6 +45,9 @@ impl ::apollo_errors::Error for ErrorWithUrl {
                     ::apollo_errors::private::CodeCase::PascalCase => {
                         "DbConnectionFailed"
                     }
+                    ::apollo_errors::private::CodeCase::KebabCase => {
+                        "db-connection-failed"
+                    }
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -79,6 +82,9 @@ impl ::apollo_errors::Error for ErrorWithUrl {
                     ::apollo_errors::private::CodeCase::CamelCase => "dbConnectionFailed",
                     ::apollo_errors::private::CodeCase::PascalCase => {
                         "DbConnectionFailed"
+                    }
+                    ::apollo_errors::private::CodeCase::KebabCase => {
+                        "db-connection-failed"
                     }
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
@@ -120,6 +126,9 @@ impl ::apollo_errors::Error for ErrorWithUrl {
                     ::apollo_errors::private::CodeCase::PascalCase => {
                         "DbConnectionFailed"
                     }
+                    ::apollo_errors::private::CodeCase::KebabCase => {
+                        "db-connection-failed"
+                    }
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -148,6 +157,9 @@ impl ::apollo_errors::Error for ErrorWithUrl {
                     ::apollo_errors::private::CodeCase::PascalCase => {
                         "DbConnectionFailed"
                     }
+                    ::apollo_errors::private::CodeCase::KebabCase => {
+                        "db-connection-failed"
+                    }
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
@@ -174,6 +186,9 @@ impl ::apollo_errors::Error for ErrorWithUrl {
                     ::apollo_errors::private::CodeCase::CamelCase => "dbConnectionFailed",
                     ::apollo_errors::private::CodeCase::PascalCase => {
                         "DbConnectionFailed"
+                    }
+                    ::apollo_errors::private::CodeCase::KebabCase => {
+                        "db-connection-failed"
                     }
                 };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(

@@ -40,6 +40,7 @@ impl ::apollo_errors::Error for ErrorWithSource {
                     ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "IO_ERROR",
                     ::apollo_errors::private::CodeCase::CamelCase => "ioError",
                     ::apollo_errors::private::CodeCase::PascalCase => "IoError",
+                    ::apollo_errors::private::CodeCase::KebabCase => "io-error",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -74,6 +75,7 @@ impl ::apollo_errors::Error for ErrorWithSource {
                     ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "IO_ERROR",
                     ::apollo_errors::private::CodeCase::CamelCase => "ioError",
                     ::apollo_errors::private::CodeCase::PascalCase => "IoError",
+                    ::apollo_errors::private::CodeCase::KebabCase => "io-error",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
@@ -108,6 +110,7 @@ impl ::apollo_errors::Error for ErrorWithSource {
                     ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "IO_ERROR",
                     ::apollo_errors::private::CodeCase::CamelCase => "ioError",
                     ::apollo_errors::private::CodeCase::PascalCase => "IoError",
+                    ::apollo_errors::private::CodeCase::KebabCase => "io-error",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
@@ -130,6 +133,7 @@ impl ::apollo_errors::Error for ErrorWithSource {
                     ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "IO_ERROR",
                     ::apollo_errors::private::CodeCase::CamelCase => "ioError",
                     ::apollo_errors::private::CodeCase::PascalCase => "IoError",
+                    ::apollo_errors::private::CodeCase::KebabCase => "io-error",
                 };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
@@ -151,6 +155,7 @@ impl ::apollo_errors::Error for ErrorWithSource {
                     ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "IO_ERROR",
                     ::apollo_errors::private::CodeCase::CamelCase => "ioError",
                     ::apollo_errors::private::CodeCase::PascalCase => "IoError",
+                    ::apollo_errors::private::CodeCase::KebabCase => "io-error",
                 };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }
