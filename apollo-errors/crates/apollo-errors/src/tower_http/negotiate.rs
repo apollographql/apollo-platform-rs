@@ -3,6 +3,8 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use crate::metadata::FormatConfig;
+
 /// Supported content types for error rendering
 ///
 /// Internal type used for content negotiation. Users should work with [`Renderer`] instead.
@@ -264,6 +266,8 @@ pub struct NegotiationConfig {
     mappings: Vec<(String, Renderer)>,
     /// Fallback renderer when no match is found
     fallback: Renderer,
+    /// Format configuration for field names and error codes in rendered output
+    pub(super) format_config: FormatConfig,
 }
 
 impl Default for NegotiationConfig {
@@ -281,6 +285,7 @@ impl Default for NegotiationConfig {
                 ("application/json-rpc".to_string(), Renderer::JsonRpc),
             ],
             fallback: Renderer::Json,
+            format_config: FormatConfig::default(),
         }
     }
 }
@@ -346,6 +351,26 @@ impl NegotiationConfig {
     #[must_use = "builder methods take self by value and return the modified value"]
     pub fn with_fallback(mut self, renderer: Renderer) -> Self {
         self.fallback = renderer;
+        self
+    }
+
+    /// Set the format configuration for field names and error codes in rendered output.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use apollo_errors::tower_http::NegotiationConfig;
+    /// use apollo_errors::{FormatConfig, private::{FieldCase, CodeCase}};
+    ///
+    /// let config = NegotiationConfig::new()
+    ///     .with_format_config(FormatConfig {
+    ///         field_case: FieldCase::CamelCase,
+    ///         code_case: CodeCase::ScreamingSnakeCase,
+    ///     });
+    /// ```
+    #[must_use = "builder methods take self by value and return the modified value"]
+    pub fn with_format_config(mut self, format_config: FormatConfig) -> Self {
+        self.format_config = format_config;
         self
     }
 
