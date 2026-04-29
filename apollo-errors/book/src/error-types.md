@@ -64,6 +64,18 @@ Fields typed as `Option<T>` are automatically detected. When the value is `None`
 
 > **Note:** Optional fields cannot be referenced in `#[error("...")]` messages since `Option<T>` doesn't implement `Display`. Use optional fields only for extension data, not for message interpolation.
 
+**Renamed fields:**
+
+<!-- TODO: Document how FormatConfig threads through render methods once update-render-function-signatures is merged. At that point, explain that case variants (snake_case, camelCase, etc.) are pre-computed from the rename value and selectable via FieldCase. -->
+
+Use `rename` to change the output name for a field:
+
+```rust
+/// User identifier
+#[extension(rename = "userId")]
+user_id: String,
+```
+
 **Source errors (excluded from output):**
 ```rust
 #[source]
