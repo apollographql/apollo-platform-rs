@@ -1,5 +1,5 @@
 //! Tests for transparent variant support
-use apollo_errors::FormatConfig;
+use apollo_errors::{CodeCase, FieldCase, FormatConfig};
 
 mod common;
 
@@ -374,7 +374,6 @@ fn test_direct_variant_in_transparent_to_struct_enum() {
 
 #[test]
 fn test_transparent_propagates_field_case() {
-    use apollo_errors::private::FieldCase;
     let error = TransparentWrapperError::Inner(InnerError::NetworkTimeout { timeout_ms: 5000 });
     let config = FormatConfig {
         field_case: FieldCase::CamelCase,
@@ -392,7 +391,6 @@ fn test_transparent_propagates_field_case() {
 
 #[test]
 fn test_transparent_propagates_code_case() {
-    use apollo_errors::private::CodeCase;
     let error = TransparentWrapperError::Inner(InnerError::NetworkTimeout { timeout_ms: 1000 });
     let config = FormatConfig {
         code_case: CodeCase::ScreamingSnakeCase,

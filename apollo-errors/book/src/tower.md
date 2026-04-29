@@ -38,7 +38,7 @@ sequenceDiagram
     ErrorLayer->>Service: Forward request
     Service->>ErrorLayer: Error
     ErrorLayer->>ErrorLayer: Negotiate renderer (JSON)
-    ErrorLayer->>Registry: Call HeapErrorExt::to_json()
+    ErrorLayer->>Registry: Call HeapErrorExt::to_json(&config)
     Registry->>Registry: Downcast to concrete type
     Registry->>ErrorLayer: JSON value
     ErrorLayer->>ErrorLayer: Get HTTP status code
@@ -71,14 +71,21 @@ HTML chosen (higher quality value).
 
 ```rust
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
+use apollo_errors::{FormatConfig, FieldCase, CodeCase};
 
 // Map application/json to GraphQL renderer for legacy clients
 let config = NegotiationConfig::new()
     .with_mapping("application/json", Renderer::GraphQL)
-    .with_fallback(Renderer::Text);
+    .with_fallback(Renderer::Text)
+    .with_format_config(FormatConfig {
+        field_case: FieldCase::CamelCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    });
 
 let layer = ErrorLayer::with_config(config);
 ```
+
+`with_format_config` controls field name casing and error code format for all rendered responses. Uses `FieldCase::SnakeCase` and `CodeCase::Default` if not set.
 
 ## Response Format
 

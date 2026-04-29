@@ -360,7 +360,7 @@ impl NegotiationConfig {
     ///
     /// ```rust
     /// use apollo_errors::tower_http::NegotiationConfig;
-    /// use apollo_errors::{FormatConfig, private::{FieldCase, CodeCase}};
+    /// use apollo_errors::{FormatConfig, FieldCase, CodeCase};
     ///
     /// let config = NegotiationConfig::new()
     ///     .with_format_config(FormatConfig {

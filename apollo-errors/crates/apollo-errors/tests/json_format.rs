@@ -4,7 +4,7 @@ use apollo_errors::FormatConfig;
 mod common;
 
 use apollo_errors::Error as ErrorTrait;
-use apollo_errors::private::FieldCase;
+use apollo_errors::FieldCase;
 use common::{ErrorWithFields, SimpleError};
 use insta::assert_json_snapshot;
 

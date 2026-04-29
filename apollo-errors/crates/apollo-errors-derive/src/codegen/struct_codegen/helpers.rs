@@ -9,7 +9,7 @@ pub(crate) use crate::codegen::helpers::generate_field_key;
 
 /// Generate field value for JSON/GraphQL with a config-resolved key.
 /// Returns `Option<(&str, Value)>` - None if the field is Option and value is None.
-pub fn generate_field_value(field: &FieldDefinition) -> TokenStream {
+pub(super) fn generate_field_value(field: &FieldDefinition) -> TokenStream {
     let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 

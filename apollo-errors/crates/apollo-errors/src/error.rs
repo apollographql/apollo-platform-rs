@@ -47,6 +47,8 @@ pub fn diagnostic_help<D: miette::Diagnostic + ?Sized>(diagnostic: &D) -> Option
 pub trait Error: std::error::Error + miette::Diagnostic {
     /// Render this error as JSON format
     ///
+    /// `config` controls field name casing and error code format in the output.
+    ///
     /// Returns a serde_json::Value with:
     /// - `error`: The error code
     /// - `message`: The error message
@@ -59,15 +61,19 @@ pub trait Error: std::error::Error + miette::Diagnostic {
 
     /// Render this error in debug format
     ///
-    /// Returns a detailed debug representation
+    /// `config` controls field name casing and error code format in the output.
+    /// Returns a detailed debug representation.
     fn to_debug(&self, config: &FormatConfig) -> String;
 
     /// Render this error as HTML
     ///
-    /// Returns an HTML representation suitable for browser display
+    /// `config` controls field name casing and error code format in the output.
+    /// Returns an HTML representation suitable for browser display.
     fn to_html(&self, config: &FormatConfig) -> String;
 
     /// Render this error as GraphQL JSON format
+    ///
+    /// `config` controls field name casing and error code format in the output.
     ///
     /// Returns a serde_json::Value with:
     /// - `message`: The error message
@@ -81,10 +87,13 @@ pub trait Error: std::error::Error + miette::Diagnostic {
 
     /// Render this error as plain text
     ///
-    /// Returns a human-readable plain text representation
+    /// `config` controls field name casing and error code format in the output.
+    /// Returns a human-readable plain text representation.
     fn to_text(&self, config: &FormatConfig) -> String;
 
     /// Render this error as JSON-RPC 2.0 error format
+    ///
+    /// `config` controls field name casing and error code format in the output.
     ///
     /// Returns a serde_json::Value with:
     /// - `code`: Integer error code (from `#[jsonrpc_code(...)]` or default -32000)

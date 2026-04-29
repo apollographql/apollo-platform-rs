@@ -1,5 +1,5 @@
 //! Tests for diagnostic code format
-use apollo_errors::FormatConfig;
+use apollo_errors::{CodeCase, FormatConfig};
 
 mod common;
 
@@ -54,7 +54,6 @@ fn test_code_in_graphql_extensions() {
 
 #[test]
 fn test_code_case_screaming_snake_in_graphql() {
-    use apollo_errors::private::CodeCase;
     let error = ErrorWithFields::InvalidPort {
         port: 8080,
         config_file: String::new(),
@@ -72,7 +71,6 @@ fn test_code_case_screaming_snake_in_graphql() {
 
 #[test]
 fn test_code_case_camel_in_text() {
-    use apollo_errors::private::CodeCase;
     let error = ErrorWithFields::InvalidPort {
         port: 8080,
         config_file: String::new(),
@@ -87,7 +85,6 @@ fn test_code_case_camel_in_text() {
 
 #[test]
 fn test_code_case_pascal_in_json() {
-    use apollo_errors::private::CodeCase;
     let error = SimpleError::Simple;
     let config = FormatConfig {
         code_case: CodeCase::PascalCase,
