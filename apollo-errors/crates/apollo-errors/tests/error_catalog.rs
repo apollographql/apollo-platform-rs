@@ -288,3 +288,36 @@ fn test_transparent_to_struct_error_catalog() {
     }
     "#);
 }
+
+#[test]
+fn test_renamed_field_case_variants() {
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
+    let error = find_error_by_name(errors, "ErrorWithRenamedField").unwrap();
+    assert_json_snapshot!(error, @r#"
+    {
+      "typeName": "ErrorWithRenamedField",
+      "variants": [
+        {
+          "code": "test::renamed_field",
+          "fields": [
+            {
+              "camelCase": "myRenamedField",
+              "isExtension": true,
+              "kebabCase": "my-renamed-field",
+              "outputName": "myRenamedField",
+              "pascalCase": "MyRenamedField",
+              "rustName": "my_field",
+              "screamingSnakeCase": "MY_RENAMED_FIELD",
+              "ty": "String"
+            }
+          ],
+          "httpStatus": 500,
+          "message": "Field was renamed",
+          "name": "WithRename"
+        }
+      ]
+    }
+    "#);
+}

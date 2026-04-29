@@ -1,6 +1,5 @@
 //! apollo_errors::Error trait implementation generation for struct errors
 
-use heck::{ToKebabCase, ToLowerCamelCase, ToShoutySnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::quote;
 
@@ -8,25 +7,6 @@ use crate::ir::StructDefinition;
 
 use super::helpers::generate_field_value;
 use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
-
-/// Generate a runtime CodeCase match that resolves the error code from pre-computed literals.
-fn generate_code_expr(code: &str) -> TokenStream {
-    let code_base = code.replace("::", "_");
-    let code_screaming = code_base.to_shouty_snake_case();
-    let code_camel = code_base.to_lower_camel_case();
-    let code_pascal = code_base.to_upper_camel_case();
-    let code_kebab = code_base.to_kebab_case();
-
-    quote! {
-        match config.code_case {
-            ::apollo_errors::private::CodeCase::Default => #code,
-            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => #code_screaming,
-            ::apollo_errors::private::CodeCase::CamelCase => #code_camel,
-            ::apollo_errors::private::CodeCase::PascalCase => #code_pascal,
-            ::apollo_errors::private::CodeCase::KebabCase => #code_kebab,
-        }
-    }
-}
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {

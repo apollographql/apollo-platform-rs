@@ -4,8 +4,8 @@ use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
 use crate::codegen::helpers::{
-    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_downcast_attempts_with_config,
-    generate_field_metadata, precompute_code_variants, quote_option_str,
+    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata,
+    precompute_code_variants, quote_option_str,
 };
 use crate::ir::{
     EnumDefinition, RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,

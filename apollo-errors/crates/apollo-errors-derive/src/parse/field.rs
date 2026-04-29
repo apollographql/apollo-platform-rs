@@ -98,7 +98,6 @@ fn parse_extension(attrs: &[Attribute]) -> Result<(bool, Option<String>)> {
         }
 
         // Check for duplicate #[extension] attributes
-        // This catches the case where you have multiple #[extension] attributes on the same field
         if is_extension {
             return Err(syn::Error::new_spanned(
                 attr,

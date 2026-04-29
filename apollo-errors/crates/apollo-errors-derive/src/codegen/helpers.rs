@@ -51,21 +51,12 @@ pub(crate) fn generate_field_metadata(field: &FieldDefinition) -> TokenStream {
     let is_extension = field.is_extension;
     let http_header = quote_option_str(&field.http_header);
 
-    // If there's an explicit rename, set all pre-computed case fields to output_name.
-    // This ensures correct values whether callers use FieldMetadata::name_for() or access
-    // the case fields directly
-    let has_explicit_rename = *output_name != rust_name;
-    let (camel_case, pascal_case, screaming_snake_case, kebab_case) = if has_explicit_rename {
-        let r = output_name.clone();
-        (r.clone(), r.clone(), r.clone(), r)
-    } else {
-        (
-            rust_name.to_lower_camel_case(),
-            rust_name.to_upper_camel_case(),
-            rust_name.to_shouty_snake_case(),
-            rust_name.to_kebab_case(),
-        )
-    };
+    let (camel_case, pascal_case, screaming_snake_case, kebab_case) = (
+        output_name.to_lower_camel_case(),
+        output_name.to_upper_camel_case(),
+        output_name.to_shouty_snake_case(),
+        output_name.to_kebab_case(),
+    );
 
     quote! {
         ::apollo_errors::private::FieldMetadata {

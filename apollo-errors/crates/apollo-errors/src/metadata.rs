@@ -83,13 +83,7 @@ pub struct FieldMetadata {
 
 impl FieldMetadata {
     /// Return the field name in the requested case.
-    ///
-    /// If the field has an explicit rename (output_name differs from rust_name), that value is
-    /// returned for every `FieldCase` — explicit renames are absolute overrides.
     pub fn name_for(&self, case: FieldCase) -> &'static str {
-        if self.rust_name != self.output_name {
-            return self.output_name;
-        }
         match case {
             FieldCase::SnakeCase => self.rust_name,
             FieldCase::CamelCase => self.camel_case,
@@ -221,26 +215,26 @@ mod tests {
     }
 
     #[test]
-    fn rename_overrides_all_cases() {
+    fn test_field_metadata_name_for_with_rename() {
         let field = FieldMetadata {
             rust_name: "my_field",
-            output_name: "explicitRename",
-            camel_case: "explicitRename",
-            pascal_case: "explicitRename",
-            screaming_snake_case: "explicitRename",
-            kebab_case: "explicitRename",
+            output_name: "myRenamedField",
+            camel_case: "myRenamedField",
+            pascal_case: "MyRenamedField",
+            screaming_snake_case: "MY_RENAMED_FIELD",
+            kebab_case: "my-renamed-field",
             ty: "String",
             is_extension: true,
             http_header: None,
         };
-        assert_eq!(field.name_for(FieldCase::SnakeCase), "explicitRename");
-        assert_eq!(field.name_for(FieldCase::CamelCase), "explicitRename");
-        assert_eq!(field.name_for(FieldCase::PascalCase), "explicitRename");
+        assert_eq!(field.name_for(FieldCase::SnakeCase), "my_field");
+        assert_eq!(field.name_for(FieldCase::CamelCase), "myRenamedField");
+        assert_eq!(field.name_for(FieldCase::PascalCase), "MyRenamedField");
         assert_eq!(
             field.name_for(FieldCase::ScreamingSnakeCase),
-            "explicitRename"
+            "MY_RENAMED_FIELD"
         );
-        assert_eq!(field.name_for(FieldCase::KebabCase), "explicitRename");
+        assert_eq!(field.name_for(FieldCase::KebabCase), "my-renamed-field");
     }
 
     #[test]
