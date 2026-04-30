@@ -1,9 +1,8 @@
 //! Tests for HeapErrorExt trait on Box<dyn Error> and Arc<dyn Error>
-use apollo_errors::FormatConfig;
 
 mod common;
 
-use apollo_errors::HeapErrorExt;
+use apollo_errors::{CodeCase, FieldCase, FormatConfig, HeapErrorExt};
 use common::{ErrorWithFields, ErrorWithStatus};
 use std::sync::Arc;
 use tower::BoxError;
@@ -183,6 +182,27 @@ fn test_arc_error_to_jsonrpc() {
         "port": 9000
       },
       "message": "Invalid port"
+    }
+    "#);
+}
+
+#[test]
+fn test_format_config_threads_through_arc() {
+    let error: Arc<dyn std::error::Error + Send + Sync> = Arc::new(ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    });
+    let config = FormatConfig {
+        field_case: FieldCase::CamelCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    };
+    let json = error.to_json(&config).unwrap();
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "configFile": "/etc/config.toml",
+      "error": "CONFIG_INVALID_PORT",
+      "message": "Invalid port",
+      "port": 8080
     }
     "#);
 }

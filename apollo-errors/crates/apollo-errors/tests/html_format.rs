@@ -1,10 +1,9 @@
 //! Tests for HTML format output (to_html)
-use apollo_errors::FormatConfig;
 
 mod common;
 
-use apollo_errors::Error as ErrorTrait;
-use common::{ErrorWithFields, ErrorWithHelp, SimpleError};
+use apollo_errors::{CodeCase, Error as ErrorTrait, FieldCase, FormatConfig};
+use common::{ErrorWithFields, ErrorWithHelp, ErrorWithRenamedField, SimpleError};
 use insta::assert_snapshot;
 
 #[test]
@@ -128,4 +127,98 @@ fn test_html_with_interpolated_message() {
         "HTML message should contain interpolated port value, got: {}",
         html
     );
+}
+
+#[test]
+fn test_error_with_fields_kebab_case_code_case_screaming_snake_case() {
+    let config = FormatConfig {
+        field_case: FieldCase::KebabCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    };
+    let error = ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    };
+    let html = error.to_html(&config);
+    assert_snapshot!(html, @r#"
+    <div class="error">
+    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <p class="error-message">Invalid port</p>
+
+    <div class="error-extensions">
+    <div class="error-field"><span class="field-name">port:</span> <span class="field-value">8080</span></div>
+    <div class="error-field"><span class="field-name">config-file:</span> <span class="field-value">/etc/config.toml</span></div>
+    </div>
+    </div>
+    "#);
+}
+
+#[test]
+fn test_error_with_fields_pascal_case_code_case_default() {
+    let config = FormatConfig {
+        field_case: FieldCase::PascalCase,
+        ..FormatConfig::default()
+    };
+    let error = ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    };
+    let html = error.to_html(&config);
+    assert_snapshot!(html, @r#"
+    <div class="error">
+    <h3 class="error-code">config::invalid_port</h3>
+    <p class="error-message">Invalid port</p>
+
+    <div class="error-extensions">
+    <div class="error-field"><span class="field-name">Port:</span> <span class="field-value">8080</span></div>
+    <div class="error-field"><span class="field-name">ConfigFile:</span> <span class="field-value">/etc/config.toml</span></div>
+    </div>
+    </div>
+    "#);
+}
+
+#[test]
+fn test_error_with_fields_default_case_code_case_screaming_snake_case() {
+    let config = FormatConfig {
+        code_case: CodeCase::ScreamingSnakeCase,
+        ..FormatConfig::default()
+    };
+    let error = ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    };
+    let html = error.to_html(&config);
+    assert_snapshot!(html, @r#"
+    <div class="error">
+    <h3 class="error-code">CONFIG_INVALID_PORT</h3>
+    <p class="error-message">Invalid port</p>
+
+    <div class="error-extensions">
+    <div class="error-field"><span class="field-name">port:</span> <span class="field-value">8080</span></div>
+    <div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/etc/config.toml</span></div>
+    </div>
+    </div>
+    "#);
+}
+
+#[test]
+fn test_renamed_field_pascal_case_screaming_snake_code_html() {
+    let error = ErrorWithRenamedField::WithRename {
+        my_field: "value".to_string(),
+    };
+    let config = FormatConfig {
+        field_case: FieldCase::PascalCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    };
+    let html = error.to_html(&config);
+    assert_snapshot!(html, @r#"
+    <div class="error">
+    <h3 class="error-code">TEST_RENAMED_FIELD</h3>
+    <p class="error-message">Field was renamed</p>
+
+    <div class="error-extensions">
+    <div class="error-field"><span class="field-name">MyRenamedField:</span> <span class="field-value">value</span></div>
+    </div>
+    </div>
+    "#);
 }

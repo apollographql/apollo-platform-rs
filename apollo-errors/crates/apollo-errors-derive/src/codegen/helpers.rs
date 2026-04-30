@@ -164,23 +164,16 @@ pub(crate) fn generate_http_headers_body(
 
 /// Generate a runtime `FieldCase` match that resolves the field key from pre-computed literals.
 ///
-/// For explicit renames, all arms return the same value (matching `FieldMetadata::name_for` behaviour).
+/// All case variants are derived from `output_name` (the rename value, or the Rust field name
+/// when no rename is given), matching the behaviour of `FieldMetadata::name_for`.
 pub(crate) fn generate_field_key(field: &FieldDefinition) -> TokenStream {
-    let rust_name = field.rust_name.to_string();
     let output_name = &field.output_name;
 
-    let (snake, camel, pascal, screaming, kebab) = if output_name != &rust_name {
-        let r = output_name.clone();
-        (r.clone(), r.clone(), r.clone(), r.clone(), r)
-    } else {
-        (
-            rust_name.clone(),
-            rust_name.to_lower_camel_case(),
-            rust_name.to_upper_camel_case(),
-            rust_name.to_shouty_snake_case(),
-            rust_name.to_kebab_case(),
-        )
-    };
+    let snake = output_name.to_snake_case();
+    let camel = output_name.to_lower_camel_case();
+    let pascal = output_name.to_upper_camel_case();
+    let screaming = output_name.to_shouty_snake_case();
+    let kebab = output_name.to_kebab_case();
 
     quote! {
         match config.field_case {

@@ -1,9 +1,8 @@
 //! Tests for diagnostic code format
-use apollo_errors::{CodeCase, FormatConfig};
 
 mod common;
 
-use apollo_errors::Error as ErrorTrait;
+use apollo_errors::{CodeCase, Error as ErrorTrait, FormatConfig};
 use common::{ErrorWithFields, SimpleError};
 use insta::assert_json_snapshot;
 
@@ -63,14 +62,20 @@ fn test_code_case_screaming_snake_in_graphql() {
         ..FormatConfig::default()
     };
     let graphql = error.to_graphql(&config).unwrap();
-    assert_eq!(
-        graphql["extensions"]["code"].as_str().unwrap(),
-        "CONFIG_INVALID_PORT"
-    );
+    assert_json_snapshot!(graphql, @r#"
+    {
+      "extensions": {
+        "code": "CONFIG_INVALID_PORT",
+        "config_file": "",
+        "port": 8080
+      },
+      "message": "Invalid port"
+    }
+    "#);
 }
 
 #[test]
-fn test_code_case_camel_in_text() {
+fn test_code_case_camel_in_graphql() {
     let error = ErrorWithFields::InvalidPort {
         port: 8080,
         config_file: String::new(),
@@ -79,8 +84,17 @@ fn test_code_case_camel_in_text() {
         code_case: CodeCase::CamelCase,
         ..FormatConfig::default()
     };
-    let text = error.to_text(&config);
-    assert_eq!(text, "[configInvalidPort] Invalid port");
+    let graphql = error.to_graphql(&config).unwrap();
+    assert_json_snapshot!(graphql, @r#"
+    {
+      "extensions": {
+        "code": "configInvalidPort",
+        "config_file": "",
+        "port": 8080
+      },
+      "message": "Invalid port"
+    }
+    "#);
 }
 
 #[test]
@@ -91,5 +105,31 @@ fn test_code_case_pascal_in_json() {
         ..FormatConfig::default()
     };
     let json = error.to_json(&config).unwrap();
-    assert_eq!(json["error"].as_str().unwrap(), "ErrorsSimple");
+    assert_json_snapshot!(json, @r#"
+    {
+      "error": "ErrorsSimple",
+      "message": "Something went wrong"
+    }
+    "#);
+}
+
+#[test]
+fn test_code_case_kebab_in_json() {
+    let error = ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: String::new(),
+    };
+    let config = FormatConfig {
+        code_case: CodeCase::KebabCase,
+        ..FormatConfig::default()
+    };
+    let json = error.to_json(&config).unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "config_file": "",
+      "error": "config-invalid-port",
+      "message": "Invalid port",
+      "port": 8080
+    }
+    "#);
 }

@@ -1,7 +1,6 @@
 //! Tests for #[from] attribute support
-use apollo_errors::FormatConfig;
 
-use apollo_errors::Error;
+use apollo_errors::{Error, FormatConfig};
 use miette::Diagnostic;
 
 // ============================================================================

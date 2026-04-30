@@ -1,10 +1,9 @@
 //! Tests for extension field handling
-use apollo_errors::FormatConfig;
 
 mod common;
 
-use apollo_errors::Error as ErrorTrait;
-use common::ErrorWithFields;
+use apollo_errors::{CodeCase, Error as ErrorTrait, FieldCase, FormatConfig};
+use common::{ErrorWithFields, ErrorWithRenamedField};
 use insta::assert_json_snapshot;
 
 #[test]
@@ -74,6 +73,78 @@ fn test_numeric_field() {
       "error": "config::invalid_port",
       "message": "Invalid port",
       "port": 65535
+    }
+    "#);
+}
+
+#[test]
+fn test_renamed_field_default_config() {
+    let error = ErrorWithRenamedField::WithRename {
+        my_field: "value".to_string(),
+    };
+    let json = error.to_json(&FormatConfig::default()).unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "error": "test::renamed_field",
+      "message": "Field was renamed",
+      "my_renamed_field": "value"
+    }
+    "#);
+}
+
+#[test]
+fn test_renamed_field_camel_case_code_camel_case() {
+    let error = ErrorWithRenamedField::WithRename {
+        my_field: "value".to_string(),
+    };
+    let config = FormatConfig {
+        field_case: FieldCase::CamelCase,
+        code_case: CodeCase::CamelCase,
+    };
+    let json = error.to_json(&config).unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "error": "testRenamedField",
+      "message": "Field was renamed",
+      "myRenamedField": "value"
+    }
+    "#);
+}
+
+#[test]
+fn test_renamed_field_kebab_case_code_screaming_snake_case() {
+    let error = ErrorWithRenamedField::WithRename {
+        my_field: "value".to_string(),
+    };
+    let config = FormatConfig {
+        field_case: FieldCase::KebabCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    };
+    let json = error.to_json(&config).unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "error": "TEST_RENAMED_FIELD",
+      "message": "Field was renamed",
+      "my-renamed-field": "value"
+    }
+    "#);
+}
+
+#[test]
+fn test_renamed_field_screaming_snake_case_code_pascal_case() {
+    let error = ErrorWithRenamedField::WithRename {
+        my_field: "value".to_string(),
+    };
+    let config = FormatConfig {
+        field_case: FieldCase::ScreamingSnakeCase,
+        code_case: CodeCase::PascalCase,
+    };
+    let json = error.to_json(&config).unwrap();
+    assert_json_snapshot!(json, @r#"
+    {
+      "error": "TestRenamedField",
+      "message": "Field was renamed",
+      "MY_RENAMED_FIELD": "value"
     }
     "#);
 }
