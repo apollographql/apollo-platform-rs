@@ -49,7 +49,12 @@ impl ::apollo_errors::Error for DbError {
         config: &::apollo_errors::private::FormatConfig,
     ) -> ::std::string::String {
         format!(
-            "{} {{ {} }}", "DbError", [format!("{}: {:?}", "source", self.source)]
+            "{} {{ {} }}", "DbError", [format!("{}: {:?}", match config.field_case {
+            ::apollo_errors::private::FieldCase::SnakeCase => "source",
+            ::apollo_errors::private::FieldCase::CamelCase => "source",
+            ::apollo_errors::private::FieldCase::PascalCase => "Source",
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "SOURCE",
+            ::apollo_errors::private::FieldCase::KebabCase => "source", }, self.source)]
             .join(", ")
         )
     }

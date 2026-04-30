@@ -66,7 +66,12 @@ impl ::apollo_errors::Error for MissingFieldError {
         config: &::apollo_errors::private::FormatConfig,
     ) -> ::std::string::String {
         format!(
-            "{} {{ {} }}", "MissingFieldError", [format!("{}: {:?}", "field_name", self
+            "{} {{ {} }}", "MissingFieldError", [format!("{}: {:?}", match config
+            .field_case { ::apollo_errors::private::FieldCase::SnakeCase => "field_name",
+            ::apollo_errors::private::FieldCase::CamelCase => "fieldName",
+            ::apollo_errors::private::FieldCase::PascalCase => "FieldName",
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "FIELD_NAME",
+            ::apollo_errors::private::FieldCase::KebabCase => "field-name", }, self
             .field_name)].join(", ")
         )
     }

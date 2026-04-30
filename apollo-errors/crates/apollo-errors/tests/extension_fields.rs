@@ -142,9 +142,9 @@ fn test_renamed_field_screaming_snake_case_code_pascal_case() {
     let json = error.to_json(&config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
+      "MY_RENAMED_FIELD": "value",
       "error": "TestRenamedField",
-      "message": "Field was renamed",
-      "MY_RENAMED_FIELD": "value"
+      "message": "Field was renamed"
     }
     "#);
 }

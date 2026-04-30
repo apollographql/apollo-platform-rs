@@ -200,10 +200,10 @@ fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
             .iter()
             .map(|field| {
                 let rust_name = &field.rust_name;
-                let field_name_str = rust_name.to_string();
+                let field_key = generate_field_key(field);
 
                 quote! {
-                    format!("{}: {:?}", #field_name_str, #rust_name)
+                    format!("{}: {:?}", #field_key, #rust_name)
                 }
             })
             .collect();

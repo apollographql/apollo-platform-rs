@@ -102,8 +102,19 @@ impl ::apollo_errors::Error for ErrorWithFields {
         match self {
             Self::InvalidPort { port, config_file } => {
                 format!(
-                    "{} {{ {} }}", stringify!(InvalidPort), [format!("{}: {:?}", "port",
-                    port), format!("{}: {:?}", "config_file", config_file)].join(", ")
+                    "{} {{ {} }}", stringify!(InvalidPort), [format!("{}: {:?}", match
+                    config.field_case { ::apollo_errors::private::FieldCase::SnakeCase =>
+                    "port", ::apollo_errors::private::FieldCase::CamelCase => "port",
+                    ::apollo_errors::private::FieldCase::PascalCase => "Port",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "PORT",
+                    ::apollo_errors::private::FieldCase::KebabCase => "port", }, port),
+                    format!("{}: {:?}", match config.field_case {
+                    ::apollo_errors::private::FieldCase::SnakeCase => "config_file",
+                    ::apollo_errors::private::FieldCase::CamelCase => "configFile",
+                    ::apollo_errors::private::FieldCase::PascalCase => "ConfigFile",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase =>
+                    "CONFIG_FILE", ::apollo_errors::private::FieldCase::KebabCase =>
+                    "config-file", }, config_file)].join(", ")
                 )
             }
         }

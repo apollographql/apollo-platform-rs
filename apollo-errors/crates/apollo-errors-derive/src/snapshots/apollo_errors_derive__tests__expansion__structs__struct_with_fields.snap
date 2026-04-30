@@ -76,8 +76,19 @@ impl ::apollo_errors::Error for ConfigError {
         config: &::apollo_errors::private::FormatConfig,
     ) -> ::std::string::String {
         format!(
-            "{} {{ {} }}", "ConfigError", [format!("{}: {:?}", "field", self.field),
-            format!("{}: {:?}", "line", self.line)].join(", ")
+            "{} {{ {} }}", "ConfigError", [format!("{}: {:?}", match config.field_case {
+            ::apollo_errors::private::FieldCase::SnakeCase => "field",
+            ::apollo_errors::private::FieldCase::CamelCase => "field",
+            ::apollo_errors::private::FieldCase::PascalCase => "Field",
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "FIELD",
+            ::apollo_errors::private::FieldCase::KebabCase => "field", }, self.field),
+            format!("{}: {:?}", match config.field_case {
+            ::apollo_errors::private::FieldCase::SnakeCase => "line",
+            ::apollo_errors::private::FieldCase::CamelCase => "line",
+            ::apollo_errors::private::FieldCase::PascalCase => "Line",
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "LINE",
+            ::apollo_errors::private::FieldCase::KebabCase => "line", }, self.line)]
+            .join(", ")
         )
     }
     fn to_html(

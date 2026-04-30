@@ -62,7 +62,12 @@ impl ::apollo_errors::Error for NotFoundError {
         config: &::apollo_errors::private::FormatConfig,
     ) -> ::std::string::String {
         format!(
-            "{} {{ {} }}", "NotFoundError", [format!("{}: {:?}", "resource", self
+            "{} {{ {} }}", "NotFoundError", [format!("{}: {:?}", match config.field_case
+            { ::apollo_errors::private::FieldCase::SnakeCase => "resource",
+            ::apollo_errors::private::FieldCase::CamelCase => "resource",
+            ::apollo_errors::private::FieldCase::PascalCase => "Resource",
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "RESOURCE",
+            ::apollo_errors::private::FieldCase::KebabCase => "resource", }, self
             .resource)].join(", ")
         )
     }

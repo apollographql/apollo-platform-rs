@@ -58,7 +58,12 @@ impl ::apollo_errors::Error for ErrorWithFrom {
         match self {
             Self::Io { source } => {
                 format!(
-                    "{} {{ {} }}", stringify!(Io), [format!("{}: {:?}", "source",
+                    "{} {{ {} }}", stringify!(Io), [format!("{}: {:?}", match config
+                    .field_case { ::apollo_errors::private::FieldCase::SnakeCase =>
+                    "source", ::apollo_errors::private::FieldCase::CamelCase => "source",
+                    ::apollo_errors::private::FieldCase::PascalCase => "Source",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "SOURCE",
+                    ::apollo_errors::private::FieldCase::KebabCase => "source", },
                     source)].join(", ")
                 )
             }

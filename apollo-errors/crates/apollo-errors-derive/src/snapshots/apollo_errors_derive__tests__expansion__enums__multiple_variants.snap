@@ -116,8 +116,13 @@ impl ::apollo_errors::Error for MultiError {
             Self::First => format!("{}", stringify!(First)),
             Self::Second { value } => {
                 format!(
-                    "{} {{ {} }}", stringify!(Second), [format!("{}: {:?}", "value",
-                    value)].join(", ")
+                    "{} {{ {} }}", stringify!(Second), [format!("{}: {:?}", match config
+                    .field_case { ::apollo_errors::private::FieldCase::SnakeCase =>
+                    "value", ::apollo_errors::private::FieldCase::CamelCase => "value",
+                    ::apollo_errors::private::FieldCase::PascalCase => "Value",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "VALUE",
+                    ::apollo_errors::private::FieldCase::KebabCase => "value", }, value)]
+                    .join(", ")
                 )
             }
             Self::Third => format!("{}", stringify!(Third)),

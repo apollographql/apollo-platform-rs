@@ -161,9 +161,9 @@ fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
         .iter()
         .map(|field| {
             let rust_name = &field.rust_name;
-            let field_name_str = rust_name.to_string();
+            let field_key = generate_field_key(field);
 
-            quote! { format!("{}: {:?}", #field_name_str, self.#rust_name) }
+            quote! { format!("{}: {:?}", #field_key, self.#rust_name) }
         })
         .collect();
 
