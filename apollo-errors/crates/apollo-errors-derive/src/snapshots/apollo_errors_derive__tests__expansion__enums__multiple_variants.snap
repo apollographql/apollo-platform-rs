@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 151
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -324,6 +323,11 @@ static _APOLLO_ERROR_MULTIERROR_FIELDS_SECOND: &[::apollo_errors::private::Field
     ::apollo_errors::private::FieldMetadata {
         rust_name: "value",
         output_name: "value",
+        snake_case: "value",
+        camel_case: "value",
+        pascal_case: "Value",
+        screaming_snake_case: "VALUE",
+        kebab_case: "value",
         ty: "i32",
         is_extension: true,
         http_header: None,
@@ -335,6 +339,10 @@ static _APOLLO_ERROR_MULTIERROR_VARIANTS: &[::apollo_errors::private::VariantMet
         name: "First",
         message: "First error",
         code: "multi::first",
+        code_screaming_snake: "MULTI_FIRST",
+        code_camel: "multiFirst",
+        code_pascal: "MultiFirst",
+        code_kebab: "multi-first",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,
@@ -346,6 +354,10 @@ static _APOLLO_ERROR_MULTIERROR_VARIANTS: &[::apollo_errors::private::VariantMet
         name: "Second",
         message: "Second error with field",
         code: "multi::second",
+        code_screaming_snake: "MULTI_SECOND",
+        code_camel: "multiSecond",
+        code_pascal: "MultiSecond",
+        code_kebab: "multi-second",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,
@@ -357,6 +369,10 @@ static _APOLLO_ERROR_MULTIERROR_VARIANTS: &[::apollo_errors::private::VariantMet
         name: "Third",
         message: "Third error",
         code: "multi::third",
+        code_screaming_snake: "MULTI_THIRD",
+        code_camel: "multiThird",
+        code_pascal: "MultiThird",
+        code_kebab: "multi-third",
         http_status: 400u16,
         jsonrpc_code: -32000i32,
         help: Some("Try something else"),

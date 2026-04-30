@@ -52,7 +52,7 @@ fn test_error_with_fields_catalog() {
     let errors = catalog_json.as_array().unwrap();
     let error_with_fields = find_error_by_name(errors, "ErrorWithFields").unwrap();
 
-    assert_json_snapshot!(error_with_fields, @r###"
+    assert_json_snapshot!(error_with_fields, @r#"
     {
       "typeName": "ErrorWithFields",
       "variants": [
@@ -60,15 +60,25 @@ fn test_error_with_fields_catalog() {
           "code": "config::invalid_port",
           "fields": [
             {
+              "camelCase": "port",
               "isExtension": true,
+              "kebabCase": "port",
               "outputName": "port",
+              "pascalCase": "Port",
               "rustName": "port",
+              "screamingSnakeCase": "PORT",
+              "snakeCase": "port",
               "ty": "u16"
             },
             {
+              "camelCase": "configFile",
               "isExtension": true,
+              "kebabCase": "config-file",
               "outputName": "config_file",
+              "pascalCase": "ConfigFile",
               "rustName": "config_file",
+              "screamingSnakeCase": "CONFIG_FILE",
+              "snakeCase": "config_file",
               "ty": "String"
             }
           ],
@@ -80,9 +90,14 @@ fn test_error_with_fields_catalog() {
           "code": "config::missing",
           "fields": [
             {
+              "camelCase": "expectedPath",
               "isExtension": true,
+              "kebabCase": "expected-path",
               "outputName": "expected_path",
+              "pascalCase": "ExpectedPath",
               "rustName": "expected_path",
+              "screamingSnakeCase": "EXPECTED_PATH",
+              "snakeCase": "expected_path",
               "ty": "String"
             }
           ],
@@ -92,7 +107,7 @@ fn test_error_with_fields_catalog() {
         }
       ]
     }
-    "###);
+    "#);
 }
 
 #[test]
@@ -174,7 +189,7 @@ fn test_transparent_wrapper_error_catalog() {
     let transparent_wrapper = find_error_by_name(errors, "TransparentWrapperError").unwrap();
 
     // Transparent variants are expanded to show the inner type's variants
-    assert_json_snapshot!(transparent_wrapper, @r###"
+    assert_json_snapshot!(transparent_wrapper, @r#"
     {
       "typeName": "TransparentWrapperError",
       "variants": [
@@ -197,9 +212,14 @@ fn test_transparent_wrapper_error_catalog() {
           "code": "network::timeout",
           "fields": [
             {
+              "camelCase": "timeoutMs",
               "isExtension": true,
+              "kebabCase": "timeout-ms",
               "outputName": "timeout_ms",
+              "pascalCase": "TimeoutMs",
               "rustName": "timeout_ms",
+              "screamingSnakeCase": "TIMEOUT_MS",
+              "snakeCase": "timeout_ms",
               "ty": "u64"
             }
           ],
@@ -209,7 +229,7 @@ fn test_transparent_wrapper_error_catalog() {
         }
       ]
     }
-    "###);
+    "#);
 }
 
 #[test]
@@ -221,7 +241,7 @@ fn test_transparent_to_struct_error_catalog() {
     let transparent_to_struct = find_error_by_name(errors, "TransparentToStructError").unwrap();
 
     // Transparent variants pointing to structs are expanded to show the struct's single variant
-    assert_json_snapshot!(transparent_to_struct, @r###"
+    assert_json_snapshot!(transparent_to_struct, @r#"
     {
       "typeName": "TransparentToStructError",
       "variants": [
@@ -236,15 +256,25 @@ fn test_transparent_to_struct_error_catalog() {
           "code": "structs::config_error",
           "fields": [
             {
+              "camelCase": "port",
               "isExtension": true,
+              "kebabCase": "port",
               "outputName": "port",
+              "pascalCase": "Port",
               "rustName": "port",
+              "screamingSnakeCase": "PORT",
+              "snakeCase": "port",
               "ty": "u16"
             },
             {
+              "camelCase": "configPath",
               "isExtension": true,
+              "kebabCase": "config-path",
               "outputName": "config_path",
+              "pascalCase": "ConfigPath",
               "rustName": "config_path",
+              "screamingSnakeCase": "CONFIG_PATH",
+              "snakeCase": "config_path",
               "ty": "String"
             }
           ],
@@ -262,5 +292,39 @@ fn test_transparent_to_struct_error_catalog() {
         }
       ]
     }
-    "###);
+    "#);
+}
+
+#[test]
+fn test_renamed_field_case_variants() {
+    let catalog = error_catalog();
+    let catalog_json = serde_json::to_value(&catalog).unwrap();
+    let errors = catalog_json.as_array().unwrap();
+    let error = find_error_by_name(errors, "ErrorWithRenamedField").unwrap();
+    assert_json_snapshot!(error, @r#"
+    {
+      "typeName": "ErrorWithRenamedField",
+      "variants": [
+        {
+          "code": "test::renamed_field",
+          "fields": [
+            {
+              "camelCase": "myRenamedField",
+              "isExtension": true,
+              "kebabCase": "my-renamed-field",
+              "outputName": "myRenamedField",
+              "pascalCase": "MyRenamedField",
+              "rustName": "my_field",
+              "screamingSnakeCase": "MY_RENAMED_FIELD",
+              "snakeCase": "my_renamed_field",
+              "ty": "String"
+            }
+          ],
+          "httpStatus": 500,
+          "message": "Field was renamed",
+          "name": "WithRename"
+        }
+      ]
+    }
+    "#);
 }

@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 266
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -163,6 +162,11 @@ static _APOLLO_ERROR_NOTFOUNDERROR_FIELDS: &[::apollo_errors::private::FieldMeta
     ::apollo_errors::private::FieldMetadata {
         rust_name: "resource",
         output_name: "resource",
+        snake_case: "resource",
+        camel_case: "resource",
+        pascal_case: "Resource",
+        screaming_snake_case: "RESOURCE",
+        kebab_case: "resource",
         ty: "String",
         is_extension: true,
         http_header: None,
@@ -173,6 +177,10 @@ static _APOLLO_ERROR_NOTFOUNDERROR_VARIANTS: &[::apollo_errors::private::Variant
         name: "NotFoundError",
         message: "Not found",
         code: "http::not_found",
+        code_screaming_snake: "HTTP_NOT_FOUND",
+        code_camel: "httpNotFound",
+        code_pascal: "HttpNotFound",
+        code_kebab: "http-not-found",
         http_status: 404u16,
         jsonrpc_code: -32000i32,
         help: None,

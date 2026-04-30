@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 73
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -144,6 +143,10 @@ static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors::private::Variant
         name: "InvalidConfig",
         message: "Invalid configuration",
         code: "config::invalid",
+        code_screaming_snake: "CONFIG_INVALID",
+        code_camel: "configInvalid",
+        code_pascal: "ConfigInvalid",
+        code_kebab: "config-invalid",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: Some("Check your configuration file for syntax errors"),

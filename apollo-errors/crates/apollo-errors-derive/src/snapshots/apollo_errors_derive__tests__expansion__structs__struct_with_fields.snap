@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 235
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -193,6 +192,11 @@ static _APOLLO_ERROR_CONFIGERROR_FIELDS: &[::apollo_errors::private::FieldMetada
     ::apollo_errors::private::FieldMetadata {
         rust_name: "field",
         output_name: "field",
+        snake_case: "field",
+        camel_case: "field",
+        pascal_case: "Field",
+        screaming_snake_case: "FIELD",
+        kebab_case: "field",
         ty: "String",
         is_extension: true,
         http_header: None,
@@ -200,6 +204,11 @@ static _APOLLO_ERROR_CONFIGERROR_FIELDS: &[::apollo_errors::private::FieldMetada
     ::apollo_errors::private::FieldMetadata {
         rust_name: "line",
         output_name: "line",
+        snake_case: "line",
+        camel_case: "line",
+        pascal_case: "Line",
+        screaming_snake_case: "LINE",
+        kebab_case: "line",
         ty: "u32",
         is_extension: true,
         http_header: None,
@@ -210,6 +219,10 @@ static _APOLLO_ERROR_CONFIGERROR_VARIANTS: &[::apollo_errors::private::VariantMe
         name: "ConfigError",
         message: "Invalid configuration",
         code: "config::invalid",
+        code_screaming_snake: "CONFIG_INVALID",
+        code_camel: "configInvalid",
+        code_pascal: "ConfigInvalid",
+        code_kebab: "config-invalid",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,

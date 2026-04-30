@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 185
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -156,6 +155,10 @@ static _APOLLO_ERROR_ERRORWITHTRANSPARENT_VARIANTS: &[::apollo_errors::private::
         name: "Regular",
         message: "Regular error",
         code: "errors::regular",
+        code_screaming_snake: "ERRORS_REGULAR",
+        code_camel: "errorsRegular",
+        code_pascal: "ErrorsRegular",
+        code_kebab: "errors-regular",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,

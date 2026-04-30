@@ -4,7 +4,8 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 use crate::codegen::helpers::{
-    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata, quote_option_str,
+    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata,
+    precompute_code_variants, quote_option_str,
 };
 use crate::ir::StructDefinition;
 
@@ -35,6 +36,9 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let help = quote_option_str(&ir.help_text);
     let url = quote_option_str(&ir.url);
     let severity = quote_option_str(&ir.severity);
+
+    let (code_screaming_snake, code_camel, code_pascal, code_kebab) =
+        precompute_code_variants(code);
 
     // Generate render function names
     let render_json_fn = syn::Ident::new(
@@ -93,6 +97,10 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
                     name: #name_str,
                     message: #message,
                     code: #code,
+                    code_screaming_snake: #code_screaming_snake,
+                    code_camel: #code_camel,
+                    code_pascal: #code_pascal,
+                    code_kebab: #code_kebab,
                     http_status: #http_status,
                     jsonrpc_code: #jsonrpc_code,
                     help: #help,

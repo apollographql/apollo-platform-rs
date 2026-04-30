@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 59
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -229,6 +228,11 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT: &[::apollo_errors::priv
     ::apollo_errors::private::FieldMetadata {
         rust_name: "port",
         output_name: "port",
+        snake_case: "port",
+        camel_case: "port",
+        pascal_case: "Port",
+        screaming_snake_case: "PORT",
+        kebab_case: "port",
         ty: "u16",
         is_extension: true,
         http_header: None,
@@ -236,6 +240,11 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT: &[::apollo_errors::priv
     ::apollo_errors::private::FieldMetadata {
         rust_name: "config_file",
         output_name: "config_file",
+        snake_case: "config_file",
+        camel_case: "configFile",
+        pascal_case: "ConfigFile",
+        screaming_snake_case: "CONFIG_FILE",
+        kebab_case: "config-file",
         ty: "String",
         is_extension: true,
         http_header: None,
@@ -246,6 +255,10 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors::private::Varia
         name: "InvalidPort",
         message: "Invalid port",
         code: "config::invalid_port",
+        code_screaming_snake: "CONFIG_INVALID_PORT",
+        code_camel: "configInvalidPort",
+        code_pascal: "ConfigInvalidPort",
+        code_kebab: "config-invalid-port",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,
