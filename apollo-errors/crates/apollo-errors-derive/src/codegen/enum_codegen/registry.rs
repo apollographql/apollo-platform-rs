@@ -4,8 +4,8 @@ use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
 use crate::codegen::helpers::{
-    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_downcast_attempts_with_config,
-    generate_field_metadata, precompute_code_variants, quote_option_str,
+    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata,
+    precompute_code_variants, quote_option_str,
 };
 use crate::ir::{
     EnumDefinition, RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,
@@ -177,13 +177,13 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     );
 
     // Generate downcast bodies for each render function
-    let json_body = generate_downcast_attempts_with_config(name, "to_json");
-    let html_body = generate_downcast_attempts_with_config(name, "to_html");
-    let graphql_body = generate_downcast_attempts_with_config(name, "to_graphql");
-    let text_body = generate_downcast_attempts_with_config(name, "to_text");
-    let http_status_body = generate_downcast_attempts(name, "http_status");
-    let jsonrpc_body = generate_downcast_attempts_with_config(name, "to_jsonrpc");
-    let http_headers_body = generate_downcast_attempts(name, "http_headers");
+    let json_body = generate_downcast_attempts(name, "to_json", true);
+    let html_body = generate_downcast_attempts(name, "to_html", true);
+    let graphql_body = generate_downcast_attempts(name, "to_graphql", true);
+    let text_body = generate_downcast_attempts(name, "to_text", true);
+    let http_status_body = generate_downcast_attempts(name, "http_status", false);
+    let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc", true);
+    let http_headers_body = generate_downcast_attempts(name, "http_headers", false);
 
     quote! {
         // Field metadata statics
