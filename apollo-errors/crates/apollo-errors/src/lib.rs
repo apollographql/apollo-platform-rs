@@ -237,6 +237,17 @@ pub mod private {
 
     impl_to_header_value_for_int!(u16, u32, u64, i16, i32, i64);
 
+    /// Convert a pre-validated HTTP status u16 to [`http::StatusCode`].
+    ///
+    /// Every `#[http_status(...)]` value is validated by `apollo-errors-derive` at
+    /// macro expansion time, so the conversion always succeeds and the `expect` is
+    /// unreachable in practice.
+    #[inline]
+    pub fn http_status_from_u16(code: u16) -> http::StatusCode {
+        http::StatusCode::from_u16(code)
+            .expect("BUG: http_status value was not validated at derive macro expansion time")
+    }
+
     /// Converts a source error reference to `&dyn Error + 'static`.
     ///
     /// This trait exists to handle `Box<dyn Error + Send + Sync>` in `#[source]` fields
