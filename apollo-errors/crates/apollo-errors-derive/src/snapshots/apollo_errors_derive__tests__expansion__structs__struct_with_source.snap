@@ -25,7 +25,7 @@ impl ::std::error::Error for DbError {
 impl ::apollo_errors::Error for DbError {
     fn to_json(
         &self,
-        config: &::apollo_errors::private::FormatConfig,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
@@ -46,7 +46,7 @@ impl ::apollo_errors::Error for DbError {
     }
     fn to_html(
         &self,
-        config: &::apollo_errors::private::FormatConfig,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::string::String {
         let __apollo_code = match config.code_case {
             ::apollo_errors::private::CodeCase::Default => "db::error",
@@ -74,7 +74,7 @@ impl ::apollo_errors::Error for DbError {
     }
     fn to_graphql(
         &self,
-        config: &::apollo_errors::private::FormatConfig,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
@@ -96,7 +96,7 @@ impl ::apollo_errors::Error for DbError {
     }
     fn to_text(
         &self,
-        config: &::apollo_errors::private::FormatConfig,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::string::String {
         let __apollo_code = match config.code_case {
             ::apollo_errors::private::CodeCase::Default => "db::error",
@@ -110,7 +110,7 @@ impl ::apollo_errors::Error for DbError {
     }
     fn to_jsonrpc(
         &self,
-        config: &::apollo_errors::private::FormatConfig,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
@@ -176,7 +176,7 @@ static _APOLLO_ERROR_DBERROR_METADATA: ::apollo_errors::private::ErrorMetadata =
 };
 fn _apollo_error_dberror_render_json(
     error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -199,7 +199,7 @@ fn _apollo_error_dberror_render_json(
 }
 fn _apollo_error_dberror_render_html(
     error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<DbError>() {
         return Some(::apollo_errors::Error::to_html(concrete, config));
@@ -217,7 +217,7 @@ fn _apollo_error_dberror_render_html(
 }
 fn _apollo_error_dberror_render_graphql(
     error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -242,7 +242,7 @@ fn _apollo_error_dberror_render_graphql(
 }
 fn _apollo_error_dberror_render_text(
     error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<DbError>() {
         return Some(::apollo_errors::Error::to_text(concrete, config));
@@ -277,7 +277,7 @@ fn _apollo_error_dberror_http_status(
 }
 fn _apollo_error_dberror_render_jsonrpc(
     error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,

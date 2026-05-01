@@ -14,22 +14,22 @@ use std::error::Error as StdError;
 /// Returns Some(Err) if serialization fails.
 pub type JsonRenderFn = fn(
     &(dyn StdError + 'static),
-    &FormatConfig,
+    FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>>;
 
 /// Function pointer type for rendering an error to HTML
-pub type HtmlRenderFn = fn(&(dyn StdError + 'static), &FormatConfig) -> Option<String>;
+pub type HtmlRenderFn = fn(&(dyn StdError + 'static), FormatConfig) -> Option<String>;
 
 /// Function pointer type for rendering an error to GraphQL format
 /// Returns None if the error is not of the expected type.
 /// Returns Some(Err) if serialization fails.
 pub type GraphqlRenderFn = fn(
     &(dyn StdError + 'static),
-    &FormatConfig,
+    FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>>;
 
 /// Function pointer type for rendering an error to plain text
-pub type TextRenderFn = fn(&(dyn StdError + 'static), &FormatConfig) -> Option<String>;
+pub type TextRenderFn = fn(&(dyn StdError + 'static), FormatConfig) -> Option<String>;
 
 /// Function pointer type for getting the HTTP status code from an error
 pub type HttpStatusFn = fn(&(dyn StdError + 'static)) -> Option<http::StatusCode>;
@@ -39,7 +39,7 @@ pub type HttpStatusFn = fn(&(dyn StdError + 'static)) -> Option<http::StatusCode
 /// Returns Some(Err) if serialization fails.
 pub type JsonRpcRenderFn = fn(
     &(dyn StdError + 'static),
-    &FormatConfig,
+    FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>>;
 
 /// Function pointer type for getting HTTP headers from an error
@@ -102,7 +102,7 @@ fn render_with<T>(f: impl Fn(&ErrorRegistryEntry) -> Option<T>) -> Option<T> {
 /// Render an error to JSON format
 pub(crate) fn render_json(
     error: &(dyn StdError + 'static),
-    config: &FormatConfig,
+    config: FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>> {
     render_with(|entry| (entry.render_json)(error, config))
 }
@@ -110,7 +110,7 @@ pub(crate) fn render_json(
 /// Render an error to HTML format
 pub(crate) fn render_html(
     error: &(dyn StdError + 'static),
-    config: &FormatConfig,
+    config: FormatConfig,
 ) -> Option<String> {
     render_with(|entry| (entry.render_html)(error, config))
 }
@@ -118,7 +118,7 @@ pub(crate) fn render_html(
 /// Render an error to GraphQL format
 pub(crate) fn render_graphql(
     error: &(dyn StdError + 'static),
-    config: &FormatConfig,
+    config: FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>> {
     render_with(|entry| (entry.render_graphql)(error, config))
 }
@@ -126,7 +126,7 @@ pub(crate) fn render_graphql(
 /// Render an error to plain text format
 pub(crate) fn render_text(
     error: &(dyn StdError + 'static),
-    config: &FormatConfig,
+    config: FormatConfig,
 ) -> Option<String> {
     render_with(|entry| (entry.render_text)(error, config))
 }
@@ -139,7 +139,7 @@ pub(crate) fn http_status(error: &(dyn StdError + 'static)) -> Option<http::Stat
 /// Render an error to JSON-RPC format
 pub(crate) fn render_jsonrpc(
     error: &(dyn StdError + 'static),
-    config: &FormatConfig,
+    config: FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>> {
     render_with(|entry| (entry.render_jsonrpc)(error, config))
 }

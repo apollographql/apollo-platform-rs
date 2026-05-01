@@ -79,7 +79,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
 
         // BoxError is Box<dyn Error + Send + Sync>.
         // Use HeapErrorExt trait methods which handle non-'static types
-        let format_config = &config.format_config;
+        let format_config = config.format_config;
         let body_bytes = match renderer {
             super::Renderer::Json => {
                 match boxed_error.to_json(format_config) {

@@ -12,7 +12,7 @@ fn test_extension_fields_json() {
         port: 3000,
         config_file: "/app/config.json".to_string(),
     };
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_file": "/app/config.json",
@@ -29,7 +29,7 @@ fn test_multiple_fields_graphql() {
         port: 443,
         config_file: "/etc/ssl/config.yaml".to_string(),
     };
-    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -47,7 +47,7 @@ fn test_single_field() {
     let error = ErrorWithFields::MissingConfig {
         expected_path: "/var/lib/app/settings.toml".to_string(),
     };
-    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -65,7 +65,7 @@ fn test_numeric_field() {
         port: 65535,
         config_file: String::new(),
     };
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     // Verify numeric fields are serialized as numbers, not strings
     assert_json_snapshot!(json, @r#"
     {
@@ -82,7 +82,7 @@ fn test_renamed_field_default_config() {
     let error = ErrorWithRenamedField::WithRename {
         my_field: "value".to_string(),
     };
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "test::renamed_field",
@@ -101,7 +101,7 @@ fn test_renamed_field_camel_case_code_camel_case() {
         field_case: FieldCase::CamelCase,
         code_case: CodeCase::CamelCase,
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "testRenamedField",
@@ -120,7 +120,7 @@ fn test_renamed_field_kebab_case_code_screaming_snake_case() {
         field_case: FieldCase::KebabCase,
         code_case: CodeCase::ScreamingSnakeCase,
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "TEST_RENAMED_FIELD",
@@ -139,7 +139,7 @@ fn test_renamed_field_screaming_snake_case_code_pascal_case() {
         field_case: FieldCase::ScreamingSnakeCase,
         code_case: CodeCase::PascalCase,
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "MY_RENAMED_FIELD": "value",

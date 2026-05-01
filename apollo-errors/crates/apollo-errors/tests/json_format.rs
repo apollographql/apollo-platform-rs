@@ -9,7 +9,7 @@ use insta::assert_json_snapshot;
 #[test]
 fn test_simple_error_json() {
     let error = SimpleError::Simple;
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "errors::simple",
@@ -21,7 +21,7 @@ fn test_simple_error_json() {
 #[test]
 fn test_another_error_json() {
     let error = SimpleError::Another;
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "errors::another",
@@ -36,7 +36,7 @@ fn test_error_with_fields_json() {
         port: 8080,
         config_file: "/etc/config.toml".to_string(),
     };
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_file": "/etc/config.toml",
@@ -52,7 +52,7 @@ fn test_error_with_single_field_json() {
     let error = ErrorWithFields::MissingConfig {
         expected_path: "/app/config.yaml".to_string(),
     };
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "config::missing",
@@ -72,7 +72,7 @@ fn test_field_case_kebab_code_case_screaming_snake_json() {
         field_case: FieldCase::KebabCase,
         code_case: CodeCase::ScreamingSnakeCase,
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config-file": "/etc/config.toml",
@@ -93,7 +93,7 @@ fn test_field_case_screaming_snake_code_case_default_json() {
         code_case: CodeCase::ScreamingSnakeCase,
         ..FormatConfig::default()
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_file": "/etc/config.toml",
@@ -114,7 +114,7 @@ fn test_default_field_case_code_case_screaming_snake_json() {
         code_case: CodeCase::ScreamingSnakeCase,
         ..FormatConfig::default()
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_file": "/etc/config.toml",
@@ -134,7 +134,7 @@ fn test_renamed_field_pascal_case_screaming_snake_code_json() {
         field_case: FieldCase::PascalCase,
         code_case: CodeCase::ScreamingSnakeCase,
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "MyRenamedField": "value",

@@ -10,7 +10,7 @@ use insta::assert_json_snapshot;
 fn test_simple_code_format() {
     // Error codes use namespace::area::code format
     let error = SimpleError::Simple;
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "errors::simple",
@@ -26,7 +26,7 @@ fn test_nested_code_format() {
         port: 8080,
         config_file: String::new(),
     };
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_file": "",
@@ -40,7 +40,7 @@ fn test_nested_code_format() {
 #[test]
 fn test_code_in_graphql_extensions() {
     let error = SimpleError::Simple;
-    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -61,7 +61,7 @@ fn test_code_case_screaming_snake_in_graphql() {
         code_case: CodeCase::ScreamingSnakeCase,
         ..FormatConfig::default()
     };
-    let graphql = error.to_graphql(&config).unwrap();
+    let graphql = error.to_graphql(config).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -84,7 +84,7 @@ fn test_code_case_camel_in_graphql() {
         code_case: CodeCase::CamelCase,
         ..FormatConfig::default()
     };
-    let graphql = error.to_graphql(&config).unwrap();
+    let graphql = error.to_graphql(config).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -104,7 +104,7 @@ fn test_code_case_pascal_in_json() {
         code_case: CodeCase::PascalCase,
         ..FormatConfig::default()
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "ErrorsSimple",
@@ -123,7 +123,7 @@ fn test_code_case_kebab_in_json() {
         code_case: CodeCase::KebabCase,
         ..FormatConfig::default()
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_file": "",

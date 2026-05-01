@@ -39,23 +39,23 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     quote! {
         #[automatically_derived]
         impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
-            fn to_json(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_json(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_json_body
             }
 
-            fn to_html(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::string::String {
+            fn to_html(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::string::String {
                 #to_html_body
             }
 
-            fn to_graphql(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_graphql(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_graphql_body
             }
 
-            fn to_text(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::string::String {
+            fn to_text(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::string::String {
                 #to_text_body
             }
 
-            fn to_jsonrpc(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_jsonrpc(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_jsonrpc_body
             }
 

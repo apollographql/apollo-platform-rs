@@ -60,8 +60,8 @@ fn fallback_jsonrpc(message: impl std::fmt::Display) -> serde_json::Value {
 ///
 /// fn handle_error(error: &dyn std::error::Error) {
 ///     let config = FormatConfig::default();
-///     let graphql = error.to_graphql(&config);
-///     let json = error.to_json(&config);
+///     let graphql = error.to_graphql(config);
+///     let json = error.to_json(config);
 /// }
 /// ```
 pub trait ErrorExt {
@@ -70,20 +70,20 @@ pub trait ErrorExt {
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_json(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_json(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Render this error as HTML
-    fn to_html(&self, config: &FormatConfig) -> String;
+    fn to_html(&self, config: FormatConfig) -> String;
 
     /// Render this error as GraphQL JSON format
     ///
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_graphql(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_graphql(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Render this error as plain text
-    fn to_text(&self, config: &FormatConfig) -> String;
+    fn to_text(&self, config: FormatConfig) -> String;
 
     /// Render this error in debug format using Rust's standard `Debug` output.
     fn to_debug(&self) -> String
@@ -98,7 +98,7 @@ pub trait ErrorExt {
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_jsonrpc(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Get the HTTP status code for this error
     fn http_status(&self) -> http::StatusCode;
@@ -109,23 +109,23 @@ pub trait ErrorExt {
 
 /// Blanket implementation for any concrete error type
 impl<E: std::error::Error + 'static> ErrorExt for E {
-    fn to_json(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_json(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         render_json(self, config).unwrap_or_else(|| Ok(fallback_json(self)))
     }
 
-    fn to_html(&self, config: &FormatConfig) -> String {
+    fn to_html(&self, config: FormatConfig) -> String {
         render_html(self, config).unwrap_or_else(|| fallback_html(self))
     }
 
-    fn to_graphql(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_graphql(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         render_graphql(self, config).unwrap_or_else(|| Ok(fallback_graphql(self)))
     }
 
-    fn to_text(&self, config: &FormatConfig) -> String {
+    fn to_text(&self, config: FormatConfig) -> String {
         render_text(self, config).unwrap_or_else(|| fallback_text(self))
     }
 
-    fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_jsonrpc(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         render_jsonrpc(self, config).unwrap_or_else(|| Ok(fallback_jsonrpc(self)))
     }
 
@@ -164,8 +164,8 @@ impl<E: std::error::Error + 'static> ErrorExt for E {
 ///
 /// fn handle_boxed_error(error: BoxError) {
 ///     let config = FormatConfig::default();
-///     let json = error.to_json(&config);
-///     let text = error.to_text(&config);
+///     let json = error.to_json(config);
+///     let text = error.to_text(config);
 /// }
 /// ```
 pub trait HeapErrorExt {
@@ -174,20 +174,20 @@ pub trait HeapErrorExt {
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_json(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_json(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Render this heap-allocated error as HTML
-    fn to_html(&self, config: &FormatConfig) -> String;
+    fn to_html(&self, config: FormatConfig) -> String;
 
     /// Render this heap-allocated error as GraphQL JSON format
     ///
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_graphql(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_graphql(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Render this heap-allocated error as plain text
-    fn to_text(&self, config: &FormatConfig) -> String;
+    fn to_text(&self, config: FormatConfig) -> String;
 
     /// Render this heap-allocated error in debug format using Rust's standard `Debug` output.
     fn to_debug(&self) -> String;
@@ -197,7 +197,7 @@ pub trait HeapErrorExt {
     /// # Errors
     ///
     /// Returns an error if any field fails to serialize to JSON
-    fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
+    fn to_jsonrpc(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
     /// Get the HTTP status code for this heap-allocated error
     fn http_status(&self) -> http::StatusCode;
@@ -212,7 +212,7 @@ pub trait HeapErrorExt {
 /// The implementation unwraps the Box, checks for nested Arc wrappers, and attempts
 /// registry lookup before falling back to generic error formatting.
 impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
-    fn to_json(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_json(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
 
         // Try to unwrap nested Arc wrapper
@@ -225,7 +225,7 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         render_json(error_ref, config).unwrap_or_else(|| Ok(fallback_json(error_ref)))
     }
 
-    fn to_html(&self, config: &FormatConfig) -> String {
+    fn to_html(&self, config: FormatConfig) -> String {
         let error_ref: &dyn std::error::Error = self.as_ref();
 
         // Try to unwrap nested Arc wrapper
@@ -238,7 +238,7 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         render_html(error_ref, config).unwrap_or_else(|| fallback_html(error_ref))
     }
 
-    fn to_graphql(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_graphql(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
 
         // Try to unwrap nested Arc wrapper
@@ -251,7 +251,7 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         render_graphql(error_ref, config).unwrap_or_else(|| Ok(fallback_graphql(error_ref)))
     }
 
-    fn to_text(&self, config: &FormatConfig) -> String {
+    fn to_text(&self, config: FormatConfig) -> String {
         let error_ref: &dyn std::error::Error = self.as_ref();
 
         // Try to unwrap nested Arc wrapper
@@ -268,7 +268,7 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         format!("{self:?}")
     }
 
-    fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_jsonrpc(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
 
         // Try to unwrap nested Arc wrapper
@@ -314,22 +314,22 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
 /// This is less common but can occur in scenarios where errors need to be
 /// shared across multiple tasks or threads.
 impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
-    fn to_json(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_json(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
         render_json(error_ref, config).unwrap_or_else(|| Ok(fallback_json(error_ref)))
     }
 
-    fn to_html(&self, config: &FormatConfig) -> String {
+    fn to_html(&self, config: FormatConfig) -> String {
         let error_ref: &dyn std::error::Error = self.as_ref();
         render_html(error_ref, config).unwrap_or_else(|| fallback_html(error_ref))
     }
 
-    fn to_graphql(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_graphql(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
         render_graphql(error_ref, config).unwrap_or_else(|| Ok(fallback_graphql(error_ref)))
     }
 
-    fn to_text(&self, config: &FormatConfig) -> String {
+    fn to_text(&self, config: FormatConfig) -> String {
         let error_ref: &dyn std::error::Error = self.as_ref();
         render_text(error_ref, config).unwrap_or_else(|| fallback_text(error_ref))
     }
@@ -338,7 +338,7 @@ impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
         format!("{self:?}")
     }
 
-    fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
+    fn to_jsonrpc(&self, config: FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
         let error_ref: &dyn std::error::Error = self.as_ref();
         render_jsonrpc(error_ref, config).unwrap_or_else(|| Ok(fallback_jsonrpc(error_ref)))
     }

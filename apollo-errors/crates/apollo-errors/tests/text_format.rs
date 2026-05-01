@@ -9,14 +9,14 @@ use insta::assert_snapshot;
 #[test]
 fn test_simple_error_text() {
     let error = SimpleError::Simple;
-    let text = error.to_text(&FormatConfig::default());
+    let text = error.to_text(FormatConfig::default());
     assert_snapshot!(text, @"[errors::simple] Something went wrong");
 }
 
 #[test]
 fn test_another_error_text() {
     let error = SimpleError::Another;
-    let text = error.to_text(&FormatConfig::default());
+    let text = error.to_text(FormatConfig::default());
     assert_snapshot!(text, @"[errors::another] Another error occurred");
 }
 
@@ -26,7 +26,7 @@ fn test_error_with_fields_text() {
         port: 8080,
         config_file: "/etc/config.toml".to_string(),
     };
-    let text = error.to_text(&FormatConfig::default());
+    let text = error.to_text(FormatConfig::default());
     assert_snapshot!(text, @"[config::invalid_port] Invalid port");
 }
 
@@ -38,7 +38,7 @@ fn test_text_with_interpolated_message() {
         port: 8080,
         config_path: "/etc/config.toml".to_string(),
     };
-    let text = error.to_text(&FormatConfig::default());
+    let text = error.to_text(FormatConfig::default());
     // Verify the message contains the interpolated port value
     assert_snapshot!(text, @"[structs::config_error] Configuration error: invalid port 8080");
 }
@@ -53,7 +53,7 @@ fn test_kebab_field_case_screaming_snake_code_case_text() {
         field_case: FieldCase::KebabCase,
         code_case: CodeCase::ScreamingSnakeCase,
     };
-    let text = error.to_text(&config);
+    let text = error.to_text(config);
     assert_snapshot!(text, @"[CONFIG_INVALID_PORT] Invalid port");
 }
 
@@ -67,7 +67,7 @@ fn test_pascal_field_case_default_code_case_text() {
         field_case: FieldCase::PascalCase,
         ..FormatConfig::default()
     };
-    let text = error.to_text(&config);
+    let text = error.to_text(config);
     assert_snapshot!(text, @"[config::invalid_port] Invalid port");
 }
 
@@ -81,7 +81,7 @@ fn test_default_field_case_screaming_snake_code_case_text() {
         code_case: CodeCase::ScreamingSnakeCase,
         ..FormatConfig::default()
     };
-    let text = error.to_text(&config);
+    let text = error.to_text(config);
     assert_snapshot!(text, @"[CONFIG_INVALID_PORT] Invalid port");
 }
 
@@ -94,6 +94,6 @@ fn test_renamed_field_pascal_case_screaming_snake_code_text() {
         field_case: FieldCase::PascalCase,
         code_case: CodeCase::ScreamingSnakeCase,
     };
-    let text = error.to_text(&config);
+    let text = error.to_text(config);
     assert_snapshot!(text, @"[TEST_RENAMED_FIELD] Field was renamed");
 }

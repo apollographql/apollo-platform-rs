@@ -25,11 +25,11 @@
 //! let config = FormatConfig::default();
 //!
 //! // Render to different formats
-//! let json = error.to_json(&config).unwrap();
-//! let graphql = error.to_graphql(&config).unwrap();
-//! let jsonrpc = error.to_jsonrpc(&config).unwrap();
-//! let html = error.to_html(&config);
-//! let text = error.to_text(&config);
+//! let json = error.to_json(config).unwrap();
+//! let graphql = error.to_graphql(config).unwrap();
+//! let jsonrpc = error.to_jsonrpc(config).unwrap();
+//! let html = error.to_html(config);
+//! let text = error.to_text(config);
 //! ```
 //!
 //! # Defining Errors
@@ -157,7 +157,7 @@
 //! use apollo_errors::{ErrorExt, HeapErrorExt, FormatConfig};
 //!
 //! fn handle_error(error: Box<dyn std::error::Error + Send + Sync>) {
-//!     let json = error.to_json(&FormatConfig::default()).unwrap();
+//!     let json = error.to_json(FormatConfig::default()).unwrap();
 //!     println!("{}", json);
 //! }
 //! ```

@@ -86,31 +86,31 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
     quote! {
         #[automatically_derived]
         impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
-            fn to_json(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_json(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 match self {
                     #(#to_json_arms)*
                 }
             }
 
-            fn to_html(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::string::String {
+            fn to_html(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::string::String {
                 match self {
                     #(#to_html_arms)*
                 }
             }
 
-            fn to_graphql(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_graphql(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 match self {
                     #(#to_graphql_arms)*
                 }
             }
 
-            fn to_text(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::string::String {
+            fn to_text(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::string::String {
                 match self {
                     #(#to_text_arms)*
                 }
             }
 
-            fn to_jsonrpc(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_jsonrpc(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 match self {
                     #(#to_jsonrpc_arms)*

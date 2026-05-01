@@ -46,7 +46,7 @@ fn test_transparent_source_returns_inner() {
 #[test]
 fn test_transparent_json_forwards_to_inner() {
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "db::connection_failed",
@@ -58,7 +58,7 @@ fn test_transparent_json_forwards_to_inner() {
 #[test]
 fn test_transparent_json_with_extension_fields() {
     let error = TransparentWrapperError::Inner(InnerError::NetworkTimeout { timeout_ms: 5000 });
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     // Note: JSON uses the raw message template, fields are provided separately
     assert_json_snapshot!(json, @r#"
     {
@@ -76,7 +76,7 @@ fn test_transparent_json_with_extension_fields() {
 #[test]
 fn test_transparent_graphql_forwards_to_inner() {
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
-    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -90,7 +90,7 @@ fn test_transparent_graphql_forwards_to_inner() {
 #[test]
 fn test_transparent_graphql_with_extension_fields() {
     let error = TransparentWrapperError::Inner(InnerError::NetworkTimeout { timeout_ms: 3000 });
-    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     // Note: GraphQL uses the raw message template, fields are in extensions
     assert_json_snapshot!(graphql, @r#"
     {
@@ -110,7 +110,7 @@ fn test_transparent_graphql_with_extension_fields() {
 #[test]
 fn test_transparent_jsonrpc_forwards_to_inner() {
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
-    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
+    let jsonrpc = error.to_jsonrpc(FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -125,7 +125,7 @@ fn test_transparent_jsonrpc_forwards_to_inner() {
 #[test]
 fn test_transparent_jsonrpc_with_extension_fields() {
     let error = TransparentWrapperError::Inner(InnerError::NetworkTimeout { timeout_ms: 5000 });
-    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
+    let jsonrpc = error.to_jsonrpc(FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -162,7 +162,7 @@ fn test_transparent_http_status_with_different_status() {
 fn test_transparent_text_forwards_to_inner() {
     let error = TransparentWrapperError::Inner(InnerError::DatabaseError);
     assert_eq!(
-        error.to_text(&FormatConfig::default()),
+        error.to_text(FormatConfig::default()),
         "[db::connection_failed] Database connection failed"
     );
 }
@@ -196,7 +196,7 @@ fn test_transparent_diagnostic_help_forwards_to_inner() {
 #[test]
 fn test_regular_variant_in_mixed_enum_still_works() {
     let error = TransparentWrapperError::ApplicationError;
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "app::error",
@@ -227,7 +227,7 @@ fn test_transparent_to_struct_with_fields_display() {
 #[test]
 fn test_transparent_to_struct_json() {
     let error = TransparentToStructError::Simple(SimpleStructError);
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "structs::simple",
@@ -242,7 +242,7 @@ fn test_transparent_to_struct_with_fields_json() {
         port: 8080,
         config_path: "/etc/app.toml".to_string(),
     });
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "config_path": "/etc/app.toml",
@@ -259,7 +259,7 @@ fn test_transparent_to_struct_graphql() {
         port: 443,
         config_path: "/config.json".to_string(),
     });
-    let graphql = error.to_graphql(&FormatConfig::default()).unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -278,7 +278,7 @@ fn test_transparent_to_struct_jsonrpc() {
         port: 443,
         config_path: "/config.json".to_string(),
     });
-    let jsonrpc = error.to_jsonrpc(&FormatConfig::default()).unwrap();
+    let jsonrpc = error.to_jsonrpc(FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -313,7 +313,7 @@ fn test_transparent_to_struct_custom_http_status() {
 fn test_transparent_to_struct_text() {
     let error = TransparentToStructError::Simple(SimpleStructError);
     assert_eq!(
-        error.to_text(&FormatConfig::default()),
+        error.to_text(FormatConfig::default()),
         "[structs::simple] Simple struct error occurred"
     );
 }
@@ -359,7 +359,7 @@ fn test_transparent_to_struct_source_returns_inner() {
 #[test]
 fn test_direct_variant_in_transparent_to_struct_enum() {
     let error = TransparentToStructError::Direct;
-    let json = error.to_json(&FormatConfig::default()).unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "wrapper::direct",
@@ -379,7 +379,7 @@ fn test_transparent_propagates_field_case() {
         field_case: FieldCase::CamelCase,
         ..FormatConfig::default()
     };
-    let json = error.to_json(&config).unwrap();
+    let json = error.to_json(config).unwrap();
     let obj = json.as_object().unwrap();
     assert!(
         obj.contains_key("timeoutMs"),
@@ -396,7 +396,7 @@ fn test_transparent_propagates_code_case() {
         code_case: CodeCase::ScreamingSnakeCase,
         ..FormatConfig::default()
     };
-    let graphql = error.to_graphql(&config).unwrap();
+    let graphql = error.to_graphql(config).unwrap();
     assert_eq!(
         graphql["extensions"]["code"].as_str().unwrap(),
         "NETWORK_TIMEOUT"
