@@ -95,30 +95,6 @@ impl ::apollo_errors::Error for ErrorWithFields {
             }
         }
     }
-    fn to_debug(
-        &self,
-        config: &::apollo_errors::private::FormatConfig,
-    ) -> ::std::string::String {
-        match self {
-            Self::InvalidPort { port, config_file } => {
-                format!(
-                    "{} {{ {} }}", stringify!(InvalidPort), [format!("{}: {:?}", match
-                    config.field_case { ::apollo_errors::private::FieldCase::SnakeCase =>
-                    "port", ::apollo_errors::private::FieldCase::CamelCase => "port",
-                    ::apollo_errors::private::FieldCase::PascalCase => "Port",
-                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "PORT",
-                    ::apollo_errors::private::FieldCase::KebabCase => "port", }, port),
-                    format!("{}: {:?}", match config.field_case {
-                    ::apollo_errors::private::FieldCase::SnakeCase => "config_file",
-                    ::apollo_errors::private::FieldCase::CamelCase => "configFile",
-                    ::apollo_errors::private::FieldCase::PascalCase => "ConfigFile",
-                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase =>
-                    "CONFIG_FILE", ::apollo_errors::private::FieldCase::KebabCase =>
-                    "config-file", }, config_file)].join(", ")
-                )
-            }
-        }
-    }
     fn to_html(
         &self,
         config: &::apollo_errors::private::FormatConfig,
@@ -453,24 +429,6 @@ fn _apollo_error_errorwithfields_render_json(
     }
     None
 }
-fn _apollo_error_errorwithfields_render_debug(
-    error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<ErrorWithFields>() {
-        return Some(::apollo_errors::Error::to_debug(concrete, config));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithFields>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref(), config));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithFields>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref(), config));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ErrorWithFields>>>() {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref(), config));
-    }
-    None
-}
 fn _apollo_error_errorwithfields_render_html(
     error: &(dyn std::error::Error + 'static),
     config: &::apollo_errors::private::FormatConfig,
@@ -603,7 +561,6 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_REGISTRY_ENTRY: ::apollo_errors::private::E
     type_name: "ErrorWithFields",
     metadata: &_APOLLO_ERROR_ERRORWITHFIELDS_METADATA,
     render_json: _apollo_error_errorwithfields_render_json,
-    render_debug: _apollo_error_errorwithfields_render_debug,
     render_html: _apollo_error_errorwithfields_render_html,
     render_graphql: _apollo_error_errorwithfields_render_graphql,
     render_text: _apollo_error_errorwithfields_render_text,

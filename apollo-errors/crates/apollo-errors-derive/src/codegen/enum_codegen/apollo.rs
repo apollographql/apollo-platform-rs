@@ -52,7 +52,6 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 
     let to_json_arms = generate_to_json_arms(&ir.variants);
-    let to_debug_arms = generate_to_debug_arms(&ir.variants);
     let to_html_arms = generate_to_html_arms(&ir.variants);
     let to_graphql_arms = generate_to_graphql_arms(&ir.variants);
     let to_text_arms = generate_to_text_arms(&ir.variants);
@@ -90,12 +89,6 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
             fn to_json(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 match self {
                     #(#to_json_arms)*
-                }
-            }
-
-            fn to_debug(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::string::String {
-                match self {
-                    #(#to_debug_arms)*
                 }
             }
 
@@ -186,43 +179,6 @@ fn generate_to_json_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
 
     let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
         quote! { ::apollo_errors::Error::to_json(inner, config) }
-    });
-
-    regular_arms.into_iter().chain(transparent_arms).collect()
-}
-
-/// Generate match arms for to_debug method
-fn generate_to_debug_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> {
-    let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
-        // Generate field debug strings
-        let field_debug_items: Vec<_> = variant
-            .fields
-            .iter()
-            .map(|field| {
-                let rust_name = &field.rust_name;
-                let field_key = generate_field_key(field);
-
-                quote! {
-                    format!("{}: {:?}", #field_key, #rust_name)
-                }
-            })
-            .collect();
-
-        let variant_name = &variant.name;
-        if field_debug_items.is_empty() {
-            quote! {
-                format!("{}", stringify!(#variant_name))
-            }
-        } else {
-            // Generate compile-time string concatenation instead of runtime Vec allocation
-            quote! {
-                format!("{} {{ {} }}", stringify!(#variant_name), [#(#field_debug_items),*].join(", "))
-            }
-        }
-    });
-
-    let transparent_arms = generate_transparent_match_arms(variants, |_variant, _pattern| {
-        quote! { ::apollo_errors::Error::to_debug(inner, config) }
     });
 
     regular_arms.into_iter().chain(transparent_arms).collect()

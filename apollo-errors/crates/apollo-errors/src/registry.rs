@@ -17,9 +17,6 @@ pub type JsonRenderFn = fn(
     &FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>>;
 
-/// Function pointer type for rendering an error to debug format
-pub type DebugRenderFn = fn(&(dyn StdError + 'static), &FormatConfig) -> Option<String>;
-
 /// Function pointer type for rendering an error to HTML
 pub type HtmlRenderFn = fn(&(dyn StdError + 'static), &FormatConfig) -> Option<String>;
 
@@ -62,9 +59,6 @@ pub struct ErrorRegistryEntry {
 
     /// Render to JSON format (serde_json::Value)
     pub render_json: JsonRenderFn,
-
-    /// Render to debug format (String)
-    pub render_debug: DebugRenderFn,
 
     /// Render to HTML format (String)
     pub render_html: HtmlRenderFn,
@@ -111,14 +105,6 @@ pub(crate) fn render_json(
     config: &FormatConfig,
 ) -> Option<Result<serde_json::Value, serde_json::Error>> {
     render_with(|entry| (entry.render_json)(error, config))
-}
-
-/// Render an error to debug format
-pub(crate) fn render_debug(
-    error: &(dyn StdError + 'static),
-    config: &FormatConfig,
-) -> Option<String> {
-    render_with(|entry| (entry.render_debug)(error, config))
 }
 
 /// Render an error to HTML format

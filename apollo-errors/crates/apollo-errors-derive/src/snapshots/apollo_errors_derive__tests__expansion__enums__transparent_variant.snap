@@ -57,15 +57,6 @@ impl ::apollo_errors::Error for ErrorWithTransparent {
             Self::Inner(inner) => ::apollo_errors::Error::to_json(inner, config),
         }
     }
-    fn to_debug(
-        &self,
-        config: &::apollo_errors::private::FormatConfig,
-    ) -> ::std::string::String {
-        match self {
-            Self::Regular => format!("{}", stringify!(Regular)),
-            Self::Inner(inner) => ::apollo_errors::Error::to_debug(inner, config),
-        }
-    }
     fn to_html(
         &self,
         config: &::apollo_errors::private::FormatConfig,
@@ -252,26 +243,6 @@ fn _apollo_error_errorwithtransparent_render_json(
     }
     None
 }
-fn _apollo_error_errorwithtransparent_render_debug(
-    error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<ErrorWithTransparent>() {
-        return Some(::apollo_errors::Error::to_debug(concrete, config));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithTransparent>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref(), config));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithTransparent>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref(), config));
-    }
-    if let Some(box_arc) = error
-        .downcast_ref::<Box<std::sync::Arc<ErrorWithTransparent>>>()
-    {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref(), config));
-    }
-    None
-}
 fn _apollo_error_errorwithtransparent_render_html(
     error: &(dyn std::error::Error + 'static),
     config: &::apollo_errors::private::FormatConfig,
@@ -416,7 +387,6 @@ static _APOLLO_ERROR_ERRORWITHTRANSPARENT_REGISTRY_ENTRY: ::apollo_errors::priva
     type_name: "ErrorWithTransparent",
     metadata: &_APOLLO_ERROR_ERRORWITHTRANSPARENT_METADATA,
     render_json: _apollo_error_errorwithtransparent_render_json,
-    render_debug: _apollo_error_errorwithtransparent_render_debug,
     render_html: _apollo_error_errorwithtransparent_render_html,
     render_graphql: _apollo_error_errorwithtransparent_render_graphql,
     render_text: _apollo_error_errorwithtransparent_render_text,

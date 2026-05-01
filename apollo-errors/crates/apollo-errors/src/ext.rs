@@ -2,8 +2,8 @@
 
 use crate::metadata::FormatConfig;
 use crate::registry::{
-    http_headers, http_status, render_debug, render_graphql, render_html, render_json,
-    render_jsonrpc, render_text,
+    http_headers, http_status, render_graphql, render_html, render_json, render_jsonrpc,
+    render_text,
 };
 
 /// Create a fallback JSON error for unregistered errors
@@ -85,8 +85,13 @@ pub trait ErrorExt {
     /// Render this error as plain text
     fn to_text(&self, config: &FormatConfig) -> String;
 
-    /// Render this error as debug format
-    fn to_debug(&self, config: &FormatConfig) -> String;
+    /// Render this error in debug format using Rust's standard `Debug` output.
+    fn to_debug(&self) -> String
+    where
+        Self: std::fmt::Debug,
+    {
+        format!("{self:?}")
+    }
 
     /// Render this error as JSON-RPC 2.0 error format
     ///
@@ -118,10 +123,6 @@ impl<E: std::error::Error + 'static> ErrorExt for E {
 
     fn to_text(&self, config: &FormatConfig) -> String {
         render_text(self, config).unwrap_or_else(|| fallback_text(self))
-    }
-
-    fn to_debug(&self, config: &FormatConfig) -> String {
-        render_debug(self, config).unwrap_or_else(|| format!("{self:?}"))
     }
 
     fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
@@ -188,8 +189,8 @@ pub trait HeapErrorExt {
     /// Render this heap-allocated error as plain text
     fn to_text(&self, config: &FormatConfig) -> String;
 
-    /// Render this heap-allocated error as debug format
-    fn to_debug(&self, config: &FormatConfig) -> String;
+    /// Render this heap-allocated error in debug format using Rust's standard `Debug` output.
+    fn to_debug(&self) -> String;
 
     /// Render this heap-allocated error as JSON-RPC 2.0 error format
     ///
@@ -263,17 +264,8 @@ impl HeapErrorExt for Box<dyn std::error::Error + Send + Sync> {
         render_text(error_ref, config).unwrap_or_else(|| fallback_text(error_ref))
     }
 
-    fn to_debug(&self, config: &FormatConfig) -> String {
-        let error_ref: &dyn std::error::Error = self.as_ref();
-
-        // Try to unwrap nested Arc wrapper
-        if let Some(nested_arc) =
-            error_ref.downcast_ref::<std::sync::Arc<dyn std::error::Error + Send + Sync>>()
-        {
-            return HeapErrorExt::to_debug(nested_arc, config);
-        }
-
-        render_debug(error_ref, config).unwrap_or_else(|| format!("{error_ref:?}"))
+    fn to_debug(&self) -> String {
+        format!("{self:?}")
     }
 
     fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {
@@ -342,9 +334,8 @@ impl HeapErrorExt for std::sync::Arc<dyn std::error::Error + Send + Sync> {
         render_text(error_ref, config).unwrap_or_else(|| fallback_text(error_ref))
     }
 
-    fn to_debug(&self, config: &FormatConfig) -> String {
-        let error_ref: &dyn std::error::Error = self.as_ref();
-        render_debug(error_ref, config).unwrap_or_else(|| format!("{error_ref:?}"))
+    fn to_debug(&self) -> String {
+        format!("{self:?}")
     }
 
     fn to_jsonrpc(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error> {

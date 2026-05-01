@@ -31,7 +31,6 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
 
     let to_json_body = generate_to_json_body(&extension_fields, &code_expr);
     let to_graphql_body = generate_to_graphql_body(ir, &code_expr);
-    let to_debug_body = generate_to_debug_body(ir);
     let to_text_body = generate_to_text_body(&code_expr);
     let to_html_body = generate_to_html_body(ir, &code_expr);
     let to_jsonrpc_body = generate_to_jsonrpc_body(ir, &code_expr);
@@ -42,10 +41,6 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
         impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
             fn to_json(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_json_body
-            }
-
-            fn to_debug(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::string::String {
-                #to_debug_body
             }
 
             fn to_html(&self, config: &::apollo_errors::private::FormatConfig) -> ::std::string::String {
@@ -148,30 +143,6 @@ fn generate_to_graphql_body(ir: &StructDefinition, code_expr: &TokenStream) -> T
                 "message": __apollo_message,
                 "extensions": __apollo_extensions
             }))
-        }
-    }
-}
-
-fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
-    let name = &ir.name;
-    let name_str = name.to_string();
-
-    let field_debug_items: Vec<_> = ir
-        .fields
-        .iter()
-        .map(|field| {
-            let rust_name = &field.rust_name;
-            let field_key = generate_field_key(field);
-
-            quote! { format!("{}: {:?}", #field_key, self.#rust_name) }
-        })
-        .collect();
-
-    if field_debug_items.is_empty() {
-        quote! { #name_str.to_string() }
-    } else {
-        quote! {
-            format!("{} {{ {} }}", #name_str, [#(#field_debug_items),*].join(", "))
         }
     }
 }

@@ -42,12 +42,6 @@ impl ::apollo_errors::Error for SimpleStructError {
             ),
         )
     }
-    fn to_debug(
-        &self,
-        config: &::apollo_errors::private::FormatConfig,
-    ) -> ::std::string::String {
-        "SimpleStructError".to_string()
-    }
     fn to_html(
         &self,
         config: &::apollo_errors::private::FormatConfig,
@@ -197,25 +191,6 @@ fn _apollo_error_simplestructerror_render_json(
     }
     None
 }
-fn _apollo_error_simplestructerror_render_debug(
-    error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<SimpleStructError>() {
-        return Some(::apollo_errors::Error::to_debug(concrete, config));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<SimpleStructError>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref(), config));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleStructError>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref(), config));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleStructError>>>()
-    {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref(), config));
-    }
-    None
-}
 fn _apollo_error_simplestructerror_render_html(
     error: &(dyn std::error::Error + 'static),
     config: &::apollo_errors::private::FormatConfig,
@@ -354,7 +329,6 @@ static _APOLLO_ERROR_SIMPLESTRUCTERROR_REGISTRY_ENTRY: ::apollo_errors::private:
     type_name: "SimpleStructError",
     metadata: &_APOLLO_ERROR_SIMPLESTRUCTERROR_METADATA,
     render_json: _apollo_error_simplestructerror_render_json,
-    render_debug: _apollo_error_simplestructerror_render_debug,
     render_html: _apollo_error_simplestructerror_render_html,
     render_graphql: _apollo_error_simplestructerror_render_graphql,
     render_text: _apollo_error_simplestructerror_render_text,

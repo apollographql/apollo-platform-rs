@@ -45,10 +45,6 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         &format!("{}_render_json", static_prefix.to_lowercase()),
         name.span(),
     );
-    let render_debug_fn = syn::Ident::new(
-        &format!("{}_render_debug", static_prefix.to_lowercase()),
-        name.span(),
-    );
     let render_html_fn = syn::Ident::new(
         &format!("{}_render_html", static_prefix.to_lowercase()),
         name.span(),
@@ -76,7 +72,6 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
 
     // Generate downcast bodies
     let json_body = generate_downcast_attempts_with_config(name, "to_json");
-    let debug_body = generate_downcast_attempts_with_config(name, "to_debug");
     let html_body = generate_downcast_attempts_with_config(name, "to_html");
     let graphql_body = generate_downcast_attempts_with_config(name, "to_graphql");
     let text_body = generate_downcast_attempts_with_config(name, "to_text");
@@ -123,10 +118,6 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #json_body
         }
 
-        fn #render_debug_fn(error: &(dyn std::error::Error + 'static), config: &::apollo_errors::private::FormatConfig) -> Option<String> {
-            #debug_body
-        }
-
         fn #render_html_fn(error: &(dyn std::error::Error + 'static), config: &::apollo_errors::private::FormatConfig) -> Option<String> {
             #html_body
         }
@@ -160,7 +151,6 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
                 type_name: #name_str,
                 metadata: &#metadata_static_name,
                 render_json: #render_json_fn,
-                render_debug: #render_debug_fn,
                 render_html: #render_html_fn,
                 render_graphql: #render_graphql_fn,
                 render_text: #render_text_fn,

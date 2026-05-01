@@ -51,24 +51,6 @@ impl ::apollo_errors::Error for ErrorWithFrom {
             }
         }
     }
-    fn to_debug(
-        &self,
-        config: &::apollo_errors::private::FormatConfig,
-    ) -> ::std::string::String {
-        match self {
-            Self::Io { source } => {
-                format!(
-                    "{} {{ {} }}", stringify!(Io), [format!("{}: {:?}", match config
-                    .field_case { ::apollo_errors::private::FieldCase::SnakeCase =>
-                    "source", ::apollo_errors::private::FieldCase::CamelCase => "source",
-                    ::apollo_errors::private::FieldCase::PascalCase => "Source",
-                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "SOURCE",
-                    ::apollo_errors::private::FieldCase::KebabCase => "source", },
-                    source)].join(", ")
-                )
-            }
-        }
-    }
     fn to_html(
         &self,
         config: &::apollo_errors::private::FormatConfig,
@@ -256,24 +238,6 @@ fn _apollo_error_errorwithfrom_render_json(
     }
     None
 }
-fn _apollo_error_errorwithfrom_render_debug(
-    error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<ErrorWithFrom>() {
-        return Some(::apollo_errors::Error::to_debug(concrete, config));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithFrom>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref(), config));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithFrom>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref(), config));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ErrorWithFrom>>>() {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref(), config));
-    }
-    None
-}
 fn _apollo_error_errorwithfrom_render_html(
     error: &(dyn std::error::Error + 'static),
     config: &::apollo_errors::private::FormatConfig,
@@ -406,7 +370,6 @@ static _APOLLO_ERROR_ERRORWITHFROM_REGISTRY_ENTRY: ::apollo_errors::private::Err
     type_name: "ErrorWithFrom",
     metadata: &_APOLLO_ERROR_ERRORWITHFROM_METADATA,
     render_json: _apollo_error_errorwithfrom_render_json,
-    render_debug: _apollo_error_errorwithfrom_render_debug,
     render_html: _apollo_error_errorwithfrom_render_html,
     render_graphql: _apollo_error_errorwithfrom_render_graphql,
     render_text: _apollo_error_errorwithfrom_render_text,

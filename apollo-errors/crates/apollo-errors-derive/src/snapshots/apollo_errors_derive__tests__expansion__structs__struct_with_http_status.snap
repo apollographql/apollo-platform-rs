@@ -57,20 +57,6 @@ impl ::apollo_errors::Error for NotFoundError {
         }
         ::std::result::Result::Ok(__apollo_obj)
     }
-    fn to_debug(
-        &self,
-        config: &::apollo_errors::private::FormatConfig,
-    ) -> ::std::string::String {
-        format!(
-            "{} {{ {} }}", "NotFoundError", [format!("{}: {:?}", match config.field_case
-            { ::apollo_errors::private::FieldCase::SnakeCase => "resource",
-            ::apollo_errors::private::FieldCase::CamelCase => "resource",
-            ::apollo_errors::private::FieldCase::PascalCase => "Resource",
-            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "RESOURCE",
-            ::apollo_errors::private::FieldCase::KebabCase => "resource", }, self
-            .resource)].join(", ")
-        )
-    }
     fn to_html(
         &self,
         config: &::apollo_errors::private::FormatConfig,
@@ -287,24 +273,6 @@ fn _apollo_error_notfounderror_render_json(
     }
     None
 }
-fn _apollo_error_notfounderror_render_debug(
-    error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
-        return Some(::apollo_errors::Error::to_debug(concrete, config));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref(), config));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref(), config));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<NotFoundError>>>() {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref(), config));
-    }
-    None
-}
 fn _apollo_error_notfounderror_render_html(
     error: &(dyn std::error::Error + 'static),
     config: &::apollo_errors::private::FormatConfig,
@@ -437,7 +405,6 @@ static _APOLLO_ERROR_NOTFOUNDERROR_REGISTRY_ENTRY: ::apollo_errors::private::Err
     type_name: "NotFoundError",
     metadata: &_APOLLO_ERROR_NOTFOUNDERROR_METADATA,
     render_json: _apollo_error_notfounderror_render_json,
-    render_debug: _apollo_error_notfounderror_render_debug,
     render_html: _apollo_error_notfounderror_render_html,
     render_graphql: _apollo_error_notfounderror_render_graphql,
     render_text: _apollo_error_notfounderror_render_text,

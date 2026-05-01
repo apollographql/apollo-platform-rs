@@ -50,14 +50,6 @@ impl ::apollo_errors::Error for ErrorWithSeverity {
             }
         }
     }
-    fn to_debug(
-        &self,
-        config: &::apollo_errors::private::FormatConfig,
-    ) -> ::std::string::String {
-        match self {
-            Self::DeprecatedApi => format!("{}", stringify!(DeprecatedApi)),
-        }
-    }
     fn to_html(
         &self,
         config: &::apollo_errors::private::FormatConfig,
@@ -235,25 +227,6 @@ fn _apollo_error_errorwithseverity_render_json(
     }
     None
 }
-fn _apollo_error_errorwithseverity_render_debug(
-    error: &(dyn std::error::Error + 'static),
-    config: &::apollo_errors::private::FormatConfig,
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<ErrorWithSeverity>() {
-        return Some(::apollo_errors::Error::to_debug(concrete, config));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithSeverity>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref(), config));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithSeverity>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref(), config));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<ErrorWithSeverity>>>()
-    {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref(), config));
-    }
-    None
-}
 fn _apollo_error_errorwithseverity_render_html(
     error: &(dyn std::error::Error + 'static),
     config: &::apollo_errors::private::FormatConfig,
@@ -392,7 +365,6 @@ static _APOLLO_ERROR_ERRORWITHSEVERITY_REGISTRY_ENTRY: ::apollo_errors::private:
     type_name: "ErrorWithSeverity",
     metadata: &_APOLLO_ERROR_ERRORWITHSEVERITY_METADATA,
     render_json: _apollo_error_errorwithseverity_render_json,
-    render_debug: _apollo_error_errorwithseverity_render_debug,
     render_html: _apollo_error_errorwithseverity_render_html,
     render_graphql: _apollo_error_errorwithseverity_render_graphql,
     render_text: _apollo_error_errorwithseverity_render_text,

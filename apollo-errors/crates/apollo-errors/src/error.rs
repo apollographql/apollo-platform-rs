@@ -59,11 +59,13 @@ pub trait Error: std::error::Error + miette::Diagnostic {
     /// Returns an error if any field fails to serialize to JSON
     fn to_json(&self, config: &FormatConfig) -> Result<serde_json::Value, serde_json::Error>;
 
-    /// Render this error in debug format
-    ///
-    /// `config` controls field name casing and error code format in the output.
-    /// Returns a detailed debug representation.
-    fn to_debug(&self, config: &FormatConfig) -> String;
+    /// Render this error in debug format using Rust's standard `Debug` output.
+    fn to_debug(&self) -> String
+    where
+        Self: std::fmt::Debug,
+    {
+        format!("{self:?}")
+    }
 
     /// Render this error as HTML
     ///
