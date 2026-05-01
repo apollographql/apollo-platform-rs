@@ -207,7 +207,7 @@ impl ::apollo_errors::Error for NotFoundError {
         )
     }
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
-        ::apollo_errors::http::StatusCode::from_u16(404u16).unwrap()
+        ::apollo_errors::private::http_status_from_u16(404u16)
     }
     fn http_headers(
         &self,
