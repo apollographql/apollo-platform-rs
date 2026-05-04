@@ -278,7 +278,8 @@ pub struct NegotiationConfig {
     mappings: Vec<(String, Renderer)>,
     /// Fallback renderer when no match is found
     fallback: Renderer,
-    /// Per-renderer format overrides; falls back to each renderer's built-in default
+    /// Per-renderer format overrides
+    /// Falls back to each renderer's built-in default
     pub(super) format_overrides: HashMap<Renderer, FormatConfig>,
 }
 
@@ -368,9 +369,9 @@ impl NegotiationConfig {
 
     /// Override the format configuration for a specific renderer.
     ///
-    /// Each renderer has built-in defaults ([`Renderer::GraphQL`] uses `CamelCase` fields and
-    /// `ScreamingSnakeCase` codes; all others use `SnakeCase` fields and `Default` codes). Use
-    /// this method to replace the built-in default for a specific renderer.
+    /// Each renderer has built-in defaults, for example, ([`Renderer::GraphQL`] uses `CamelCase`
+    ///  fields and `ScreamingSnakeCase` codes.
+    /// Use this method to replace the built-in default for a specific renderer.
     ///
     /// # Examples
     ///
