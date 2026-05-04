@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use crate::metadata::FormatConfig;
+use crate::metadata::{CodeCase, FieldCase, FormatConfig};
 
 /// Supported content types for error rendering
 ///
@@ -48,7 +48,7 @@ impl ContentType {
 /// let renderer = Renderer::Json;
 /// assert_eq!(renderer, Renderer::Json);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Renderer {
     /// JSON format (`application/json`)
     ///
@@ -132,6 +132,18 @@ impl Renderer {
             Renderer::GraphQL => ContentType::GraphQL,
             Renderer::Text => ContentType::Text,
             Renderer::JsonRpc => ContentType::JsonRpc,
+        }
+    }
+
+    fn default_format_config(&self) -> FormatConfig {
+        match self {
+            Renderer::GraphQL => FormatConfig {
+                field_case: FieldCase::CamelCase,
+                code_case: CodeCase::ScreamingSnakeCase,
+            },
+            Renderer::Json | Renderer::Html | Renderer::Text | Renderer::JsonRpc => {
+                FormatConfig::default()
+            }
         }
     }
 }
@@ -266,8 +278,8 @@ pub struct NegotiationConfig {
     mappings: Vec<(String, Renderer)>,
     /// Fallback renderer when no match is found
     fallback: Renderer,
-    /// Format configuration for field names and error codes in rendered output
-    pub(super) format_config: FormatConfig,
+    /// Per-renderer format overrides; falls back to each renderer's built-in default
+    pub(super) format_overrides: HashMap<Renderer, FormatConfig>,
 }
 
 impl Default for NegotiationConfig {
@@ -285,7 +297,7 @@ impl Default for NegotiationConfig {
                 ("application/json-rpc".to_string(), Renderer::JsonRpc),
             ],
             fallback: Renderer::Json,
-            format_config: FormatConfig::default(),
+            format_overrides: HashMap::new(),
         }
     }
 }
@@ -354,24 +366,36 @@ impl NegotiationConfig {
         self
     }
 
-    /// Set the format configuration for field names and error codes in rendered output.
+    /// Override the format configuration for a specific renderer.
+    ///
+    /// Each renderer has built-in defaults ([`Renderer::GraphQL`] uses `CamelCase` fields and
+    /// `ScreamingSnakeCase` codes; all others use `SnakeCase` fields and `Default` codes). Use
+    /// this method to replace the built-in default for a specific renderer.
     ///
     /// # Examples
     ///
     /// ```rust
-    /// use apollo_errors::tower_http::NegotiationConfig;
+    /// use apollo_errors::tower_http::{NegotiationConfig, Renderer};
     /// use apollo_errors::{FormatConfig, FieldCase, CodeCase};
     ///
     /// let config = NegotiationConfig::new()
-    ///     .with_format_config(FormatConfig {
+    ///     .with_format(Renderer::Json, FormatConfig {
     ///         field_case: FieldCase::CamelCase,
-    ///         code_case: CodeCase::ScreamingSnakeCase,
+    ///         code_case: CodeCase::Default,
     ///     });
     /// ```
     #[must_use = "builder methods take self by value and return the modified value"]
-    pub fn with_format_config(mut self, format_config: FormatConfig) -> Self {
-        self.format_config = format_config;
+    pub fn with_format(mut self, renderer: Renderer, format_config: FormatConfig) -> Self {
+        self.format_overrides.insert(renderer, format_config);
         self
+    }
+
+    /// Resolve the format config for a renderer: override if set, else the renderer's built-in default.
+    pub(super) fn format_for(&self, renderer: &Renderer) -> FormatConfig {
+        self.format_overrides
+            .get(renderer)
+            .copied()
+            .unwrap_or_else(|| renderer.default_format_config())
     }
 
     /// Negotiate the best renderer based on the Accept header.
