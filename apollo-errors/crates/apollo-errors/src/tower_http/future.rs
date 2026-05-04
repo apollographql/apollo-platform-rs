@@ -79,9 +79,10 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
 
         // BoxError is Box<dyn Error + Send + Sync>.
         // Use HeapErrorExt trait methods which handle non-'static types
+        let format_config = config.format_config;
         let body_bytes = match renderer {
             super::Renderer::Json => {
-                match boxed_error.to_json() {
+                match boxed_error.to_json(format_config) {
                     Ok(json) => serde_json::to_vec(&json).unwrap_or_else(|_| {
                         // Fallback if final serialization somehow fails
                         br#"{"error":"INTERNAL_SERVER_ERROR","message":"Failed to serialize error"}"#.to_vec()
@@ -93,11 +94,11 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
                 }
             }
             super::Renderer::Html => {
-                let html = boxed_error.to_html();
+                let html = boxed_error.to_html(format_config);
                 html.into_bytes()
             }
             super::Renderer::GraphQL => {
-                match boxed_error.to_graphql() {
+                match boxed_error.to_graphql(format_config) {
                     Ok(graphql_error) => {
                         // Wrap in errors array for GraphQL response format
                         let graphql = serde_json::json!({ "errors": [graphql_error] });
@@ -113,7 +114,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
                 }
             }
             super::Renderer::Text => {
-                let text = boxed_error.to_text();
+                let text = boxed_error.to_text(format_config);
                 text.into_bytes()
             }
             super::Renderer::JsonRpc => {
@@ -122,7 +123,7 @@ impl<F, ResBody> ErrorServiceFuture<F, ResBody> {
                 const INTERNAL_ERROR: &[u8] =
                     br#"{"jsonrpc":"2.0","error":{"code":-32603,"message":"Internal error"},"id":null}"#;
 
-                match boxed_error.to_jsonrpc() {
+                match boxed_error.to_jsonrpc(format_config) {
                     Ok(jsonrpc_error) => {
                         let jsonrpc = serde_json::json!({
                             "jsonrpc": "2.0",

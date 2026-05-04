@@ -31,13 +31,22 @@ impl ::std::error::Error for MultiError {
 impl ::apollo_errors::Error for MultiError {
     fn to_json(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
         match self {
             Self::First => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::first",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_FIRST"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -46,7 +55,15 @@ impl ::apollo_errors::Error for MultiError {
                 )
             }
             Self::Second { value } => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::second",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_SECOND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let mut __apollo_obj = ::apollo_errors::private::serde_json::json!(
                     { "error" : __apollo_code, "message" : __apollo_message }
@@ -55,7 +72,15 @@ impl ::apollo_errors::Error for MultiError {
                     ref mut __apollo_map,
                 ) = __apollo_obj {
                     if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
-                        "value",
+                        match config.field_case {
+                            ::apollo_errors::private::FieldCase::SnakeCase => "value",
+                            ::apollo_errors::private::FieldCase::CamelCase => "value",
+                            ::apollo_errors::private::FieldCase::PascalCase => "Value",
+                            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => {
+                                "VALUE"
+                            }
+                            ::apollo_errors::private::FieldCase::KebabCase => "value",
+                        },
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     )) {
@@ -65,7 +90,15 @@ impl ::apollo_errors::Error for MultiError {
                 ::std::result::Result::Ok(__apollo_obj)
             }
             Self::Third => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::third",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_THIRD"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -75,22 +108,21 @@ impl ::apollo_errors::Error for MultiError {
             }
         }
     }
-    fn to_debug(&self) -> ::std::string::String {
-        match self {
-            Self::First => format!("{}", stringify!(First)),
-            Self::Second { value } => {
-                format!(
-                    "{} {{ {} }}", stringify!(Second), [format!("{}: {:?}", "value",
-                    value)].join(", ")
-                )
-            }
-            Self::Third => format!("{}", stringify!(Third)),
-        }
-    }
-    fn to_html(&self) -> ::std::string::String {
+    fn to_html(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
         match self {
             Self::First => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::first",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_FIRST"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
@@ -109,7 +141,15 @@ impl ::apollo_errors::Error for MultiError {
                 )
             }
             Self::Second { value } => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::second",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_SECOND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
@@ -124,7 +164,13 @@ impl ::apollo_errors::Error for MultiError {
                     if let ::std::option::Option::Some(__apollo_field_html) = ::std::option::Option::Some(
                         format!(
                             "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                            "value", ::apollo_errors::private::HtmlEscaped(value)
+                            match config.field_case {
+                            ::apollo_errors::private::FieldCase::SnakeCase => "value",
+                            ::apollo_errors::private::FieldCase::CamelCase => "value",
+                            ::apollo_errors::private::FieldCase::PascalCase => "Value",
+                            ::apollo_errors::private::FieldCase::ScreamingSnakeCase =>
+                            "VALUE", ::apollo_errors::private::FieldCase::KebabCase =>
+                            "value", }, ::apollo_errors::private::HtmlEscaped(value)
                         ),
                     ) {
                         __apollo_fields.push(__apollo_field_html);
@@ -146,7 +192,15 @@ impl ::apollo_errors::Error for MultiError {
                 )
             }
             Self::Third => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::third",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_THIRD"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
@@ -168,13 +222,22 @@ impl ::apollo_errors::Error for MultiError {
     }
     fn to_graphql(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
         match self {
             Self::First => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::first",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_FIRST"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -184,7 +247,15 @@ impl ::apollo_errors::Error for MultiError {
                 )
             }
             Self::Second { value } => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::second",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_SECOND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let mut __apollo_extensions = ::apollo_errors::private::serde_json::json!(
                     { "code" : __apollo_code }
@@ -193,7 +264,15 @@ impl ::apollo_errors::Error for MultiError {
                     ref mut __apollo_map,
                 ) = __apollo_extensions {
                     if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
-                        "value",
+                        match config.field_case {
+                            ::apollo_errors::private::FieldCase::SnakeCase => "value",
+                            ::apollo_errors::private::FieldCase::CamelCase => "value",
+                            ::apollo_errors::private::FieldCase::PascalCase => "Value",
+                            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => {
+                                "VALUE"
+                            }
+                            ::apollo_errors::private::FieldCase::KebabCase => "value",
+                        },
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     )) {
@@ -208,7 +287,15 @@ impl ::apollo_errors::Error for MultiError {
                 )
             }
             Self::Third => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::third",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_THIRD"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -219,20 +306,47 @@ impl ::apollo_errors::Error for MultiError {
             }
         }
     }
-    fn to_text(&self) -> ::std::string::String {
+    fn to_text(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
         match self {
             Self::First => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::first",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_FIRST"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
             }
             Self::Second { value } => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::second",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_SECOND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
             }
             Self::Third => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::third",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_THIRD"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
             }
@@ -240,14 +354,23 @@ impl ::apollo_errors::Error for MultiError {
     }
     fn to_jsonrpc(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
         let __apollo_message = ::std::string::ToString::to_string(self);
-        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
         match self {
             Self::First => {
+                let __apollo_diagnostic_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::first",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_FIRST"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiFirst",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiFirst",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-first",
+                };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
@@ -262,6 +385,15 @@ impl ::apollo_errors::Error for MultiError {
                 )
             }
             Self::Second { value } => {
+                let __apollo_diagnostic_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::second",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_SECOND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiSecond",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiSecond",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-second",
+                };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
@@ -269,7 +401,15 @@ impl ::apollo_errors::Error for MultiError {
                     ref mut __apollo_map,
                 ) = __apollo_data {
                     if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
-                        "value",
+                        match config.field_case {
+                            ::apollo_errors::private::FieldCase::SnakeCase => "value",
+                            ::apollo_errors::private::FieldCase::CamelCase => "value",
+                            ::apollo_errors::private::FieldCase::PascalCase => "Value",
+                            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => {
+                                "VALUE"
+                            }
+                            ::apollo_errors::private::FieldCase::KebabCase => "value",
+                        },
                         ::apollo_errors::private::serde_json::to_value(value)
                             .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
                     )) {
@@ -284,6 +424,15 @@ impl ::apollo_errors::Error for MultiError {
                 )
             }
             Self::Third => {
+                let __apollo_diagnostic_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "multi::third",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "MULTI_THIRD"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "multiThird",
+                    ::apollo_errors::private::CodeCase::PascalCase => "MultiThird",
+                    ::apollo_errors::private::CodeCase::KebabCase => "multi-third",
+                };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
@@ -387,6 +536,7 @@ static _APOLLO_ERROR_MULTIERROR_METADATA: ::apollo_errors::private::ErrorMetadat
 };
 fn _apollo_error_multierror_render_json(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -394,55 +544,40 @@ fn _apollo_error_multierror_render_json(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<MultiError>() {
-        return Some(::apollo_errors::Error::to_json(concrete));
+        return Some(::apollo_errors::Error::to_json(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<MultiError>>() {
-        return Some(::apollo_errors::Error::to_json(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_json(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<MultiError>>() {
-        return Some(::apollo_errors::Error::to_json(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_json(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MultiError>>>() {
-        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref()));
-    }
-    None
-}
-fn _apollo_error_multierror_render_debug(
-    error: &(dyn std::error::Error + 'static),
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<MultiError>() {
-        return Some(::apollo_errors::Error::to_debug(concrete));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<MultiError>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref()));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<MultiError>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref()));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MultiError>>>() {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref(), config));
     }
     None
 }
 fn _apollo_error_multierror_render_html(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<MultiError>() {
-        return Some(::apollo_errors::Error::to_html(concrete));
+        return Some(::apollo_errors::Error::to_html(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<MultiError>>() {
-        return Some(::apollo_errors::Error::to_html(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_html(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<MultiError>>() {
-        return Some(::apollo_errors::Error::to_html(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_html(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MultiError>>>() {
-        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref(), config));
     }
     None
 }
 fn _apollo_error_multierror_render_graphql(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -450,33 +585,36 @@ fn _apollo_error_multierror_render_graphql(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<MultiError>() {
-        return Some(::apollo_errors::Error::to_graphql(concrete));
+        return Some(::apollo_errors::Error::to_graphql(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<MultiError>>() {
-        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<MultiError>>() {
-        return Some(::apollo_errors::Error::to_graphql(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MultiError>>>() {
-        return Some(::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref()));
+        return Some(
+            ::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref(), config),
+        );
     }
     None
 }
 fn _apollo_error_multierror_render_text(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<MultiError>() {
-        return Some(::apollo_errors::Error::to_text(concrete));
+        return Some(::apollo_errors::Error::to_text(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<MultiError>>() {
-        return Some(::apollo_errors::Error::to_text(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_text(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<MultiError>>() {
-        return Some(::apollo_errors::Error::to_text(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_text(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MultiError>>>() {
-        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref(), config));
     }
     None
 }
@@ -499,6 +637,7 @@ fn _apollo_error_multierror_http_status(
 }
 fn _apollo_error_multierror_render_jsonrpc(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -506,16 +645,18 @@ fn _apollo_error_multierror_render_jsonrpc(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<MultiError>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(concrete));
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<MultiError>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<MultiError>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<MultiError>>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref()));
+        return Some(
+            ::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref(), config),
+        );
     }
     None
 }
@@ -548,7 +689,6 @@ static _APOLLO_ERROR_MULTIERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorR
     type_name: "MultiError",
     metadata: &_APOLLO_ERROR_MULTIERROR_METADATA,
     render_json: _apollo_error_multierror_render_json,
-    render_debug: _apollo_error_multierror_render_debug,
     render_html: _apollo_error_multierror_render_html,
     render_graphql: _apollo_error_multierror_render_graphql,
     render_text: _apollo_error_multierror_render_text,

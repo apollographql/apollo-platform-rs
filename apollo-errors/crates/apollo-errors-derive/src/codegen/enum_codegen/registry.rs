@@ -151,10 +151,6 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         &format!("{}_render_json", static_prefix.to_lowercase()),
         name.span(),
     );
-    let render_debug_fn = syn::Ident::new(
-        &format!("{}_render_debug", static_prefix.to_lowercase()),
-        name.span(),
-    );
     let render_html_fn = syn::Ident::new(
         &format!("{}_render_html", static_prefix.to_lowercase()),
         name.span(),
@@ -181,14 +177,13 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     );
 
     // Generate downcast bodies for each render function
-    let json_body = generate_downcast_attempts(name, "to_json");
-    let debug_body = generate_downcast_attempts(name, "to_debug");
-    let html_body = generate_downcast_attempts(name, "to_html");
-    let graphql_body = generate_downcast_attempts(name, "to_graphql");
-    let text_body = generate_downcast_attempts(name, "to_text");
-    let http_status_body = generate_downcast_attempts(name, "http_status");
-    let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc");
-    let http_headers_body = generate_downcast_attempts(name, "http_headers");
+    let json_body = generate_downcast_attempts(name, "to_json", true);
+    let html_body = generate_downcast_attempts(name, "to_html", true);
+    let graphql_body = generate_downcast_attempts(name, "to_graphql", true);
+    let text_body = generate_downcast_attempts(name, "to_text", true);
+    let http_status_body = generate_downcast_attempts(name, "http_status", false);
+    let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc", true);
+    let http_headers_body = generate_downcast_attempts(name, "http_headers", false);
 
     quote! {
         // Field metadata statics
@@ -207,23 +202,19 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             };
 
         // Render functions (defined as module-level functions to avoid closure lifetime issues)
-        fn #render_json_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
+        fn #render_json_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #json_body
         }
 
-        fn #render_debug_fn(error: &(dyn std::error::Error + 'static)) -> Option<String> {
-            #debug_body
-        }
-
-        fn #render_html_fn(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        fn #render_html_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<String> {
             #html_body
         }
 
-        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
+        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #graphql_body
         }
 
-        fn #render_text_fn(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        fn #render_text_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<String> {
             #text_body
         }
 
@@ -231,7 +222,7 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             #http_status_body
         }
 
-        fn #render_jsonrpc_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
+        fn #render_jsonrpc_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #jsonrpc_body
         }
 
@@ -248,7 +239,6 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
                 type_name: #name_str,
                 metadata: &#metadata_static_name,
                 render_json: #render_json_fn,
-                render_debug: #render_debug_fn,
                 render_html: #render_html_fn,
                 render_graphql: #render_graphql_fn,
                 render_text: #render_text_fn,

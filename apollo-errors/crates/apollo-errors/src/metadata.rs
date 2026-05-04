@@ -33,7 +33,7 @@ pub enum CodeCase {
 }
 
 /// Configuration for error output formatting
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormatConfig {
     pub field_case: FieldCase,
     pub code_case: CodeCase,

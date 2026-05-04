@@ -1,6 +1,6 @@
 //! Tests for #[from] attribute support
 
-use apollo_errors::Error;
+use apollo_errors::{Error, FormatConfig};
 use miette::Diagnostic;
 
 // ============================================================================
@@ -153,7 +153,7 @@ fn test_from_variant_json() {
     }
     .into();
 
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_eq!(json["error"], "from::io_failed");
     assert_eq!(json["message"], "IO operation failed");
 }
@@ -234,7 +234,7 @@ fn test_struct_from_json() {
     }
     .into();
 
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_eq!(json["error"], "wrapper::io");
     assert_eq!(json["message"], "Wrapped IO error");
 }

@@ -19,24 +19,34 @@ pub(crate) fn quote_option_str(opt: &Option<String>) -> TokenStream {
     }
 }
 
-/// Generate downcast attempts for registry render functions
+/// Generate downcast attempts for a method on the error registry.
 ///
-/// This generates the downcast chain that tries to match the error type
-/// in various wrapper forms (direct, Box, Arc, Box<Arc>).
-pub(crate) fn generate_downcast_attempts(name: &syn::Ident, method_name: &str) -> TokenStream {
+/// When `with_config` is true, appends `config` as an argument to each call site
+/// (used for format methods like `to_json`, `to_graphql`, etc.). When false, the
+/// method is called without extra arguments (used for `http_status`, `http_headers`).
+pub(crate) fn generate_downcast_attempts(
+    name: &syn::Ident,
+    method_name: &str,
+    with_config: bool,
+) -> TokenStream {
     let method_ident = syn::Ident::new(method_name, name.span());
+    let config_arg = if with_config {
+        quote! { , config }
+    } else {
+        quote! {}
+    };
     quote! {
         if let Some(concrete) = error.downcast_ref::<#name>() {
-            return Some(::apollo_errors::Error::#method_ident(concrete));
+            return Some(::apollo_errors::Error::#method_ident(concrete #config_arg));
         }
         if let Some(boxed) = error.downcast_ref::<Box<#name>>() {
-            return Some(::apollo_errors::Error::#method_ident(boxed.as_ref()));
+            return Some(::apollo_errors::Error::#method_ident(boxed.as_ref() #config_arg));
         }
         if let Some(arc) = error.downcast_ref::<std::sync::Arc<#name>>() {
-            return Some(::apollo_errors::Error::#method_ident(arc.as_ref()));
+            return Some(::apollo_errors::Error::#method_ident(arc.as_ref() #config_arg));
         }
         if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<#name>>>() {
-            return Some(::apollo_errors::Error::#method_ident(box_arc.as_ref().as_ref()));
+            return Some(::apollo_errors::Error::#method_ident(box_arc.as_ref().as_ref() #config_arg));
         }
         None
     }
@@ -131,6 +141,49 @@ pub(crate) fn generate_http_headers_body(
                 #(#field_extractions)*
                 __apollo_headers
             }
+        }
+    }
+}
+
+/// Generate a runtime `FieldCase` match that resolves the field key from pre-computed literals.
+///
+/// All case variants are derived from `output_name` (the rename value, or the Rust field name
+/// when no rename is given), matching the behaviour of `FieldMetadata::name_for`.
+pub(crate) fn generate_field_key(field: &FieldDefinition) -> TokenStream {
+    let output_name = &field.output_name;
+
+    let snake = output_name.to_snake_case();
+    let camel = output_name.to_lower_camel_case();
+    let pascal = output_name.to_upper_camel_case();
+    let screaming = output_name.to_shouty_snake_case();
+    let kebab = output_name.to_kebab_case();
+
+    quote! {
+        match config.field_case {
+            ::apollo_errors::private::FieldCase::SnakeCase => #snake,
+            ::apollo_errors::private::FieldCase::CamelCase => #camel,
+            ::apollo_errors::private::FieldCase::PascalCase => #pascal,
+            ::apollo_errors::private::FieldCase::ScreamingSnakeCase => #screaming,
+            ::apollo_errors::private::FieldCase::KebabCase => #kebab,
+        }
+    }
+}
+
+/// Generate a runtime `CodeCase` match that resolves the error code from pre-computed literals.
+pub(crate) fn generate_code_expr(code: &str) -> TokenStream {
+    let code_base = code.replace("::", "_");
+    let code_screaming = code_base.to_shouty_snake_case();
+    let code_camel = code_base.to_lower_camel_case();
+    let code_pascal = code_base.to_upper_camel_case();
+    let code_kebab = code_base.to_kebab_case();
+
+    quote! {
+        match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => #code,
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => #code_screaming,
+            ::apollo_errors::private::CodeCase::CamelCase => #code_camel,
+            ::apollo_errors::private::CodeCase::PascalCase => #code_pascal,
+            ::apollo_errors::private::CodeCase::KebabCase => #code_kebab,
         }
     }
 }
