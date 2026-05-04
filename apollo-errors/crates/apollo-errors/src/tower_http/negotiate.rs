@@ -279,8 +279,7 @@ pub struct NegotiationConfig {
     /// Fallback renderer when no match is found
     fallback: Renderer,
     /// Per-renderer format overrides
-    /// Falls back to each renderer's built-in default
-    pub(super) format_overrides: HashMap<Renderer, FormatConfig>,
+    format_overrides: HashMap<Renderer, FormatConfig>,
 }
 
 impl Default for NegotiationConfig {
@@ -369,8 +368,8 @@ impl NegotiationConfig {
 
     /// Override the format configuration for a specific renderer.
     ///
-    /// Each renderer has built-in defaults, for example, ([`Renderer::GraphQL`] uses `CamelCase`
-    ///  fields and `ScreamingSnakeCase` codes.
+    /// Each renderer has built-in defaults, for example, [`Renderer::GraphQL`] uses `CamelCase`
+    /// fields and `ScreamingSnakeCase` codes.
     /// Use this method to replace the built-in default for a specific renderer.
     ///
     /// # Examples
@@ -391,7 +390,6 @@ impl NegotiationConfig {
         self
     }
 
-    /// Resolve the format config for a renderer: override if set, else the renderer's built-in default.
     pub(super) fn format_for(&self, renderer: &Renderer) -> FormatConfig {
         self.format_overrides
             .get(renderer)

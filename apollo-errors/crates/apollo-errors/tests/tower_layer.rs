@@ -7,8 +7,11 @@ mod common;
 use std::convert::Infallible;
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
+use apollo_errors::{CodeCase, FieldCase, FormatConfig};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithHeaders, ErrorWithStatus, JsonRpcError};
+use common::{
+    ErrorWithFields, ErrorWithHeaders, ErrorWithRenamedField, ErrorWithStatus, JsonRpcError,
+};
 use http::{Request, Response, StatusCode, header};
 use http_body::Body;
 use http_body_util::{Full, combinators::UnsyncBoxBody};
@@ -482,4 +485,78 @@ async fn test_http_headers_option_some_included() {
         response.headers().get("x-ratelimit-remaining").unwrap(),
         "5"
     );
+}
+
+#[tokio::test]
+async fn test_with_format_override_json() {
+    let config = NegotiationConfig::new().with_format(
+        Renderer::Json,
+        FormatConfig {
+            field_case: FieldCase::CamelCase,
+            code_case: CodeCase::ScreamingSnakeCase,
+        },
+    );
+    let mut service =
+        ErrorLayer::with_config(config).layer(error_service(ErrorWithFields::InvalidPort {
+            port: 8080,
+            config_file: "/etc/config.toml".to_string(),
+        }));
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "configFile": "/etc/config.toml",
+      "error": "CONFIG_INVALID_PORT",
+      "message": "Invalid port",
+      "port": 8080
+    }
+    "#);
+}
+
+#[tokio::test]
+async fn test_with_format_override_graphql_wins_over_default() {
+    let config = NegotiationConfig::new().with_format(
+        Renderer::GraphQL,
+        FormatConfig {
+            field_case: FieldCase::SnakeCase,
+            code_case: CodeCase::Default,
+        },
+    );
+    let mut service =
+        ErrorLayer::with_config(config).layer(error_service(ErrorWithRenamedField::WithRename {
+            my_field: "value".to_string(),
+        }));
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/graphql-response+json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "errors": [
+        {
+          "extensions": {
+            "code": "test::renamed_field",
+            "my_renamed_field": "value"
+          },
+          "message": "Field was renamed"
+        }
+      ]
+    }
+    "#);
 }
