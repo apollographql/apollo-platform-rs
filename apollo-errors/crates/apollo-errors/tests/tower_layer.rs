@@ -91,19 +91,19 @@ async fn test_real_error_with_fields_graphql() {
     let body = collect_body(response.into_body()).await;
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
-    insta::assert_json_snapshot!(json, @r###"
+    insta::assert_json_snapshot!(json, @r#"
     {
       "errors": [
         {
           "extensions": {
-            "code": "config::missing",
-            "expected_path": "/app/config.yaml"
+            "code": "CONFIG_MISSING",
+            "expectedPath": "/app/config.yaml"
           },
           "message": "Missing configuration"
         }
       ]
     }
-    "###);
+    "#);
 }
 
 #[tokio::test]
@@ -248,8 +248,8 @@ async fn test_graphql_legacy_content_type() {
       "errors": [
         {
           "extensions": {
-            "code": "config::invalid_port",
-            "config_file": "/etc/config.toml",
+            "code": "CONFIG_INVALID_PORT",
+            "configFile": "/etc/config.toml",
             "port": 8080
           },
           "message": "Invalid port"
