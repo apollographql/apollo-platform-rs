@@ -447,4 +447,68 @@ mod errors {
             "expected 'invalid HTTP status code', got: {err}"
         );
     }
+
+    #[test]
+    fn http_status_below_range_rejected_on_struct() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("Something went wrong")]
+            #[diagnostic(code(errors::test))]
+            #[http_status(99)]
+            struct BadError;
+        });
+
+        let Err(err) = result else {
+            panic!("status code 99 should be rejected on structs");
+        };
+        assert!(
+            err.to_string().contains("invalid HTTP status code"),
+            "expected 'invalid HTTP status code', got: {err}"
+        );
+    }
+
+    #[test]
+    fn http_status_above_range_rejected_on_struct() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("Something went wrong")]
+            #[diagnostic(code(errors::test))]
+            #[http_status(1000)]
+            struct BadError;
+        });
+
+        let Err(err) = result else {
+            panic!("status code 1000 should be rejected on structs");
+        };
+        assert!(
+            err.to_string().contains("invalid HTTP status code"),
+            "expected 'invalid HTTP status code', got: {err}"
+        );
+    }
+
+    /// Status code 100 is the minimum valid value.
+    #[test]
+    fn http_status_minimum_boundary_accepted() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("Continue")]
+                #[diagnostic(code(errors::test))]
+                #[http_status(100)]
+                Continue,
+            }
+        });
+        assert!(result.is_ok(), "status code 100 should be accepted");
+    }
+
+    /// Status code 999 is the maximum valid value accepted by the http crate.
+    #[test]
+    fn http_status_maximum_boundary_accepted() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("Custom")]
+                #[diagnostic(code(errors::test))]
+                #[http_status(999)]
+                Custom,
+            }
+        });
+        assert!(result.is_ok(), "status code 999 should be accepted");
+    }
 }

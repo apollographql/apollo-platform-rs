@@ -281,4 +281,41 @@ pub mod private {
             self
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn http_status_from_u16_converts_correctly() {
+            assert_eq!(http_status_from_u16(200), http::StatusCode::OK);
+            assert_eq!(http_status_from_u16(201), http::StatusCode::CREATED);
+            assert_eq!(
+                http_status_from_u16(301),
+                http::StatusCode::MOVED_PERMANENTLY
+            );
+            assert_eq!(http_status_from_u16(400), http::StatusCode::BAD_REQUEST);
+            assert_eq!(http_status_from_u16(404), http::StatusCode::NOT_FOUND);
+            assert_eq!(
+                http_status_from_u16(422),
+                http::StatusCode::UNPROCESSABLE_ENTITY
+            );
+            assert_eq!(
+                http_status_from_u16(500),
+                http::StatusCode::INTERNAL_SERVER_ERROR
+            );
+            assert_eq!(
+                http_status_from_u16(503),
+                http::StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+
+        #[test]
+        #[should_panic(
+            expected = "BUG: http_status value was not validated at derive macro expansion time"
+        )]
+        fn http_status_from_u16_panics_on_invalid_code() {
+            http_status_from_u16(99);
+        }
+    }
 }
