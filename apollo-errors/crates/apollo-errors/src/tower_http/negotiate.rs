@@ -75,14 +75,17 @@ pub enum Renderer {
 
     /// GraphQL format (`application/graphql-response+json`)
     ///
-    /// Produces responses in GraphQL error format:
+    /// Produces responses in GraphQL error format. By default, extension field names are
+    /// `camelCase` and error codes are `SCREAMING_SNAKE_CASE` to match GraphQL ecosystem
+    /// conventions. Use [`NegotiationConfig::with_format_config`] to override.
+    ///
     /// ```json
     /// {
     ///   "errors": [{
     ///     "message": "Error message",
     ///     "extensions": {
-    ///       "code": "ERROR_CODE",
-    ///       "field": "value"
+    ///       "code": "SOME_ERROR_CODE",
+    ///       "fieldName": "value"
     ///     }
     ///   }]
     /// }
@@ -135,7 +138,7 @@ impl Renderer {
         }
     }
 
-    fn default_format_config(&self) -> FormatConfig {
+    fn default_format_config(self) -> FormatConfig {
         match self {
             Renderer::GraphQL => FormatConfig {
                 field_case: FieldCase::CamelCase,
@@ -379,20 +382,20 @@ impl NegotiationConfig {
     /// use apollo_errors::{FormatConfig, FieldCase, CodeCase};
     ///
     /// let config = NegotiationConfig::new()
-    ///     .with_format(Renderer::Json, FormatConfig {
+    ///     .with_format_config(Renderer::Json, FormatConfig {
     ///         field_case: FieldCase::CamelCase,
     ///         code_case: CodeCase::Default,
     ///     });
     /// ```
     #[must_use = "builder methods take self by value and return the modified value"]
-    pub fn with_format(mut self, renderer: Renderer, format_config: FormatConfig) -> Self {
+    pub fn with_format_config(mut self, renderer: Renderer, format_config: FormatConfig) -> Self {
         self.format_overrides.insert(renderer, format_config);
         self
     }
 
-    pub(super) fn format_for(&self, renderer: &Renderer) -> FormatConfig {
+    pub(super) fn format_for(&self, renderer: Renderer) -> FormatConfig {
         self.format_overrides
-            .get(renderer)
+            .get(&renderer)
             .copied()
             .unwrap_or_else(|| renderer.default_format_config())
     }

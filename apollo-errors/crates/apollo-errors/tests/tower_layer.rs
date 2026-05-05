@@ -489,7 +489,7 @@ async fn test_http_headers_option_some_included() {
 
 #[tokio::test]
 async fn test_with_format_override_json() {
-    let config = NegotiationConfig::new().with_format(
+    let config = NegotiationConfig::new().with_format_config(
         Renderer::Json,
         FormatConfig {
             field_case: FieldCase::CamelCase,
@@ -524,7 +524,7 @@ async fn test_with_format_override_json() {
 
 #[tokio::test]
 async fn test_with_format_override_graphql_wins_over_default() {
-    let config = NegotiationConfig::new().with_format(
+    let config = NegotiationConfig::new().with_format_config(
         Renderer::GraphQL,
         FormatConfig {
             field_case: FieldCase::SnakeCase,

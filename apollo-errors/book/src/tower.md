@@ -81,14 +81,14 @@ let config = NegotiationConfig::new()
 let layer = ErrorLayer::with_config(config);
 ```
 
-Each renderer has built-in format defaults: `Renderer::GraphQL` uses `CamelCase` fields and `ScreamingSnakeCase` codes; all others use `SnakeCase` fields and `Default` codes. Use `with_format` to override the default for a specific renderer:
+Each renderer has built-in format defaults: `Renderer::GraphQL` uses `CamelCase` fields and `ScreamingSnakeCase` codes; all others use `SnakeCase` fields and `Default` codes. Use `with_format_config` to override the default for a specific renderer:
 
 ```rust
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
 use apollo_errors::{FormatConfig, FieldCase, CodeCase};
 
 let config = NegotiationConfig::new()
-    .with_format(Renderer::Json, FormatConfig {
+    .with_format_config(Renderer::Json, FormatConfig {
         field_case: FieldCase::CamelCase,
         code_case: CodeCase::ScreamingSnakeCase,
     });
