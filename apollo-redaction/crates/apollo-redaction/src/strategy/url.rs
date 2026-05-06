@@ -4,7 +4,10 @@ use url::Url;
 
 /// Redact the password component of a URL, preserving all other components.
 ///
-/// The password is replaced with `***`. If the URL has no password, it is shown unchanged.
+/// If the URL contains a password component, it is replaced with `***`. All other components —
+/// scheme, username, host, port, path, query, fragment — are preserved. The output is the URL as
+/// normalised by the `url` crate (for example, a trailing `/` may be added to URLs with an
+/// authority and no path, and an empty password is dropped entirely along with its `:` separator).
 /// If the input cannot be parsed as a URL, the output is `[REDACTED: invalid URL]`.
 ///
 /// ```rust
@@ -17,7 +20,7 @@ use url::Url;
 ///
 /// assert_eq!(url("http://alice:s3cr3t@proxy.corp.example.com:3128/"), "http://alice:***@proxy.corp.example.com:3128/");
 /// assert_eq!(url("postgres://user:hunter2@db.internal/app"), "postgres://user:***@db.internal/app");
-/// assert_eq!(url("http://proxy.example.com:3128"), "http://proxy.example.com:3128");
+/// assert_eq!(url("http://proxy.example.com:3128"), "http://proxy.example.com:3128/");
 /// assert_eq!(url("not a url"), "[REDACTED: invalid URL]");
 /// ```
 #[derive(Default, Clone)]
@@ -38,10 +41,8 @@ fn redact_url_password(input: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // set_password only fails for cannot-be-a-base URLs; a URL with a password
         // always has authority, so this will succeed.
         let _ = parsed.set_password(Some("***"));
-        write!(f, "{}", parsed)
-    } else {
-        write!(f, "{}", input)
     }
+    write!(f, "{}", parsed)
 }
 
 /// Redact URLs, removing the scheme, hostname, port, auth, query values, and fragments.
@@ -209,18 +210,28 @@ mod tests {
     }
 
     #[test]
-    fn url_without_password_is_shown_unchanged() {
+    fn url_without_password_is_normalised() {
         assert_eq!(
             mask("http://proxy.example.com:3128"),
-            "http://proxy.example.com:3128"
+            "http://proxy.example.com:3128/"
         );
     }
 
     #[test]
-    fn url_with_username_but_no_password_is_shown_unchanged() {
+    fn url_with_username_but_no_password_is_normalised() {
         assert_eq!(
             mask("http://alice@proxy.example.com"),
-            "http://alice@proxy.example.com"
+            "http://alice@proxy.example.com/"
+        );
+    }
+
+    #[test]
+    fn empty_password_is_normalised_away() {
+        // The url crate treats `user:` with no password as no userinfo password at all and
+        // drops the trailing colon during normalisation, so there is nothing to mask.
+        assert_eq!(
+            mask("postgres://user:@db.internal/app"),
+            "postgres://user@db.internal/app"
         );
     }
 
