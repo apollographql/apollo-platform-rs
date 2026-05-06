@@ -4,4 +4,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod service;
+
+pub use service::BlockingService;
 pub use tokio_util::sync::CancellationToken;
