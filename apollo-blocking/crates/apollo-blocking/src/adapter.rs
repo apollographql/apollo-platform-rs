@@ -1,5 +1,6 @@
 use std::fmt;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 
 use pin_project_lite::pin_project;
@@ -8,6 +9,10 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use tower::Service;
 
 use crate::error::BlockingError;
+use crate::instruments::{
+    EVENT_CANCELLED, EVENT_PANICKED, InstrumentationState, Instruments, RESULT_CANCELLED,
+    RESULT_PANICKED, RESULT_SUCCESS,
+};
 use crate::service::BlockingService;
 
 /// Tower [`Service`] adapter that runs a [`BlockingService`] on the tokio blocking thread pool.
@@ -41,6 +46,7 @@ pub struct BlockingServiceAdapter<B> {
     name: &'static str,
     inner: B,
     parent: Option<CancellationToken>,
+    instruments: Arc<Instruments>,
 }
 
 impl<B> BlockingServiceAdapter<B> {
@@ -57,6 +63,7 @@ impl<B> BlockingServiceAdapter<B> {
             name,
             inner,
             parent,
+            instruments: Instruments::new(),
         }
     }
 }
@@ -67,6 +74,7 @@ impl<B: Clone> Clone for BlockingServiceAdapter<B> {
             name: self.name,
             inner: self.inner.clone(),
             parent: self.parent.clone(),
+            instruments: Arc::clone(&self.instruments),
         }
     }
 }
@@ -104,12 +112,53 @@ where
         };
         let drop_guard = child.clone().drop_guard();
 
+        let instruments = self.instruments.start(self.name);
+
         let inner = self.inner.clone();
-        let join = tokio::task::spawn_blocking(move || inner.call(req, child));
+        let join =
+            tokio::task::spawn_blocking(move || run_blocking(inner, req, child, instruments));
 
         BlockingFuture {
             join,
             _drop_guard: drop_guard,
+        }
+    }
+}
+
+/// Run the blocking task on a worker thread with instrumentation co-located with the work.
+///
+/// The instrumentation state lives in this stack frame, not in the adapter future, so the
+/// span and metric guards drop only when the blocking work actually exits — even if the
+/// async caller dropped its future seconds or minutes earlier. The recorded duration always
+/// reflects the wall-clock time the worker thread spent on the task, and a ghost thread that
+/// ignores cancellation surfaces in metrics with its true duration when it eventually returns.
+///
+/// Panics inside the user closure are caught, finalised as `result=panicked`, and re-raised
+/// so the spawn_blocking JoinHandle reports a panic to the async caller.
+fn run_blocking<B, Req>(
+    inner: B,
+    req: Req,
+    child: CancellationToken,
+    mut instruments: InstrumentationState,
+) -> Result<B::Response, B::Error>
+where
+    B: BlockingService<Req>,
+{
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        inner.call(req, child.clone())
+    }));
+    match outcome {
+        Ok(result) => {
+            if child.is_cancelled() {
+                instruments.record_event_and_finalize(EVENT_CANCELLED, RESULT_CANCELLED);
+            } else {
+                instruments.finalize(RESULT_SUCCESS);
+            }
+            result
+        }
+        Err(panic) => {
+            instruments.record_event_and_finalize(EVENT_PANICKED, RESULT_PANICKED);
+            std::panic::resume_unwind(panic)
         }
     }
 }
@@ -119,7 +168,9 @@ pin_project! {
     ///
     /// Resolves to the inner service's `Result` once the blocking task completes. Dropping this
     /// future before it resolves cancels the per-call child cancellation token via the embedded
-    /// drop guard.
+    /// drop guard; the spawn_blocking task itself continues until it observes the cancellation
+    /// (or finishes naturally), at which point it records its own telemetry on the worker
+    /// thread.
     pub struct BlockingFuture<R, E> {
         #[pin]
         join: JoinHandle<Result<R, E>>,
@@ -315,5 +366,140 @@ mod tests {
         let s = format!("{adapter:?}");
         assert!(s.contains("BlockingServiceAdapter"));
         assert!(s.contains("named"));
+    }
+
+    // ---------- Instrumentation ----------
+    //
+    // The three success-metric outcomes (success, cancelled, panicked) must each emit a span
+    // with the right attributes, increment the apollo.blocking.task counter, and record a
+    // duration histogram measurement. apollo_opentelemetry_test isolates the global tracer and
+    // meter providers per TelemetryContext.
+
+    use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+    #[tokio::test]
+    async fn instrumentation_records_success_outcome() {
+        let ctx = TelemetryContext::new();
+
+        let adapter = BlockingServiceAdapter::new(
+            "query_planning",
+            |req: u32, _ct: CancellationToken| -> Result<u32, std::convert::Infallible> {
+                Ok(req + 1)
+            },
+            None,
+        );
+        adapter.oneshot(7).await.unwrap();
+
+        assert_span!(
+            ctx,
+            "apollo.blocking.task",
+            "apollo.blocking.name" = "query_planning",
+            "apollo.blocking.result" = "success",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.blocking.task",
+            value: 1,
+            "name" = "query_planning",
+            "result" = "success",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.blocking.task.duration",
+            count: 1,
+            "name" = "query_planning",
+            "result" = "success",
+        );
+    }
+
+    #[tokio::test]
+    async fn instrumentation_records_cancelled_outcome_when_future_dropped() {
+        let ctx = TelemetryContext::new();
+
+        let started = Arc::new(AtomicBool::new(false));
+        let task_finished = Arc::new(AtomicBool::new(false));
+        let svc = {
+            let started = Arc::clone(&started);
+            let task_finished = Arc::clone(&task_finished);
+            move |_req: (), ct: CancellationToken| -> Result<(), std::convert::Infallible> {
+                started.store(true, Ordering::SeqCst);
+                while !ct.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                task_finished.store(true, Ordering::SeqCst);
+                Ok(())
+            }
+        };
+
+        let mut adapter = BlockingServiceAdapter::new("query_planning", svc, None);
+        let future = adapter.call(());
+
+        while !started.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        drop(future);
+
+        // Instrumentation is finalised on the blocking thread once the user closure exits;
+        // wait for that signal, then give the wrapper a moment to drop the metric guards.
+        while !task_finished.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        assert_span!(
+            ctx,
+            "apollo.blocking.task",
+            "apollo.blocking.name" = "query_planning",
+            "apollo.blocking.result" = "cancelled",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.blocking.task",
+            value: 1,
+            "name" = "query_planning",
+            "result" = "cancelled",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.blocking.task.duration",
+            count: 1,
+            "name" = "query_planning",
+            "result" = "cancelled",
+        );
+    }
+
+    #[tokio::test]
+    async fn instrumentation_records_panicked_outcome() {
+        let ctx = TelemetryContext::new();
+
+        let adapter = BlockingServiceAdapter::new(
+            "query_planning",
+            |_req: (), _ct: CancellationToken| -> Result<(), std::convert::Infallible> {
+                panic!("kaboom");
+            },
+            None,
+        );
+        let _ = adapter.oneshot(()).await;
+
+        assert_span!(
+            ctx,
+            "apollo.blocking.task",
+            "apollo.blocking.name" = "query_planning",
+            "apollo.blocking.result" = "panicked",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.blocking.task",
+            value: 1,
+            "name" = "query_planning",
+            "result" = "panicked",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.blocking.task.duration",
+            count: 1,
+            "name" = "query_planning",
+            "result" = "panicked",
+        );
     }
 }

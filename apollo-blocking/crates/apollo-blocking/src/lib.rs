@@ -7,6 +7,7 @@
 mod adapter;
 mod builder;
 mod error;
+mod instruments;
 mod service;
 
 pub use adapter::{BlockingFuture, BlockingServiceAdapter};

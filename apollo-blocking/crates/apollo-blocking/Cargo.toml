@@ -6,10 +6,13 @@ license.workspace = true
 description = "Tower service for dispatching CPU-bound work to the tokio blocking thread pool with cooperative cancellation"
 
 [dependencies]
+apollo-opentelemetry = { workspace = true }
+opentelemetry = { workspace = true }
 pin-project-lite = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = ["rt"] }
 tower = { workspace = true }
 
 [dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
 tower = { workspace = true, features = ["filter"] }
