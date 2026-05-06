@@ -4,7 +4,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod adapter;
+mod error;
 mod service;
 
+pub use adapter::{BlockingFuture, BlockingServiceAdapter};
+pub use error::BlockingError;
 pub use service::BlockingService;
 pub use tokio_util::sync::CancellationToken;
