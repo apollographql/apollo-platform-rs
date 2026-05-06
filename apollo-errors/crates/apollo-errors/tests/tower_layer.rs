@@ -560,3 +560,70 @@ async fn test_with_format_override_graphql_wins_over_default() {
     }
     "#);
 }
+
+#[tokio::test]
+async fn test_format_config_isolated_across_services() {
+    let error = ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    };
+
+    let camel_config = NegotiationConfig::new().with_format_config(
+        Renderer::Json,
+        FormatConfig {
+            field_case: FieldCase::CamelCase,
+            code_case: CodeCase::ScreamingSnakeCase,
+        },
+    );
+    let mut camel_svc = ErrorLayer::with_config(camel_config).layer(error_service(error.clone()));
+    let mut default_svc = ErrorLayer::new().layer(error_service(error));
+
+    let make_req = || {
+        Request::builder()
+            .header(header::ACCEPT, "application/json")
+            .body(())
+            .unwrap()
+    };
+
+    let camel_body = collect_body(
+        camel_svc
+            .ready()
+            .await
+            .unwrap()
+            .call(make_req())
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    let snake_body = collect_body(
+        default_svc
+            .ready()
+            .await
+            .unwrap()
+            .call(make_req())
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+
+    let camel_json: serde_json::Value = serde_json::from_slice(&camel_body).unwrap();
+    let snake_json: serde_json::Value = serde_json::from_slice(&snake_body).unwrap();
+
+    // camelCase service applies its own config
+    assert_eq!(camel_json["configFile"], "/etc/config.toml");
+    assert_eq!(camel_json["error"], "CONFIG_INVALID_PORT");
+    assert!(
+        camel_json.get("config_file").is_none(),
+        "camelCase service produced snake_case field"
+    );
+
+    // snake_case (default) service applies its own config independently
+    assert_eq!(snake_json["config_file"], "/etc/config.toml");
+    assert_eq!(snake_json["error"], "config::invalid_port");
+    assert!(
+        snake_json.get("configFile").is_none(),
+        "snake_case service produced camelCase field"
+    );
+}

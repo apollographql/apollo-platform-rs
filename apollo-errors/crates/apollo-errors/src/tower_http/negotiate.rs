@@ -52,7 +52,8 @@ impl ContentType {
 pub enum Renderer {
     /// JSON format (`application/json`)
     ///
-    /// Produces responses in JSON format compatible with REST APIs:
+    /// Produces responses in JSON format compatible with REST APIs.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     /// ```json
     /// {
     ///   "errors": [{
@@ -71,13 +72,13 @@ pub enum Renderer {
     /// Produces human-readable HTML error pages suitable for browser display.
     /// Includes the error code, message, and all extension fields formatted
     /// as a definition list.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     Html,
 
     /// GraphQL format (`application/graphql-response+json`)
     ///
-    /// Produces responses in GraphQL error format. By default, extension field names are
-    /// `camelCase` and error codes are `SCREAMING_SNAKE_CASE` to match GraphQL ecosystem
-    /// conventions. Use [`NegotiationConfig::with_format_config`] to override.
+    /// Produces responses in GraphQL error format.
+    /// Defaults: `camelCase` extension field names and `SCREAMING_SNAKE_CASE` error codes.
     ///
     /// ```json
     /// {
@@ -94,7 +95,8 @@ pub enum Renderer {
 
     /// Plain text format (`text/plain`)
     ///
-    /// Produces simple plain text error messages:
+    /// Produces simple plain text error messages.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     /// ```text
     /// Error: ERROR_CODE
     /// Error message
@@ -106,7 +108,8 @@ pub enum Renderer {
 
     /// JSON-RPC 2.0 format (`application/json-rpc`)
     ///
-    /// Produces responses in JSON-RPC 2.0 error response format:
+    /// Produces responses in JSON-RPC 2.0 error response format.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     /// ```json
     /// {
     ///   "jsonrpc": "2.0",
@@ -369,11 +372,10 @@ impl NegotiationConfig {
         self
     }
 
-    /// Override the format configuration for a specific renderer.
+    /// Override the built-in format defaults for a specific renderer.
     ///
-    /// Each renderer has built-in defaults, for example, [`Renderer::GraphQL`] uses `CamelCase`
-    /// fields and `ScreamingSnakeCase` codes.
-    /// Use this method to replace the built-in default for a specific renderer.
+    /// By default, [`Renderer::GraphQL`] uses `CamelCase` fields and `ScreamingSnakeCase` codes;
+    /// all other renderers use `SnakeCase` fields and `Default` codes.
     ///
     /// # Examples
     ///
