@@ -12,7 +12,7 @@ The corresponding `just changeset-new`, `just pr`, and `just pr-draft`
 recipes have also been removed. The `apollo-build-tools changeset {list,
 preview, rollup}` and `apollo-build-tools check pr` commands are unchanged.
 
-## Migration
+**Migration:**
 
 - Replace `just changeset-new` / `apollo-build-tools changeset new` with
   authoring the changeset file directly under `<crate>/changesets/`.

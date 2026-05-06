@@ -86,11 +86,9 @@ type: feat!
 description: change Cache trait to async
 ---
 
-All Cache implementations must now be async.
+All `Cache` implementations must now be async.
 
-## Migration
-
-Change your implementation from:
+**Migration:** change your implementation from
 
 ```rust
 impl Cache for MyCache {
@@ -98,7 +96,7 @@ impl Cache for MyCache {
 }
 ```
 
-To:
+to
 
 ```rust
 impl Cache for MyCache {
@@ -108,6 +106,10 @@ impl Cache for MyCache {
 ```
 
 Breaking changes always result in a major version bump.
+
+> **No markdown headings in the body.** The rollup wraps each changeset
+> under its own heading; any `#`/`##`/`###` you add will break changelog
+> extraction. Use `**bold**` for emphasis instead.
 
 ## Validation
 
@@ -163,9 +165,7 @@ description: rename `error_metadata` to `error_info`
 
 The `error_metadata` function has been renamed to `error_info` for clarity.
 
-## Migration
-
-Replace all calls to `error_metadata()` with `error_info()`.
+**Migration:** replace all calls to `error_metadata()` with `error_info()`.
 ```
 
 ### Documentation Only
@@ -224,7 +224,7 @@ type: feat!
 description: change return type of `get` to Result
 ---
 
-## Migration
+**Migration:** `Cache::get` now returns `Result` instead of `Option`.
 
 Before:
 ```rust

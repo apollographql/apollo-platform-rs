@@ -121,9 +121,7 @@ type: feat
 description: add support for custom serializers
 ---
 
-Adds a `Serializer` trait that users can implement for custom serialization.
-
-## Usage
+Adds a `Serializer` trait that users can implement for custom serialization:
 
 ```rust
 impl Serializer for MySerializer {
@@ -131,6 +129,10 @@ impl Serializer for MySerializer {
 }
 ```
 ```
+
+> **No markdown headings in the body.** The rollup wraps each changeset
+> under its own heading; any `#`/`##`/`###` you add will break changelog
+> extraction. Use `**bold**` for emphasis instead.
 
 #### Frontmatter fields
 
@@ -194,10 +196,8 @@ type: refactor!
 description: rename `error_metadata` to `error_info`
 ---
 
-## Migration
-
-Replace all calls to `error_metadata()` with `error_info()`. The signature is
-unchanged.
+**Migration:** replace all calls to `error_metadata()` with `error_info()`.
+The signature is unchanged.
 ```
 
 Documentation-only (no body needed):
