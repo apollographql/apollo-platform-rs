@@ -15,4 +15,5 @@ tower = { workspace = true }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
+apollo-qos = { workspace = true }
 tower = { workspace = true, features = ["filter"] }
