@@ -56,6 +56,31 @@ pub(crate) struct Http2Config {
     pub(crate) keep_alive_while_idle: bool,
 }
 
+/// TCP socket settings applied to every outbound connection.
+///
+/// These apply regardless of HTTP protocol version (HTTP/1.1, HTTP/2, or
+/// negotiated under `protocol: alpn`).
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct TcpConfig {
+    /// Whether to disable Nagle's algorithm (`TCP_NODELAY`).
+    ///
+    /// When `true` (default), small payloads are sent immediately, reducing
+    /// tail latency on small request/response bodies. Set to `false` to enable
+    /// Nagle's algorithm, in which the kernel may briefly buffer small writes
+    /// to coalesce them into fewer segments.
+    #[config(default = true)]
+    pub(crate) nodelay: bool,
+
+    /// Idle period before the OS starts sending TCP keep-alive probes.
+    ///
+    /// Defaults to 60 s. Probes detect dead connections before a new request
+    /// is dispatched on them and prevent intermediate proxies (load balancers,
+    /// NATs) from silently dropping long-lived idle connections.
+    #[config(default = Duration::from(StdDuration::from_secs(60)))]
+    pub(crate) keepalive: Duration,
+}
+
 /// HTTP/1.1 connection pool settings.
 ///
 /// These apply when `protocol` is `http1`, and to HTTP/1.1 connections
@@ -177,6 +202,9 @@ pub struct HttpClientConfig {
 
     /// HTTP protocol version to use.
     pub(crate) protocol: Protocol,
+
+    /// TCP socket settings applied to every outbound connection.
+    pub(crate) tcp: TcpConfig,
 
     /// Telemetry opt-in settings.
     pub(crate) telemetry: TelemetryConfig,

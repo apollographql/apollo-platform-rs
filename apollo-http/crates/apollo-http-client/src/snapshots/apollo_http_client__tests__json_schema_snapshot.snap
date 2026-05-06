@@ -165,6 +165,23 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       },
       "type": "object"
     },
+    "TcpConfig": {
+      "additionalProperties": false,
+      "description": "TCP socket settings applied to every outbound connection.\n\nThese apply regardless of HTTP protocol version (HTTP/1.1, HTTP/2, or\nnegotiated under `protocol: alpn`).",
+      "properties": {
+        "keepalive": {
+          "$ref": "#/$defs/Duration",
+          "default": "1m",
+          "description": "Idle period before the OS starts sending TCP keep-alive probes.\n\nDefaults to 60 s. Probes detect dead connections before a new request\nis dispatched on them and prevent intermediate proxies (load balancers,\nNATs) from silently dropping long-lived idle connections."
+        },
+        "nodelay": {
+          "default": true,
+          "description": "Whether to disable Nagle's algorithm (`TCP_NODELAY`).\n\nWhen `true` (default), small payloads are sent immediately, reducing\ntail latency on small request/response bodies. Set to `false` to enable\nNagle's algorithm, in which the kernel may briefly buffer small writes\nto coalesce them into fewer segments.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "TelemetryConfig": {
       "additionalProperties": false,
       "description": "Telemetry settings.",
@@ -206,6 +223,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
     "protocol": {
       "$ref": "#/$defs/Protocol",
       "description": "HTTP protocol version to use."
+    },
+    "tcp": {
+      "$ref": "#/$defs/TcpConfig",
+      "description": "TCP socket settings applied to every outbound connection."
     },
     "telemetry": {
       "$ref": "#/$defs/TelemetryConfig",
