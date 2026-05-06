@@ -74,6 +74,7 @@
 //! | [`PasswordRedactor`] | any | `********` |
 //! | [`IpRedactor`] | `192.168.1.100` | `192.168.*.*` |
 //! | [`UrlHostRedactor`] | `https://username:passwd@mytelemetryhost.com/v1/traces` | `****/v1/traces` |
+//! | [`UrlPasswordRedactor`] | `https://alice:s3cr3t@proxy.example.com/` | `https://alice:***@proxy.example.com/` |
 //! | [`EmailRedactor`] | `janedoe@gmail.com` | `j***e@gmail.com` |
 //! | [`First4Redactor`] | `sk_live_abc123` | `sk_l****` |
 //! | [`Last4Redactor`] | `4242424242424242` | `************4242` |
@@ -82,6 +83,7 @@
 //!
 //! [`IpRedactor`]: crate::strategy::IpRedactor
 //! [`UrlHostRedactor`]: crate::strategy::UrlHostRedactor
+//! [`UrlPasswordRedactor`]: crate::strategy::UrlPasswordRedactor
 //! [`EmailRedactor`]: crate::strategy::EmailRedactor
 //! [`FullRedactor`]: crate::strategy::FullRedactor
 //! [`PasswordRedactor`]: crate::strategy::PasswordRedactor
