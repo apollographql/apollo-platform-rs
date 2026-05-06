@@ -227,10 +227,6 @@ impl GitOps for FakeGitOps {
         self.diff(base_ref)
     }
 
-    fn log(&self, _base_ref: &str, _path: Option<&Path>) -> Result<String> {
-        Ok(String::new())
-    }
-
     fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
         // Check if any commit message contains the pattern
         let commits = self.log_commits_data.borrow();
@@ -320,10 +316,6 @@ impl GitOps for FakeGitOps {
 
     fn delete_branch(&self, name: &str) -> Result<()> {
         self.branches.borrow_mut().remove(name);
-        Ok(())
-    }
-
-    fn add(&self, _path: &Path) -> Result<()> {
         Ok(())
     }
 

@@ -251,50 +251,6 @@ impl GithubOps for RealGithubOps {
         }
     }
 
-    fn pr_create_with_options(
-        &self,
-        base: &str,
-        title: &str,
-        body: &str,
-        draft: bool,
-    ) -> Result<String> {
-        let mut args = vec![
-            "pr", "create", "--base", base, "--title", title, "--body", body,
-        ];
-
-        if draft {
-            args.push("--draft");
-        }
-
-        let output = Command::new("gh")
-            .args(&args)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("Failed to create PR: {}", stderr);
-        }
-
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-    }
-
-    fn pr_edit_title(&self, pr_number: u32, title: &str) -> Result<()> {
-        let output = Command::new("gh")
-            .args(["pr", "edit", &pr_number.to_string(), "--title", title])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("Failed to edit PR title: {}", stderr);
-        }
-
-        Ok(())
-    }
-
     fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()> {
         let output = Command::new("gh")
             .args(["pr", "edit", &pr_number.to_string(), "--body", body])

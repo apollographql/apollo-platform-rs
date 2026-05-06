@@ -23,17 +23,14 @@ impl RealSemverOps {
 
 impl SemverOps for RealSemverOps {
     fn check_crate(&self, crate_name: &str, base_ref: &str) -> Result<SemverCheckResult> {
-        // Get latest tag to determine if crate has been released
-        let latest_tag = git::get_latest_tag(&*self.git, crate_name)?;
-
-        if latest_tag.is_none() {
+        // A crate without release tags is treated as unreleased
+        if git::get_latest_tag(&*self.git, crate_name)?.is_none() {
             println!(
                 "No release tags found for {} - skipping semver check",
                 crate_name
             );
             return Ok(SemverCheckResult {
                 is_released: false,
-                latest_tag: None,
                 has_breaking_changes: false,
                 output: None,
             });
@@ -69,7 +66,6 @@ impl SemverOps for RealSemverOps {
 
         Ok(SemverCheckResult {
             is_released: true,
-            latest_tag,
             has_breaking_changes: has_breaking,
             output: Some(semver_output),
         })
