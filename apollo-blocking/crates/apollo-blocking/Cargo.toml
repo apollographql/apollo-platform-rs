@@ -10,3 +10,6 @@ pin-project-lite = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = ["rt"] }
 tower = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true, features = ["filter"] }

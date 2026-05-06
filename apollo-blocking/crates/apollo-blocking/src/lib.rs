@@ -5,10 +5,12 @@
 #![warn(missing_docs)]
 
 mod adapter;
+mod builder;
 mod error;
 mod service;
 
 pub use adapter::{BlockingFuture, BlockingServiceAdapter};
+pub use builder::ServiceBuilderExt;
 pub use error::BlockingError;
 pub use service::BlockingService;
 pub use tokio_util::sync::CancellationToken;
