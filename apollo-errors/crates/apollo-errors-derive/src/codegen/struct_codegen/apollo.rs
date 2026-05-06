@@ -60,7 +60,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
             }
 
             fn http_status(&self) -> ::apollo_errors::http::StatusCode {
-                ::apollo_errors::http::StatusCode::from_u16(#http_status).unwrap()
+                ::apollo_errors::private::http_status_from_u16(#http_status)
             }
 
             fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
