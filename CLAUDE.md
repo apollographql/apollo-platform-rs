@@ -2,6 +2,8 @@
 
 Shared libraries for internal Apollo projects. **These guidelines are mandatory and must be followed without exception.**
 
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for the contributor workflow: commit format, PR structure, and changeset authoring.
+
 ## Code Quality
 
 These standards are non-negotiable. Code that violates them will be rejected in review.

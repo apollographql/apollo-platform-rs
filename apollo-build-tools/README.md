@@ -10,15 +10,12 @@ A Rust CLI tool for managing builds, releases, and PRs in the apollo-platform-rs
 - **Breaking Change Enforcement** - Ensures breaking changes are marked with `!` in commits
 - **Changelog Generation** - Auto-generates changelogs grouped by change type
 - **File-Based Changesets** - Collects changelog entries from individual files
-- **PR Management** - Create and validate PRs with conventional commit titles
-- **Git Integration** - Creates commits, tags, and GitHub releases
+- **PR Validation** - Validate PR titles, bodies, and changesets against conventional commit rules
+- **Git Integration** - Creates tags and GitHub releases
 
 ## Quick Start
 
 ```bash
-# Create a PR with AI-generated title
-just pr
-
 # Validate PR (for CI)
 just pr-check
 
@@ -43,17 +40,15 @@ Or see the [book/src](./book/src/) directory.
 
 | Command | Description |
 |---------|-------------|
-| `changeset` | Changeset management (new, list, preview) |
+| `changeset` | Changeset management (list, preview) |
 | `check` | Validation commands (commits, PR, release) |
 | `info` | Workspace information (crates, deps, changelog) |
-| `pr` | PR creation |
 | `release` | Release management (plan, start, rc, abort) |
 
 ### Changeset Commands
 
 | Just Command | Description |
 |--------------|-------------|
-| `just changeset-new <crate>` | Generate changeset using AI |
 | `just changeset-list <crate>` | List pending changesets |
 | `just changeset-preview <crate>` | Preview changelog rollup |
 
@@ -72,13 +67,6 @@ Or see the [book/src](./book/src/) directory.
 | `just dep-graph` | Show dependency graph |
 | `just deps <crate>` | Show crate dependencies |
 | `just dependents <crate>` | Show crate dependents |
-
-### PR Commands
-
-| Just Command | Description |
-|--------------|-------------|
-| `just pr` | Create PR with AI-generated title |
-| `just pr-draft` | Create draft PR |
 
 ### Release Commands
 

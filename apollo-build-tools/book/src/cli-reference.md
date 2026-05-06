@@ -213,23 +213,6 @@ apollo-build-tools release tag [BRANCH] [OPTIONS]
 
 ## Changeset Commands
 
-### changeset new
-
-Generate a changeset file using AI.
-
-```bash
-apollo-build-tools changeset new [CRATE] [OPTIONS]
-```
-
-**Arguments:**
-- `[CRATE]` - Crate to generate changeset for (interactive selection if not specified)
-
-**Options:**
-- `--base <REF>` - Base ref to compare against (default: origin/main)
-- `--filename <NAME>` - Filename for the changeset (auto-generated if not specified)
-
----
-
 ### changeset list
 
 List pending changesets.
@@ -404,46 +387,6 @@ apollo-build-tools info select-path
 
 ---
 
-## PR Commands
-
-### pr create
-
-Create a PR with AI-generated title and body.
-
-```bash
-apollo-build-tools pr create [OPTIONS]
-```
-
-**Options:**
-- `--base <BRANCH>` - Base branch (default: main)
-- `--draft` - Create as draft PR
-- `--crate-path <PATH>` - Crate path for scope detection
-- `--title <TITLE>` - Manually specify title (skips AI generation)
-- `--no-ai` - Skip AI and prompt for manual title input
-
-**What it does:**
-
-1. **Title generation** - Uses AI to generate a conventional commit title based on the diff. Runs cargo-semver-checks to detect breaking changes and automatically adds `!` if needed.
-
-2. **Body generation** - Reads `.github/PULL_REQUEST_TEMPLATE.md` and uses AI to fill in the template sections (Change, Impact, Review Strategy) based on the diff.
-
-3. **Fallback** - If AI is unavailable, prompts for manual title input and uses the empty template for the body.
-
-**Example:**
-
-```bash
-# Create PR with AI-generated title and body
-just pr
-
-# Create PR against a specific base branch
-apollo-build-tools pr create --base develop
-
-# Create draft PR without AI
-apollo-build-tools pr create --draft --no-ai
-```
-
----
-
 ## Justfile Commands
 
 For convenience, common commands are wrapped in the justfile:
@@ -458,7 +401,7 @@ For convenience, common commands are wrapped in the justfile:
 | `just dep-graph` | Show dependency graph |
 | `just deps <crate>` | Show crate dependencies |
 | `just dependents <crate>` | Show crate dependents |
-| `just changeset-new <crate>` | Generate a changeset |
+| `just changeset-list <crate>` | List pending changesets |
 | `just changeset-preview <crate>` | Preview changelog |
 | `just pr-check` | Validate PR |
 

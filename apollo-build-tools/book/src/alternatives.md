@@ -16,7 +16,6 @@ This page compares apollo-build-tools with two popular Rust release automation t
 | PR-based releases | Yes | Yes | Yes |
 | GitHub releases | Yes | Yes | Yes |
 | crates.io publishing | Manual | Yes | Yes |
-| AI-assisted changesets | Yes | No | No |
 
 ## Why We Built Our Own
 
@@ -129,7 +128,7 @@ This prevents accidental breaking changes from slipping through without proper v
 ### apollo-build-tools
 
 **How it works:**
-1. Developers create changeset files (AI-assisted)
+1. Developers create changeset files
 2. `release start` creates release branch
 3. CI creates final branch with changelog rollup
 4. Optional: `release rc` for testing
@@ -141,7 +140,6 @@ This prevents accidental breaking changes from slipping through without proper v
 - RC workflow for testing before release
 - Smart changelog merging preserves edits
 - Breaking change enforcement
-- AI-assisted changeset generation
 
 **Limitations:**
 - More complex workflow
@@ -163,7 +161,7 @@ If migrating from Knope:
 ### From release-plz
 
 If migrating from release-plz:
-- You'll need to create changeset files (our AI tool helps)
+- You'll need to create changeset files by hand
 - Conventional commits still work for version calculation
 - You'll gain RC support and changelog curation
 

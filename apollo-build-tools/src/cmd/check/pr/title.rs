@@ -534,7 +534,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat!: remove deprecated API");
@@ -549,7 +549,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat!: add feature");
@@ -570,7 +570,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat: add feature");
@@ -609,8 +609,8 @@ mod tests {
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
         let semver = FakeSemverOps::new()
-            .with_released("foo", "foo@1.0.0")
-            .with_released("bar", "bar@1.0.0");
+            .with_released("foo")
+            .with_released("bar");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat(foo): add feature");
@@ -627,8 +627,8 @@ mod tests {
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
         let semver = FakeSemverOps::new()
-            .with_released("foo", "foo@1.0.0")
-            .with_breaking("bar", "bar@1.0.0");
+            .with_released("foo")
+            .with_breaking("bar");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat(bar): add feature");
@@ -660,7 +660,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("fix: resolve bug");
@@ -675,7 +675,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat: add new feature");
@@ -690,7 +690,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
         let recorder = semver.recorder();
 
         let ctx = test_context(git, metadata, semver);
@@ -720,7 +720,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = PrInfo {
@@ -741,7 +741,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = PrInfo {

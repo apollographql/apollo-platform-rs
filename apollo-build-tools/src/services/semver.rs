@@ -7,8 +7,6 @@ use miette::Result;
 pub(crate) struct SemverCheckResult {
     /// Whether the crate has been released
     pub is_released: bool,
-    /// Latest release tag (if released)
-    pub latest_tag: Option<String>,
     /// Whether breaking changes were detected
     pub has_breaking_changes: bool,
     /// Output from cargo-semver-checks
