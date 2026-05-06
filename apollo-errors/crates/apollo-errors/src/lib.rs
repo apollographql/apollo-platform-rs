@@ -237,6 +237,17 @@ pub mod private {
 
     impl_to_header_value_for_int!(u16, u32, u64, i16, i32, i64);
 
+    /// Convert a pre-validated HTTP status u16 to [`http::StatusCode`].
+    ///
+    /// Every `#[http_status(...)]` value is validated by `apollo-errors-derive` at
+    /// macro expansion time, so the conversion always succeeds and the `expect` is
+    /// unreachable in practice.
+    #[inline]
+    pub fn http_status_from_u16(code: u16) -> http::StatusCode {
+        http::StatusCode::from_u16(code)
+            .expect("BUG: http_status value was not validated at derive macro expansion time")
+    }
+
     /// Converts a source error reference to `&dyn Error + 'static`.
     ///
     /// This trait exists to handle `Box<dyn Error + Send + Sync>` in `#[source]` fields
@@ -268,6 +279,43 @@ pub mod private {
     impl<'a> AsDynError<'a> for dyn ::std::error::Error + Send + Sync + 'a {
         fn as_dyn_error(&self) -> &(dyn ::std::error::Error + 'a) {
             self
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn http_status_from_u16_converts_correctly() {
+            assert_eq!(http_status_from_u16(200), http::StatusCode::OK);
+            assert_eq!(http_status_from_u16(201), http::StatusCode::CREATED);
+            assert_eq!(
+                http_status_from_u16(301),
+                http::StatusCode::MOVED_PERMANENTLY
+            );
+            assert_eq!(http_status_from_u16(400), http::StatusCode::BAD_REQUEST);
+            assert_eq!(http_status_from_u16(404), http::StatusCode::NOT_FOUND);
+            assert_eq!(
+                http_status_from_u16(422),
+                http::StatusCode::UNPROCESSABLE_ENTITY
+            );
+            assert_eq!(
+                http_status_from_u16(500),
+                http::StatusCode::INTERNAL_SERVER_ERROR
+            );
+            assert_eq!(
+                http_status_from_u16(503),
+                http::StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+
+        #[test]
+        #[should_panic(
+            expected = "BUG: http_status value was not validated at derive macro expansion time"
+        )]
+        fn http_status_from_u16_panics_on_invalid_code() {
+            http_status_from_u16(99);
         }
     }
 }

@@ -68,8 +68,7 @@ impl From<&RegularVariantMetadata> for CatalogVariantEntry {
             name: v.name,
             message: v.message,
             code: v.code,
-            http_status: http::StatusCode::from_u16(v.http_status)
-                .expect("validated at compile-time by the derive macro"),
+            http_status: crate::private::http_status_from_u16(v.http_status),
             help: v.help,
             url: v.url,
             severity: v.severity,

@@ -168,7 +168,7 @@ impl ::apollo_errors::Error for SimpleError {
     }
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
         match self {
-            Self::Simple => ::apollo_errors::http::StatusCode::from_u16(500u16).unwrap(),
+            Self::Simple => ::apollo_errors::private::http_status_from_u16(500u16),
         }
     }
     fn http_headers(

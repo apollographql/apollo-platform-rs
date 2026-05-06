@@ -60,9 +60,8 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
     // Generate http_status() method for regular variants
     let http_status_regular_arms =
         generate_regular_match_arms(&ir.variants, |variant, _pattern| {
-            // Default to 500 if not specified
             let status = variant.http_status.unwrap_or(500);
-            quote! { ::apollo_errors::http::StatusCode::from_u16(#status).unwrap() }
+            quote! { ::apollo_errors::private::http_status_from_u16(#status) }
         });
 
     // Generate http_status() method for transparent variants (delegates to inner)
