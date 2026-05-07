@@ -236,6 +236,8 @@ impl HttpClient {
     pub fn with_clock(config: &HttpClientConfig, clock: Clock) -> Result<Self, HttpClientError> {
         let mut http = HttpConnector::new();
         http.enforce_http(false);
+        http.set_nodelay(config.tcp.nodelay);
+        http.set_keepalive(Some(*config.tcp.keepalive));
 
         let https =
             build_https_connector(http, config.protocol, config.danger_accept_invalid_certs)

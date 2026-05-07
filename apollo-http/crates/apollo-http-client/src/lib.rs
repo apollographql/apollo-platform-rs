@@ -109,6 +109,9 @@ mod tests {
               connection_idle_timeout: 5m
               keep_alive_interval: 30s
               keep_alive_while_idle: true
+            tcp:
+              nodelay: false
+              keepalive: 30s
             danger_accept_invalid_certs: false
             "#,
             &Default::default(),
@@ -130,6 +133,8 @@ mod tests {
             std::time::Duration::from_secs(30)
         );
         assert!(config.http2.keep_alive_while_idle);
+        assert!(!config.tcp.nodelay);
+        assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(30));
         assert!(!config.danger_accept_invalid_certs);
     }
 
@@ -151,6 +156,8 @@ mod tests {
             std::time::Duration::from_secs(30)
         );
         assert!(config.http2.keep_alive_while_idle);
+        assert!(config.tcp.nodelay);
+        assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(60));
         assert!(!config.danger_accept_invalid_certs);
     }
 
