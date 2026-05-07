@@ -13,12 +13,21 @@
 //! or [`BlockingService`]. The drop-guard handles cancellation automatically — pass `None` for
 //! the parent token unless you specifically need external cancellation.
 //!
+//! **Important:** always pair `blocking_service` with a concurrency-limit layer; see
+//! [Pool exhaustion](#pool-exhaustion) below.
+//!
 //! ```
 //! use apollo_blocking::{CancellationToken, ServiceBuilderExt};
+//! use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
 //! use std::convert::Infallible;
+//! use std::num::NonZeroUsize;
 //! use tower::ServiceBuilder;
 //!
 //! let svc = ServiceBuilder::new()
+//!     .layer(ConcurrencyLimitLayer::new(
+//!         "query_planning",
+//!         NonZeroUsize::new(32).unwrap(),
+//!     ))
 //!     .blocking_service("query_planning", None, |req: u32, ct: CancellationToken| {
 //!         // Poll ct.is_cancelled() at natural yield points to abort cooperatively.
 //!         if ct.is_cancelled() { return Err(Cancelled); }
