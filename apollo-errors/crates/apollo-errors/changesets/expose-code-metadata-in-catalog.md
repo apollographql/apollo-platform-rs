@@ -1,5 +1,5 @@
 ---
-type: feat!
+type: feat
 description: error catalog exposes all code case variants as CodeMetadata
 ---
 
