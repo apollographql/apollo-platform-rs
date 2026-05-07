@@ -113,6 +113,12 @@ pub struct CodeMetadata {
     pub kebab: &'static str,
 }
 
+impl std::fmt::Display for CodeMetadata {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.default)
+    }
+}
+
 /// Metadata for a regular error variant with its own message, code, and status
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

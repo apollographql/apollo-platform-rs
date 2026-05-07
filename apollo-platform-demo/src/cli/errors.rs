@@ -50,7 +50,7 @@ impl ErrorsCommand {
                             println!();
 
                             for variant in &error.variants {
-                                println!("  {} ({})", variant.name, variant.code.default);
+                                println!("  {} ({})", variant.name, variant.code);
                                 println!("    Message: {}", variant.message);
                                 println!("    HTTP Status: {}", variant.http_status);
 
