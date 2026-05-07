@@ -98,7 +98,7 @@ Given `#[extension(rename = "userId")]`, the output key for each `FieldCase` var
 | `ScreamingSnakeCase` | `USER_ID` |
 | `KebabCase` | `user-id` |
 
-When no `rename` is specified, the same transformation applies to the Rust field name.
+When no `rename` is specified, the same transformation applies to the Rust field name instead. When `rename` is present, it is the input to all case transformations — the Rust field name is never used in error output.
 
 **Source errors (excluded from output):**
 ```rust

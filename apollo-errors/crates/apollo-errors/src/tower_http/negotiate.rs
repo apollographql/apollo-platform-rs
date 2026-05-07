@@ -374,20 +374,35 @@ impl NegotiationConfig {
 
     /// Override the built-in format defaults for a specific renderer.
     ///
-    /// By default, [`Renderer::GraphQL`] uses `CamelCase` fields and `ScreamingSnakeCase` codes;
-    /// all other renderers use `SnakeCase` fields and `Default` codes.
+    /// Overrides set here take precedence over the built-in renderer defaults. If no override is
+    /// set, each renderer falls back to its built-in default:
+    ///
+    /// | Renderer | Field case (default) | Code case (default) |
+    /// |----------|----------------------|---------------------|
+    /// | [`Renderer::GraphQL`] | [`CamelCase`](FieldCase::CamelCase) | [`ScreamingSnakeCase`](CodeCase::ScreamingSnakeCase) |
+    /// | [`Renderer::Json`] | [`SnakeCase`](FieldCase::SnakeCase) | [`Default`](CodeCase::Default) |
+    /// | [`Renderer::JsonRpc`] | [`SnakeCase`](FieldCase::SnakeCase) | [`Default`](CodeCase::Default) |
+    /// | [`Renderer::Html`] | [`SnakeCase`](FieldCase::SnakeCase) | [`Default`](CodeCase::Default) |
+    /// | [`Renderer::Text`] | [`SnakeCase`](FieldCase::SnakeCase) | [`Default`](CodeCase::Default) |
     ///
     /// # Examples
+    ///
+    /// Override the JSON renderer to use camelCase field names (e.g. for a JavaScript client).
+    /// Without an override, JSON uses `snake_case` field names and unmodified error codes:
+    /// { "error": "config::invalid_port", "config_file": "/etc/app.toml" }
     ///
     /// ```rust
     /// use apollo_errors::tower_http::{NegotiationConfig, Renderer};
     /// use apollo_errors::{FormatConfig, FieldCase, CodeCase};
     ///
+    ///
+    /// // With override — JSON uses CamelCase + ScreamingSnakeCase:
     /// let config = NegotiationConfig::new()
     ///     .with_format_config(Renderer::Json, FormatConfig {
     ///         field_case: FieldCase::CamelCase,
-    ///         code_case: CodeCase::Default,
+    ///         code_case: CodeCase::ScreamingSnakeCase,
     ///     });
+    /// // { "error": "CONFIG_INVALID_PORT", "configFile": "/etc/app.toml" }
     /// ```
     #[must_use = "builder methods take self by value and return the modified value"]
     pub fn with_format_config(mut self, renderer: Renderer, format_config: FormatConfig) -> Self {
