@@ -76,16 +76,25 @@ use apollo_errors::{FormatConfig, FieldCase, CodeCase};
 // Map application/json to GraphQL renderer for legacy clients
 let config = NegotiationConfig::new()
     .with_mapping("application/json", Renderer::GraphQL)
-    .with_fallback(Renderer::Text)
-    .with_format_config(FormatConfig {
+    .with_fallback(Renderer::Text);
+
+let layer = ErrorLayer::with_config(config);
+```
+
+Each renderer has built-in format defaults: `Renderer::GraphQL` uses `CamelCase` fields and `ScreamingSnakeCase` codes; all others use `SnakeCase` fields and `Default` codes. Use `with_format_config` to override the default for a specific renderer:
+
+```rust
+use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
+use apollo_errors::{FormatConfig, FieldCase, CodeCase};
+
+let config = NegotiationConfig::new()
+    .with_format_config(Renderer::Json, FormatConfig {
         field_case: FieldCase::CamelCase,
         code_case: CodeCase::ScreamingSnakeCase,
     });
 
 let layer = ErrorLayer::with_config(config);
 ```
-
-`with_format_config` controls field name casing and error code format for all rendered responses. Uses `FieldCase::SnakeCase` and `CodeCase::Default` if not set.
 
 ## Response Format
 
@@ -109,7 +118,7 @@ let error = InvalidPortError { port: 8080 };
   "errors": [{
     "message": "Invalid port: 8080",
     "extensions": {
-      "code": "config::invalid_port",
+      "code": "CONFIG_INVALID_PORT",
       "port": 8080
     }
   }]

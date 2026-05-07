@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use crate::metadata::FormatConfig;
+use crate::metadata::{CodeCase, FieldCase, FormatConfig};
 
 /// Supported content types for error rendering
 ///
@@ -48,11 +48,12 @@ impl ContentType {
 /// let renderer = Renderer::Json;
 /// assert_eq!(renderer, Renderer::Json);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Renderer {
     /// JSON format (`application/json`)
     ///
-    /// Produces responses in JSON format compatible with REST APIs:
+    /// Produces responses in JSON format compatible with REST APIs.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     /// ```json
     /// {
     ///   "errors": [{
@@ -71,18 +72,21 @@ pub enum Renderer {
     /// Produces human-readable HTML error pages suitable for browser display.
     /// Includes the error code, message, and all extension fields formatted
     /// as a definition list.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     Html,
 
     /// GraphQL format (`application/graphql-response+json`)
     ///
-    /// Produces responses in GraphQL error format:
+    /// Produces responses in GraphQL error format.
+    /// Defaults: `camelCase` extension field names and `SCREAMING_SNAKE_CASE` error codes.
+    ///
     /// ```json
     /// {
     ///   "errors": [{
     ///     "message": "Error message",
     ///     "extensions": {
-    ///       "code": "ERROR_CODE",
-    ///       "field": "value"
+    ///       "code": "SOME_ERROR_CODE",
+    ///       "fieldName": "value"
     ///     }
     ///   }]
     /// }
@@ -91,7 +95,8 @@ pub enum Renderer {
 
     /// Plain text format (`text/plain`)
     ///
-    /// Produces simple plain text error messages:
+    /// Produces simple plain text error messages.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     /// ```text
     /// Error: ERROR_CODE
     /// Error message
@@ -103,7 +108,8 @@ pub enum Renderer {
 
     /// JSON-RPC 2.0 format (`application/json-rpc`)
     ///
-    /// Produces responses in JSON-RPC 2.0 error response format:
+    /// Produces responses in JSON-RPC 2.0 error response format.
+    /// Defaults: `snake_case` extension field names and unmodified error codes.
     /// ```json
     /// {
     ///   "jsonrpc": "2.0",
@@ -132,6 +138,18 @@ impl Renderer {
             Renderer::GraphQL => ContentType::GraphQL,
             Renderer::Text => ContentType::Text,
             Renderer::JsonRpc => ContentType::JsonRpc,
+        }
+    }
+
+    fn default_format_config(self) -> FormatConfig {
+        match self {
+            Renderer::GraphQL => FormatConfig {
+                field_case: FieldCase::CamelCase,
+                code_case: CodeCase::ScreamingSnakeCase,
+            },
+            Renderer::Json | Renderer::Html | Renderer::Text | Renderer::JsonRpc => {
+                FormatConfig::default()
+            }
         }
     }
 }
@@ -266,8 +284,8 @@ pub struct NegotiationConfig {
     mappings: Vec<(String, Renderer)>,
     /// Fallback renderer when no match is found
     fallback: Renderer,
-    /// Format configuration for field names and error codes in rendered output
-    pub(super) format_config: FormatConfig,
+    /// Per-renderer format overrides
+    format_overrides: HashMap<Renderer, FormatConfig>,
 }
 
 impl Default for NegotiationConfig {
@@ -285,7 +303,7 @@ impl Default for NegotiationConfig {
                 ("application/json-rpc".to_string(), Renderer::JsonRpc),
             ],
             fallback: Renderer::Json,
-            format_config: FormatConfig::default(),
+            format_overrides: HashMap::new(),
         }
     }
 }
@@ -354,24 +372,34 @@ impl NegotiationConfig {
         self
     }
 
-    /// Set the format configuration for field names and error codes in rendered output.
+    /// Override the built-in format defaults for a specific renderer.
+    ///
+    /// By default, [`Renderer::GraphQL`] uses `CamelCase` fields and `ScreamingSnakeCase` codes;
+    /// all other renderers use `SnakeCase` fields and `Default` codes.
     ///
     /// # Examples
     ///
     /// ```rust
-    /// use apollo_errors::tower_http::NegotiationConfig;
+    /// use apollo_errors::tower_http::{NegotiationConfig, Renderer};
     /// use apollo_errors::{FormatConfig, FieldCase, CodeCase};
     ///
     /// let config = NegotiationConfig::new()
-    ///     .with_format_config(FormatConfig {
+    ///     .with_format_config(Renderer::Json, FormatConfig {
     ///         field_case: FieldCase::CamelCase,
-    ///         code_case: CodeCase::ScreamingSnakeCase,
+    ///         code_case: CodeCase::Default,
     ///     });
     /// ```
     #[must_use = "builder methods take self by value and return the modified value"]
-    pub fn with_format_config(mut self, format_config: FormatConfig) -> Self {
-        self.format_config = format_config;
+    pub fn with_format_config(mut self, renderer: Renderer, format_config: FormatConfig) -> Self {
+        self.format_overrides.insert(renderer, format_config);
         self
+    }
+
+    pub(super) fn format_for(&self, renderer: Renderer) -> FormatConfig {
+        self.format_overrides
+            .get(&renderer)
+            .copied()
+            .unwrap_or_else(|| renderer.default_format_config())
     }
 
     /// Negotiate the best renderer based on the Accept header.
