@@ -75,12 +75,14 @@ impl Instruments {
     }
 }
 
-/// Per-call instrumentation state held by the adapter future.
+/// Per-call instrumentation state. Owned by `run_blocking` on the worker thread, so the span
+/// and metric guards drop only when the blocking work actually exits.
 ///
-/// On normal completion, [`finalize`] sets the outcome attribute on the span and metric guards.
-/// On cancellation, [`record_event_and_finalize`] adds a span event before finalizing. On drop
-/// without finalization (future dropped before the JoinHandle resolved), the [`Drop`] impl
-/// records the `cancelled` outcome so timeouts and disconnects are always observable.
+/// On normal completion `run_blocking` calls [`finalize`] with `success`. On cancellation or
+/// panic it calls [`record_event_and_finalize`] to attach a span event before finalising. The
+/// [`Drop`] impl is a safety net for the rare case where `run_blocking` never runs — e.g. the
+/// tokio runtime aborts a queued `spawn_blocking` task during shutdown — recording `cancelled`
+/// so every dispatch is observable in metrics.
 pub(crate) struct InstrumentationState {
     span_cx: OtelContext,
     duration: RecordDurationGuard,
