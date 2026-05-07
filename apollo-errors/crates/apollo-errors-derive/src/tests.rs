@@ -98,6 +98,30 @@ mod expansion {
         }
 
         #[test]
+        fn with_http_status_named_constant() {
+            let output = derive_error_enum(syn::parse_quote! {
+                enum ErrorWithNamedStatus {
+                    #[error("Resource not found")]
+                    #[diagnostic(code(resource::not_found))]
+                    #[http_status(::http::StatusCode::NOT_FOUND)]
+                    NotFound,
+
+                    #[error("Too many requests")]
+                    #[diagnostic(code(rate::limited))]
+                    #[http_status(::http::StatusCode::TOO_MANY_REQUESTS)]
+                    RateLimited,
+
+                    #[error("Internal server error")]
+                    #[diagnostic(code(server::internal))]
+                    InternalError,
+                }
+            })
+            .unwrap();
+
+            insta::assert_snapshot!(pretty_print(output));
+        }
+
+        #[test]
         fn with_severity() {
             let output = derive_error_enum(syn::parse_quote! {
                 enum ErrorWithSeverity {
@@ -256,6 +280,22 @@ mod expansion {
                 #[error("Not found")]
                 #[diagnostic(code(http::not_found))]
                 #[http_status(404)]
+                struct NotFoundError {
+                    #[extension]
+                    resource: String,
+                }
+            })
+            .unwrap();
+
+            insta::assert_snapshot!(pretty_print(output));
+        }
+
+        #[test]
+        fn struct_with_http_status_named_constant() {
+            let output = derive_error_struct(syn::parse_quote! {
+                #[error("Not found")]
+                #[diagnostic(code(http::not_found))]
+                #[http_status(::http::StatusCode::NOT_FOUND)]
                 struct NotFoundError {
                     #[extension]
                     resource: String,

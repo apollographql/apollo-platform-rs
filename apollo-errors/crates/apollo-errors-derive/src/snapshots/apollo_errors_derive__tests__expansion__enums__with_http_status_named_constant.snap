@@ -1,0 +1,601 @@
+---
+source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
+expression: pretty_print(output)
+---
+#[automatically_derived]
+impl ::std::fmt::Display for ErrorWithNamedStatus {
+    fn fmt(
+        &self,
+        __apollo_formatter: &mut ::std::fmt::Formatter<'_>,
+    ) -> ::std::fmt::Result {
+        match self {
+            Self::NotFound => write!(__apollo_formatter, "Resource not found"),
+            Self::RateLimited => write!(__apollo_formatter, "Too many requests"),
+            Self::InternalError => write!(__apollo_formatter, "Internal server error"),
+        }
+    }
+}
+#[automatically_derived]
+impl ::std::error::Error for ErrorWithNamedStatus {
+    fn source(&self) -> ::std::option::Option<&(dyn ::std::error::Error + 'static)> {
+        match self {
+            Self::NotFound => ::std::option::Option::None,
+            Self::RateLimited => ::std::option::Option::None,
+            Self::InternalError => ::std::option::Option::None,
+        }
+    }
+}
+#[automatically_derived]
+impl ::apollo_errors::Error for ErrorWithNamedStatus {
+    fn to_json(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        match self {
+            Self::NotFound => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "resource::not_found",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RESOURCE_NOT_FOUND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "resourceNotFound",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ResourceNotFound",
+                    ::apollo_errors::private::CodeCase::KebabCase => "resource-not-found",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "error" : __apollo_code, "message" : __apollo_message }
+                    ),
+                )
+            }
+            Self::RateLimited => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "rate::limited",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RATE_LIMITED"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "rateLimited",
+                    ::apollo_errors::private::CodeCase::PascalCase => "RateLimited",
+                    ::apollo_errors::private::CodeCase::KebabCase => "rate-limited",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "error" : __apollo_code, "message" : __apollo_message }
+                    ),
+                )
+            }
+            Self::InternalError => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "server::internal",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "SERVER_INTERNAL"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "serverInternal",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ServerInternal",
+                    ::apollo_errors::private::CodeCase::KebabCase => "server-internal",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "error" : __apollo_code, "message" : __apollo_message }
+                    ),
+                )
+            }
+        }
+    }
+    fn to_html(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
+        match self {
+            Self::NotFound => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "resource::not_found",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RESOURCE_NOT_FOUND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "resourceNotFound",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ResourceNotFound",
+                    ::apollo_errors::private::CodeCase::KebabCase => "resource-not-found",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
+                    .map(|h| {
+                        format!(
+                            "<p class=\"error-help\">{}</p>",
+                            ::apollo_errors::private::HtmlEscaped(h)
+                        )
+                    })
+                    .unwrap_or_default();
+                let __apollo_extensions_html = ::std::string::String::new();
+                format!(
+                    "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
+                )
+            }
+            Self::RateLimited => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "rate::limited",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RATE_LIMITED"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "rateLimited",
+                    ::apollo_errors::private::CodeCase::PascalCase => "RateLimited",
+                    ::apollo_errors::private::CodeCase::KebabCase => "rate-limited",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
+                    .map(|h| {
+                        format!(
+                            "<p class=\"error-help\">{}</p>",
+                            ::apollo_errors::private::HtmlEscaped(h)
+                        )
+                    })
+                    .unwrap_or_default();
+                let __apollo_extensions_html = ::std::string::String::new();
+                format!(
+                    "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
+                )
+            }
+            Self::InternalError => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "server::internal",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "SERVER_INTERNAL"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "serverInternal",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ServerInternal",
+                    ::apollo_errors::private::CodeCase::KebabCase => "server-internal",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
+                    .map(|h| {
+                        format!(
+                            "<p class=\"error-help\">{}</p>",
+                            ::apollo_errors::private::HtmlEscaped(h)
+                        )
+                    })
+                    .unwrap_or_default();
+                let __apollo_extensions_html = ::std::string::String::new();
+                format!(
+                    "<div class=\"error\">\n<h3 class=\"error-code\">{}</h3>\n<p class=\"error-message\">{}</p>\n{}{}\n</div>",
+                    ::apollo_errors::private::HtmlEscaped(__apollo_code),
+                    ::apollo_errors::private::HtmlEscaped(& __apollo_message),
+                    __apollo_help_html, __apollo_extensions_html
+                )
+            }
+        }
+    }
+    fn to_graphql(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        match self {
+            Self::NotFound => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "resource::not_found",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RESOURCE_NOT_FOUND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "resourceNotFound",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ResourceNotFound",
+                    ::apollo_errors::private::CodeCase::KebabCase => "resource-not-found",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
+                    ),
+                )
+            }
+            Self::RateLimited => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "rate::limited",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RATE_LIMITED"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "rateLimited",
+                    ::apollo_errors::private::CodeCase::PascalCase => "RateLimited",
+                    ::apollo_errors::private::CodeCase::KebabCase => "rate-limited",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
+                    ),
+                )
+            }
+            Self::InternalError => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "server::internal",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "SERVER_INTERNAL"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "serverInternal",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ServerInternal",
+                    ::apollo_errors::private::CodeCase::KebabCase => "server-internal",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "message" : __apollo_message, "extensions" : { "code" :
+                        __apollo_code } }
+                    ),
+                )
+            }
+        }
+    }
+    fn to_text(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
+        match self {
+            Self::NotFound => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "resource::not_found",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RESOURCE_NOT_FOUND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "resourceNotFound",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ResourceNotFound",
+                    ::apollo_errors::private::CodeCase::KebabCase => "resource-not-found",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
+            }
+            Self::RateLimited => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "rate::limited",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RATE_LIMITED"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "rateLimited",
+                    ::apollo_errors::private::CodeCase::PascalCase => "RateLimited",
+                    ::apollo_errors::private::CodeCase::KebabCase => "rate-limited",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
+            }
+            Self::InternalError => {
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "server::internal",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "SERVER_INTERNAL"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "serverInternal",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ServerInternal",
+                    ::apollo_errors::private::CodeCase::KebabCase => "server-internal",
+                };
+                let __apollo_message = ::std::string::ToString::to_string(self);
+                format!("[{__apollo_code}] {__apollo_message}")
+            }
+        }
+    }
+    fn to_jsonrpc(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    > {
+        let __apollo_message = ::std::string::ToString::to_string(self);
+        match self {
+            Self::NotFound => {
+                let __apollo_diagnostic_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "resource::not_found",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RESOURCE_NOT_FOUND"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "resourceNotFound",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ResourceNotFound",
+                    ::apollo_errors::private::CodeCase::KebabCase => "resource-not-found",
+                };
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
+                );
+                if let ::apollo_errors::private::serde_json::Value::Object(
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
+                    ),
+                )
+            }
+            Self::RateLimited => {
+                let __apollo_diagnostic_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "rate::limited",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "RATE_LIMITED"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "rateLimited",
+                    ::apollo_errors::private::CodeCase::PascalCase => "RateLimited",
+                    ::apollo_errors::private::CodeCase::KebabCase => "rate-limited",
+                };
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
+                );
+                if let ::apollo_errors::private::serde_json::Value::Object(
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
+                    ),
+                )
+            }
+            Self::InternalError => {
+                let __apollo_diagnostic_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "server::internal",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "SERVER_INTERNAL"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "serverInternal",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ServerInternal",
+                    ::apollo_errors::private::CodeCase::KebabCase => "server-internal",
+                };
+                let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
+                    { "diagnostic_code" : __apollo_diagnostic_code }
+                );
+                if let ::apollo_errors::private::serde_json::Value::Object(
+                    ref mut __apollo_map,
+                ) = __apollo_data {}
+                ::std::result::Result::Ok(
+                    ::apollo_errors::private::serde_json::json!(
+                        { "code" : - 32000i32, "message" : __apollo_message, "data" :
+                        __apollo_data }
+                    ),
+                )
+            }
+        }
+    }
+    fn http_status(&self) -> ::apollo_errors::http::StatusCode {
+        match self {
+            Self::NotFound => ::http::StatusCode::NOT_FOUND,
+            Self::RateLimited => ::http::StatusCode::TOO_MANY_REQUESTS,
+            Self::InternalError => ::apollo_errors::private::http_status_from_u16(500u16),
+        }
+    }
+    fn http_headers(
+        &self,
+    ) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
+        match self {
+            Self::NotFound => Vec::new(),
+            Self::RateLimited => Vec::new(),
+            Self::InternalError => Vec::new(),
+        }
+    }
+}
+static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_NOTFOUND: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_RATELIMITED: &[::apollo_errors::private::FieldMetadata] = &[];
+static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors::private::FieldMetadata] = &[];
+fn _apollo_error_errorwithnamedstatus_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "NotFound", message : "Resource not found", code :
+                "resource::not_found", code_screaming_snake : "RESOURCE_NOT_FOUND",
+                code_camel : "resourceNotFound", code_pascal : "ResourceNotFound",
+                code_kebab : "resource-not-found", http_status :
+                ::http::StatusCode::NOT_FOUND.as_u16(), jsonrpc_code : - 32000i32, help :
+                None, url : None, severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_NOTFOUND, }),
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "RateLimited", message : "Too many requests", code :
+                "rate::limited", code_screaming_snake : "RATE_LIMITED", code_camel :
+                "rateLimited", code_pascal : "RateLimited", code_kebab : "rate-limited",
+                http_status : ::http::StatusCode::TOO_MANY_REQUESTS.as_u16(),
+                jsonrpc_code : - 32000i32, help : None, url : None, severity : None,
+                fields : _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_RATELIMITED, }),
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "InternalError", message : "Internal server error", code :
+                "server::internal", code_screaming_snake : "SERVER_INTERNAL", code_camel
+                : "serverInternal", code_pascal : "ServerInternal", code_kebab :
+                "server-internal", http_status : 500u16, jsonrpc_code : - 32000i32, help
+                : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_INTERNALERROR, })
+            ]
+        })
+        .as_slice()
+}
+static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
+    type_name: "ErrorWithNamedStatus",
+    variants: _apollo_error_errorwithnamedstatus_variants,
+};
+fn _apollo_error_errorwithnamedstatus_render_json(
+    error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithNamedStatus>() {
+        return Some(::apollo_errors::Error::to_json(concrete, config));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_json(boxed.as_ref(), config));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_json(arc.as_ref(), config));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithNamedStatus>>>()
+    {
+        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref(), config));
+    }
+    None
+}
+fn _apollo_error_errorwithnamedstatus_render_html(
+    error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithNamedStatus>() {
+        return Some(::apollo_errors::Error::to_html(concrete, config));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_html(boxed.as_ref(), config));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_html(arc.as_ref(), config));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithNamedStatus>>>()
+    {
+        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref(), config));
+    }
+    None
+}
+fn _apollo_error_errorwithnamedstatus_render_graphql(
+    error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithNamedStatus>() {
+        return Some(::apollo_errors::Error::to_graphql(concrete, config));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref(), config));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_graphql(arc.as_ref(), config));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithNamedStatus>>>()
+    {
+        return Some(
+            ::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref(), config),
+        );
+    }
+    None
+}
+fn _apollo_error_errorwithnamedstatus_render_text(
+    error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
+) -> Option<String> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithNamedStatus>() {
+        return Some(::apollo_errors::Error::to_text(concrete, config));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_text(boxed.as_ref(), config));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_text(arc.as_ref(), config));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithNamedStatus>>>()
+    {
+        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref(), config));
+    }
+    None
+}
+fn _apollo_error_errorwithnamedstatus_http_status(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<::apollo_errors::http::StatusCode> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithNamedStatus>() {
+        return Some(::apollo_errors::Error::http_status(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::http_status(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::http_status(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithNamedStatus>>>()
+    {
+        return Some(::apollo_errors::Error::http_status(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+fn _apollo_error_errorwithnamedstatus_render_jsonrpc(
+    error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
+) -> Option<
+    ::std::result::Result<
+        ::apollo_errors::private::serde_json::Value,
+        ::apollo_errors::private::serde_json::Error,
+    >,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithNamedStatus>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete, config));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref(), config));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref(), config));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithNamedStatus>>>()
+    {
+        return Some(
+            ::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref(), config),
+        );
+    }
+    None
+}
+fn _apollo_error_errorwithnamedstatus_http_headers(
+    error: &(dyn std::error::Error + 'static),
+) -> Option<
+    Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)>,
+> {
+    if let Some(concrete) = error.downcast_ref::<ErrorWithNamedStatus>() {
+        return Some(::apollo_errors::Error::http_headers(concrete));
+    }
+    if let Some(boxed) = error.downcast_ref::<Box<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::http_headers(boxed.as_ref()));
+    }
+    if let Some(arc) = error.downcast_ref::<std::sync::Arc<ErrorWithNamedStatus>>() {
+        return Some(::apollo_errors::Error::http_headers(arc.as_ref()));
+    }
+    if let Some(box_arc) = error
+        .downcast_ref::<Box<std::sync::Arc<ErrorWithNamedStatus>>>()
+    {
+        return Some(::apollo_errors::Error::http_headers(box_arc.as_ref().as_ref()));
+    }
+    None
+}
+#[::apollo_errors::private::linkme::distributed_slice(
+    ::apollo_errors::private::ERROR_REGISTRY
+)]
+#[linkme(crate = ::apollo_errors::private::linkme)]
+#[doc(hidden)]
+static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
+    type_id: std::any::TypeId::of::<ErrorWithNamedStatus>(),
+    type_name: "ErrorWithNamedStatus",
+    metadata: &_APOLLO_ERROR_ERRORWITHNAMEDSTATUS_METADATA,
+    render_json: _apollo_error_errorwithnamedstatus_render_json,
+    render_html: _apollo_error_errorwithnamedstatus_render_html,
+    render_graphql: _apollo_error_errorwithnamedstatus_render_graphql,
+    render_text: _apollo_error_errorwithnamedstatus_render_text,
+    http_status: _apollo_error_errorwithnamedstatus_http_status,
+    render_jsonrpc: _apollo_error_errorwithnamedstatus_render_jsonrpc,
+    http_headers: _apollo_error_errorwithnamedstatus_http_headers,
+};
