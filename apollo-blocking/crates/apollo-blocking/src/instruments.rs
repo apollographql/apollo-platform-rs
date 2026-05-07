@@ -7,7 +7,9 @@ use opentelemetry::metrics::{Counter, Histogram};
 use opentelemetry::trace::{TraceContextExt as _, Tracer as _, TracerProvider as _};
 use opentelemetry::{Context as OtelContext, KeyValue};
 
-// The span and the task counter share the same name per OTel guidance — see RR-769.
+// The span and the task counter share the same name so trace and metric queries can
+// correlate on a single identifier. See OTel naming guidance:
+// https://opentelemetry.io/docs/specs/semconv/general/naming/
 const TASK_NAME: &str = "apollo.blocking.task";
 const DURATION_NAME: &str = "apollo.blocking.task.duration";
 const SPAN_ATTR_NAME: &str = "apollo.blocking.name";
