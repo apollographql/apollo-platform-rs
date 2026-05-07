@@ -120,9 +120,6 @@ impl InstrumentationState {
 
 impl Drop for InstrumentationState {
     fn drop(&mut self) {
-        if !self.finalized {
-            self.span_cx.span().add_event(EVENT_CANCELLED, vec![]);
-            self.finalize(RESULT_CANCELLED);
-        }
+        self.record_event_and_finalize(EVENT_CANCELLED, RESULT_CANCELLED);
     }
 }
