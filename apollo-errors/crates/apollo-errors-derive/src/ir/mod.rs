@@ -10,6 +10,7 @@ mod format_string;
 mod struct_def;
 mod variant;
 
+pub(crate) use crate::parse::HttpStatusValue;
 pub(crate) use enum_def::EnumDefinition;
 pub(crate) use field::FieldDefinition;
 pub(crate) use field::TransparentFieldDefinition;

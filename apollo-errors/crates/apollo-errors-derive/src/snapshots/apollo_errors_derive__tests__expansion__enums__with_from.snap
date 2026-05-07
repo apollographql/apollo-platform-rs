@@ -192,26 +192,26 @@ static _APOLLO_ERROR_ERRORWITHFROM_FIELDS_IO: &[::apollo_errors::private::FieldM
         http_header: None,
     },
 ];
-static _APOLLO_ERROR_ERRORWITHFROM_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "Io",
-        message: "IO error",
-        code: "io::error",
-        code_screaming_snake: "IO_ERROR",
-        code_camel: "ioError",
-        code_pascal: "IoError",
-        code_kebab: "io-error",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_ERRORWITHFROM_FIELDS_IO,
-    }),
-];
+fn _apollo_error_errorwithfrom_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "Io", message : "IO error", code : "io::error",
+                code_screaming_snake : "IO_ERROR", code_camel : "ioError", code_pascal :
+                "IoError", code_kebab : "io-error", http_status : 500u16, jsonrpc_code :
+                - 32000i32, help : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHFROM_FIELDS_IO, })
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_ERRORWITHFROM_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithFrom",
-    variants: _APOLLO_ERROR_ERRORWITHFROM_VARIANTS,
+    variants: _apollo_error_errorwithfrom_variants,
 };
 fn _apollo_error_errorwithfrom_render_json(
     error: &(dyn std::error::Error + 'static),

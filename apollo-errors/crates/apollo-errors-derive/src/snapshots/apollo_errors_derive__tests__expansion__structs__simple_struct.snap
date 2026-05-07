@@ -146,26 +146,27 @@ impl ::apollo_errors::Error for SimpleStructError {
     }
 }
 static _APOLLO_ERROR_SIMPLESTRUCTERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] = &[];
-static _APOLLO_ERROR_SIMPLESTRUCTERROR_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "SimpleStructError",
-        message: "Something went wrong",
-        code: "errors::struct_error",
-        code_screaming_snake: "ERRORS_STRUCT_ERROR",
-        code_camel: "errorsStructError",
-        code_pascal: "ErrorsStructError",
-        code_kebab: "errors-struct-error",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_SIMPLESTRUCTERROR_FIELDS,
-    }),
-];
+fn _apollo_error_simplestructerror_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "SimpleStructError", message : "Something went wrong", code :
+                "errors::struct_error", code_screaming_snake : "ERRORS_STRUCT_ERROR",
+                code_camel : "errorsStructError", code_pascal : "ErrorsStructError",
+                code_kebab : "errors-struct-error", http_status : 500u16, jsonrpc_code :
+                - 32000i32, help : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_SIMPLESTRUCTERROR_FIELDS, },)
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_SIMPLESTRUCTERROR_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "SimpleStructError",
-    variants: _APOLLO_ERROR_SIMPLESTRUCTERROR_VARIANTS,
+    variants: _apollo_error_simplestructerror_variants,
 };
 fn _apollo_error_simplestructerror_render_json(
     error: &(dyn std::error::Error + 'static),

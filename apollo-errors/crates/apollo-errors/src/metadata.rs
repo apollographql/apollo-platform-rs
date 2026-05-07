@@ -202,8 +202,25 @@ pub struct ErrorMetadata {
     /// The Rust type name
     pub type_name: &'static str,
 
-    /// All variants of this error type
-    pub variants: &'static [VariantMetadata],
+    /// Returns all variants of this error type.
+    ///
+    /// Stored as a function pointer so path-based `#[http_status(StatusCode::*)]` values
+    /// can be resolved at first use rather than in a `const` context.
+    #[serde(serialize_with = "serialize_variants")]
+    pub variants: fn() -> &'static [VariantMetadata],
+}
+
+fn serialize_variants<S: serde::Serializer>(
+    f: &fn() -> &'static [VariantMetadata],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeSeq;
+    let variants = f();
+    let mut seq = serializer.serialize_seq(Some(variants.len()))?;
+    for v in variants {
+        seq.serialize_element(v)?;
+    }
+    seq.end()
 }
 
 #[cfg(test)]

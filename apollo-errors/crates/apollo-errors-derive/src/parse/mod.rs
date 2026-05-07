@@ -8,6 +8,8 @@ mod jsonrpc_code;
 mod struct_parse;
 mod variant;
 
+pub(crate) use http_status::HttpStatusValue;
+
 use syn::{Data, DeriveInput, Result};
 
 use crate::ir::{Definition, EnumDefinition};

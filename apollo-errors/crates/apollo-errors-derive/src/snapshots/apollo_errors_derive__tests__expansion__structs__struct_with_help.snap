@@ -246,26 +246,29 @@ static _APOLLO_ERROR_MISSINGFIELDERROR_FIELDS: &[::apollo_errors::private::Field
         http_header: None,
     },
 ];
-static _APOLLO_ERROR_MISSINGFIELDERROR_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "MissingFieldError",
-        message: "Missing required field",
-        code: "validation::missing_field",
-        code_screaming_snake: "VALIDATION_MISSING_FIELD",
-        code_camel: "validationMissingField",
-        code_pascal: "ValidationMissingField",
-        code_kebab: "validation-missing-field",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: Some("Ensure all required fields are provided"),
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_MISSINGFIELDERROR_FIELDS,
-    }),
-];
+fn _apollo_error_missingfielderror_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "MissingFieldError", message : "Missing required field", code :
+                "validation::missing_field", code_screaming_snake :
+                "VALIDATION_MISSING_FIELD", code_camel : "validationMissingField",
+                code_pascal : "ValidationMissingField", code_kebab :
+                "validation-missing-field", http_status : 500u16, jsonrpc_code : -
+                32000i32, help : Some("Ensure all required fields are provided"), url :
+                None, severity : None, fields : _APOLLO_ERROR_MISSINGFIELDERROR_FIELDS,
+                },)
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_MISSINGFIELDERROR_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "MissingFieldError",
-    variants: _APOLLO_ERROR_MISSINGFIELDERROR_VARIANTS,
+    variants: _apollo_error_missingfielderror_variants,
 };
 fn _apollo_error_missingfielderror_render_json(
     error: &(dyn std::error::Error + 'static),

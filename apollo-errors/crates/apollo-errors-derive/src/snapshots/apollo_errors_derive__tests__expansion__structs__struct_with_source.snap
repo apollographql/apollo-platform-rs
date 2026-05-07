@@ -153,26 +153,26 @@ static _APOLLO_ERROR_DBERROR_FIELDS: &[::apollo_errors::private::FieldMetadata] 
         http_header: None,
     },
 ];
-static _APOLLO_ERROR_DBERROR_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "DbError",
-        message: "Database error",
-        code: "db::error",
-        code_screaming_snake: "DB_ERROR",
-        code_camel: "dbError",
-        code_pascal: "DbError",
-        code_kebab: "db-error",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_DBERROR_FIELDS,
-    }),
-];
+fn _apollo_error_dberror_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "DbError", message : "Database error", code : "db::error",
+                code_screaming_snake : "DB_ERROR", code_camel : "dbError", code_pascal :
+                "DbError", code_kebab : "db-error", http_status : 500u16, jsonrpc_code :
+                - 32000i32, help : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_DBERROR_FIELDS, },)
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_DBERROR_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "DbError",
-    variants: _APOLLO_ERROR_DBERROR_VARIANTS,
+    variants: _apollo_error_dberror_variants,
 };
 fn _apollo_error_dberror_render_json(
     error: &(dyn std::error::Error + 'static),

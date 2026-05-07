@@ -214,26 +214,28 @@ impl ::apollo_errors::Error for ErrorWithUrl {
     }
 }
 static _APOLLO_ERROR_ERRORWITHURL_FIELDS_CONNECTIONFAILED: &[::apollo_errors::private::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHURL_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "ConnectionFailed",
-        message: "Database connection failed",
-        code: "db::connection_failed",
-        code_screaming_snake: "DB_CONNECTION_FAILED",
-        code_camel: "dbConnectionFailed",
-        code_pascal: "DbConnectionFailed",
-        code_kebab: "db-connection-failed",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: Some("https://docs.example.com/errors/db-connection"),
-        severity: None,
-        fields: _APOLLO_ERROR_ERRORWITHURL_FIELDS_CONNECTIONFAILED,
-    }),
-];
+fn _apollo_error_errorwithurl_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "ConnectionFailed", message : "Database connection failed", code
+                : "db::connection_failed", code_screaming_snake : "DB_CONNECTION_FAILED",
+                code_camel : "dbConnectionFailed", code_pascal : "DbConnectionFailed",
+                code_kebab : "db-connection-failed", http_status : 500u16, jsonrpc_code :
+                - 32000i32, help : None, url :
+                Some("https://docs.example.com/errors/db-connection"), severity : None,
+                fields : _APOLLO_ERROR_ERRORWITHURL_FIELDS_CONNECTIONFAILED, })
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_ERRORWITHURL_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithUrl",
-    variants: _APOLLO_ERROR_ERRORWITHURL_VARIANTS,
+    variants: _apollo_error_errorwithurl_variants,
 };
 fn _apollo_error_errorwithurl_render_json(
     error: &(dyn std::error::Error + 'static),

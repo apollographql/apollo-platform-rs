@@ -8,7 +8,8 @@ use crate::codegen::helpers::{
     precompute_code_variants, quote_option_str,
 };
 use crate::ir::{
-    EnumDefinition, RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,
+    EnumDefinition, HttpStatusValue, RegularVariantDefinition, TransparentVariantDefinition,
+    VariantDefinition,
 };
 
 /// Generate variant metadata for a single variant
@@ -34,7 +35,11 @@ fn generate_regular_variant_metadata(
     let variant_name = variant.name.to_string();
     let message = &variant.error_message;
     let code = &variant.diagnostic_code;
-    let http_status = variant.http_status.unwrap_or(500);
+    let http_status_expr = match &variant.http_status {
+        Some(HttpStatusValue::Code(code)) => quote! { #code },
+        Some(HttpStatusValue::Path(path)) => quote! { #path.as_u16() },
+        None => quote! { 500u16 },
+    };
     let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
 
     let help = quote_option_str(&variant.help_text);
@@ -69,7 +74,7 @@ fn generate_regular_variant_metadata(
                 code_camel: #code_camel,
                 code_pascal: #code_pascal,
                 code_kebab: #code_kebab,
-                http_status: #http_status,
+                http_status: #http_status_expr,
                 jsonrpc_code: #jsonrpc_code,
                 help: #help,
                 url: #url,
@@ -140,8 +145,11 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         variant_metadata.push(variant_meta);
     }
 
-    // Create static for variants array
-    let variants_static_name = syn::Ident::new(&format!("{static_prefix}_VARIANTS"), name.span());
+    // Create function name for lazy variants accessor
+    let variants_fn_name = syn::Ident::new(
+        &format!("{}_variants", static_prefix.to_lowercase()),
+        name.span(),
+    );
 
     // Create static for error metadata
     let metadata_static_name = syn::Ident::new(&format!("{static_prefix}_METADATA"), name.span());
@@ -189,16 +197,21 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         // Field metadata statics
         #(#field_statics)*
 
-        // Variants array
-        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] = &[
-            #(#variant_metadata),*
-        ];
+        // Lazy variants accessor — OnceLock allows non-const expressions (e.g. path.as_u16())
+        fn #variants_fn_name() -> &'static [::apollo_errors::private::VariantMetadata] {
+            static VARIANTS: ::std::sync::OnceLock<
+                ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+            > = ::std::sync::OnceLock::new();
+            VARIANTS
+                .get_or_init(|| vec![#(#variant_metadata),*])
+                .as_slice()
+        }
 
         // Error metadata
         static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =
             ::apollo_errors::private::ErrorMetadata {
                 type_name: #name_str,
-                variants: #variants_static_name,
+                variants: #variants_fn_name,
             };
 
         // Render functions (defined as module-level functions to avoid closure lifetime issues)

@@ -180,26 +180,28 @@ impl ::apollo_errors::Error for ErrorWithHelp {
     }
 }
 static _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG: &[::apollo_errors::private::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHELP_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "InvalidConfig",
-        message: "Invalid configuration",
-        code: "config::invalid",
-        code_screaming_snake: "CONFIG_INVALID",
-        code_camel: "configInvalid",
-        code_pascal: "ConfigInvalid",
-        code_kebab: "config-invalid",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: Some("Check your configuration file for syntax errors"),
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG,
-    }),
-];
+fn _apollo_error_errorwithhelp_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "InvalidConfig", message : "Invalid configuration", code :
+                "config::invalid", code_screaming_snake : "CONFIG_INVALID", code_camel :
+                "configInvalid", code_pascal : "ConfigInvalid", code_kebab :
+                "config-invalid", http_status : 500u16, jsonrpc_code : - 32000i32, help :
+                Some("Check your configuration file for syntax errors"), url : None,
+                severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHHELP_FIELDS_INVALIDCONFIG, })
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_ERRORWITHHELP_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithHelp",
-    variants: _APOLLO_ERROR_ERRORWITHHELP_VARIANTS,
+    variants: _apollo_error_errorwithhelp_variants,
 };
 fn _apollo_error_errorwithhelp_render_json(
     error: &(dyn std::error::Error + 'static),

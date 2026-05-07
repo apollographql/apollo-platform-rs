@@ -386,56 +386,41 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND: &[::apollo_errors::private::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED: &[::apollo_errors::private::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors::private::FieldMetadata] = &[];
-static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "NotFound",
-        message: "Resource not found",
-        code: "resource::not_found",
-        code_screaming_snake: "RESOURCE_NOT_FOUND",
-        code_camel: "resourceNotFound",
-        code_pascal: "ResourceNotFound",
-        code_kebab: "resource-not-found",
-        http_status: 404u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND,
-    }),
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "Unauthorized",
-        message: "Unauthorized access",
-        code: "auth::unauthorized",
-        code_screaming_snake: "AUTH_UNAUTHORIZED",
-        code_camel: "authUnauthorized",
-        code_pascal: "AuthUnauthorized",
-        code_kebab: "auth-unauthorized",
-        http_status: 401u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED,
-    }),
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "InternalError",
-        message: "Internal server error",
-        code: "server::internal",
-        code_screaming_snake: "SERVER_INTERNAL",
-        code_camel: "serverInternal",
-        code_pascal: "ServerInternal",
-        code_kebab: "server-internal",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR,
-    }),
-];
+fn _apollo_error_errorwithhttpstatus_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "NotFound", message : "Resource not found", code :
+                "resource::not_found", code_screaming_snake : "RESOURCE_NOT_FOUND",
+                code_camel : "resourceNotFound", code_pascal : "ResourceNotFound",
+                code_kebab : "resource-not-found", http_status : 404u16, jsonrpc_code : -
+                32000i32, help : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_NOTFOUND, }),
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "Unauthorized", message : "Unauthorized access", code :
+                "auth::unauthorized", code_screaming_snake : "AUTH_UNAUTHORIZED",
+                code_camel : "authUnauthorized", code_pascal : "AuthUnauthorized",
+                code_kebab : "auth-unauthorized", http_status : 401u16, jsonrpc_code : -
+                32000i32, help : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_UNAUTHORIZED, }),
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "InternalError", message : "Internal server error", code :
+                "server::internal", code_screaming_snake : "SERVER_INTERNAL", code_camel
+                : "serverInternal", code_pascal : "ServerInternal", code_kebab :
+                "server-internal", http_status : 500u16, jsonrpc_code : - 32000i32, help
+                : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHHTTPSTATUS_FIELDS_INTERNALERROR, })
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithHttpStatus",
-    variants: _APOLLO_ERROR_ERRORWITHHTTPSTATUS_VARIANTS,
+    variants: _apollo_error_errorwithhttpstatus_variants,
 };
 fn _apollo_error_errorwithhttpstatus_render_json(
     error: &(dyn std::error::Error + 'static),

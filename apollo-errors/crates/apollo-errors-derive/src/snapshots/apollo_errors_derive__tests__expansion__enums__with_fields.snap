@@ -385,26 +385,27 @@ static _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT: &[::apollo_errors::priv
         http_header: None,
     },
 ];
-static _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
-    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
-        name: "InvalidPort",
-        message: "Invalid port",
-        code: "config::invalid_port",
-        code_screaming_snake: "CONFIG_INVALID_PORT",
-        code_camel: "configInvalidPort",
-        code_pascal: "ConfigInvalidPort",
-        code_kebab: "config-invalid-port",
-        http_status: 500u16,
-        jsonrpc_code: -32000i32,
-        help: None,
-        url: None,
-        severity: None,
-        fields: _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT,
-    }),
-];
+fn _apollo_error_errorwithfields_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
+    static VARIANTS: ::std::sync::OnceLock<
+        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
+    > = ::std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(|| {
+            vec![
+                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
+                { name : "InvalidPort", message : "Invalid port", code :
+                "config::invalid_port", code_screaming_snake : "CONFIG_INVALID_PORT",
+                code_camel : "configInvalidPort", code_pascal : "ConfigInvalidPort",
+                code_kebab : "config-invalid-port", http_status : 500u16, jsonrpc_code :
+                - 32000i32, help : None, url : None, severity : None, fields :
+                _APOLLO_ERROR_ERRORWITHFIELDS_FIELDS_INVALIDPORT, })
+            ]
+        })
+        .as_slice()
+}
 static _APOLLO_ERROR_ERRORWITHFIELDS_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithFields",
-    variants: _APOLLO_ERROR_ERRORWITHFIELDS_VARIANTS,
+    variants: _apollo_error_errorwithfields_variants,
 };
 fn _apollo_error_errorwithfields_render_json(
     error: &(dyn std::error::Error + 'static),
