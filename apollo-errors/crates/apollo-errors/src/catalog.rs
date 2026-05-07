@@ -3,7 +3,9 @@
 //! This module provides functions to build an error catalog where transparent variants
 //! are expanded to show the actual variants they forward to.
 
-use crate::metadata::{ErrorMetadata, FieldMetadata, RegularVariantMetadata, VariantMetadata};
+use crate::metadata::{
+    CodeMetadata, ErrorMetadata, FieldMetadata, RegularVariantMetadata, VariantMetadata,
+};
 use crate::registry::ERROR_REGISTRY;
 use serde::{Serialize, Serializer};
 
@@ -39,8 +41,8 @@ pub struct CatalogVariantEntry {
     /// Error message template
     pub message: &'static str,
 
-    /// Error code (e.g., "AUTH_FAILED")
-    pub code: &'static str,
+    /// Error code variants
+    pub code: CodeMetadata,
 
     /// HTTP status code
     #[serde(serialize_with = "serialize_status_code")]
@@ -67,7 +69,13 @@ impl From<&RegularVariantMetadata> for CatalogVariantEntry {
         Self {
             name: v.name,
             message: v.message,
-            code: v.code,
+            code: CodeMetadata {
+                default: v.code,
+                screaming_snake: v.code_screaming_snake,
+                camel: v.code_camel,
+                pascal: v.code_pascal,
+                kebab: v.code_kebab,
+            },
             http_status: crate::private::http_status_from_u16(v.http_status),
             help: v.help,
             url: v.url,

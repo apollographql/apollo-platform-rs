@@ -97,6 +97,22 @@ impl FieldMetadata {
     }
 }
 
+/// All pre-computed case variants for an error code.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMetadata {
+    /// Original form, e.g. `"config::invalid_port"`
+    pub default: &'static str,
+    /// `"CONFIG_INVALID_PORT"`
+    pub screaming_snake: &'static str,
+    /// `"configInvalidPort"`
+    pub camel: &'static str,
+    /// `"ConfigInvalidPort"`
+    pub pascal: &'static str,
+    /// `"config-invalid-port"`
+    pub kebab: &'static str,
+}
+
 /// Metadata for a regular error variant with its own message, code, and status
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
