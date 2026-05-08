@@ -1071,26 +1071,6 @@ async fn h1_pool_reuses_connection_for_same_host() {
 
 // --- Chaos / fault-injection ----------------------------------------------
 
-/// Spawns a raw TCP listener that accepts connections but never sends any data.
-///
-/// This simulates a server that completes the TCP handshake but stalls during
-/// TLS negotiation — the client sends a ClientHello and waits indefinitely for
-/// a ServerHello that never arrives.
-async fn spawn_stall_server() -> SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        while let Ok((socket, _)) = listener.accept().await {
-            // Hold the socket open for a long time so the client stalls.
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(60)).await;
-                drop(socket);
-            });
-        }
-    });
-    addr
-}
-
 /// Cancelling a request mid-flight must not leak metric guards.
 ///
 /// All RAII guards (`ActiveGuard`, `RecordDurationGuard`, `RecordValueGuard`)
