@@ -1,16 +1,3 @@
-//! End-to-end validation of `apollo-blocking` against the epic's success metrics.
-//!
-//! These tests exercise the public API (`BlockingServiceAdapter`, `ServiceBuilderExt`) through
-//! realistic tower compositions to confirm the four scenarios called out in the review story:
-//!
-//! 1. The adapter future, when dropped mid-flight, cancels the child token so the blocking
-//!    thread exits at its next polling point.
-//! 2. A parent `CancellationToken` cancelled externally propagates into in-flight tasks.
-//! 3. A panic inside the blocking task surfaces as `BlockingError::Panicked`, never as an
-//!    unwinding panic in the async caller.
-//! 4. Composing a concurrency-limit layer above the adapter back-pressures correctly — the
-//!    adapter itself never refuses a request via `poll_ready`.
-
 use std::convert::Infallible;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -22,7 +9,7 @@ use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
 use futures::future::join_all;
 use tower::{Service, ServiceBuilder, ServiceExt};
 
-/// Scenario 1 — dropping the adapter future cancels the child token.
+/// Dropping the adapter future cancels the child token.
 #[tokio::test]
 async fn dropped_future_cancels_blocking_thread() {
     let started = Arc::new(AtomicUsize::new(0));
@@ -64,7 +51,7 @@ async fn dropped_future_cancels_blocking_thread() {
     panic!("blocking thread did not observe cancellation after future drop");
 }
 
-/// Scenario 2 — a parent token cancellation flows into the child observed by blocking code.
+/// A parent token cancellation flows into the child observed by blocking code.
 #[tokio::test]
 async fn parent_token_cancellation_propagates_to_in_flight_task() {
     let parent = CancellationToken::new();
@@ -94,10 +81,9 @@ async fn parent_token_cancellation_propagates_to_in_flight_task() {
     assert_eq!(observed.load(Ordering::SeqCst), 1);
 }
 
-/// Scenario 2 (variant) — sibling tasks under a shared parent token are isolated from each
-/// other's drops. Each call must derive an independent child token from the parent, so dropping
-/// one task's future cancels only that task and leaves concurrent siblings — and the parent
-/// itself — untouched.
+/// Sibling tasks under a shared parent token are isolated from each other's drops. Each call
+/// must derive an independent child token from the parent, so dropping one task's future cancels
+/// only that task and leaves concurrent siblings — and the parent itself — untouched.
 #[tokio::test]
 async fn dropping_one_future_does_not_cancel_sibling_under_shared_parent() {
     let parent = CancellationToken::new();
@@ -187,7 +173,7 @@ async fn dropping_one_future_does_not_cancel_sibling_under_shared_parent() {
     );
 }
 
-/// Scenario 3 — a panic inside the blocking task surfaces as a typed error, not propagated.
+/// A panic inside the blocking task surfaces as a typed error, not propagated.
 #[tokio::test]
 async fn panic_returns_well_typed_error() {
     let svc = ServiceBuilder::new().blocking_service(
@@ -205,10 +191,10 @@ async fn panic_returns_well_typed_error() {
     assert_eq!(err.to_string(), "blocking task panicked");
 }
 
-/// Scenario 4 — `apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new(N)` above the
-/// adapter caps the number of concurrent blocking tasks at N. The apollo-qos layer load-sheds
-/// excess requests with a 503-style error rather than submitting them to the blocking pool, so
-/// concurrent in-flight blocking work never exceeds the configured limit.
+/// `apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new(N)` above the adapter caps the
+/// number of concurrent blocking tasks at N. The apollo-qos layer load-sheds excess requests
+/// with a 503-style error rather than submitting them to the blocking pool, so concurrent
+/// in-flight blocking work never exceeds the configured limit.
 #[tokio::test]
 async fn concurrency_limit_caps_in_flight_blocking_tasks() {
     const LIMIT: usize = 4;
