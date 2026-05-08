@@ -10,12 +10,12 @@
 //!
 //! | Metric | Description | Key attributes |
 //! |---|---|---|
-//! | `http.client.active_requests` | In-flight request count | method, pool, server.address, server.port |
-//! | `http.client.request.duration` | Request latency | method, pool, server.address, server.port, protocol.version, status or error.type |
-//! | `http.client.request.body.size` | Bytes sent (opt-in) | method, pool, server.address, server.port, protocol.version, status |
-//! | `http.client.response.body.size` | Bytes received (opt-in) | method, pool, server.address, server.port, status |
-//! | `http.client.open_connections` | Open connection gauge | pool, server.address, server.port, protocol.version, http.connection.state |
-//! | `http.client.connection.duration` | Connection lifetime | pool, server.address, server.port, protocol.version |
+//! | `http.client.active_requests` | In-flight request count | method, server.address, server.port |
+//! | `http.client.request.duration` | Request latency | method, server.address, server.port, protocol.version, status or error.type |
+//! | `http.client.request.body.size` | Bytes sent (opt-in) | method, server.address, server.port, protocol.version, status |
+//! | `http.client.response.body.size` | Bytes received (opt-in) | method, server.address, server.port, status |
+//! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
+//! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
 //!
 //! All metrics also include `url.scheme` when `telemetry.metrics.url_scheme` is enabled.
 //!
