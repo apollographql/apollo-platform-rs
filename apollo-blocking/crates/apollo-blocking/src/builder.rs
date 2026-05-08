@@ -9,22 +9,24 @@ mod private {
     impl<L> Sealed for tower::ServiceBuilder<L> {}
 }
 
-/// Extension trait that terminates a [`tower::ServiceBuilder`] chain with a blocking service.
-///
-/// `blocking_service` consumes the builder, wraps a [`BlockingService`] in a
-/// [`BlockingServiceAdapter`], and applies all accumulated layers — yielding the same return
-/// type as [`ServiceBuilder::service`].
+/// Extension methods on [`tower::ServiceBuilder`].
 ///
 /// This trait is sealed; downstream crates cannot implement it.
 pub trait ServiceBuilderExt<L>: private::Sealed {
     /// Terminate the builder chain with a blocking service.
     ///
-    /// The `name` identifies this instance in traces and metrics. The optional `parent_token`
-    /// lets external cancellation (e.g. graceful shutdown) propagate cooperatively into
-    /// in-flight blocking tasks; pass `None` for the common case where future-drop is the only
-    /// cancellation source.
+    /// The `name` identifies this instance in traces and metrics.
     ///
-    /// # Example — common case (no parent token)
+    /// # Cancellation
+    ///
+    /// If the response future is dropped before the blocking task completes, the task's
+    /// cancellation token is triggered. Tasks that may be long-running must implement
+    /// cooperative cancellation by regularly checking the token.
+    ///
+    /// An optional parent cancellation token can be supplied to implement graceful shutdown.
+    /// If this token is triggered, it cancels _all_ ongoing work.
+    ///
+    /// # Example
     ///
     /// ```
     /// use apollo_blocking::{CancellationToken, ServiceBuilderExt};
