@@ -370,10 +370,10 @@ mod tests {
 
     // ---------- Instrumentation ----------
     //
-    // The three success-metric outcomes (success, cancelled, panicked) must each emit a span
-    // with the right attributes, increment the apollo.blocking.task counter, and record a
-    // duration histogram measurement. apollo_opentelemetry_test isolates the global tracer and
-    // meter providers per TelemetryContext.
+    // The three outcomes (success, cancelled, panicked) must each emit a span with the right
+    // attributes and a duration histogram measurement labelled with the outcome.
+    // apollo_opentelemetry_test isolates the global tracer and meter providers per
+    // TelemetryContext.
 
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
 
@@ -395,13 +395,6 @@ mod tests {
             "apollo.blocking.task",
             "apollo.blocking.name" = "query_planning",
             "apollo.blocking.result" = "success",
-        );
-        assert_metric!(
-            ctx,
-            "apollo.blocking.task",
-            value: 1,
-            "name" = "query_planning",
-            "result" = "success",
         );
         assert_metric!(
             ctx,
@@ -454,13 +447,6 @@ mod tests {
         );
         assert_metric!(
             ctx,
-            "apollo.blocking.task",
-            value: 1,
-            "name" = "query_planning",
-            "result" = "cancelled",
-        );
-        assert_metric!(
-            ctx,
             "apollo.blocking.task.duration",
             count: 1,
             "name" = "query_planning",
@@ -486,13 +472,6 @@ mod tests {
             "apollo.blocking.task",
             "apollo.blocking.name" = "query_planning",
             "apollo.blocking.result" = "panicked",
-        );
-        assert_metric!(
-            ctx,
-            "apollo.blocking.task",
-            value: 1,
-            "name" = "query_planning",
-            "result" = "panicked",
         );
         assert_metric!(
             ctx,

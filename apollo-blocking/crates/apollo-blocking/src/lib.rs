@@ -89,8 +89,8 @@
 //!
 //! # Observability
 //!
-//! Every call emits one span and two metric measurements. Filter by the constructor `name` to
-//! attribute trace and metric data to a specific blocking workload running in the process.
+//! Every call emits one span and one histogram measurement. Filter by the constructor `name`
+//! to attribute trace and metric data to a specific blocking workload running in the process.
 //!
 //! ## Span
 //!
@@ -102,17 +102,15 @@
 //! completes — typically by future drop, a timeout layer, or a parent token. The `panicked`
 //! event fires when the blocking closure panics.
 //!
-//! ## Metrics
+//! ## Metric
 //!
 //! | Name | Type | Unit | Labels |
 //! |---|---|---|---|
-//! | `apollo.blocking.task` | counter | `{task}` | `name`, `result` |
 //! | `apollo.blocking.task.duration` | histogram | `s` | `name`, `result` |
 //!
-//! The counter increments once per task completion. The histogram records wall-clock duration
-//! from `call()` invocation to task completion or cancellation. Both share the same `name` and
-//! `result` labels so dashboards can correlate failure rate against latency for a single
-//! workload.
+//! The histogram records wall-clock duration from `call()` invocation to task completion or
+//! cancellation. Use its built-in count for task volume — `count(apollo.blocking.task.duration)`
+//! filtered by `result` gives task throughput per outcome with no extra metric required.
 //!
 //! # Pool exhaustion
 //!

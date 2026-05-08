@@ -15,10 +15,11 @@ timeouts and client disconnects without extra wiring. Panics inside blocking
 code are caught and returned as a typed error rather than propagated to the
 async caller.
 
-Spans, a task counter, and a duration histogram are emitted on every dispatch,
-labelled with the supplied name and the outcome (`success`, `cancelled`, or
-`panicked`). Always pair `blocking_service` with a concurrency-limit layer; see
-the crate-level docs for sizing guidance.
+A span and a duration histogram are emitted on every dispatch, labelled with
+the supplied name and the outcome (`success`, `cancelled`, or `panicked`). The
+histogram's built-in count gives task throughput per outcome, so no separate
+counter is needed. Always pair `blocking_service` with a concurrency-limit
+layer; see the crate-level docs for sizing guidance.
 
 ```rust
 use apollo_blocking::{CancellationToken, ServiceBuilderExt};

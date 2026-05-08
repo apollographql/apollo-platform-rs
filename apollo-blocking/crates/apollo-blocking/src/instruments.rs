@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::metrics::{AddValueGuard, CounterExt, HistogramExt, RecordDurationGuard};
+use apollo_opentelemetry::metrics::{HistogramExt, RecordDurationGuard};
 use opentelemetry::global::BoxedTracer;
-use opentelemetry::metrics::{Counter, Histogram};
+use opentelemetry::metrics::Histogram;
 use opentelemetry::trace::{TraceContextExt as _, Tracer as _, TracerProvider as _};
 use opentelemetry::{Context as OtelContext, KeyValue};
 
-// The span and the task counter share the same name so trace and metric queries can
-// correlate on a single identifier. See OTel naming guidance:
+// The span and the duration histogram share the `apollo.blocking.task` prefix so trace and
+// metric queries can correlate on a single identifier. See OTel naming guidance:
 // https://opentelemetry.io/docs/specs/semconv/general/naming/
 const TASK_NAME: &str = "apollo.blocking.task";
 const DURATION_NAME: &str = "apollo.blocking.task.duration";
@@ -27,7 +27,6 @@ pub(crate) const EVENT_PANICKED: &str = "apollo.blocking.task.panicked";
 /// Cached tracer + meter instruments shared across all clones of an adapter.
 pub(crate) struct Instruments {
     tracer: BoxedTracer,
-    task_counter: Counter<u64>,
     task_duration: Histogram<f64>,
 }
 
@@ -36,11 +35,6 @@ impl Instruments {
         let scope = default_instrumentation_scope!().clone();
         let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
         let meter = opentelemetry::global::meter_with_scope(scope);
-        let task_counter = meter
-            .u64_counter(TASK_NAME)
-            .with_description("Count of blocking tasks dispatched, partitioned by outcome")
-            .with_unit("{task}")
-            .build();
         let task_duration = meter
             .f64_histogram(DURATION_NAME)
             .with_description("Wall-clock duration of blocking tasks dispatched")
@@ -48,7 +42,6 @@ impl Instruments {
             .build();
         Arc::new(Self {
             tracer,
-            task_counter,
             task_duration,
         })
     }
@@ -62,23 +55,20 @@ impl Instruments {
         );
         let span_cx = parent_cx.with_span(span);
 
-        let metric_attrs = vec![KeyValue::new(METRIC_ATTR_NAME, name)];
         let duration = self
             .task_duration
-            .record_duration_on_drop(metric_attrs.clone());
-        let counter = self.task_counter.add_on_drop(1, metric_attrs);
+            .record_duration_on_drop(vec![KeyValue::new(METRIC_ATTR_NAME, name)]);
 
         InstrumentationState {
             span_cx,
             duration,
-            counter,
             finalized: false,
         }
     }
 }
 
 /// Per-call instrumentation state. Owned by `run_blocking` on the worker thread, so the span
-/// and metric guards drop only when the blocking work actually exits.
+/// and histogram guard drop only when the blocking work actually exits.
 ///
 /// On normal completion `run_blocking` calls [`finalize`] with `success`. On cancellation or
 /// panic it calls [`record_event_and_finalize`] to attach a span event before finalising. The
@@ -88,7 +78,6 @@ impl Instruments {
 pub(crate) struct InstrumentationState {
     span_cx: OtelContext,
     duration: RecordDurationGuard,
-    counter: AddValueGuard<u64>,
     finalized: bool,
 }
 
@@ -114,7 +103,6 @@ impl InstrumentationState {
             .span()
             .set_attribute(KeyValue::new(SPAN_ATTR_RESULT, result));
         self.duration.set(KeyValue::new(METRIC_ATTR_RESULT, result));
-        self.counter.set(KeyValue::new(METRIC_ATTR_RESULT, result));
     }
 }
 
