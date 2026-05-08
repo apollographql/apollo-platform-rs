@@ -10,8 +10,7 @@ use tower::Service;
 
 use crate::error::BlockingError;
 use crate::instruments::{
-    EVENT_CANCELLED, EVENT_PANICKED, InstrumentationState, Instruments, RESULT_CANCELLED,
-    RESULT_PANICKED, RESULT_SUCCESS,
+    EVENT_CANCELLED, InstrumentationState, Instruments, RESULT_CANCELLED, RESULT_SUCCESS,
 };
 use crate::service::BlockingService;
 
@@ -133,8 +132,10 @@ where
 /// reflects the wall-clock time the worker thread spent on the task, and a ghost thread that
 /// ignores cancellation surfaces in metrics with its true duration when it eventually returns.
 ///
-/// Panics inside the user closure are caught, finalised as `result=panicked`, and re-raised
-/// so the spawn_blocking JoinHandle reports a panic to the async caller.
+/// Panics in the user closure unwind through this frame and are caught by the
+/// `spawn_blocking` task wrapper, which surfaces them on the [`JoinHandle`] as a panic-flavoured
+/// [`tokio::task::JoinError`]. [`InstrumentationState::Drop`] detects the unwind via
+/// [`std::thread::panicking`] and records the `panicked` outcome on its way out.
 fn run_blocking<B, Req>(
     inner: B,
     req: Req,
@@ -144,26 +145,13 @@ fn run_blocking<B, Req>(
 where
     B: BlockingService<Req>,
 {
-    // AssertUnwindSafe is sound here: the captured values (inner, req, child) are owned by
-    // this stack frame and not observed after a panic — we only resume_unwind to surface it,
-    // so no broken invariant can survive across the catch_unwind boundary.
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        inner.call(req, child.clone())
-    }));
-    match outcome {
-        Ok(result) => {
-            if child.is_cancelled() {
-                instruments.record_event_and_finalize(EVENT_CANCELLED, RESULT_CANCELLED);
-            } else {
-                instruments.finalize(RESULT_SUCCESS);
-            }
-            result
-        }
-        Err(panic) => {
-            instruments.record_event_and_finalize(EVENT_PANICKED, RESULT_PANICKED);
-            std::panic::resume_unwind(panic)
-        }
+    let result = inner.call(req, child.clone());
+    if child.is_cancelled() {
+        instruments.record_event_and_finalize(EVENT_CANCELLED, RESULT_CANCELLED);
+    } else {
+        instruments.finalize(RESULT_SUCCESS);
     }
+    result
 }
 
 pin_project! {

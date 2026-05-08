@@ -70,11 +70,11 @@ impl Instruments {
 /// Per-call instrumentation state. Owned by `run_blocking` on the worker thread, so the span
 /// and histogram guard drop only when the blocking work actually exits.
 ///
-/// On normal completion `run_blocking` calls [`finalize`] with `success`. On cancellation or
-/// panic it calls [`record_event_and_finalize`] to attach a span event before finalising. The
-/// [`Drop`] impl is a safety net for the rare case where `run_blocking` never runs — e.g. the
-/// tokio runtime aborts a queued `spawn_blocking` task during shutdown — recording `cancelled`
-/// so every dispatch is observable in metrics.
+/// On normal completion `run_blocking` calls [`finalize`] with `success`; on cooperative
+/// cancellation it calls [`record_event_and_finalize`] with `cancelled`. The [`Drop`] impl
+/// covers the remaining cases: it records `panicked` when an unwind is in progress (e.g. the
+/// user closure panicked) and `cancelled` otherwise (e.g. the tokio runtime aborted a queued
+/// `spawn_blocking` task during shutdown).
 pub(crate) struct InstrumentationState {
     span_cx: OtelContext,
     duration: RecordDurationGuard,
@@ -108,6 +108,12 @@ impl InstrumentationState {
 
 impl Drop for InstrumentationState {
     fn drop(&mut self) {
-        self.record_event_and_finalize(EVENT_CANCELLED, RESULT_CANCELLED);
+        // `panicking()` distinguishes a panic-driven unwind through `run_blocking` from any
+        // other drop path (normal early-return, queued task aborted at runtime shutdown, etc.).
+        if std::thread::panicking() {
+            self.record_event_and_finalize(EVENT_PANICKED, RESULT_PANICKED);
+        } else {
+            self.record_event_and_finalize(EVENT_CANCELLED, RESULT_CANCELLED);
+        }
     }
 }
