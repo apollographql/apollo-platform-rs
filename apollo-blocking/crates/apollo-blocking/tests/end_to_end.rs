@@ -14,7 +14,7 @@
 use std::convert::Infallible;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use apollo_blocking::{BlockingError, CancellationToken, ServiceBuilderExt};
@@ -92,6 +92,99 @@ async fn parent_token_cancellation_propagates_to_in_flight_task() {
 
     task.await.unwrap().unwrap();
     assert_eq!(observed.load(Ordering::SeqCst), 1);
+}
+
+/// Scenario 2 (variant) — sibling tasks under a shared parent token are isolated from each
+/// other's drops. Each call must derive an independent child token from the parent, so dropping
+/// one task's future cancels only that task and leaves concurrent siblings — and the parent
+/// itself — untouched.
+#[tokio::test]
+async fn dropping_one_future_does_not_cancel_sibling_under_shared_parent() {
+    let parent = CancellationToken::new();
+    let a_started = Arc::new(AtomicBool::new(false));
+    let a_cancelled = Arc::new(AtomicBool::new(false));
+    let b_started = Arc::new(AtomicBool::new(false));
+    let b_cancelled = Arc::new(AtomicBool::new(false));
+    let release_b = Arc::new(AtomicBool::new(false));
+
+    let mut svc_a = {
+        let started = Arc::clone(&a_started);
+        let cancelled = Arc::clone(&a_cancelled);
+        ServiceBuilder::new().blocking_service(
+            "task_a",
+            Some(parent.clone()),
+            move |_req: (), ct: CancellationToken| -> Result<(), Infallible> {
+                started.store(true, Ordering::SeqCst);
+                while !ct.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                cancelled.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        )
+    };
+
+    let svc_b = {
+        let started = Arc::clone(&b_started);
+        let cancelled = Arc::clone(&b_cancelled);
+        let release = Arc::clone(&release_b);
+        ServiceBuilder::new().blocking_service(
+            "task_b",
+            Some(parent.clone()),
+            move |_req: (), ct: CancellationToken| -> Result<(), Infallible> {
+                started.store(true, Ordering::SeqCst);
+                while !release.load(Ordering::SeqCst) {
+                    if ct.is_cancelled() {
+                        cancelled.store(true, Ordering::SeqCst);
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+        )
+    };
+
+    // A's future is held so we can drop it explicitly. B is awaited via a spawned task so it
+    // can run to completion independently.
+    let a_future = svc_a.call(());
+    let b_handle = tokio::spawn(svc_b.oneshot(()));
+
+    while !a_started.load(Ordering::SeqCst) || !b_started.load(Ordering::SeqCst) {
+        tokio::task::yield_now().await;
+    }
+
+    drop(a_future);
+
+    for _ in 0..1000 {
+        if a_cancelled.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        a_cancelled.load(Ordering::SeqCst),
+        "A did not observe cancellation after its future was dropped"
+    );
+
+    // Give any erroneous cross-task cancellation a moment to surface before asserting that
+    // B and the parent are unaffected.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        !b_cancelled.load(Ordering::SeqCst),
+        "B observed cancellation after sibling A was dropped — child tokens are not isolated"
+    );
+    assert!(
+        !parent.is_cancelled(),
+        "parent token was cancelled by a sibling's drop guard"
+    );
+
+    release_b.store(true, Ordering::SeqCst);
+    b_handle.await.unwrap().unwrap();
+    assert!(
+        !b_cancelled.load(Ordering::SeqCst),
+        "B observed cancellation during its run — child tokens are not isolated"
+    );
 }
 
 /// Scenario 3 — a panic inside the blocking task surfaces as a typed error, not propagated.
