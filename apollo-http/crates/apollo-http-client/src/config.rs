@@ -1,8 +1,13 @@
+use apollo_configuration::ErrorCollector;
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
 use apollo_configuration::types::{Duration, HeaderName};
+use apollo_redaction::Redacted;
+use apollo_redaction::strategy::UrlPasswordRedactor;
 use std::num::NonZeroUsize;
 use std::time::Duration as StdDuration;
+
+pub(crate) type ProxyUrl = Redacted<url::Url, UrlPasswordRedactor>;
 
 /// HTTP protocol version to use for connections.
 #[non_exhaustive]
@@ -184,6 +189,43 @@ pub(crate) struct TelemetryConfig {
     pub(crate) spans: SpansConfig,
 }
 
+/// Proxy server configuration.
+///
+/// Routes all outbound HTTP and HTTPS requests through a proxy server.
+///
+/// ```yaml
+/// proxy:
+///   url: "http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128"
+/// ```
+#[non_exhaustive]
+#[derive(Clone, Debug, serde::Deserialize, schemars::JsonSchema)]
+pub(crate) struct ProxyConfig {
+    /// Proxy server URL.
+    ///
+    /// Supports Basic authentication via embedded credentials:
+    /// `http://user:password@proxy.corp.example.com:3128`
+    ///
+    /// Use env-var expansion to avoid hardcoding addresses or credentials:
+    /// `url: "${EGRESS_PROXY_URL}"`
+    pub(crate) url: ProxyUrl,
+}
+
+impl Validate for ProxyConfig {
+    fn validate(&self, mut errors: ErrorCollector<'_>) {
+        let mut url_errors = errors.nest("url");
+        let url = self.url.unredact();
+        if url.host_str().is_none_or(str::is_empty) {
+            url_errors.report_simple("proxy URL must include a host");
+        }
+        match url.scheme() {
+            "http" | "https" => {}
+            other => url_errors.report_simple(format!(
+                "unsupported proxy URL scheme `{other}`; must be http or https"
+            )),
+        }
+    }
+}
+
 /// HTTP client configuration.
 ///
 /// Controls the protocol, connection pool, timeouts, and opt-in OTel telemetry.
@@ -211,4 +253,10 @@ pub struct HttpClientConfig {
 
     /// Skip TLS certificate verification. Only use in development or testing.
     pub(crate) danger_accept_invalid_certs: bool,
+
+    /// Proxy server configuration. When set, all outbound HTTP and HTTPS
+    /// requests are routed through the specified proxy.
+    ///
+    /// When absent (the default), connections are made directly to the target.
+    pub(crate) proxy: Option<ProxyConfig>,
 }

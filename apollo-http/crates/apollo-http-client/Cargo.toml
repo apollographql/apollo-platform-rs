@@ -7,6 +7,8 @@ description = "HTTP client for Apollo platform"
 
 [dependencies]
 apollo-configuration = { workspace = true }
+apollo-redaction = { workspace = true, features = ["schemars"] }
+url = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-http-shared = { workspace = true }
 apollo-opentelemetry = { workspace = true, features = ["tower"] }

@@ -328,6 +328,7 @@ dependencies = [
  "apollo-http-shared",
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
+ "apollo-redaction",
  "axum",
  "bytes",
  "http",
@@ -352,6 +353,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "tower-http",
+ "url",
 ]
 
 [[package]]
