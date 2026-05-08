@@ -2,11 +2,6 @@ use std::error::Error;
 use std::fmt;
 
 /// Error returned by [`BlockingServiceAdapter`](crate::BlockingServiceAdapter).
-///
-/// Wraps the inner [`BlockingService`](crate::BlockingService) error type and adds a variant for
-/// the case where the blocking task panicked. The panic is caught by the tokio runtime — it is
-/// not propagated to the async caller — and surfaced as [`BlockingError::Panicked`] so callers
-/// can match on it explicitly.
 #[derive(Debug)]
 pub enum BlockingError<E> {
     /// The blocking task returned an error.
