@@ -2,13 +2,12 @@
 //!
 //! Typically, services should use most or all of these layers.
 //!
+//! - [BodySizeLimitLayer] caps the byte size of incoming request bodies, protecting the service
+//!   against excessive memory usage and decompression bombs
 //! - [ConcurrencyLimitLayer] protects the service against excessive request volume
 //! - [RateLimitLayer] prevents abusive request volumes by individual clients
 //! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
 //!   RAM usage
-//!
-//! Other protections that are not yet implemented:
-//! - Body size limits, to prevent excess memory usage, especially in the face of decompression bombs
 //!
 //! # Layer placement
 //! Security-critical layers must usually be applied early in your service stack. See the
@@ -54,6 +53,7 @@
 //!     .service(service);
 //! ```
 //!
+//! [BodySizeLimitLayer]: crate::body_size::BodySizeLimitLayer
 //! [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 //! [RateLimitLayer]: crate::rate_limit::RateLimitLayer
 //! [TimeoutLayer]: crate::timeout::TimeoutLayer

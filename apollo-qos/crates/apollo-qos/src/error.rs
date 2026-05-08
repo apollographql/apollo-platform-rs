@@ -24,4 +24,9 @@ pub(crate) enum QosError {
     #[diagnostic(code(qos::overloaded))]
     #[http_status(503)]
     Overloaded,
+
+    #[error("Request body too large")]
+    #[diagnostic(code(qos::body_too_large))]
+    #[http_status(413)]
+    BodyTooLarge,
 }
