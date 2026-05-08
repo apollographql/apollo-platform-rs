@@ -92,7 +92,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #(#field_metadata),*
         ];
 
-        // Lazy variants accessor — OnceLock allows non-const expressions (e.g. path.as_u16())
+        // Variants accessor
         fn #variants_fn_name() -> &'static [::apollo_errors::private::VariantMetadata] {
             static VARIANTS: ::std::sync::OnceLock<
                 ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
