@@ -65,6 +65,7 @@ use std::num::NonZeroUsize;
 
 use apollo_configuration::configuration;
 
+pub mod body_size;
 pub mod concurrency_limit;
 mod error;
 mod metrics;
@@ -75,11 +76,6 @@ pub mod timeout;
 /// Retry layer - automatic retries with backoff
 pub mod retry {
     // TODO: Implement retry layer with exponential backoff
-}
-
-/// Body size limit layer - prevent decompression bombs
-pub mod body_size {
-    // TODO: Implement body size limiting
 }
 
 /// Configuration for quality of service.
