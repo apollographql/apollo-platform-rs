@@ -17,16 +17,17 @@ use crate::service::BlockingService;
 
 /// Tower [`Service`] adapter that runs a [`BlockingService`] on the tokio blocking thread pool.
 ///
-/// Each call dispatches the work via [`tokio::task::spawn_blocking`] and yields a future that
-/// resolves when the blocking task completes. A child [`CancellationToken`] is derived per call
-/// — from the parent token supplied at construction if any, otherwise standalone — and the
-/// adapter future holds a [`DropGuard`] on it. Dropping the future before it resolves cancels
-/// the child token immediately, so timeouts, client disconnects, and other upstream
-/// cancellations propagate cooperatively into the blocking thread without ghost threads.
+/// [`ServiceBuilderExt::blocking_service`](crate::ServiceBuilderExt::blocking_service) is the
+/// preferred way to set up a blocking service, as it allows layering on middleware.
 ///
-/// Construct directly when wiring the adapter manually; the `ServiceBuilderExt::blocking_service`
-/// terminal combinator is preferred for the common case of building it inside a tower
-/// middleware chain.
+/// # Cancellation
+///
+/// If the future is dropped before the blocking task completes, the task's cancellation token
+/// is triggered. Tasks that may be long-running must implement cooperative cancellation by
+/// regularly checking the token.
+///
+/// An optional parent cancellation token can be supplied at construction to implement graceful
+/// shutdown. If this token is triggered, it cancels _all_ ongoing work.
 ///
 /// # Example
 ///
@@ -55,9 +56,8 @@ impl<B> BlockingServiceAdapter<B> {
     /// The `name` identifies this adapter instance in traces and metrics so operators can
     /// distinguish multiple blocking services running in the same process.
     ///
-    /// Pass `Some(token)` when you need external cancellation — typically a graceful-shutdown
-    /// token — to propagate into in-flight blocking tasks. Pass `None` for the common case;
-    /// the per-call drop guard still cancels the child token on future drop.
+    /// Pass a `parent` cancellation token to cancel _all_ ongoing work. This way you can
+    /// implement graceful shutdown.
     pub fn new(name: &'static str, inner: B, parent: Option<CancellationToken>) -> Self {
         Self {
             name,
