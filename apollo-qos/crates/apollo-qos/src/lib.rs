@@ -45,7 +45,7 @@
 //! // This is the recommended order to apply layers in!
 //! let service = tower::ServiceBuilder::new()
 //!     .option_layer(
-//!         config.body_size_limit.map(BodySizeLimitLayer::new),
+//!         config.body_size_limit.map(|config| BodySizeLimitLayer::new("server", config)),
 //!     )
 //!     .option_layer(
 //!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
