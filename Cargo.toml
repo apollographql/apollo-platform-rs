@@ -108,10 +108,18 @@ governor = "0.10"
 percent-encoding = "2.3.1"
 url = "2.5.8"
 
+# AWS SDK
+aws-config = "1.8"
+aws-credential-types = "1.2"
+aws-smithy-async = "1.2"
+aws-smithy-http-client = "1.1"
+aws-types = "1.3"
+
 # Internal crates - apollo-http
 apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" , version = "0.1.1", registry = "apollographql-apollo-platform"}
 apollo-http-server = { path = "apollo-http/crates/apollo-http-server" , version = "0.1.1", registry = "apollographql-apollo-platform"}
 apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.1.1", registry = "apollographql-apollo-platform"}
+apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.1.0", registry = "apollographql-apollo-platform"}
 
 # Internal crates - apollo-cache
 apollo-cache = { path = "apollo-cache/crates/apollo-cache" }
