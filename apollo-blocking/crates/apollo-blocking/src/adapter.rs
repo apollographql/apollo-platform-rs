@@ -165,12 +165,6 @@ where
 
 pin_project! {
     /// Future returned by [`BlockingServiceAdapter`].
-    ///
-    /// Resolves to the inner service's `Result` once the blocking task completes. Dropping this
-    /// future before it resolves cancels the per-call child cancellation token via the embedded
-    /// drop guard; the spawn_blocking task itself continues until it observes the cancellation
-    /// (or finishes naturally), at which point it records its own telemetry on the worker
-    /// thread.
     pub struct BlockingFuture<R, E> {
         #[pin]
         join: JoinHandle<Result<R, E>>,
