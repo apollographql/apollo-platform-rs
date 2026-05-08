@@ -87,6 +87,33 @@
 //! `ct.is_cancelled()`. The adapter records an `apollo.blocking.task.cancelled` span event
 //! whenever cancellation fires before the task naturally completes.
 //!
+//! # Observability
+//!
+//! Every call emits one span and two metric measurements. Filter by the constructor `name` to
+//! attribute trace and metric data to a specific blocking workload running in the process.
+//!
+//! ## Span
+//!
+//! | Name | Attributes | Events |
+//! |---|---|---|
+//! | `apollo.blocking.task` | `apollo.blocking.name`, `apollo.blocking.result` (one of `success`, `cancelled`, `panicked`) | `apollo.blocking.task.cancelled`, `apollo.blocking.task.panicked` |
+//!
+//! The `cancelled` event fires when the per-call child token is cancelled before the task
+//! completes — typically by future drop, a timeout layer, or a parent token. The `panicked`
+//! event fires when the blocking closure panics.
+//!
+//! ## Metrics
+//!
+//! | Name | Type | Unit | Labels |
+//! |---|---|---|---|
+//! | `apollo.blocking.task` | counter | `{task}` | `name`, `result` |
+//! | `apollo.blocking.task.duration` | histogram | `s` | `name`, `result` |
+//!
+//! The counter increments once per task completion. The histogram records wall-clock duration
+//! from `call()` invocation to task completion or cancellation. Both share the same `name` and
+//! `result` labels so dashboards can correlate failure rate against latency for a single
+//! workload.
+//!
 //! # Pool exhaustion
 //!
 //! [`tokio::task::spawn_blocking`] draws from a shared, runtime-wide thread pool (default cap:
