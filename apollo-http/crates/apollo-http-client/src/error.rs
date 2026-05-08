@@ -3,6 +3,7 @@ use apollo_errors::miette;
 use tower::BoxError;
 
 /// Errors produced by the HTTP client.
+#[non_exhaustive]
 #[derive(Debug, Error, miette::Diagnostic)]
 pub enum HttpClientError {
     /// The HTTP client could not be constructed.
@@ -53,5 +54,13 @@ pub enum HttpClientError {
         /// The underlying error.
         #[source]
         source: hyper::Error,
+    },
+
+    /// The proxy returned a non-200 response to a CONNECT request.
+    #[error("proxy CONNECT rejected with status {status}")]
+    #[diagnostic(code(http_client::proxy_connect_rejected))]
+    ProxyTunnel {
+        /// The HTTP status code returned by the proxy.
+        status: http::StatusCode,
     },
 }

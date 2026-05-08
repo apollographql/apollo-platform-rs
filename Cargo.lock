@@ -330,6 +330,7 @@ dependencies = [
  "apollo-opentelemetry-test",
  "apollo-redaction",
  "axum",
+ "base64 0.22.1",
  "bytes",
  "http",
  "http-body",

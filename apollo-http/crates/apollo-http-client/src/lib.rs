@@ -84,6 +84,7 @@ mod config;
 mod error;
 mod metrics;
 mod protocol;
+mod proxy;
 mod spans;
 mod tls;
 
