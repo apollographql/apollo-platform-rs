@@ -144,6 +144,9 @@ fn run_blocking<B, Req>(
 where
     B: BlockingService<Req>,
 {
+    // AssertUnwindSafe is sound here: the captured values (inner, req, child) are owned by
+    // this stack frame and not observed after a panic — we only resume_unwind to surface it,
+    // so no broken invariant can survive across the catch_unwind boundary.
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         inner.call(req, child.clone())
     }));
