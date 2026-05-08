@@ -112,6 +112,23 @@
 //! cancellation. Use its built-in count for task volume — `count(apollo.blocking.task.duration)`
 //! filtered by `result` gives task throughput per outcome with no extra metric required.
 //!
+//! # Panics
+//!
+//! A panic in the user closure surfaces to the caller as [`BlockingError::Panicked`] and is
+//! recorded as `result=panicked` on the `apollo.blocking.task.duration` histogram and as an
+//! `apollo.blocking.task.panicked` span event.
+//!
+//! If the response future is dropped before the task completes — a timeout fires, the client
+//! disconnects, the caller cancels — the typed [`BlockingError::Panicked`] is never observed
+//! because no one is awaiting the result. The default panic hook still prints to stderr and
+//! the panicked outcome is still recorded in telemetry, but no structured payload reaches the
+//! application logging stack.
+//!
+//! For production deployments, install a custom panic hook via [`std::panic::set_hook`] early
+//! in `main`, before any blocking task is dispatched. The hook fires for every panic, so
+//! orphaned blocking-task panics are routed into your logging or alerting pipeline even when
+//! no caller is listening.
+//!
 //! # Pool exhaustion
 //!
 //! [`tokio::task::spawn_blocking`] draws from a shared, runtime-wide thread pool (default cap:
