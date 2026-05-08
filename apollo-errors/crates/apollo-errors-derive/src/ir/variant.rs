@@ -69,13 +69,6 @@ impl RegularVariantDefinition {
             ));
         }
 
-        if self.diagnostic_code.is_empty() {
-            return Err(syn::Error::new_spanned(
-                &self.name,
-                "variant must have #[diagnostic(code(...))] attribute",
-            ));
-        }
-
         validate_no_optional_fields_in_message(&self.error_message, &self.fields)?;
 
         Ok(())

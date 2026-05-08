@@ -524,6 +524,59 @@ mod errors {
         );
     }
 
+    #[test]
+    fn enum_empty_error_message() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("")]
+                #[diagnostic(code(errors::test))]
+                Bad,
+            }
+        });
+
+        let Err(err) = result else {
+            panic!("empty error message should return error");
+        };
+        assert!(
+            err.to_string().contains("must have #[error("),
+            "expected error about empty message, got: {err}"
+        );
+    }
+
+    #[test]
+    fn struct_empty_error_message() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("")]
+            #[diagnostic(code(errors::test))]
+            struct BadError;
+        });
+
+        let Err(err) = result else {
+            panic!("empty error message should return error");
+        };
+        assert!(
+            err.to_string().contains("must have #[error("),
+            "expected error about empty message, got: {err}"
+        );
+    }
+
+    #[test]
+    fn generic_enum_produces_compile_error() {
+        let output = derive_error_enum(syn::parse_quote! {
+            enum GenericError<T> {
+                #[error("Something went wrong")]
+                #[diagnostic(code(errors::test))]
+                Bad,
+            }
+        })
+        .unwrap();
+
+        assert!(
+            output.to_string().contains("compile_error"),
+            "generic enum should emit compile_error in output"
+        );
+    }
+
     /// Status code 100 is the minimum valid value.
     #[test]
     fn http_status_minimum_boundary_accepted() {
