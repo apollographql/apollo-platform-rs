@@ -12,8 +12,9 @@ a name, an optional cancellation token (typically a graceful-shutdown signal),
 and a closure that receives the request and a per-call `CancellationToken`.
 Cancellation propagates automatically when the future is dropped, covering
 timeouts and client disconnects without extra wiring. Panics inside blocking
-code are caught and returned as a typed error rather than propagated to the
-async caller.
+code propagate to the awaiting async task; pair with a top-level
+`catch_panic`-style layer at your service entry point and a custom panic hook
+for structured logging.
 
 A span and a duration histogram are emitted on every dispatch, labelled with
 the supplied name and the outcome (`success`, `cancelled`, or `panicked`). The

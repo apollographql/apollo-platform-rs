@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use apollo_blocking::{BlockingError, CancellationToken, ServiceBuilderExt};
+use apollo_blocking::{CancellationToken, ServiceBuilderExt};
 use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
 use futures::future::join_all;
 use tower::{Service, ServiceBuilder, ServiceExt};
@@ -173,9 +173,9 @@ async fn dropping_one_future_does_not_cancel_sibling_under_shared_parent() {
     );
 }
 
-/// A panic inside the blocking task surfaces as a typed error, not propagated.
+/// A panic inside the blocking task propagates to the awaiting task.
 #[tokio::test]
-async fn panic_returns_well_typed_error() {
+async fn panic_propagates_to_awaiting_task() {
     let svc = ServiceBuilder::new().blocking_service(
         "panic_test",
         None,
@@ -184,11 +184,12 @@ async fn panic_returns_well_typed_error() {
         },
     );
 
-    let result = svc.oneshot(()).await;
+    // Isolate the panic on a spawned task so it doesn't kill the test runner. The JoinHandle
+    // reports the panic instead of an error variant — the panic flowed through the future.
+    let join = tokio::spawn(svc.oneshot(())).await;
 
-    let err = result.expect_err("panic should yield Err, not propagate");
-    assert!(matches!(err, BlockingError::Panicked));
-    assert_eq!(err.to_string(), "blocking task panicked");
+    let join_err = join.expect_err("blocking task panic should propagate to the awaiting task");
+    assert!(join_err.is_panic());
 }
 
 /// `apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new(N)` above the adapter caps the

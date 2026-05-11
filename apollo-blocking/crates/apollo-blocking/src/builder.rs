@@ -96,7 +96,6 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::BlockingError;
     use std::convert::Infallible;
     use tower::{ServiceBuilder, ServiceExt};
 
@@ -132,7 +131,7 @@ mod tests {
         assert_eq!(svc.clone().oneshot(20).await.unwrap(), 21);
 
         let err = svc.oneshot(2).await.unwrap_err();
-        // Filter layer rejected before reaching the adapter — error is the filter's, not BlockingError.
+        // Filter layer rejected before reaching the adapter — error is the filter's.
         assert_eq!(err.to_string(), "too small");
     }
 
@@ -161,6 +160,6 @@ mod tests {
         );
 
         let err = svc.oneshot(()).await.unwrap_err();
-        assert!(matches!(err, BlockingError::Inner("boom")));
+        assert_eq!(err, "boom");
     }
 }

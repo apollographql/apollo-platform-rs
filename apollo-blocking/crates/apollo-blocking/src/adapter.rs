@@ -8,7 +8,6 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tower::Service;
 
-use crate::error::BlockingError;
 use crate::instruments::{
     EVENT_CANCELLED, InstrumentationState, Instruments, RESULT_CANCELLED, RESULT_SUCCESS,
 };
@@ -95,7 +94,7 @@ where
     B::Error: Send + 'static,
 {
     type Response = B::Response;
-    type Error = BlockingError<B::Error>;
+    type Error = B::Error;
     type Future = BlockingFuture<B::Response, B::Error>;
 
     /// Always [`Poll::Ready`]. The adapter does not back-pressure on its own; compose with a
@@ -167,16 +166,16 @@ pin_project! {
 }
 
 impl<R, E> std::future::Future for BlockingFuture<R, E> {
-    type Output = Result<R, BlockingError<E>>;
+    type Output = Result<R, E>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
         match ready!(this.join.poll(cx)) {
-            Ok(Ok(response)) => Poll::Ready(Ok(response)),
-            Ok(Err(error)) => Poll::Ready(Err(BlockingError::Inner(error))),
-            // JoinError covers panics and runtime-shutdown task aborts. Both surface as
-            // BlockingError::Panicked so the async caller never observes a panic directly.
-            Err(_) => Poll::Ready(Err(BlockingError::Panicked)),
+            Ok(result) => Poll::Ready(result),
+            // JoinError carries a panic payload (or a runtime-abort marker). Resume the unwind
+            // so the panic propagates to the awaiting task; callers wrap with a top-level
+            // catch_panic layer if they want resilience.
+            Err(join_err) => std::panic::resume_unwind(join_err.into_panic()),
         }
     }
 }
@@ -214,11 +213,11 @@ mod tests {
 
         let err = adapter.oneshot(()).await.unwrap_err();
 
-        assert!(matches!(err, BlockingError::Inner("nope")));
+        assert_eq!(err, "nope");
     }
 
     #[tokio::test]
-    async fn panic_in_blocking_task_returns_panicked() {
+    async fn panic_in_blocking_task_propagates() {
         let adapter = BlockingServiceAdapter::new(
             "test",
             |_req: (), _ct: CancellationToken| -> Result<(), std::convert::Infallible> {
@@ -227,9 +226,11 @@ mod tests {
             None,
         );
 
-        let err = adapter.oneshot(()).await.unwrap_err();
+        // Isolate the panic on a spawned task so it doesn't kill the test runner.
+        let join = tokio::spawn(adapter.oneshot(())).await;
 
-        assert!(matches!(err, BlockingError::Panicked));
+        let join_err = join.expect_err("blocking task panic should propagate");
+        assert!(join_err.is_panic());
     }
 
     #[tokio::test]
@@ -450,7 +451,9 @@ mod tests {
             },
             None,
         );
-        let _ = adapter.oneshot(()).await;
+        // The panic propagates to the awaiting task; isolate it via tokio::spawn so it doesn't
+        // kill the test runner.
+        let _ = tokio::spawn(adapter.oneshot(())).await;
 
         assert_span!(
             ctx,
