@@ -173,7 +173,7 @@ async fn dropping_one_future_does_not_cancel_sibling_under_shared_parent() {
     );
 }
 
-/// A panic inside the blocking task propagates to the awaiting task.
+/// A panic inside the blocking task propagates to the awaiting task with its payload intact.
 #[tokio::test]
 async fn panic_propagates_to_awaiting_task() {
     let svc = ServiceBuilder::new().blocking_service(
@@ -190,6 +190,13 @@ async fn panic_propagates_to_awaiting_task() {
 
     let join_err = join.expect_err("blocking task panic should propagate to the awaiting task");
     assert!(join_err.is_panic());
+
+    // Payload preserved across the resume_unwind chain.
+    let payload = join_err.into_panic();
+    let message = payload
+        .downcast_ref::<&'static str>()
+        .expect("panic!(\"literal\") payload is &'static str");
+    assert_eq!(*message, "intentional panic for testing");
 }
 
 /// `apollo_qos::concurrency_limit::ConcurrencyLimitLayer::new(N)` above the adapter caps the

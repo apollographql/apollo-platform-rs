@@ -231,6 +231,14 @@ mod tests {
 
         let join_err = join.expect_err("blocking task panic should propagate");
         assert!(join_err.is_panic());
+
+        // The payload must survive the resume_unwind chain — a regression here would silently
+        // eat the panic message.
+        let payload = join_err.into_panic();
+        let message = payload
+            .downcast_ref::<&'static str>()
+            .expect("panic!(\"literal\") payload is &'static str");
+        assert_eq!(*message, "kaboom");
     }
 
     #[tokio::test]
