@@ -145,11 +145,8 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         variant_metadata.push(variant_meta);
     }
 
-    // Create function name for lazy variants accessor
-    let variants_fn_name = syn::Ident::new(
-        &format!("{}_variants", static_prefix.to_lowercase()),
-        name.span(),
-    );
+    // Create static name for variants slice
+    let variants_static_name = syn::Ident::new(&format!("{static_prefix}_VARIANTS"), name.span());
 
     // Create static for error metadata
     let metadata_static_name = syn::Ident::new(&format!("{static_prefix}_METADATA"), name.span());
@@ -197,21 +194,15 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         // Field metadata statics
         #(#field_statics)*
 
-        // Variants accessor
-        fn #variants_fn_name() -> &'static [::apollo_errors::private::VariantMetadata] {
-            static VARIANTS: ::std::sync::OnceLock<
-                ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
-            > = ::std::sync::OnceLock::new();
-            VARIANTS
-                .get_or_init(|| vec![#(#variant_metadata),*])
-                .as_slice()
-        }
+        // Variants
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] =
+            &[#(#variant_metadata),*];
 
         // Error metadata
         static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =
             ::apollo_errors::private::ErrorMetadata {
                 type_name: #name_str,
-                variants: #variants_fn_name,
+                variants: #variants_static_name,
             };
 
         // Render functions (defined as module-level functions to avoid closure lifetime issues)

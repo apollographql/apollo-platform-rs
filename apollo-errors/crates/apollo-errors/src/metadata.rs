@@ -202,25 +202,8 @@ pub struct ErrorMetadata {
     /// The Rust type name
     pub type_name: &'static str,
 
-    /// Returns all variants of this error type.
-    ///
-    /// Stored as a function pointer so path-based `#[http_status(StatusCode::*)]` values
-    /// can be resolved at first use rather than in a `const` context.
-    #[serde(serialize_with = "serialize_variants")]
-    pub variants: fn() -> &'static [VariantMetadata],
-}
-
-fn serialize_variants<S: serde::Serializer>(
-    f: &fn() -> &'static [VariantMetadata],
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    use serde::ser::SerializeSeq;
-    let variants = f();
-    let mut seq = serializer.serialize_seq(Some(variants.len()))?;
-    for v in variants {
-        seq.serialize_element(v)?;
-    }
-    seq.end()
+    /// All variants of this error type
+    pub variants: &'static [VariantMetadata],
 }
 
 #[cfg(test)]
@@ -231,33 +214,26 @@ mod tests {
 
     #[test]
     fn test_serialize_error_metadata() {
-        fn variants() -> &'static [VariantMetadata] {
-            static FIELDS: &[FieldMetadata] = &[];
-            static VARIANTS: std::sync::OnceLock<Vec<VariantMetadata>> = std::sync::OnceLock::new();
-            VARIANTS
-                .get_or_init(|| {
-                    vec![VariantMetadata::Regular(RegularVariantMetadata {
-                        name: "TestVariant",
-                        message: "test message",
-                        code: "test::code",
-                        code_screaming_snake: "TEST_CODE",
-                        code_camel: "testCode",
-                        code_pascal: "TestCode",
-                        code_kebab: "test-code",
-                        http_status: 200,
-                        jsonrpc_code: -32000,
-                        help: None,
-                        url: None,
-                        severity: None,
-                        fields: FIELDS,
-                    })]
-                })
-                .as_slice()
-        }
+        static FIELDS: &[FieldMetadata] = &[];
+        static VARIANTS: &[VariantMetadata] = &[VariantMetadata::Regular(RegularVariantMetadata {
+            name: "TestVariant",
+            message: "test message",
+            code: "test::code",
+            code_screaming_snake: "TEST_CODE",
+            code_camel: "testCode",
+            code_pascal: "TestCode",
+            code_kebab: "test-code",
+            http_status: 200,
+            jsonrpc_code: -32000,
+            help: None,
+            url: None,
+            severity: None,
+            fields: FIELDS,
+        })];
 
         let metadata = ErrorMetadata {
             type_name: "TestError",
-            variants,
+            variants: VARIANTS,
         };
 
         let json = serde_json::to_value(&metadata).unwrap();

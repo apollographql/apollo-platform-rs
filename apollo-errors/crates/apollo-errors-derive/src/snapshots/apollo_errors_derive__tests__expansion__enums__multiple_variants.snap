@@ -450,10 +450,8 @@ impl ::apollo_errors::Error for MultiError {
     }
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
         match self {
-            Self::First => ::apollo_errors::private::http_status_from_u16(500u16),
-            Self::Second { value } => {
-                ::apollo_errors::private::http_status_from_u16(500u16)
-            }
+            Self::First => ::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Second { value } => ::http::StatusCode::INTERNAL_SERVER_ERROR,
             Self::Third => ::apollo_errors::private::http_status_from_u16(400u16),
         }
     }
@@ -483,39 +481,56 @@ static _APOLLO_ERROR_MULTIERROR_FIELDS_SECOND: &[::apollo_errors::private::Field
     },
 ];
 static _APOLLO_ERROR_MULTIERROR_FIELDS_THIRD: &[::apollo_errors::private::FieldMetadata] = &[];
-fn _apollo_error_multierror_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
-    static VARIANTS: ::std::sync::OnceLock<
-        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
-    > = ::std::sync::OnceLock::new();
-    VARIANTS
-        .get_or_init(|| {
-            vec![
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "First", message : "First error", code : "multi::first",
-                code_screaming_snake : "MULTI_FIRST", code_camel : "multiFirst",
-                code_pascal : "MultiFirst", code_kebab : "multi-first", http_status :
-                500u16, jsonrpc_code : - 32000i32, help : None, url : None, severity :
-                None, fields : _APOLLO_ERROR_MULTIERROR_FIELDS_FIRST, }),
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "Second", message : "Second error with field", code :
-                "multi::second", code_screaming_snake : "MULTI_SECOND", code_camel :
-                "multiSecond", code_pascal : "MultiSecond", code_kebab : "multi-second",
-                http_status : 500u16, jsonrpc_code : - 32000i32, help : None, url : None,
-                severity : None, fields : _APOLLO_ERROR_MULTIERROR_FIELDS_SECOND, }),
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "Third", message : "Third error", code : "multi::third",
-                code_screaming_snake : "MULTI_THIRD", code_camel : "multiThird",
-                code_pascal : "MultiThird", code_kebab : "multi-third", http_status :
-                400u16, jsonrpc_code : - 32000i32, help : Some("Try something else"), url
-                : None, severity : None, fields : _APOLLO_ERROR_MULTIERROR_FIELDS_THIRD,
-                })
-            ]
-        })
-        .as_slice()
-}
+static _APOLLO_ERROR_MULTIERROR_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "First",
+        message: "First error",
+        code: "multi::first",
+        code_screaming_snake: "MULTI_FIRST",
+        code_camel: "multiFirst",
+        code_pascal: "MultiFirst",
+        code_kebab: "multi-first",
+        http_status: 500u16,
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_MULTIERROR_FIELDS_FIRST,
+    }),
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "Second",
+        message: "Second error with field",
+        code: "multi::second",
+        code_screaming_snake: "MULTI_SECOND",
+        code_camel: "multiSecond",
+        code_pascal: "MultiSecond",
+        code_kebab: "multi-second",
+        http_status: 500u16,
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_MULTIERROR_FIELDS_SECOND,
+    }),
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "Third",
+        message: "Third error",
+        code: "multi::third",
+        code_screaming_snake: "MULTI_THIRD",
+        code_camel: "multiThird",
+        code_pascal: "MultiThird",
+        code_kebab: "multi-third",
+        http_status: 400u16,
+        jsonrpc_code: -32000i32,
+        help: Some("Try something else"),
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_MULTIERROR_FIELDS_THIRD,
+    }),
+];
 static _APOLLO_ERROR_MULTIERROR_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "MultiError",
-    variants: _apollo_error_multierror_variants,
+    variants: _APOLLO_ERROR_MULTIERROR_VARIANTS,
 };
 fn _apollo_error_multierror_render_json(
     error: &(dyn std::error::Error + 'static),

@@ -179,7 +179,7 @@ impl ::apollo_errors::Error for ErrorWithTransparent {
     }
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
         match self {
-            Self::Regular => ::apollo_errors::private::http_status_from_u16(500u16),
+            Self::Regular => ::http::StatusCode::INTERNAL_SERVER_ERROR,
             Self::Inner(inner) => ::apollo_errors::Error::http_status(inner),
         }
     }
@@ -193,28 +193,30 @@ impl ::apollo_errors::Error for ErrorWithTransparent {
     }
 }
 static _APOLLO_ERROR_ERRORWITHTRANSPARENT_FIELDS_REGULAR: &[::apollo_errors::private::FieldMetadata] = &[];
-fn _apollo_error_errorwithtransparent_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
-    static VARIANTS: ::std::sync::OnceLock<
-        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
-    > = ::std::sync::OnceLock::new();
-    VARIANTS
-        .get_or_init(|| {
-            vec![
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "Regular", message : "Regular error", code : "errors::regular",
-                code_screaming_snake : "ERRORS_REGULAR", code_camel : "errorsRegular",
-                code_pascal : "ErrorsRegular", code_kebab : "errors-regular", http_status
-                : 500u16, jsonrpc_code : - 32000i32, help : None, url : None, severity :
-                None, fields : _APOLLO_ERROR_ERRORWITHTRANSPARENT_FIELDS_REGULAR, }),
-                ::apollo_errors::private::VariantMetadata::Transparent(::apollo_errors::private::TransparentVariantMetadata
-                { name : "Inner", forward_to : "std :: io :: Error", })
-            ]
-        })
-        .as_slice()
-}
+static _APOLLO_ERROR_ERRORWITHTRANSPARENT_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "Regular",
+        message: "Regular error",
+        code: "errors::regular",
+        code_screaming_snake: "ERRORS_REGULAR",
+        code_camel: "errorsRegular",
+        code_pascal: "ErrorsRegular",
+        code_kebab: "errors-regular",
+        http_status: 500u16,
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_ERRORWITHTRANSPARENT_FIELDS_REGULAR,
+    }),
+    ::apollo_errors::private::VariantMetadata::Transparent(::apollo_errors::private::TransparentVariantMetadata {
+        name: "Inner",
+        forward_to: "std :: io :: Error",
+    }),
+];
 static _APOLLO_ERROR_ERRORWITHTRANSPARENT_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithTransparent",
-    variants: _apollo_error_errorwithtransparent_variants,
+    variants: _APOLLO_ERROR_ERRORWITHTRANSPARENT_VARIANTS,
 };
 fn _apollo_error_errorwithtransparent_render_json(
     error: &(dyn std::error::Error + 'static),

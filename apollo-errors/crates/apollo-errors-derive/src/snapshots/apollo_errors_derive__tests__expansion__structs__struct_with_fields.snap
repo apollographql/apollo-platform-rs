@@ -261,7 +261,7 @@ impl ::apollo_errors::Error for ConfigError {
         )
     }
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
-        ::apollo_errors::private::http_status_from_u16(500u16)
+        ::http::StatusCode::INTERNAL_SERVER_ERROR
     }
     fn http_headers(
         &self,
@@ -295,27 +295,26 @@ static _APOLLO_ERROR_CONFIGERROR_FIELDS: &[::apollo_errors::private::FieldMetada
         http_header: None,
     },
 ];
-fn _apollo_error_configerror_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
-    static VARIANTS: ::std::sync::OnceLock<
-        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
-    > = ::std::sync::OnceLock::new();
-    VARIANTS
-        .get_or_init(|| {
-            vec![
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "ConfigError", message : "Invalid configuration", code :
-                "config::invalid", code_screaming_snake : "CONFIG_INVALID", code_camel :
-                "configInvalid", code_pascal : "ConfigInvalid", code_kebab :
-                "config-invalid", http_status : 500u16, jsonrpc_code : - 32000i32, help :
-                None, url : None, severity : None, fields :
-                _APOLLO_ERROR_CONFIGERROR_FIELDS, },)
-            ]
-        })
-        .as_slice()
-}
+static _APOLLO_ERROR_CONFIGERROR_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "ConfigError",
+        message: "Invalid configuration",
+        code: "config::invalid",
+        code_screaming_snake: "CONFIG_INVALID",
+        code_camel: "configInvalid",
+        code_pascal: "ConfigInvalid",
+        code_kebab: "config-invalid",
+        http_status: 500u16,
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_CONFIGERROR_FIELDS,
+    }),
+];
 static _APOLLO_ERROR_CONFIGERROR_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ConfigError",
-    variants: _apollo_error_configerror_variants,
+    variants: _APOLLO_ERROR_CONFIGERROR_VARIANTS,
 };
 fn _apollo_error_configerror_render_json(
     error: &(dyn std::error::Error + 'static),

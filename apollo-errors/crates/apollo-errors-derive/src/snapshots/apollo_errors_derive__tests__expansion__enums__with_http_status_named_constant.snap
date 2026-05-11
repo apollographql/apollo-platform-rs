@@ -370,7 +370,7 @@ impl ::apollo_errors::Error for ErrorWithNamedStatus {
         match self {
             Self::NotFound => ::http::StatusCode::NOT_FOUND,
             Self::RateLimited => ::http::StatusCode::TOO_MANY_REQUESTS,
-            Self::InternalError => ::apollo_errors::private::http_status_from_u16(500u16),
+            Self::InternalError => ::http::StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
     fn http_headers(
@@ -386,42 +386,56 @@ impl ::apollo_errors::Error for ErrorWithNamedStatus {
 static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_NOTFOUND: &[::apollo_errors::private::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_RATELIMITED: &[::apollo_errors::private::FieldMetadata] = &[];
 static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_INTERNALERROR: &[::apollo_errors::private::FieldMetadata] = &[];
-fn _apollo_error_errorwithnamedstatus_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
-    static VARIANTS: ::std::sync::OnceLock<
-        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
-    > = ::std::sync::OnceLock::new();
-    VARIANTS
-        .get_or_init(|| {
-            vec![
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "NotFound", message : "Resource not found", code :
-                "resource::not_found", code_screaming_snake : "RESOURCE_NOT_FOUND",
-                code_camel : "resourceNotFound", code_pascal : "ResourceNotFound",
-                code_kebab : "resource-not-found", http_status :
-                ::http::StatusCode::NOT_FOUND.as_u16(), jsonrpc_code : - 32000i32, help :
-                None, url : None, severity : None, fields :
-                _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_NOTFOUND, }),
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "RateLimited", message : "Too many requests", code :
-                "rate::limited", code_screaming_snake : "RATE_LIMITED", code_camel :
-                "rateLimited", code_pascal : "RateLimited", code_kebab : "rate-limited",
-                http_status : ::http::StatusCode::TOO_MANY_REQUESTS.as_u16(),
-                jsonrpc_code : - 32000i32, help : None, url : None, severity : None,
-                fields : _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_RATELIMITED, }),
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "InternalError", message : "Internal server error", code :
-                "server::internal", code_screaming_snake : "SERVER_INTERNAL", code_camel
-                : "serverInternal", code_pascal : "ServerInternal", code_kebab :
-                "server-internal", http_status : 500u16, jsonrpc_code : - 32000i32, help
-                : None, url : None, severity : None, fields :
-                _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_INTERNALERROR, })
-            ]
-        })
-        .as_slice()
-}
+static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "NotFound",
+        message: "Resource not found",
+        code: "resource::not_found",
+        code_screaming_snake: "RESOURCE_NOT_FOUND",
+        code_camel: "resourceNotFound",
+        code_pascal: "ResourceNotFound",
+        code_kebab: "resource-not-found",
+        http_status: ::http::StatusCode::NOT_FOUND.as_u16(),
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_NOTFOUND,
+    }),
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "RateLimited",
+        message: "Too many requests",
+        code: "rate::limited",
+        code_screaming_snake: "RATE_LIMITED",
+        code_camel: "rateLimited",
+        code_pascal: "RateLimited",
+        code_kebab: "rate-limited",
+        http_status: ::http::StatusCode::TOO_MANY_REQUESTS.as_u16(),
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_RATELIMITED,
+    }),
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "InternalError",
+        message: "Internal server error",
+        code: "server::internal",
+        code_screaming_snake: "SERVER_INTERNAL",
+        code_camel: "serverInternal",
+        code_pascal: "ServerInternal",
+        code_kebab: "server-internal",
+        http_status: 500u16,
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_FIELDS_INTERNALERROR,
+    }),
+];
 static _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "ErrorWithNamedStatus",
-    variants: _apollo_error_errorwithnamedstatus_variants,
+    variants: _APOLLO_ERROR_ERRORWITHNAMEDSTATUS_VARIANTS,
 };
 fn _apollo_error_errorwithnamedstatus_render_json(
     error: &(dyn std::error::Error + 'static),

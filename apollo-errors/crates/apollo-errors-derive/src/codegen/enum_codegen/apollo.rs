@@ -67,7 +67,7 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
                     quote! { ::apollo_errors::private::http_status_from_u16(#code) }
                 }
                 Some(HttpStatusValue::Path(path)) => quote! { #path },
-                None => quote! { ::apollo_errors::private::http_status_from_u16(500u16) },
+                None => quote! { ::http::StatusCode::INTERNAL_SERVER_ERROR },
             }
         });
 

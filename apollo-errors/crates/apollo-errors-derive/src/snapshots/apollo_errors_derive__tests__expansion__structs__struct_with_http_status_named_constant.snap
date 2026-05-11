@@ -229,27 +229,26 @@ static _APOLLO_ERROR_NOTFOUNDERROR_FIELDS: &[::apollo_errors::private::FieldMeta
         http_header: None,
     },
 ];
-fn _apollo_error_notfounderror_variants() -> &'static [::apollo_errors::private::VariantMetadata] {
-    static VARIANTS: ::std::sync::OnceLock<
-        ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
-    > = ::std::sync::OnceLock::new();
-    VARIANTS
-        .get_or_init(|| {
-            vec![
-                ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata
-                { name : "NotFoundError", message : "Not found", code :
-                "http::not_found", code_screaming_snake : "HTTP_NOT_FOUND", code_camel :
-                "httpNotFound", code_pascal : "HttpNotFound", code_kebab :
-                "http-not-found", http_status : ::http::StatusCode::NOT_FOUND.as_u16(),
-                jsonrpc_code : - 32000i32, help : None, url : None, severity : None,
-                fields : _APOLLO_ERROR_NOTFOUNDERROR_FIELDS, },)
-            ]
-        })
-        .as_slice()
-}
+static _APOLLO_ERROR_NOTFOUNDERROR_VARIANTS: &[::apollo_errors::private::VariantMetadata] = &[
+    ::apollo_errors::private::VariantMetadata::Regular(::apollo_errors::private::RegularVariantMetadata {
+        name: "NotFoundError",
+        message: "Not found",
+        code: "http::not_found",
+        code_screaming_snake: "HTTP_NOT_FOUND",
+        code_camel: "httpNotFound",
+        code_pascal: "HttpNotFound",
+        code_kebab: "http-not-found",
+        http_status: ::http::StatusCode::NOT_FOUND.as_u16(),
+        jsonrpc_code: -32000i32,
+        help: None,
+        url: None,
+        severity: None,
+        fields: _APOLLO_ERROR_NOTFOUNDERROR_FIELDS,
+    }),
+];
 static _APOLLO_ERROR_NOTFOUNDERROR_METADATA: ::apollo_errors::private::ErrorMetadata = ::apollo_errors::private::ErrorMetadata {
     type_name: "NotFoundError",
-    variants: _apollo_error_notfounderror_variants,
+    variants: _APOLLO_ERROR_NOTFOUNDERROR_VARIANTS,
 };
 fn _apollo_error_notfounderror_render_json(
     error: &(dyn std::error::Error + 'static),

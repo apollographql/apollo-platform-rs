@@ -31,10 +31,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let static_prefix = format!("_APOLLO_ERROR_{}", name_str.to_uppercase());
     let static_name = syn::Ident::new(&format!("{static_prefix}_REGISTRY_ENTRY"), name.span());
     let fields_static_name = syn::Ident::new(&format!("{static_prefix}_FIELDS"), name.span());
-    let variants_fn_name = syn::Ident::new(
-        &format!("{}_variants", static_prefix.to_lowercase()),
-        name.span(),
-    );
+    let variants_static_name = syn::Ident::new(&format!("{static_prefix}_VARIANTS"), name.span());
     let metadata_static_name = syn::Ident::new(&format!("{static_prefix}_METADATA"), name.span());
 
     // Generate field metadata
@@ -92,39 +89,31 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #(#field_metadata),*
         ];
 
-        // Variants accessor
-        fn #variants_fn_name() -> &'static [::apollo_errors::private::VariantMetadata] {
-            static VARIANTS: ::std::sync::OnceLock<
-                ::std::vec::Vec<::apollo_errors::private::VariantMetadata>,
-            > = ::std::sync::OnceLock::new();
-            VARIANTS
-                .get_or_init(|| {
-                    vec![::apollo_errors::private::VariantMetadata::Regular(
-                        ::apollo_errors::private::RegularVariantMetadata {
-                            name: #name_str,
-                            message: #message,
-                            code: #code,
-                            code_screaming_snake: #code_screaming_snake,
-                            code_camel: #code_camel,
-                            code_pascal: #code_pascal,
-                            code_kebab: #code_kebab,
-                            http_status: #http_status_expr,
-                            jsonrpc_code: #jsonrpc_code,
-                            help: #help,
-                            url: #url,
-                            severity: #severity,
-                            fields: #fields_static_name,
-                        },
-                    )]
-                })
-                .as_slice()
-        }
+        // Variants
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] =
+            &[::apollo_errors::private::VariantMetadata::Regular(
+                ::apollo_errors::private::RegularVariantMetadata {
+                    name: #name_str,
+                    message: #message,
+                    code: #code,
+                    code_screaming_snake: #code_screaming_snake,
+                    code_camel: #code_camel,
+                    code_pascal: #code_pascal,
+                    code_kebab: #code_kebab,
+                    http_status: #http_status_expr,
+                    jsonrpc_code: #jsonrpc_code,
+                    help: #help,
+                    url: #url,
+                    severity: #severity,
+                    fields: #fields_static_name,
+                },
+            )];
 
         // Error metadata
         static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =
             ::apollo_errors::private::ErrorMetadata {
                 type_name: #name_str,
-                variants: #variants_fn_name,
+                variants: #variants_static_name,
             };
 
         // Render functions

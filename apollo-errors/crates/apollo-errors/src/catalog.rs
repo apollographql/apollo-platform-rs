@@ -106,7 +106,7 @@ fn expand_variants(variants: &[VariantMetadata]) -> Vec<CatalogVariantEntry> {
                 // Look up the forwarded type and include its variants
                 if let Some(inner_metadata) = find_error_by_type_name(transparent.forward_to) {
                     // Recursively expand in case the inner type also has transparent variants
-                    result.extend(expand_variants((inner_metadata.variants)()));
+                    result.extend(expand_variants(inner_metadata.variants));
                 }
                 // If the type isn't found in the registry, we skip it
                 // (it might not be registered, e.g., a generic type)
@@ -139,7 +139,7 @@ pub fn error_catalog() -> Vec<CatalogErrorEntry> {
             let metadata = entry.metadata;
             CatalogErrorEntry {
                 type_name: metadata.type_name,
-                variants: expand_variants((metadata.variants)()),
+                variants: expand_variants(metadata.variants),
             }
         })
         .collect()
