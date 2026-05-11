@@ -67,21 +67,19 @@ Accept: application/json;q=0.8, text/html;q=0.9
 
 HTML chosen (higher quality value).
 
-## Custom Configuration
+## Format Configuration
 
-```rust
-use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
-use apollo_errors::{FormatConfig, FieldCase, CodeCase};
+Each renderer has built-in defaults for how field names and error codes are formatted:
 
-// Map application/json to GraphQL renderer for legacy clients
-let config = NegotiationConfig::new()
-    .with_mapping("application/json", Renderer::GraphQL)
-    .with_fallback(Renderer::Text);
+| Renderer | Field names | Error codes |
+|----------|-------------|-------------|
+| `GraphQL` | `camelCase` | `SCREAMING_SNAKE_CASE` |
+| `Json` | `snake_case` | unchanged |
+| `JsonRpc` | `snake_case` | unchanged |
+| `Html` | `snake_case` | unchanged |
+| `Text` | `snake_case` | unchanged |
 
-let layer = ErrorLayer::with_config(config);
-```
-
-Each renderer has built-in format defaults: `Renderer::GraphQL` uses `CamelCase` fields and `ScreamingSnakeCase` codes; all others use `SnakeCase` fields and `Default` codes. Use `with_format_config` to override the default for a specific renderer:
+Use `with_format_config` to override the defaults for a specific renderer without changing which renderer handles a media type:
 
 ```rust
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
@@ -89,52 +87,74 @@ use apollo_errors::{FormatConfig, FieldCase, CodeCase};
 
 let config = NegotiationConfig::new()
     .with_format_config(Renderer::Json, FormatConfig {
-        field_case: FieldCase::CamelCase,
+        field_case: FieldCase::PascalCase,
         code_case: CodeCase::ScreamingSnakeCase,
     });
 
 let layer = ErrorLayer::with_config(config);
 ```
 
+A client sending `Accept: application/json` now receives:
+
+```json
+{
+  "error": "CONFIG_INVALID_PORT",
+  "message": "Invalid port: 8080",
+  "ConfigFile": "/etc/app.toml",
+  "Port": 8080
+}
+```
+
 ## Response Format
 
-Each renderer produces a different response structure. Given this error:
+Each renderer produces a different response structure, and the renderer's format defaults control how field names and error codes appear. Given this error type and default `ErrorLayer` setup:
 
 ```rust
+use apollo_errors::tower_http::ErrorLayer;
+use tower::ServiceBuilder;
+
 #[derive(Debug, Error, Diagnostic)]
 #[error("Invalid port: {port}")]
 #[diagnostic(code(config::invalid_port))]
 pub struct InvalidPortError {
     #[extension]
     pub port: u16,
+    #[extension]
+    pub config_file: String,
 }
 
-let error = InvalidPortError { port: 8080 };
+let service = ServiceBuilder::new()
+    .layer(ErrorLayer::new())
+    .service(my_service);
 ```
 
-**GraphQL renderer:**
+The response format is chosen from the `Accept` header with no additional configuration needed:
+
+**GraphQL renderer** (`Accept: application/graphql-response+json`) — camelCase fields, `SCREAMING_SNAKE_CASE` code:
 ```json
 {
   "errors": [{
     "message": "Invalid port: 8080",
     "extensions": {
       "code": "CONFIG_INVALID_PORT",
+      "configFile": "/etc/app.toml",
       "port": 8080
     }
   }]
 }
 ```
 
-**JSON renderer:**
+**JSON renderer** (`Accept: application/json`) — `snake_case` fields, unchanged code:
 ```json
 {
   "error": "config::invalid_port",
   "message": "Invalid port: 8080",
+  "config_file": "/etc/app.toml",
   "port": 8080
 }
 ```
 
-**JSON-RPC renderer:**
+**JSON-RPC renderer** (`Accept: application/json-rpc`) — `snake_case` fields, unchanged code:
 ```json
 {
   "jsonrpc": "2.0",
@@ -143,6 +163,7 @@ let error = InvalidPortError { port: 8080 };
     "message": "Invalid port: 8080",
     "data": {
       "diagnostic_code": "config::invalid_port",
+      "config_file": "/etc/app.toml",
       "port": 8080
     }
   },
@@ -152,25 +173,55 @@ let error = InvalidPortError { port: 8080 };
 
 The `id` field is `null` since the request ID is not available at the HTTP layer.
 
-**Text renderer:**
+**Text renderer** (`Accept: text/plain`) — extension fields are not included in text output:
 ```text
 [config::invalid_port] Invalid port: 8080
 ```
 
-**HTML renderer:**
+**HTML renderer** (`Accept: text/html`) — `snake_case` fields, unchanged code:
 ```html
 <div class="error">
 <h3 class="error-code">config::invalid_port</h3>
 <p class="error-message">Invalid port: 8080</p>
 <div class="error-extensions">
+<div class="error-field"><span class="field-name">config_file:</span> <span class="field-value">/etc/app.toml</span></div>
 <div class="error-field"><span class="field-name">port:</span> <span class="field-value">8080</span></div>
 </div>
 </div>
 ```
 
+## Custom Configuration
+
+Use `with_mapping` to route a media type to a different renderer. Here, `Accept: application/json` is routed to the GraphQL renderer — useful for legacy clients that don't send the GraphQL-specific content type:
+
+```rust
+use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
+
+let config = NegotiationConfig::new()
+    .with_mapping("application/json", Renderer::GraphQL)
+    .with_fallback(Renderer::Text);
+
+let layer = ErrorLayer::with_config(config);
+```
+
+A client sending `Accept: application/json` now receives:
+
+```json
+{
+  "errors": [{
+    "message": "Invalid port: 8080",
+    "extensions": {
+      "code": "CONFIG_INVALID_PORT",
+      "configFile": "/etc/app.toml",
+      "port": 8080
+    }
+  }]
+}
+```
+
 ## HTTP Status Codes
 
-Uses `http_status()` from error implementations:
+Uses `http_status()` from error implementations. Accepts either a raw integer or a named `http::StatusCode` constant:
 
 ```rust
 #[derive(Debug, Error)]
@@ -179,6 +230,11 @@ pub enum ApiError {
     #[diagnostic(code(api::not_found))]
     #[http_status(404)]
     NotFound,
+
+    #[error("Too many requests")]
+    #[diagnostic(code(api::rate_limit_exceeded))]
+    #[http_status(::http::StatusCode::TOO_MANY_REQUESTS)]
+    RateLimitExceeded,
 }
 ```
 

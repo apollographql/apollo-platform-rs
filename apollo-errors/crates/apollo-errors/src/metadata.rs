@@ -2,33 +2,44 @@
 
 use serde::Serialize;
 
-/// Field name case for configurable output formatting
+/// Field name case for extension field names in error output.
+///
+/// Applied to every `#[extension]` field name at render time. When a field uses
+/// `#[extension(rename = "...")]`, the rename value is the input; otherwise the
+/// Rust field name is used.
+///
+/// See [`FormatConfig`] for how to set this per renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldCase {
-    /// `config_file` — default
+    /// `"config_file"` → `"config_file"` (default, no transformation)
     SnakeCase,
-    /// `configFile`
+    /// `"config_file"` → `"configFile"`
     CamelCase,
-    /// `ConfigFile`
+    /// `"config_file"` → `"ConfigFile"`
     PascalCase,
-    /// `CONFIG_FILE`
+    /// `"config_file"` → `"CONFIG_FILE"`
     ScreamingSnakeCase,
-    /// `config-file`
+    /// `"config_file"` → `"config-file"`
     KebabCase,
 }
 
-/// Error code case for configurable output formatting
+/// Error code case for error codes in error output.
+///
+/// Applied to every error code at render time. `::` separators are treated as
+/// word boundaries for all non-[`Default`](CodeCase::Default) variants.
+///
+/// See [`FormatConfig`] for how to set this per renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodeCase {
-    /// `config::invalid_port` — unchanged
+    /// `"config::invalid_port"` → `"config::invalid_port"` (no transformation)
     Default,
-    /// `CONFIG_INVALID_PORT`
+    /// `"config::invalid_port"` → `"CONFIG_INVALID_PORT"`
     ScreamingSnakeCase,
-    /// `configInvalidPort`
+    /// `"config::invalid_port"` → `"configInvalidPort"`
     CamelCase,
-    /// `ConfigInvalidPort`
+    /// `"config::invalid_port"` → `"ConfigInvalidPort"`
     PascalCase,
-    /// `config-invalid-port`
+    /// `"config::invalid_port"` → `"config-invalid-port"`
     KebabCase,
 }
 
