@@ -19,7 +19,7 @@ pin_project_lite::pin_project! {
         bytes_read: u64,
         max_bytes: u64,
         // `Some` until the threshold is crossed. After firing, subsequent polls report
-        // end-of-stream so no further frames reach the consumer.
+        // pending so no further frames reach the consumer.
         signal: Option<oneshot::Sender<()>>,
     }
 }
@@ -34,10 +34,10 @@ impl<B> LimitedBody<B> {
     /// - Bytes are passed through and counted until the cumulative total exceeds `max_bytes`.
     /// - Trailer frames are forwarded as-is and do not count toward the byte total.
     /// - When a data frame would push the byte count above `max_bytes`, the wrapper fires the
-    ///   observer and ends the stream.
+    ///   observer and pauses the stream.
     ///   The over-limit frame itself is not delivered, so no data past the threshold ever reaches
     ///   the consumer of [`LimitedBody`].
-    /// - The [`Body::size_hint`] is forwarded from the inner body unchanged.
+    /// - The [`Body::size_hint`] is constrained to `max_bytes`.
     ///
     /// If the body is fully consumed (or dropped) without ever crossing the threshold, the
     /// observer resolves to [`ObserverOutcome::WithinLimit`].
@@ -69,7 +69,7 @@ where
         let this = self.project();
 
         if this.signal.is_none() {
-            return Poll::Ready(None);
+            return Poll::Pending;
         }
 
         match std::task::ready!(this.inner.poll_frame(cx)) {
@@ -82,7 +82,7 @@ where
                         if let Some(tx) = this.signal.take() {
                             let _ = tx.send(());
                         }
-                        return Poll::Ready(None);
+                        return Poll::Pending;
                     }
                 }
                 Poll::Ready(Some(Ok(frame)))
@@ -91,11 +91,19 @@ where
     }
 
     fn is_end_stream(&self) -> bool {
-        self.signal.is_none() || self.inner.is_end_stream()
+        self.inner.is_end_stream()
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.inner.size_hint()
+        let mut hint = self.inner.size_hint();
+        if hint.lower() >= self.max_bytes {
+            hint.set_exact(self.max_bytes)
+        } else if let Some(max) = hint.upper() {
+            hint.set_upper(self.max_bytes.min(max))
+        } else {
+            hint.set_upper(self.max_bytes)
+        }
+        hint
     }
 }
 
@@ -139,6 +147,7 @@ mod tests {
     use std::pin::Pin;
     use std::task::Context;
     use std::task::Poll;
+    use std::task::Waker;
 
     use bytes::Bytes;
     use http::HeaderMap;
@@ -214,14 +223,13 @@ mod tests {
     async fn body_one_byte_over_limit_fires_observer() {
         let inner = Full::new(Bytes::from_static(b"hello!"));
         let (body, observer) = LimitedBody::new(inner, 5);
+        let mut body = Box::pin(body);
 
-        // Drain the body. The over-limit frame is not delivered, so the collected bytes are empty.
-        let collected = body.collect().await.unwrap().to_bytes();
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
 
-        assert!(
-            collected.is_empty(),
-            "over-limit data must not be delivered"
-        );
+        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
+
         assert_eq!(observer.await, ObserverOutcome::Exceeded);
     }
 
@@ -234,29 +242,36 @@ mod tests {
             Frame::data(Bytes::from(vec![b'b'; 50])),
             Frame::data(Bytes::from(vec![b'c'; 50])),
         ]);
-        let (mut body, observer) = LimitedBody::new(inner, 75);
+        let (body, observer) = LimitedBody::new(inner, 75);
+        let mut body = Box::pin(body);
 
-        let first = body.frame().await.unwrap().unwrap();
+        let first = body.as_mut().frame().await.unwrap().unwrap();
         assert_eq!(first.data_ref().unwrap().as_ref(), &[b'a'; 50]);
 
-        // Polling for the next frame should see end-of-stream — the over-limit frame is dropped.
-        assert!(body.frame().await.is_none());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
 
         assert_eq!(observer.await, ObserverOutcome::Exceeded);
     }
 
     #[tokio::test]
-    async fn body_reports_end_of_stream_after_exceeding() {
+    async fn body_reports_pending_after_exceeding() {
         let inner = TestBody::new([Frame::data(Bytes::from(vec![b'x'; 100]))]);
         let (body, _observer) = LimitedBody::new(inner, 50);
         let mut body = Box::pin(body);
 
-        // Drive the wrapper past the threshold.
-        assert!(body.as_mut().frame().await.is_none());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
 
-        // Subsequent polls also report end-of-stream and is_end_stream() returns true.
-        assert!(body.as_mut().frame().await.is_none());
-        assert!(body.is_end_stream());
+        // Drive the wrapper past the threshold; the over-limit frame is dropped and we pause.
+        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
+
+        // Subsequent polls also report pending.
+        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
+
+        // is_end_stream reflects the inner body, not the wrapper's paused state.
+        assert!(!body.is_end_stream());
     }
 
     #[tokio::test]
@@ -298,6 +313,15 @@ mod tests {
         let (body, _observer) = LimitedBody::new(inner, 1024);
 
         assert_eq!(body.size_hint().exact(), Some(3));
+    }
+
+    #[tokio::test]
+    async fn caps_size_hint() {
+        let inner = TestBody::new([Frame::data(Bytes::from_static(b"abc"))])
+            .with_size_hint(SizeHint::with_exact(3));
+        let (body, _observer) = LimitedBody::new(inner, 2);
+
+        assert_eq!(body.size_hint().exact(), Some(2));
     }
 
     #[tokio::test]
