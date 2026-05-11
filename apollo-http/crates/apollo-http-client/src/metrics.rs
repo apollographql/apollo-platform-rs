@@ -262,6 +262,33 @@ impl ConnectionMetrics {
         attrs
     }
 
+    /// Builds the OTel attribute set for a Unix domain socket connection.
+    ///
+    /// Unlike [`Self::connection_attrs`], this omits `server.port` (sockets have no port)
+    /// and uses HTTP/1.1 as the protocol version. `server.address` carries the literal
+    /// socket path. When `record_url_scheme` is enabled, `url.scheme = "unix"`.
+    #[cfg(unix)]
+    pub(crate) fn connection_attrs_unix(
+        &self,
+        server_address: &str,
+        state: Option<&'static str>,
+    ) -> Vec<KeyValue> {
+        let mut attrs = vec![
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
+            KeyValue::new(
+                semconv::NETWORK_PROTOCOL_VERSION,
+                version_str(http::Version::HTTP_11),
+            ),
+        ];
+        if self.record_url_scheme {
+            attrs.push(KeyValue::new(semconv::URL_SCHEME, "unix"));
+        }
+        if let Some(s) = state {
+            attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, s));
+        }
+        attrs
+    }
+
     pub(crate) fn counter(&self) -> &UpDownCounter<i64> {
         &self.counter
     }
@@ -418,5 +445,51 @@ mod tests {
                 "state={state}",
             );
         }
+    }
+
+    /// `http.connection.state` is absent when no state is provided — matches the
+    /// duration-histogram attribute shape used by `UnixConnection`.
+    #[cfg(unix)]
+    #[test]
+    fn unix_state_absent_when_none() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs_unix("/sock", None);
+        assert!(find(&attrs, "http.connection.state").is_none());
+    }
+
+    /// Unix attributes: `server.address` is the literal path, `server.port` is omitted,
+    /// and `network.protocol.version` is `1.1`.
+    #[cfg(unix)]
+    #[test]
+    fn unix_attrs_set_address_and_omit_port() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs_unix("/var/run/app.sock", Some(STATE_ACTIVE));
+        assert_eq!(
+            find(&attrs, "server.address"),
+            Some(&Value::from("/var/run/app.sock"))
+        );
+        assert!(find(&attrs, "server.port").is_none());
+        assert_eq!(
+            find(&attrs, "network.protocol.version"),
+            Some(&Value::from("1.1"))
+        );
+        assert_eq!(
+            find(&attrs, "http.connection.state"),
+            Some(&Value::from(STATE_ACTIVE))
+        );
+    }
+
+    /// Unix `url.scheme` follows the same opt-in flag and is always `"unix"` when set.
+    #[cfg(unix)]
+    #[test]
+    fn unix_url_scheme_respects_flag() {
+        let _ctx = TelemetryContext::new();
+        let off = make_conn_metrics(false).connection_attrs_unix("/sock", None);
+        assert!(find(&off, "url.scheme").is_none());
+
+        let on = make_conn_metrics(true).connection_attrs_unix("/sock", None);
+        assert_eq!(find(&on, "url.scheme"), Some(&Value::from("unix")));
     }
 }

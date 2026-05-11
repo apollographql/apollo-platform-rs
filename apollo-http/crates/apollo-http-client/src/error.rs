@@ -54,4 +54,14 @@ pub enum HttpClientError {
         #[source]
         source: hyper::Error,
     },
+
+    /// A `unix://` URI's authority could not be decoded into a socket path.
+    #[cfg(unix)]
+    #[error("invalid Unix socket path in URI authority")]
+    #[diagnostic(code(http_client::invalid_unix_socket_path))]
+    InvalidUnixSocketPath {
+        /// The underlying decoding error.
+        #[source]
+        source: hex::FromHexError,
+    },
 }

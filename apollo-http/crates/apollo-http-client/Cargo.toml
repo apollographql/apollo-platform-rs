@@ -11,6 +11,7 @@ apollo-errors = { workspace = true }
 apollo-http-shared = { workspace = true }
 apollo-opentelemetry = { workspace = true, features = ["tower"] }
 bytes = { workspace = true }
+hex = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
 log = { workspace = true, features = ["kv"] }
@@ -43,6 +44,7 @@ indoc = "2"
 insta = { workspace = true, features = ["filters"] }
 opentelemetry_sdk = { workspace = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "ring"] }
 tower = { workspace = true }
