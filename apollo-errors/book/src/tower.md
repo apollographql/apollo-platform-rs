@@ -221,7 +221,7 @@ A client sending `Accept: application/json` now receives:
 
 ## HTTP Status Codes
 
-Uses `http_status()` from error implementations:
+Uses `http_status()` from error implementations. Accepts either a raw integer or a named `http::StatusCode` constant:
 
 ```rust
 #[derive(Debug, Error)]
@@ -230,6 +230,11 @@ pub enum ApiError {
     #[diagnostic(code(api::not_found))]
     #[http_status(404)]
     NotFound,
+
+    #[error("Too many requests")]
+    #[diagnostic(code(api::rate_limit_exceeded))]
+    #[http_status(::http::StatusCode::TOO_MANY_REQUESTS)]
+    RateLimitExceeded,
 }
 ```
 
