@@ -71,15 +71,39 @@ HTML chosen (higher quality value).
 
 Each renderer has built-in defaults for how field names and error codes are formatted:
 
-| Renderer | Field names | Error codes | Content-Type |
-|----------|-------------|-------------|--------------|
-| `GraphQL` | `camelCase` | `SCREAMING_SNAKE_CASE` | `application/graphql-response+json` |
-| `Json` | `snake_case` | unchanged | `application/json` |
-| `JsonRpc` | `snake_case` | unchanged | `application/json-rpc` |
-| `Html` | `snake_case` | unchanged | `text/html` |
-| `Text` | `snake_case` | unchanged | `text/plain` |
+| Renderer | Field names | Error codes |
+|----------|-------------|-------------|
+| `GraphQL` | `camelCase` | `SCREAMING_SNAKE_CASE` |
+| `Json` | `snake_case` | unchanged |
+| `JsonRpc` | `snake_case` | unchanged |
+| `Html` | `snake_case` | unchanged |
+| `Text` | `snake_case` | unchanged |
 
-Use `NegotiationConfig::with_format_config` to override the defaults for a specific renderer.
+Use `with_format_config` to override the defaults for a specific renderer without changing which renderer handles a media type:
+
+```rust
+use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
+use apollo_errors::{FormatConfig, FieldCase, CodeCase};
+
+let config = NegotiationConfig::new()
+    .with_format_config(Renderer::Json, FormatConfig {
+        field_case: FieldCase::PascalCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    });
+
+let layer = ErrorLayer::with_config(config);
+```
+
+A client sending `Accept: application/json` now receives:
+
+```json
+{
+  "error": "CONFIG_INVALID_PORT",
+  "message": "Invalid port: 8080",
+  "ConfigFile": "/etc/app.toml",
+  "Port": 8080
+}
+```
 
 ## Response Format
 
@@ -168,22 +192,6 @@ The `id` field is `null` since the request ID is not available at the HTTP layer
 
 ## Custom Configuration
 
-The examples below use this error type:
-
-```rust
-#[derive(Debug, Error, Diagnostic)]
-#[error("Invalid port: {port}")]
-#[diagnostic(code(config::invalid_port))]
-pub struct InvalidPortError {
-    #[extension]
-    pub port: u16,
-    #[extension]
-    pub config_file: String,
-}
-```
-
-### Mapping Media Types
-
 Use `with_mapping` to route a media type to a different renderer. Here, `Accept: application/json` is routed to the GraphQL renderer — useful for legacy clients that don't send the GraphQL-specific content type:
 
 ```rust
@@ -208,34 +216,6 @@ A client sending `Accept: application/json` now receives:
       "port": 8080
     }
   }]
-}
-```
-
-### Overriding Format Defaults
-
-Use `with_format_config` to override the field and code format for a specific renderer without changing which renderer handles a media type:
-
-```rust
-use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
-use apollo_errors::{FormatConfig, FieldCase, CodeCase};
-
-let config = NegotiationConfig::new()
-    .with_format_config(Renderer::Json, FormatConfig {
-        field_case: FieldCase::PascalCase,
-        code_case: CodeCase::ScreamingSnakeCase,
-    });
-
-let layer = ErrorLayer::with_config(config);
-```
-
-A client sending `Accept: application/json` now receives:
-
-```json
-{
-  "error": "CONFIG_INVALID_PORT",
-  "message": "Invalid port: 8080",
-  "ConfigFile": "/etc/app.toml",
-  "Port": 8080
 }
 ```
 
