@@ -7,6 +7,4 @@
 
 mod limited_body;
 
-pub use limited_body::BodyLimitObserver;
 pub use limited_body::LimitedBody;
-pub use limited_body::ObserverOutcome;
