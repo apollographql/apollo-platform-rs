@@ -13,10 +13,21 @@ use tokio::sync::oneshot;
 pin_project_lite::pin_project! {
     /// An [`http_body::Body`] wrapper that counts bytes as they are read and signals once the
     /// cumulative byte count exceeds a configured threshold.
-    ///
-    /// Wrap a body with [`LimitedBody::new`], which returns the wrapped body together with a
-    /// [`BodyLimitObserver`]. An enclosing service can `await` the observer to detect when the
-    /// limit is exceeded.
+    pub struct LimitedBody<B> {
+        #[pin]
+        inner: B,
+        bytes_read: u64,
+        max_bytes: u64,
+        // `Some` until the threshold is crossed. After firing, subsequent polls report
+        // end-of-stream so no further frames reach the consumer.
+        signal: Option<oneshot::Sender<()>>,
+    }
+}
+
+#[expect(dead_code)]
+impl<B> LimitedBody<B> {
+    /// Wraps `inner` with a byte counter and returns a [`BodyLimitObserver`] that fires the moment
+    /// the cumulative byte count exceeds `max_bytes` as an inclusive upper-bound.
     ///
     /// # Behaviour
     ///
@@ -41,21 +52,7 @@ pin_project_lite::pin_project! {
     /// let body = Full::new(Bytes::from_static(b"payload"));
     /// let (_limited, _observer) = LimitedBody::new(body, 1024);
     /// ```
-    pub struct LimitedBody<B> {
-        #[pin]
-        inner: B,
-        bytes_read: u64,
-        max_bytes: u64,
-        // `Some` until the threshold is crossed. After firing, subsequent polls report
-        // end-of-stream so no further frames reach the consumer.
-        signal: Option<oneshot::Sender<()>>,
-    }
-}
-
-impl<B> LimitedBody<B> {
-    /// Wraps `inner` with a byte counter and returns a [`BodyLimitObserver`] that fires the moment
-    /// the cumulative byte count exceeds `max_bytes` as an inclusive upper-bound.
-    pub fn new(inner: B, max_bytes: u64) -> (Self, BodyLimitObserver) {
+    pub(super) fn new(inner: B, max_bytes: u64) -> (Self, BodyLimitObserver) {
         let (tx, rx) = oneshot::channel();
         (
             Self {
