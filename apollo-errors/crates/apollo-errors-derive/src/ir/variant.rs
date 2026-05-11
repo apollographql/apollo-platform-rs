@@ -2,7 +2,7 @@
 
 use syn::Ident;
 
-use crate::parse::HttpStatusValue;
+use super::HttpStatusValue;
 
 use super::field::FieldDefinition;
 use super::field::TransparentFieldDefinition;

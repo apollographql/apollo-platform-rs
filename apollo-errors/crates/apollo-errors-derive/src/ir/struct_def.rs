@@ -2,7 +2,7 @@
 
 use syn::{Generics, Ident};
 
-use crate::parse::HttpStatusValue;
+use super::HttpStatusValue;
 
 use super::field::FieldDefinition;
 use super::format_string::validate_no_optional_fields_in_message;
