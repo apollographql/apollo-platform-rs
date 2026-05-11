@@ -24,7 +24,7 @@ pin_project_lite::pin_project! {
     }
 }
 
-#[expect(dead_code)]
+#[cfg_attr(not(test), expect(dead_code))]
 impl<B> LimitedBody<B> {
     /// Wraps `inner` with a byte counter and returns a [`BodyLimitObserver`] that fires the moment
     /// the cumulative byte count exceeds `max_bytes` as an inclusive upper-bound.
