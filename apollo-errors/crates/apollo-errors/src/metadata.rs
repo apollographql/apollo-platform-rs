@@ -208,7 +208,41 @@ pub struct ErrorMetadata {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeCase, FieldCase, FieldMetadata, RegularVariantMetadata};
+    use super::{
+        CodeCase, ErrorMetadata, FieldCase, FieldMetadata, RegularVariantMetadata, VariantMetadata,
+    };
+
+    #[test]
+    fn test_serialize_error_metadata() {
+        static FIELDS: &[FieldMetadata] = &[];
+        static VARIANTS: &[VariantMetadata] = &[VariantMetadata::Regular(RegularVariantMetadata {
+            name: "TestVariant",
+            message: "test message",
+            code: "test::code",
+            code_screaming_snake: "TEST_CODE",
+            code_camel: "testCode",
+            code_pascal: "TestCode",
+            code_kebab: "test-code",
+            http_status: 200,
+            jsonrpc_code: -32000,
+            help: None,
+            url: None,
+            severity: None,
+            fields: FIELDS,
+        })];
+
+        let metadata = ErrorMetadata {
+            type_name: "TestError",
+            variants: VARIANTS,
+        };
+
+        let json = serde_json::to_value(&metadata).unwrap();
+        assert_eq!(json["typeName"], "TestError");
+        let variants_json = json["variants"].as_array().unwrap();
+        assert_eq!(variants_json.len(), 1);
+        assert_eq!(variants_json[0]["name"], "TestVariant");
+        assert_eq!(variants_json[0]["code"], "test::code");
+    }
 
     #[test]
     fn test_field_metadata_name_for() {
