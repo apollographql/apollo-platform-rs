@@ -183,7 +183,9 @@ pub use catalog::CatalogVariantEntry as ErrorVariantMetadata;
 pub use catalog::error_catalog;
 pub use error::Error;
 pub use ext::{ErrorExt, HeapErrorExt};
-pub use metadata::{CodeCase, FieldCase, FieldMetadata as ErrorFieldMetadata, FormatConfig};
+pub use metadata::{
+    CodeCase, CodeMetadata, FieldCase, FieldMetadata as ErrorFieldMetadata, FormatConfig,
+};
 
 #[cfg(feature = "tower")]
 pub mod tower_http;
