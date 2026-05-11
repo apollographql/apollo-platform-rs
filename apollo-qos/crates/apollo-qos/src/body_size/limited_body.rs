@@ -141,7 +141,7 @@ impl std::future::Future for BodyLimitObserver {
             Poll::Pending => Poll::Pending,
             // If the sender signaled, we exceeded the limit
             Poll::Ready(Ok(())) => Poll::Ready(ObserverOutcome::Exceeded),
-            // If the sender was _dropped_ without being signaled, we stayed under the limit 
+            // If the sender was _dropped_ without being signaled, we stayed under the limit
             Poll::Ready(Err(_)) => Poll::Ready(ObserverOutcome::WithinLimit),
         }
     }
