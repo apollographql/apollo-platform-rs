@@ -41,17 +41,6 @@ impl<B> LimitedBody<B> {
     ///
     /// If the body is fully consumed (or dropped) without ever crossing the threshold, the
     /// observer resolves to [`ObserverOutcome::WithinLimit`].
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use apollo_qos::body_size::LimitedBody;
-    /// use bytes::Bytes;
-    /// use http_body_util::Full;
-    ///
-    /// let body = Full::new(Bytes::from_static(b"payload"));
-    /// let (_limited, _observer) = LimitedBody::new(body, 1024);
-    /// ```
     pub(super) fn new(inner: B, max_bytes: u64) -> (Self, BodyLimitObserver) {
         let (tx, rx) = oneshot::channel();
         (
