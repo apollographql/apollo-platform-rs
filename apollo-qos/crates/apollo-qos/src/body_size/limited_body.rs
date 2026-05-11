@@ -11,26 +11,22 @@ use http_body::SizeHint;
 use tokio::sync::oneshot;
 
 pin_project_lite::pin_project! {
-    /// An [`http_body::Body`] wrapper that counts bytes as frames are polled and signals once the
+    /// An [`http_body::Body`] wrapper that counts bytes as they are read and signals once the
     /// cumulative byte count exceeds a configured threshold.
     ///
     /// Wrap a body with [`LimitedBody::new`], which returns the wrapped body together with a
-    /// [`BodyLimitObserver`]. An enclosing service can `await` the observer to detect a threshold
-    /// crossing without having to inspect the body itself.
+    /// [`BodyLimitObserver`]. An enclosing service can `await` the observer to detect when the
+    /// limit is exceeded.
     ///
     /// # Behaviour
     ///
-    /// - Data frames are passed through unchanged until the byte total exceeds `max_bytes`. The
-    ///   byte total is the sum of the [`Buf::remaining`] values of every emitted data frame.
+    /// - Bytes are passed through and counted until the cumulative total exceeds `max_bytes`.
     /// - Trailer frames are forwarded as-is and do not count toward the byte total.
-    /// - As soon as a data frame would push the byte count above `max_bytes`, the wrapper:
-    ///   1. fires the observer, and
-    ///   2. ends the stream from then on, returning [`Poll::Ready(None)`] for any further polls and
-    ///      reporting [`Body::is_end_stream`] as `true`.
-    ///
+    /// - When a data frame would push the byte count above `max_bytes`, the wrapper fires the
+    ///   observer and ends the stream.
     ///   The over-limit frame itself is not delivered, so no data past the threshold ever reaches
     ///   the consumer of [`LimitedBody`].
-    /// - The reported [`Body::size_hint`] is forwarded from the inner body unchanged.
+    /// - The [`Body::size_hint`] is forwarded from the inner body unchanged.
     ///
     /// If the body is fully consumed (or dropped) without ever crossing the threshold, the
     /// observer resolves to [`ObserverOutcome::WithinLimit`].
@@ -143,7 +139,9 @@ impl std::future::Future for BodyLimitObserver {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         match Pin::new(&mut self.rx).poll(cx) {
             Poll::Pending => Poll::Pending,
+            // If the sender signaled, we exceeded the limit
             Poll::Ready(Ok(())) => Poll::Ready(ObserverOutcome::Exceeded),
+            // If the sender was _dropped_ without being signaled, we stayed under the limit 
             Poll::Ready(Err(_)) => Poll::Ready(ObserverOutcome::WithinLimit),
         }
     }
