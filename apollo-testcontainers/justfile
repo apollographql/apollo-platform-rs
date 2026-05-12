@@ -1,0 +1,7 @@
+# justfile for apollo-testcontainers
+
+import "../build/just/common.just"
+
+# List available recipes
+default:
+    @just --list

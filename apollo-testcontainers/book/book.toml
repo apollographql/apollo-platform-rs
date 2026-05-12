@@ -1,0 +1,17 @@
+[book]
+title = "apollo-testcontainers"
+authors = ["Apollo Platform Team"]
+language = "en"
+
+[build]
+build-dir = "build"
+
+[output.html]
+default-theme = "rust"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/apollographql/apollo-platform-rs"
+additional-css = ["assets/mermaid.css"]
+additional-js = ["assets/mermaid.js"]
+
+[output.html.fold]
+enable = true
