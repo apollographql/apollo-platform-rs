@@ -8,6 +8,7 @@ pub(crate) use layer::AuthLayer;
 
 use apollo_errors::Error;
 use apollo_opentelemetry::{span_attr, traced};
+use http::StatusCode;
 use jsonwebtoken::{DecodingKey, TokenData, Validation, decode};
 use miette::Diagnostic;
 use serde::{Deserialize, Serialize};
@@ -52,12 +53,12 @@ impl Claims {
 pub(crate) enum AuthError {
     #[error("invalid Authorization header format, expected 'Bearer <token>'")]
     #[diagnostic(code(auth::invalid_header))]
-    #[http_status(401)]
+    #[http_status(StatusCode::UNAUTHORIZED)]
     InvalidAuthHeader,
 
     #[error("invalid JWT: {reason}")]
     #[diagnostic(code(auth::invalid_token))]
-    #[http_status(401)]
+    #[http_status(StatusCode::UNAUTHORIZED)]
     InvalidToken {
         #[extension] // @readme:extension-field
         reason: String,
@@ -65,7 +66,7 @@ pub(crate) enum AuthError {
 
     #[error("JWT has expired")]
     #[diagnostic(code(auth::expired_token))]
-    #[http_status(401)]
+    #[http_status(StatusCode::UNAUTHORIZED)]
     ExpiredToken,
 }
 // @readme:derive-error:end
