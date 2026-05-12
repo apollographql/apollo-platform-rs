@@ -132,6 +132,36 @@ implementation is top-of-mind — resist the temptation to document it.
 - Keep information current and accurate.
 - Focus on user-facing concepts. Avoid low-level implementation details unless directly relevant to usage.
 
+## Pull Requests
+
+PRs must follow the repository template at `.github/PULL_REQUEST_TEMPLATE.md`. CI parses the body and the two
+checkboxes to decide whether a missing changeset or a `cargo-semver-checks` finding is a real failure or a
+flagged false positive — replacing the template with a free-form summary breaks that detection and forces
+manual review intervention.
+
+- **Use the four-section template verbatim:** `## Change`, `## Impact`, `## Review Strategy`, `## Changeset`.
+  The first three may be left empty (or their headings deleted) when there is nothing load-bearing to say,
+  but do not rename or merge sections. The `## Changeset` section and its two checkboxes must always be
+  present — CI reads them to decide whether changeset or breaking-change findings are real failures or
+  flagged false positives.
+- **Title is a single conventional commit line.** Match the format used in commits, including `!` for
+  breaking changes (e.g., `feat(apollo-cache)!: rename Builder::with_ttl`).
+- **The two checkboxes are CI-load-bearing.** Do not silently leave them unticked when they apply, and do
+  not tick them by default:
+  - `[ ] No changeset required (CI, docs, or internal tooling only)` — tick **only** when the PR does not
+    touch any library crate's user-visible surface. CI will otherwise fail when no `changesets/*.md` file is
+    present.
+  - `[ ] Not a breaking change (cargo-semver-checks false positive)` — tick **only** when
+    `cargo-semver-checks` reports a finding that is genuinely a false positive (e.g., an item moved but
+    re-exported at the same path). When ticking it, explain in the `## Impact` section why the finding is a
+    false positive so the reviewer can verify.
+- **Open the PR with `gh pr create`** so the template is populated automatically. Do not pass `--body` with
+  a free-form string that bypasses the template, and do not use `--fill` without then editing the body to
+  match the template.
+
+See [DEVELOPMENT.md](./DEVELOPMENT.md) → "Pull Requests" for the full guidance on title format, body content,
+and changeset rules.
+
 ## Process
 
 Always follow these practices. When in doubt, ask rather than assume.
