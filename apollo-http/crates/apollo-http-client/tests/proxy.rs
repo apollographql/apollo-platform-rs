@@ -17,6 +17,7 @@ use hyper::client::conn::http1 as http1_client;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
+use indoc::indoc;
 use tower::BoxError;
 use tower::ServiceExt as _;
 
@@ -182,9 +183,14 @@ async fn proxy_routes_http_request_through_proxy() {
     let backend =
         spawn_server(Router::new().route("/", get(|| async { "hello from backend" }))).await;
     let (proxy_addr, _) = spawn_proxy().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!("proxy:\n  url: \"{proxy_url}\""));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("http://{backend}/"))
@@ -203,11 +209,15 @@ async fn proxy_routes_https_request_via_connect_tunnel() {
     let backend =
         spawn_tls_h1_server(Router::new().route("/", get(|| async { "hello via tunnel" }))).await;
     let (proxy_addr, _) = spawn_proxy().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "proxy:\n  url: \"{proxy_url}\"\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("https://{backend}/"))
@@ -226,9 +236,14 @@ async fn proxy_sends_proxy_authorization_header_when_credentials_present() {
     let backend = spawn_server(Router::new().route("/", get(|| async { "ok" }))).await;
     let (proxy_addr, captured_auth) = spawn_proxy().await;
     // base64("alice:s3cr3t") = "YWxpY2U6czNjcjN0"
-    let proxy_url = format!("http://alice:s3cr3t@{proxy_addr}");
 
-    let config = parse_config(&format!("proxy:\n  url: \"{proxy_url}\""));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+        "#},
+        &[("PROXY_URL", &format!("http://alice:s3cr3t@{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("http://{backend}/"))
@@ -254,11 +269,15 @@ async fn proxy_sends_proxy_authorization_header_on_https_connect_request() {
     let backend = spawn_tls_h1_server(Router::new().route("/", get(|| async { "ok" }))).await;
     let (proxy_addr, captured_auth) = spawn_proxy().await;
     // base64("alice:s3cr3t") = "YWxpY2U6czNjcjN0"
-    let proxy_url = format!("http://alice:s3cr3t@{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "proxy:\n  url: \"{proxy_url}\"\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://alice:s3cr3t@{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("https://{backend}/"))
@@ -324,11 +343,15 @@ async fn spawn_rejecting_connect_proxy(status: http::StatusCode) -> SocketAddr {
 async fn proxy_returns_proxy_tunnel_error_when_connect_rejected() {
     let proxy_addr =
         spawn_rejecting_connect_proxy(http::StatusCode::PROXY_AUTHENTICATION_REQUIRED).await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "proxy:\n  url: \"{proxy_url}\"\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri("https://example.com/")
@@ -354,11 +377,16 @@ async fn proxy_returns_proxy_tunnel_error_when_connect_rejected() {
 #[tokio::test]
 async fn proxy_connect_timeout_fires_when_proxy_unresponsive() {
     let proxy_addr = spawn_stall_server().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "proxy:\n  url: \"{proxy_url}\"\nconnect_timeout: 100ms\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            connect_timeout: 100ms
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri("https://example.com/")
@@ -386,11 +414,15 @@ async fn proxy_https_tunnel_fails_when_target_not_tls() {
     // when it expects a TLS ServerHello.
     let backend = spawn_drop_server().await;
     let (proxy_addr, _) = spawn_proxy().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "proxy:\n  url: \"{proxy_url}\"\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("https://{backend}/"))
@@ -417,11 +449,16 @@ async fn proxy_routes_h2_request_via_connect_tunnel() {
         spawn_tls_h2_server(Router::new().route("/", get(|| async { "hello via h2 tunnel" })))
             .await;
     let (proxy_addr, _) = spawn_proxy().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "protocol: http2\nproxy:\n  url: \"{proxy_url}\"\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            protocol: http2
+            proxy:
+              url: ${env.PROXY_URL}
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("https://{backend}/"))
@@ -444,11 +481,16 @@ async fn proxy_alpn_negotiates_h2_via_connect_tunnel() {
         spawn_tls_h2_server(Router::new().route("/", get(|| async { "hello via alpn-h2 tunnel" })))
             .await;
     let (proxy_addr, _) = spawn_proxy().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "protocol: alpn\nproxy:\n  url: \"{proxy_url}\"\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            protocol: alpn
+            proxy:
+              url: ${env.PROXY_URL}
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("https://{backend}/"))
@@ -471,11 +513,16 @@ async fn proxy_connect_timeout_fires_during_tunnel_tls_handshake() {
     // tunnel TLS handshake hangs after CONNECT succeeds.
     let backend = spawn_stall_server().await;
     let (proxy_addr, _) = spawn_proxy().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!(
-        "proxy:\n  url: \"{proxy_url}\"\nconnect_timeout: 200ms\ndanger_accept_invalid_certs: true"
-    ));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            connect_timeout: 200ms
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("https://{backend}/"))
@@ -509,9 +556,14 @@ async fn proxy_request_records_connection_state_metrics() {
 
     let backend = spawn_server(Router::new().route("/", get(|| async { "ok" }))).await;
     let (proxy_addr, _) = spawn_proxy().await;
-    let proxy_url = format!("http://{proxy_addr}");
 
-    let config = parse_config(&format!("proxy:\n  url: \"{proxy_url}\""));
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("http://{backend}/"))
@@ -621,7 +673,11 @@ async fn proxy_request_records_connection_state_metrics() {
 async fn proxy_unreachable_records_error_and_resets_counters() {
     let ctx = TelemetryContext::new();
 
-    let config = parse_config("proxy:\n  url: \"http://127.0.0.1:1\"\nconnect_timeout: 1s");
+    let config = parse_config(indoc! {r#"
+        proxy:
+          url: http://127.0.0.1:1
+        connect_timeout: 1s
+    "#});
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri("http://example.com/")
