@@ -168,4 +168,22 @@ mod tests {
             apollo_configuration::export_json_schema::<HttpClientConfig>()
         );
     }
+
+    #[test]
+    fn proxy_config_rejects_unknown_fields() {
+        let err = apollo_configuration::parse_yaml::<HttpClientConfig>(
+            r#"
+            proxy:
+              url: http://proxy.example.com:3128
+              typo_field: value
+            "#,
+            &Default::default(),
+        )
+        .expect_err("unknown fields under `proxy` should be rejected");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("typo_field"),
+            "error should mention the unknown field, got: {rendered}"
+        );
+    }
 }

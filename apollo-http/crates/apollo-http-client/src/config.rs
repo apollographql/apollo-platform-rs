@@ -1,13 +1,13 @@
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
-use apollo_configuration::types::{Duration, HeaderName};
+use apollo_configuration::types::{Duration, HeaderName, Url};
 use apollo_redaction::Redacted;
 use apollo_redaction::strategy::UrlPasswordRedactor;
 use std::num::NonZeroUsize;
 use std::time::Duration as StdDuration;
 
-pub(crate) type ProxyUrl = Redacted<url::Url, UrlPasswordRedactor>;
+pub(crate) type ProxyUrl = Redacted<Url, UrlPasswordRedactor>;
 
 /// HTTP protocol version to use for connections.
 #[non_exhaustive]
@@ -198,7 +198,7 @@ pub(crate) struct TelemetryConfig {
 ///   url: "http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128"
 /// ```
 #[non_exhaustive]
-#[derive(Clone, Debug, serde::Deserialize, schemars::JsonSchema)]
+#[configuration]
 pub(crate) struct ProxyConfig {
     /// Proxy server URL.
     ///
@@ -207,22 +207,20 @@ pub(crate) struct ProxyConfig {
     ///
     /// Use env-var expansion to avoid hardcoding addresses or credentials:
     /// `url: "${EGRESS_PROXY_URL}"`
+    #[config(required, validate = validate_proxy_url)]
     pub(crate) url: ProxyUrl,
 }
 
-impl Validate for ProxyConfig {
-    fn validate(&self, mut errors: ErrorCollector<'_>) {
-        let mut url_errors = errors.nest("url");
-        let url = self.url.unredact();
-        if url.host_str().is_none_or(str::is_empty) {
-            url_errors.report_simple("proxy URL must include a host");
-        }
-        match url.scheme() {
-            "http" | "https" => {}
-            other => url_errors.report_simple(format!(
-                "unsupported proxy URL scheme `{other}`; must be http or https"
-            )),
-        }
+fn validate_proxy_url(url: &ProxyUrl, mut errors: ErrorCollector<'_>) {
+    let url = url.unredact();
+    if url.host_str().is_none_or(str::is_empty) {
+        errors.report_simple("proxy URL must include a host");
+    }
+    match url.scheme() {
+        "http" | "https" => {}
+        other => errors.report_simple(format!(
+            "unsupported proxy URL scheme `{other}`; must be http or https"
+        )),
     }
 }
 

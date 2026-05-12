@@ -99,12 +99,12 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       ]
     },
     "ProxyConfig": {
+      "additionalProperties": false,
       "description": "Proxy server configuration.\n\nRoutes all outbound HTTP and HTTPS requests through a proxy server.\n\n```yaml\nproxy:\n  url: \"http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
       "properties": {
         "url": {
-          "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${EGRESS_PROXY_URL}\"`",
-          "format": "uri",
-          "type": "string"
+          "$ref": "#/$defs/Url",
+          "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${EGRESS_PROXY_URL}\"`"
         }
       },
       "required": [
@@ -210,6 +210,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         }
       },
       "type": "object"
+    },
+    "Url": {
+      "format": "uri",
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
