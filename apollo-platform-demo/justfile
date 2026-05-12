@@ -1,5 +1,42 @@
 # Justfile for apollo-platform-demo
 
+# Verify every README `@readme:<anchor>` link points at the current source position.
+#
+# Reports drift (README's claimed line doesn't match the source marker) and dangling
+# references (anchor in README but no source marker, or vice versa). Exits non-zero
+# on any drift or missing-in-source; orphan source anchors print as info only.
+readme-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    source_map=$(just readme-map 2>/dev/null)
+    readme_claims=$(awk '\
+      /<!-- @readme:/ { \
+        anchor = $0; sub(/.*<!-- @readme:/, "", anchor); sub(/ -->.*/, "", anchor); \
+        url    = $0; sub(/.*\(src\//, "src/", url);     sub(/\).*/, "", url); \
+        if (anchor != "" && url != "") print anchor " " url \
+      }' README.md)
+    exit_code=0
+    while IFS=' ' read -r anchor claim; do
+        actual=$(echo "$source_map" | awk -v a="$anchor" '$1 == a { print $2 }')
+        if [ -z "$actual" ]; then
+            echo "drift: README references @readme:$anchor at $claim but no // @readme:$anchor marker exists in source" >&2
+            exit_code=1
+        elif [ "$claim" != "$actual" ]; then
+            echo "drift: @readme:$anchor README says $claim but source is at $actual" >&2
+            exit_code=1
+        fi
+    done <<< "$readme_claims"
+    while IFS=' ' read -r anchor actual; do
+        if ! echo "$readme_claims" | awk -v a="$anchor" '$1 == a { found=1 } END { exit !found }'; then
+            echo "info: @readme:$anchor exists at $actual but is not referenced in README" >&2
+        fi
+    done <<< "$source_map"
+    if [ "$exit_code" -eq 0 ]; then
+        count=$(echo "$readme_claims" | wc -l | tr -d ' ')
+        echo "ok: all $count README anchors match source"
+    fi
+    exit "$exit_code"
+
 # Print every `@readme:<anchor>` marker in src/ as `anchor  src/path#Lline[-Lend]`.
 #
 # Use this to refresh the line numbers in README.md when source files shift.
