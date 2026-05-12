@@ -105,7 +105,7 @@ async fn handle_proxy_request(
         let tcp = TcpStream::connect(format!("{host}:{port}")).await?;
         let (mut sender, conn) = http1_client::handshake::<_, Incoming>(TokioIo::new(tcp)).await?;
         tokio::spawn(async move {
-            conn.await.ok();
+            conn.await.expect("plain http proxy connection errored");
         });
 
         // Strip the host/scheme from the URI so the backend receives a
