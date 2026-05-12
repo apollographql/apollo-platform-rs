@@ -324,6 +324,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn parent_cancellation_propagates_to_all_concurrent_children() {
+        let parent = CancellationToken::new();
+        let started_a = Arc::new(AtomicBool::new(false));
+        let started_b = Arc::new(AtomicBool::new(false));
+        let observed_a = Arc::new(AtomicBool::new(false));
+        let observed_b = Arc::new(AtomicBool::new(false));
+
+        let svc = {
+            let started_a = Arc::clone(&started_a);
+            let started_b = Arc::clone(&started_b);
+            let observed_a = Arc::clone(&observed_a);
+            let observed_b = Arc::clone(&observed_b);
+            move |req: u32, ct: CancellationToken| -> Result<(), std::convert::Infallible> {
+                if req == 1 {
+                    started_a.store(true, Ordering::SeqCst);
+                } else {
+                    started_b.store(true, Ordering::SeqCst);
+                }
+                while !ct.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                if req == 1 {
+                    observed_a.store(true, Ordering::SeqCst);
+                } else {
+                    observed_b.store(true, Ordering::SeqCst);
+                }
+                Ok(())
+            }
+        };
+
+        let mut adapter = BlockingServiceAdapter::new("test", svc, Some(parent.clone()));
+        let task_a = tokio::spawn(adapter.call(1));
+        let task_b = tokio::spawn(adapter.call(2));
+
+        // Wait for both blocking threads to enter their spin loops before firing the parent,
+        // otherwise the test could race past the loops.
+        while !started_a.load(Ordering::SeqCst) || !started_b.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+
+        parent.cancel();
+
+        task_a.await.unwrap().unwrap();
+        task_b.await.unwrap().unwrap();
+
+        assert!(observed_a.load(Ordering::SeqCst));
+        assert!(observed_b.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
     async fn clone_independent_of_inner_state() {
         let adapter = BlockingServiceAdapter::new(
             "test",
