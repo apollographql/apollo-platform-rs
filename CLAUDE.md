@@ -21,6 +21,11 @@ Before introducing new types, traits, or helpers in any of these areas, check wh
 library already solves the problem. Rolling a parallel mechanism is a review-blocking defect — even if it looks
 simpler in isolation, it fragments the platform and erodes the value of the shared library.
 
+The list below highlights the most commonly missed libraries; it **is not exhaustive**. Other crates in this
+repo (under the `apollo-*` directories at the workspace root) cover further shared concerns — always scan the
+workspace for an existing crate before inventing a new abstraction, regardless of whether the area appears
+here.
+
 - **`apollo-configuration`** — typed configuration loading. Use the `#[configuration]` attribute for YAML
   parsing with friendly error reporting, JSON Schema generation, validation, field defaults, and environment
   variable expansion. **Reach for it whenever** a crate needs to read user-supplied config.
