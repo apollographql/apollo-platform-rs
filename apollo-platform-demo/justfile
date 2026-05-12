@@ -1,5 +1,47 @@
 # Justfile for apollo-platform-demo
 
+# Print every `@readme:<anchor>` marker in src/ as `anchor  src/path#Lline[-Lend]`.
+#
+# Use this to refresh the line numbers in README.md when source files shift.
+# Range anchors use `:start` / `:end` paired markers; bare markers produce a
+# single-line reference. Dangling `:start` / `:end` markers print to stderr.
+readme-map:
+    @grep -rnE '@readme:[a-zA-Z][a-zA-Z0-9_-]*(:start|:end)?' src/ \
+      | awk -F: '\
+          { \
+            file = $1; line = $2; \
+            rest = ""; for (i=3; i<=NF; i++) rest = rest (i==3?"":":") $i; \
+            if (match(rest, /@readme:[a-zA-Z][a-zA-Z0-9_-]+(:(start|end))?/)) { \
+              tag = substr(rest, RSTART, RLENGTH); sub(/^@readme:/, "", tag); \
+              if (match(tag, /:(start|end)$/)) { \
+                variant = substr(tag, RSTART+1, RLENGTH-1); \
+                anchor  = substr(tag, 1, RSTART-1); \
+              } else { variant = ""; anchor = tag } \
+              if      (variant == "start") { starts[anchor]   = file ":" line } \
+              else if (variant == "end")   { ends[anchor]     = file ":" line } \
+              else                         { singles[anchor]  = file ":" line } \
+            } \
+          } \
+          END { \
+            for (a in starts) { \
+              split(starts[a], s, ":"); \
+              if (a in ends) { \
+                split(ends[a], e, ":"); \
+                printf "%-25s %s#L%s-L%s\n", a, s[1], s[2], e[2]; \
+              } else { \
+                printf "%-25s %s#L%s\n", a, s[1], s[2]; \
+                print "warning: @readme:" a ":start at " s[1] ":" s[2] " has no matching :end" > "/dev/stderr"; \
+              } \
+            } \
+            for (a in ends) if (!(a in starts)) \
+              print "warning: @readme:" a ":end at " ends[a] " has no matching :start" > "/dev/stderr"; \
+            for (a in singles) { \
+              split(singles[a], p, ":"); \
+              printf "%-25s %s#L%s\n", a, p[1], p[2]; \
+            } \
+          }' \
+      | sort
+
 # Run the demo server
 run *args:
     cargo run -p apollo-platform-demo -- {{args}}
