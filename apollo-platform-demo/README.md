@@ -17,7 +17,7 @@ Type-safe YAML configuration with JSON Schema generation and environment variabl
 Configurable CORS middleware for Tower/Axum applications.
 
 - <!-- @readme:cors-config -->[Add `CorsConfig` to configuration](src/config/mod.rs#L37) - Embeddable CORS configuration type
-- <!-- @readme:cors-layer -->[Apply CORS layer to router](src/server/mod.rs#L210) - `CorsLayer::new(config.cors.clone())`
+- <!-- @readme:cors-layer -->[Apply CORS layer to router](src/server/mod.rs#L209) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
 ### apollo-errors
@@ -26,7 +26,7 @@ Structured error handling with HTTP status codes, error catalogs, and Tower midd
 
 - <!-- @readme:derive-error -->[Define errors with `#[derive(Error)]`](src/auth/mod.rs#L50-L72) - Auto-generates Display, HTTP status, and catalog registration
 - <!-- @readme:extension-field -->[Use `#[extension]` for public fields](src/auth/mod.rs#L63) - Fields exposed in error responses
-- <!-- @readme:error-layer -->[ErrorLayer middleware](src/server/mod.rs#L211) - Converts errors to structured HTTP responses
+- <!-- @readme:error-layer -->[ErrorLayer middleware](src/server/mod.rs#L210) - Converts errors to structured HTTP responses
 - <!-- @readme:error-catalog -->[Export error catalog](src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
 
 ### apollo-redaction
@@ -51,10 +51,10 @@ OpenTelemetry integration with configuration-driven setup and instrumentation ma
 - <!-- @readme:span-attr -->[`span_attr!` for computed values](src/mcp/mock/weather.rs#L88) - Add attributes during execution
 
 **Tower Middleware**
-- <!-- @readme:server-propagation -->[Server propagation](src/server/mod.rs#L194) - Extract trace context from incoming HTTP requests
+- <!-- @readme:server-propagation -->[Server propagation](src/server/mod.rs#L193) - Extract trace context from incoming HTTP requests
 - <!-- @readme:client-propagation -->[Client propagation](src/mcp/downstream.rs#L75) - Inject trace context into outgoing HTTP requests
-- <!-- @readme:traced-layer -->[Traced layer](src/server/mod.rs#L198) - Create spans for tower services with custom attributes
-- <!-- @readme:record-result -->[Record result](src/server/mod.rs#L212) - Set span status from service `Ok`/`Err` results
+- <!-- @readme:traced-layer -->[Traced layer](src/server/mod.rs#L197) - Create spans for tower services with custom attributes
+- <!-- @readme:record-result -->[Record result](src/server/mod.rs#L211) - Set span status from service `Ok`/`Err` results
 
 ### apollo-opentelemetry-test
 
