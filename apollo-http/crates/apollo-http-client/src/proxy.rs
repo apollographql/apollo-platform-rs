@@ -364,8 +364,8 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 
     Arc::new(move |mut req, version: ProtocolVersionCell| {
         let _guard = &drop_guard;
-        let mut c = cache.lock().unwrap().clone();
-        let k = key.clone();
+        let mut connector = cache.lock().unwrap().clone();
+        let key = key.clone();
         if let Some(auth) = &proxy_auth {
             req.headers_mut()
                 .entry(http::header::PROXY_AUTHORIZATION)
@@ -373,11 +373,11 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
         }
         Box::pin(async move {
             version.set(http::Version::HTTP_11);
-            let mut conn = c
+            let mut conn = connector
                 .ready()
                 .await
                 .map_err(into_http_client_error)?
-                .call(k)
+                .call(key)
                 .await
                 .map_err(into_http_client_error)?;
             let resp = conn
