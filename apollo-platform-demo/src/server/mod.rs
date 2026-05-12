@@ -24,6 +24,10 @@ use crate::{
     config::Config,
     mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
 };
+use apollo_errors::{
+    CodeCase, FieldCase, FormatConfig,
+    tower_http::{ErrorLayer, NegotiationConfig, Renderer},
+};
 use apollo_opentelemetry::{
     Telemetry, default_instrumentation_scope, tower::ServiceBuilderExt as OtelServiceBuilderExt,
 };
@@ -87,6 +91,21 @@ pub(crate) async fn run(config: Config, telemetry: &Telemetry) -> Result<()> {
 
 const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Negotiation config for the error layers.
+///
+/// Overrides `Renderer::Json` to use `camelCase` field names and `SCREAMING_SNAKE_CASE`
+/// error codes so JSON responses match common REST/JS conventions. Other renderers
+/// (GraphQL, HTML, text, JSON-RPC) keep their built-in defaults.
+fn error_negotiation_config() -> NegotiationConfig {
+    NegotiationConfig::new().with_format_config(
+        Renderer::Json,
+        FormatConfig {
+            field_case: FieldCase::CamelCase,
+            code_case: CodeCase::ScreamingSnakeCase,
+        },
+    )
+}
+
 /// Builds the axum router with all routes and middleware.
 ///
 /// # Route Structure
@@ -101,7 +120,9 @@ const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// 1. **RequestId** - Generates a unique request ID for tracing.
 /// 2. **TraceLayer** - Logs request/response with the request ID in the span.
 /// 3. **CorsLayer** - Handles CORS preflight requests.
-/// 4. **ErrorLayer** - Catches errors and converts them to HTTP responses.
+/// 4. **ErrorLayer** - Catches errors and converts them to HTTP responses. JSON responses
+///    are rendered with `camelCase` field names and `SCREAMING_SNAKE_CASE` error codes
+///    (see [`error_negotiation_config`]).
 /// 5. **PropagateRequestId** - Copies the request ID to the response headers.
 fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
     // Create mock MCP services
@@ -144,9 +165,10 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
 
     // Create gateway MCP service with auth and error layers
     // Auth layer validates JWT before request reaches rmcp (avoids session cleanup noise)
-    // Error layer converts auth errors to proper HTTP responses
+    // Error layer converts auth errors to proper HTTP responses, using the same JSON
+    // formatting as the outer middleware stack (see error_negotiation_config).
     let gateway_service = ServiceBuilder::new()
-        .layer(apollo_errors::tower_http::ErrorLayer::new())
+        .layer(ErrorLayer::with_config(error_negotiation_config()))
         .layer(AuthLayer::new(
             config.auth.jwt_secret.unredact().to_string(),
         ))
@@ -186,7 +208,7 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
         // This must come after traced() so the http.server span is included in the context.
         .layer(crate::mcp::StoreContextLayer::new())
         .layer(apollo_cors::CorsLayer::new(config.cors.clone())) // @readme:cors-layer
-        .layer(apollo_errors::tower_http::ErrorLayer::new()) // @readme:error-layer
+        .layer(ErrorLayer::with_config(error_negotiation_config())) // @readme:error-layer
         .record_result() // @readme:record-result
         .option_layer(
             config
@@ -397,5 +419,51 @@ mcp_servers:
 
         let response = app.oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    /// The rate-limit response goes through the outer `ErrorLayer`, which is configured
+    /// with `error_negotiation_config()`. A JSON `Accept` header should produce an error
+    /// code in SCREAMING_SNAKE_CASE (default for `QosError` is `qos::rate_limited`).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn json_error_response_uses_configured_format() {
+        use http_body_util::BodyExt;
+
+        let config = apollo_configuration::parse_yaml::<Config>(
+            r#"
+auth:
+  jwt_secret: "test-secret"
+qos:
+  rate_limit: { period: 1min, limit: 1 }
+"#,
+            &Default::default(),
+        )
+        .unwrap();
+        let app = build_app(&config, &Telemetry::none()).expect("build_app should succeed");
+
+        let fake_connect_info: ConnectInfo<SocketAddr> =
+            ConnectInfo("1.2.3.4:5678".parse().unwrap());
+
+        // Consume the single allowed request so the next one is rate-limited.
+        let mut request = Request::get("/health").body(Body::empty()).unwrap();
+        request.extensions_mut().insert(fake_connect_info);
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let mut request = Request::get("/health")
+            .header(http::header::ACCEPT, "application/json")
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(fake_connect_info);
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(
+            json["error"], "QOS_RATE_LIMITED",
+            "code should be SCREAMING_SNAKE_CASE per error_negotiation_config"
+        );
     }
 }
