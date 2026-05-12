@@ -125,8 +125,6 @@ async fn handle_proxy_request(
 /// `"http/1.1"`. Used to test HTTPS requests through a CONNECT proxy.
 /// Clients must set `danger_accept_invalid_certs: true`.
 async fn spawn_tls_h1_server(router: Router) -> SocketAddr {
-    use std::sync::Arc as SyncArc;
-
     use hyper_util::service::TowerToHyperService;
     use rcgen::{CertificateParams, KeyPair};
     use rustls::ServerConfig;
@@ -140,14 +138,14 @@ async fn spawn_tls_h1_server(router: Router) -> SocketAddr {
     let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(key_pair.serialize_der().into());
 
     let mut server_config =
-        ServerConfig::builder_with_provider(SyncArc::new(ring_crypto::default_provider()))
+        ServerConfig::builder_with_provider(Arc::new(ring_crypto::default_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert_der], key_der)
             .unwrap();
     server_config.alpn_protocols = vec![b"http/1.1".to_vec()];
-    let acceptor = TlsAcceptor::from(SyncArc::new(server_config));
+    let acceptor = TlsAcceptor::from(Arc::new(server_config));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
