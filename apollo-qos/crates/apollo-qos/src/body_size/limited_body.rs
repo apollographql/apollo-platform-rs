@@ -91,7 +91,7 @@ where
     }
 
     fn is_end_stream(&self) -> bool {
-        self.inner.is_end_stream()
+        self.signal.is_some() && self.inner.is_end_stream()
     }
 
     fn size_hint(&self) -> SizeHint {
@@ -113,14 +113,14 @@ where
 /// If the body is consumed (or dropped) before crossing the threshold, the observer resolves to
 /// [`ObserverOutcome::WithinLimit`].
 #[must_use = "BodyLimitObserver must be awaited to detect a threshold crossing"]
-pub struct BodyLimitObserver {
+pub(crate) struct BodyLimitObserver {
     rx: oneshot::Receiver<()>,
 }
 
 /// Outcome reported by a [`BodyLimitObserver`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use]
-pub enum ObserverOutcome {
+pub(crate) enum ObserverOutcome {
     /// The body crossed the configured byte threshold.
     Exceeded,
     /// The body was fully consumed (or dropped) without crossing the threshold.
@@ -229,6 +229,7 @@ mod tests {
         let mut cx = Context::from_waker(waker);
 
         assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(!body.as_mut().is_end_stream());
 
         assert_eq!(observer.await, ObserverOutcome::Exceeded);
     }
