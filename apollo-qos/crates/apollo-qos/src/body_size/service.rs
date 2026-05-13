@@ -277,19 +277,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn over_limit_short_circuits_hung_inner_service() {
-        // Inner service starts reading the body but then hangs forever. The layer must still
-        // reject with 413 once the limit is crossed, without waiting for the inner service.
+    async fn over_limit_short_circuits_while_inner_blocked_on_body() {
+        // Once the threshold is crossed, `LimitedBody` returns `Pending` forever, so an inner
+        // service that consumes the body is parked indefinitely. The outer layer must still
+        // resolve with 413 without waiting for the inner service to make progress.
         let layer = BodySizeLimitLayer::new(4);
         let service = layer.layer(tower::service_fn(
-            async |req: Request<LimitedBody<Full<Bytes>>>| {
+            async |req: Request<LimitedBody<Full<Bytes>>>|
+                -> Result<Response<Full<Bytes>>, tower::BoxError> {
                 let mut body = std::pin::pin!(req.into_body());
                 while let Some(frame) = body.as_mut().frame().await {
                     let _ = frame;
                 }
-                // Hang after fully draining the body, simulating a stuck downstream.
-                std::future::pending::<()>().await;
-                Ok::<_, tower::BoxError>(ok_response())
+                unreachable!("LimitedBody pauses past the threshold; inner never observes None");
             },
         ));
 
@@ -299,7 +299,7 @@ mod tests {
 
         let result = tokio::time::timeout(Duration::from_secs(1), service.oneshot(req))
             .await
-            .expect("layer must short-circuit even if inner service hangs");
+            .expect("layer must short-circuit while inner service is stuck on body");
         let err = result.expect_err("should be rejected");
         let err = err.downcast::<QosError>().unwrap();
         assert_eq!(err.http_status(), StatusCode::PAYLOAD_TOO_LARGE);
