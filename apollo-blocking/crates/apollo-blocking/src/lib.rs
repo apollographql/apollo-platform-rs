@@ -131,12 +131,9 @@
 //! captures every panic for structured logging; the catch layer keeps the runtime task alive
 //! when a panic does propagate.
 //!
-//! A second, narrower panic source applies during runtime shutdown: if the tokio runtime is
-//! dropped while a blocking task is still queued (a worker thread hadn't picked it up yet)
-//! and the awaiting future happens to be polled at that moment, it panics with
-//! `apollo-blocking task aborted: …`. This is the only path that reaches that branch —
-//! [`tokio::task::JoinHandle::abort`] isn't reachable through the public API — and in
-//! practice it only fires during shutdown of a saturated blocking pool.
+//! `apollo-blocking task aborted: …` is a separate panic emitted only when the runtime is
+//! dropped with blocking work still queued. Let queued work drain before dropping the
+//! runtime to avoid it.
 //!
 //! # Pool exhaustion
 //!
