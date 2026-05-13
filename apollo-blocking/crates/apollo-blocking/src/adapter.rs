@@ -172,12 +172,12 @@ impl<R, E> std::future::Future for BlockingFuture<R, E> {
         let this = self.project();
         match ready!(this.join.poll(cx)) {
             Ok(result) => Poll::Ready(result),
-            // A JoinError is either a user-code panic or a runtime-abort marker (typically the
-            // runtime is shutting down). For the panic case, resume the unwind so the panic
-            // propagates to the awaiting task with its payload intact; callers wrap with a
-            // top-level catch_panic layer if they want resilience. For the abort case there
-            // is no value to return, so surface a descriptive panic — `into_panic` alone
-            // would itself panic here with an unhelpful message.
+            // A JoinError is either a user-code panic or a runtime-abort marker. The abort
+            // branch is unreachable through our public API (we don't expose the JoinHandle);
+            // it only fires when the tokio runtime is dropped while a blocking task is still
+            // queued. Resume the unwind on a panic so the payload propagates; surface a
+            // descriptive panic on the rare abort path — `into_panic` alone would itself
+            // panic here with an unhelpful message.
             Err(join_err) => match join_err.try_into_panic() {
                 Ok(payload) => std::panic::resume_unwind(payload),
                 Err(join_err) => panic!("apollo-blocking task aborted: {join_err}"),
