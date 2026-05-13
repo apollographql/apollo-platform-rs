@@ -109,7 +109,17 @@ percent-encoding = "2.3.1"
 url = "2.5.8"
 
 # AWS SDK
-aws-config = "1.8"
+# Disable default features to avoid pulling in `rustls-aws-lc` via
+# `default-https-client`. We build our own HTTPS client with the ring crypto
+# backend in apollo-http-sigv4, so the bundled default-https-client is dead
+# weight that also drags in aws-lc-sys (a C library requiring cmake + a C
+# toolchain at build time). Features below are the non-https subset of the
+# default set.
+aws-config = { version = "1.8", default-features = false, features = [
+    "credentials-process",
+    "rt-tokio",
+    "sso",
+] }
 aws-credential-types = "1.2"
 aws-smithy-async = "1.2"
 aws-smithy-http-client = "1.1"

@@ -1,9 +1,8 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use aws_config::BehaviorVersion;
-use aws_config::default_provider::credentials::DefaultCredentialsChain;
 use aws_config::sts::AssumeRoleProvider;
+use aws_config::{BehaviorVersion, SdkConfig};
 use aws_credential_types::Credentials;
 use aws_credential_types::provider::{
     ProvideCredentials, SharedCredentialsProvider, future::ProvideCredentials as ProvideFuture,
@@ -54,13 +53,13 @@ impl AwsCredentialsProvider {
                 Inner::Static(creds)
             }
             CredentialsSource::DefaultChain { profile_name } => {
-                let mut builder = DefaultCredentialsChain::builder().region(region);
-                if let Some(name) = &profile_name {
-                    builder = builder.profile_name(name);
-                }
-                let chain = builder.build().await;
+                let base_config =
+                    build_base_config(region, time_source.clone(), profile_name.as_deref()).await;
+                let loader = base_config
+                    .credentials_provider()
+                    .expect("aws_config::defaults() always supplies a credentials provider");
                 Inner::Refreshing {
-                    loader: SharedCredentialsProvider::new(chain),
+                    loader,
                     time_source,
                     state: Mutex::new(CacheState::default()),
                 }
@@ -70,17 +69,8 @@ impl AwsCredentialsProvider {
                 session_name,
                 external_id,
             } => {
-                let http_client = aws_smithy_http_client::Builder::new()
-                    .tls_provider(tls::Provider::Rustls(
-                        tls::rustls_provider::CryptoMode::Ring,
-                    ))
-                    .build_https();
-                let base_config = aws_config::defaults(BehaviorVersion::latest())
-                    .http_client(http_client)
-                    .region(region.clone())
-                    .time_source(time_source.clone())
-                    .load()
-                    .await;
+                let base_config =
+                    build_base_config(region.clone(), time_source.clone(), None).await;
                 let mut builder = AssumeRoleProvider::builder(role_arn)
                     .session_name(session_name)
                     .region(region);
@@ -97,6 +87,33 @@ impl AwsCredentialsProvider {
         };
         Self(Arc::new(inner))
     }
+}
+
+/// Build an [`SdkConfig`] backed by a rustls/ring HTTPS client.
+///
+/// The bundled `default-https-client` feature of `aws-config` is disabled
+/// at the workspace level to avoid pulling in `aws-lc-sys` (a C library
+/// requiring cmake at build time). Supplying our own client here is what
+/// lets credential resolution still make outbound HTTPS calls (IMDS, SSO,
+/// STS).
+async fn build_base_config(
+    region: Region,
+    time_source: SharedTimeSource,
+    profile_name: Option<&str>,
+) -> SdkConfig {
+    let http_client = aws_smithy_http_client::Builder::new()
+        .tls_provider(tls::Provider::Rustls(
+            tls::rustls_provider::CryptoMode::Ring,
+        ))
+        .build_https();
+    let mut loader = aws_config::defaults(BehaviorVersion::latest())
+        .http_client(http_client)
+        .region(region)
+        .time_source(time_source);
+    if let Some(name) = profile_name {
+        loader = loader.profile_name(name);
+    }
+    loader.load().await
 }
 
 impl ProvideCredentials for AwsCredentialsProvider {
