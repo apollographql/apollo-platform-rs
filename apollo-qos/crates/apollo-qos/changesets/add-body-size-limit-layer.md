@@ -1,5 +1,5 @@
 ---
-type: feat
+type: feat!
 description: add tower layer that rejects oversized request bodies with 413
 ---
 
