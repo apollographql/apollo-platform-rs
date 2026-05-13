@@ -26,6 +26,7 @@ rustls = { workspace = true }
 rustls-native-certs = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry-semantic-conventions = { workspace = true }
+percent-encoding = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }

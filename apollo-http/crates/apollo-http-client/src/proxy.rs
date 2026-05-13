@@ -304,7 +304,12 @@ pub(crate) fn proxy_authorization(url: &url::Url) -> Option<HeaderValue> {
     if username.is_empty() {
         return None;
     }
-    let password = url.password().unwrap_or("");
+    // `url::Url` returns the userinfo in percent-encoded form. RFC 7617 Basic auth
+    // requires the decoded `userid:password` pair, so percent-decode both halves
+    // before base64-encoding.
+    let username = percent_encoding::percent_decode_str(username).decode_utf8_lossy();
+    let password = percent_encoding::percent_decode_str(url.password().unwrap_or(""))
+        .decode_utf8_lossy();
     let encoded =
         base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
     // base64 output is always ASCII, so HeaderValue construction cannot fail.
@@ -551,6 +556,19 @@ mod tests {
         let header = proxy_authorization(&url).expect("credentials present");
         // base64("user:") = "dXNlcjo="
         assert_eq!(header.to_str().unwrap(), "Basic dXNlcjo=");
+    }
+
+    #[test]
+    fn proxy_authorization_percent_decodes_credentials() {
+        // `pass%3Aword` decodes to `pass:word`; per RFC 7617 the colon is part of the
+        // password (the userid is everything before the *first* colon in the decoded
+        // pair). The encoded form must not be base64'd verbatim.
+        let url: url::Url = "http://user:pass%3Aword@proxy.example.com:3128"
+            .parse()
+            .unwrap();
+        let header = proxy_authorization(&url).expect("credentials present");
+        // base64("user:pass:word") = "dXNlcjpwYXNzOndvcmQ="
+        assert_eq!(header.to_str().unwrap(), "Basic dXNlcjpwYXNzOndvcmQ=");
     }
 
     #[test]

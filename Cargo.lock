@@ -344,6 +344,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-semantic-conventions",
  "opentelemetry_sdk",
+ "percent-encoding",
  "rcgen",
  "rustls",
  "rustls-native-certs",
