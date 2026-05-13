@@ -234,6 +234,15 @@ impl HttpClient {
     /// Creates a new [`HttpClient`] with a custom clock. For testing only.
     #[doc(hidden)]
     pub fn with_clock(config: &HttpClientConfig, clock: Clock) -> Result<Self, HttpClientError> {
+        // Re-run validation defensively so callers that bypass
+        // `apollo_configuration::parse_yaml` still get the same parse-time
+        // guarantees (well-formed proxy URL, supported scheme, …) the rest of
+        // this function relies on. `parse_yaml` already calls this; the cost is
+        // negligible and the result is a single source of truth for what a
+        // valid `HttpClientConfig` looks like.
+        apollo_configuration::validate(config.clone())
+            .map_err(|source| HttpClientError::InvalidConfig { source })?;
+
         let mut http = HttpConnector::new();
         http.enforce_http(false);
         http.set_nodelay(config.tcp.nodelay);
@@ -266,11 +275,11 @@ impl HttpClient {
                 let proxy_config = Arc::new(crate::proxy::ProxySenderConfig {
                     proxy_host: proxy_url
                         .host_str()
-                        .expect("validated by ProxyConfig::validate")
+                        .expect("validate above rejects URLs with no host")
                         .to_string(),
                     proxy_port: proxy_url
                         .port_or_known_default()
-                        .expect("http and https URLs always have a default port"),
+                        .expect("validate above rejects non-http(s) schemes, both of which have default ports"),
                     proxy_auth: crate::proxy::proxy_authorization(proxy_url),
                     tls_config,
                     protocol: config.protocol,
@@ -390,6 +399,30 @@ mod tests {
     fn new_with_default_config_succeeds() {
         let config = HttpClientConfig::default();
         assert!(HttpClient::new(&config).is_ok());
+    }
+
+    #[test]
+    fn new_returns_invalid_config_when_proxy_url_skips_validation() {
+        // Construct a `HttpClientConfig` without going through `parse_yaml`, so
+        // validation is bypassed. The proxy URL parses (every absolute URL does)
+        // but has no host — exactly the case the validator catches.
+        use crate::config::{ProxyConfig, ProxyUrl};
+        let url: apollo_configuration::types::Url =
+            "file:///not-a-network-url".parse().expect("parse");
+        let config = HttpClientConfig {
+            proxy: Some(ProxyConfig {
+                url: ProxyUrl::new(url),
+            }),
+            ..HttpClientConfig::default()
+        };
+
+        let err = HttpClient::new(&config)
+            .err()
+            .expect("hostless proxy URL must be rejected");
+        assert!(
+            matches!(err, HttpClientError::InvalidConfig { .. }),
+            "expected InvalidConfig, got {err:?}"
+        );
     }
 
     #[tokio::test]
