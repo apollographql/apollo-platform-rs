@@ -186,4 +186,56 @@ mod tests {
             "error should mention the unknown field, got: {rendered}"
         );
     }
+
+    #[test]
+    fn proxy_config_rejects_invalid_url() {
+        apollo_configuration::parse_yaml::<HttpClientConfig>(
+            r#"
+            proxy:
+              url: "not-a-url"
+            "#,
+            &Default::default(),
+        )
+        .expect_err("malformed URL should fail to parse");
+    }
+
+    #[test]
+    fn proxy_config_rejects_unsupported_scheme() {
+        let err = apollo_configuration::parse_yaml::<HttpClientConfig>(
+            r#"
+            proxy:
+              url: "socks5://proxy.corp.example.com:1080"
+            "#,
+            &Default::default(),
+        )
+        .expect_err("non-http(s) proxy scheme should fail validation");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("socks5") || rendered.contains("http or https"),
+            "error should explain the unsupported scheme, got: {rendered}"
+        );
+    }
+
+    #[test]
+    fn proxy_config_accepts_credentials_without_exposing_password() {
+        let config: HttpClientConfig = apollo_configuration::parse_yaml(
+            r#"
+            proxy:
+              url: "http://alice:s3cr3t@proxy.corp.example.com:3128"
+            "#,
+            &Default::default(),
+        )
+        .expect("valid config");
+
+        let proxy = config.proxy.as_ref().expect("proxy set");
+        let debug = format!("{:?}", proxy.url);
+        assert!(
+            !debug.contains("s3cr3t"),
+            "password must not appear in Debug output: {debug}"
+        );
+        assert!(
+            debug.contains("alice"),
+            "username is visible in Debug output: {debug}"
+        );
+    }
 }
