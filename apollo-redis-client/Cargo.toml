@@ -19,8 +19,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
+futures = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
 quanta = "0.12.6"
+reqwest = { version = "0.13.3", features = ["json"], default-features = false }
+serde_json = { workspace = true }
+testcontainers = { workspace = true }
 testcontainers-modules = { workspace = true, features = ["redis", "valkey"] }
 tokio = { workspace = true }
+apollo-testcontainers-toxiproxy = { workspace = true }
