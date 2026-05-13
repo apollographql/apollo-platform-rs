@@ -51,7 +51,9 @@ impl Claims {
 /// Errors that can occur during JWT validation.
 #[derive(Debug, Error, Diagnostic)]
 pub(crate) enum AuthError {
-    #[error("invalid Authorization header format, expected 'Bearer <token>' but got scheme '{auth_scheme}'")]
+    #[error(
+        "invalid Authorization header format, expected 'Bearer <token>' but got scheme '{auth_scheme}'"
+    )]
     #[diagnostic(code(auth::invalid_header))]
     #[http_status(StatusCode::UNAUTHORIZED)]
     InvalidAuthHeader {
