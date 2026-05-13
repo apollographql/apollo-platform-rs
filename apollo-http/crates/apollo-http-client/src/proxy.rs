@@ -236,12 +236,12 @@ async fn connect_tunnel(
     let (mut sender, conn): (http1::SendRequest<Empty<Bytes>>, _) = http1::handshake(io).await?;
 
     // Spawn the connection driver; `with_upgrades` is required so hyper can hand
-    // off the raw TCP stream once the CONNECT response is received.
-    tokio::spawn(async move {
-        if let Err(e) = conn.with_upgrades().await {
-            log::debug!(error:% = e; "proxy CONNECT connection error");
-        }
-    });
+    // off the raw TCP stream once the CONNECT response is received. We retain the
+    // `JoinHandle` so the upgrade wait below can detect a driver that died (IO
+    // error, panic) before it had a chance to signal upgrade — otherwise
+    // `hyper::upgrade::on` would block forever waiting for a signal that never
+    // arrives, until the outer connect timeout fires.
+    let driver = tokio::spawn(conn.with_upgrades());
 
     // Build the CONNECT request using authority-form (host:port).
     let connect_target = format!(
@@ -271,7 +271,25 @@ async fn connect_tunnel(
         return Err(HttpClientError::ProxyTunnel { status }.into());
     }
 
-    let upgraded = hyper::upgrade::on(resp).await?;
+    // On the success path, `with_upgrades` resolves `Ok(())` shortly after handing
+    // off the socket to `hyper::upgrade::on`, so both futures become ready around
+    // the same time. To avoid racing them against each other, fold the driver
+    // result into a future that resolves *only on failure* — a clean exit becomes
+    // `pending`, so we always wait for the upgrade signal in the normal path.
+    let upgraded = {
+        let driver_failure = async move {
+            match driver.await {
+                Ok(Ok(())) => std::future::pending::<BoxError>().await,
+                Ok(Err(err)) => err.into(),
+                Err(join_err) => join_err.into(),
+            }
+        };
+        tokio::pin!(driver_failure);
+        tokio::select! {
+            upgraded = hyper::upgrade::on(resp) => upgraded?,
+            err = &mut driver_failure => return Err(err),
+        }
+    };
 
     // Perform TLS inside the tunnel. The TLS config already has the correct ALPN
     // protocols set (e.g. ["h2", "http/1.1"] for ALPN mode).
