@@ -282,6 +282,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn assume_role_source_constructs() {
+        // Smoke-test: the assume-role branch wires the STS provider up.
+        // Construction does not call STS — the assume-role call happens
+        // lazily on `provide_credentials`, which we do not invoke here.
+        let _provider = AwsCredentialsProvider::new(
+            CredentialsSource::AssumeRole {
+                role_arn: "arn:aws:iam::123456789012:role/test-role".into(),
+                session_name: "test-session".into(),
+                external_id: Some("test-external-id".into()),
+            },
+            Region::new("us-east-1"),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn static_credentials_returned_without_refresh() {
         let provider = AwsCredentialsProvider::new(
             CredentialsSource::Hardcoded {
