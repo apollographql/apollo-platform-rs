@@ -119,6 +119,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-blocking"
+version = "0.1.0"
+dependencies = [
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
+ "apollo-qos",
+ "futures",
+ "opentelemetry",
+ "pin-project-lite",
+ "tokio",
+ "tokio-util",
+ "tower",
+]
+
+[[package]]
 name = "apollo-build-tools"
 version = "0.1.0"
 dependencies = [
@@ -4491,6 +4506,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "pin-project-lite",
  "tokio",
 ]

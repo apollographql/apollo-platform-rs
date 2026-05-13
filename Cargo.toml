@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "apollo-authentication/crates/*",
+    "apollo-blocking/crates/*",
     "apollo-cache/crates/*",
     "apollo-clients/crates/*",
     "apollo-compression/crates/*",
@@ -135,6 +136,7 @@ apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" , ve
 apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.3.1", registry = "apollographql-apollo-platform"}
 
 # Internal crates - layers
+apollo-blocking = { path = "apollo-blocking/crates/apollo-blocking" }
 apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.1.2", registry = "apollographql-apollo-platform"}
 apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.3.1", registry = "apollographql-apollo-platform"}
 
