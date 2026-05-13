@@ -124,9 +124,7 @@ where
 }
 
 pin_project_lite::pin_project! {
-    /// Response future for [`BodySizeLimitService`]. Resolves to the inner service's response
-    /// unless the request body crosses the configured size threshold, in which case it
-    /// short-circuits with `413 Payload Too Large` regardless of the inner service's progress.
+    /// Response future for [`BodySizeLimitService`].
     pub struct ResponseFuture<F> {
         #[pin]
         inner: F,
