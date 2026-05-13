@@ -351,9 +351,13 @@ mod tests {
 
         let _first = provider.provide_credentials().await.expect("ok");
         time.advance(Duration::from_secs(360));
-        let _second = provider.provide_credentials().await.expect("ok");
+        let second = provider.provide_credentials().await.expect("ok");
 
         assert_eq!(scripted.call_count(), 2);
+        // The second response carries an expiry > first response's 10-minute
+        // lifetime, proving the returned creds came from the refresh, not
+        // the cache.
+        assert!(second.expiry().expect("has expiry") > start + Duration::from_secs(600));
     }
 
     #[tokio::test]
