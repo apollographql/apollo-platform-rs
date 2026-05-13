@@ -24,8 +24,8 @@ Configurable CORS middleware for Tower/Axum applications.
 
 Structured error handling with HTTP status codes, error catalogs, and Tower middleware.
 
-- <!-- @readme:derive-error -->[Define errors with `#[derive(Error)]`](src/auth/mod.rs#L50-L72) - Auto-generates Display, HTTP status, and catalog registration
-- <!-- @readme:extension-field -->[Use `#[extension]` for public fields](src/auth/mod.rs#L63) - Fields exposed in error responses
+- <!-- @readme:derive-error -->[Define errors with `#[derive(Error)]`](src/auth/mod.rs#L50-L78) - Auto-generates Display, HTTP status, and catalog registration
+- <!-- @readme:extension-field -->[Use `#[extension]` for public fields](src/auth/mod.rs#L61) - Fields exposed in error responses
 - <!-- @readme:error-layer -->[ErrorLayer middleware](src/server/mod.rs#L210) - Converts errors to structured HTTP responses
 - <!-- @readme:error-catalog -->[Export error catalog](src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
 

@@ -51,16 +51,22 @@ impl Claims {
 /// Errors that can occur during JWT validation.
 #[derive(Debug, Error, Diagnostic)]
 pub(crate) enum AuthError {
-    #[error("invalid Authorization header format, expected 'Bearer <token>'")]
+    #[error("invalid Authorization header format, expected 'Bearer <token>' but got scheme '{auth_scheme}'")]
     #[diagnostic(code(auth::invalid_header))]
     #[http_status(StatusCode::UNAUTHORIZED)]
-    InvalidAuthHeader,
+    InvalidAuthHeader {
+        /// The authentication scheme the client attempted (e.g. `"Basic"`), or empty if the
+        /// header had no scheme token at all. Captured so clients can see in the response
+        /// body which scheme was rejected.
+        #[extension] // @readme:extension-field
+        auth_scheme: String,
+    },
 
     #[error("invalid JWT: {reason}")]
     #[diagnostic(code(auth::invalid_token))]
     #[http_status(StatusCode::UNAUTHORIZED)]
     InvalidToken {
-        #[extension] // @readme:extension-field
+        #[extension]
         reason: String,
     },
 
@@ -99,7 +105,9 @@ pub(crate) fn validate_jwt(token: &str, secret: &str) -> Result<Claims, AuthErro
 pub(crate) fn extract_bearer_token(auth_header: &str) -> Result<&str, AuthError> {
     let parts: Vec<&str> = auth_header.splitn(2, ' ').collect();
     if parts.len() != 2 || !parts[0].eq_ignore_ascii_case("bearer") {
-        return Err(AuthError::InvalidAuthHeader);
+        return Err(AuthError::InvalidAuthHeader {
+            auth_scheme: parts.first().copied().unwrap_or_default().to_string(),
+        });
     }
     Ok(parts[1])
 }
@@ -173,11 +181,12 @@ mod tests {
     fn extract_bearer_token_invalid() {
         assert!(matches!(
             extract_bearer_token("Basic abc123"),
-            Err(AuthError::InvalidAuthHeader)
+            Err(AuthError::InvalidAuthHeader { auth_scheme }) if auth_scheme == "Basic"
         ));
+        // Header has no space: the whole value is treated as the scheme.
         assert!(matches!(
             extract_bearer_token("abc123"),
-            Err(AuthError::InvalidAuthHeader)
+            Err(AuthError::InvalidAuthHeader { auth_scheme }) if auth_scheme == "abc123"
         ));
     }
 

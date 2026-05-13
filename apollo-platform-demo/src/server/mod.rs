@@ -423,7 +423,7 @@ mcp_servers:
     /// The rate-limit response goes through the outer `ErrorLayer`, which is configured
     /// with `error_negotiation_config()`. A JSON `Accept` header should produce an error
     /// code in SCREAMING_SNAKE_CASE (default for `QosError` is `qos::rate_limited`).
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn json_error_response_uses_configured_format() {
         use http_body_util::BodyExt;
 
@@ -463,6 +463,43 @@ qos:
         assert_eq!(
             json["error"], "QOS_RATE_LIMITED",
             "code should be SCREAMING_SNAKE_CASE per error_negotiation_config"
+        );
+    }
+
+    /// Companion to the rate-limit test above: posts a malformed Authorization header to the
+    /// gateway path, which `AuthLayer` rejects with `AuthError::InvalidAuthHeader { auth_scheme }`.
+    /// The inner `ErrorLayer` renders that as JSON using `error_negotiation_config()`, so the
+    /// `auth_scheme` extension field key should be camelCase (`authScheme`).
+    #[tokio::test]
+    async fn json_error_response_uses_camel_case_field_names() {
+        use http_body_util::BodyExt;
+
+        let config = test_config();
+        let app = build_app(&config, &Telemetry::none()).expect("build_app should succeed");
+
+        let request = Request::post(&config.mcp.path)
+            .header(http::header::AUTHORIZATION, "Basic dXNlcjpwYXNz")
+            .header(http::header::ACCEPT, "application/json")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(
+            json["error"], "AUTH_INVALID_HEADER",
+            "code should be SCREAMING_SNAKE_CASE per error_negotiation_config"
+        );
+        assert_eq!(
+            json["authScheme"], "Basic",
+            "extension field name should be camelCase per error_negotiation_config"
+        );
+        assert!(
+            json.get("auth_scheme").is_none(),
+            "snake_case field should NOT appear when camelCase override is active"
         );
     }
 }
