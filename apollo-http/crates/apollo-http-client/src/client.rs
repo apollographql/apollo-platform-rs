@@ -269,66 +269,67 @@ impl HttpClient {
         let h1_idle_timeout = *config.http1.pool_idle_timeout;
         let h2_idle_timeout = *config.http2.connection_idle_timeout;
 
-        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send> =
-            if let Some(proxy) = &config.proxy {
-                let proxy_url = proxy.url.unredact();
-                let proxy_config = Arc::new(crate::proxy::ProxySenderConfig {
-                    proxy_host: proxy_url
-                        .host_str()
-                        .expect("validate above rejects URLs with no host")
-                        .to_string(),
-                    proxy_port: proxy_url
-                        .port_or_known_default()
-                        .expect("validate above rejects non-http(s) schemes, both of which have default ports"),
-                    proxy_auth: crate::proxy::proxy_authorization(proxy_url),
-                    tls_config,
-                    protocol: config.protocol,
-                    connect_timeout,
-                    h1_max_idle,
-                    h1_idle_timeout,
-                    h2_idle_timeout,
-                    keep_alive_interval: *config.http2.keep_alive_interval,
-                    keep_alive_timeout: *config.http2.keep_alive_timeout,
-                    keep_alive_while_idle: config.http2.keep_alive_while_idle,
-                    conn_metrics,
-                });
-                Box::new(move |key| crate::proxy::new_sender(&proxy_config, key))
-            } else {
-                let https = build_https_connector(http, tls_config, config.protocol);
-                let h1_connector =
-                    H1Connector::new(https.clone(), conn_metrics.clone(), connect_timeout);
-                let h2_connector = H2Connector::new(
-                    https.clone(),
-                    conn_metrics.clone(),
-                    connect_timeout,
-                    *config.http2.keep_alive_interval,
-                    *config.http2.keep_alive_timeout,
-                    config.http2.keep_alive_while_idle,
-                );
-                match config.protocol {
-                    Protocol::Http2 => Box::new(move |key| {
-                        crate::protocol::h2::new_sender(h2_connector.clone(), h2_idle_timeout, key)
-                    }),
-                    Protocol::Http1 => Box::new(move |key| {
-                        crate::protocol::h1::new_sender(
-                            h1_connector.clone(),
-                            h1_max_idle,
-                            h1_idle_timeout,
-                            key,
-                        )
-                    }),
-                    Protocol::Alpn => Box::new(move |key| {
-                        crate::protocol::alpn::new_sender(
-                            h1_connector.clone(),
-                            h1_max_idle,
-                            h1_idle_timeout,
-                            h2_connector.clone(),
-                            h2_idle_timeout,
-                            key,
-                        )
-                    }),
-                }
-            };
+        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send> = if let Some(proxy) =
+            &config.proxy
+        {
+            let proxy_url = proxy.url.unredact();
+            let proxy_config = Arc::new(crate::proxy::ProxySenderConfig {
+                proxy_host: proxy_url
+                    .host_str()
+                    .expect("validate above rejects URLs with no host")
+                    .to_string(),
+                proxy_port: proxy_url.port_or_known_default().expect(
+                    "validate above rejects non-http(s) schemes, both of which have default ports",
+                ),
+                proxy_auth: crate::proxy::proxy_authorization(proxy_url),
+                tls_config,
+                protocol: config.protocol,
+                connect_timeout,
+                h1_max_idle,
+                h1_idle_timeout,
+                h2_idle_timeout,
+                keep_alive_interval: *config.http2.keep_alive_interval,
+                keep_alive_timeout: *config.http2.keep_alive_timeout,
+                keep_alive_while_idle: config.http2.keep_alive_while_idle,
+                conn_metrics,
+            });
+            Box::new(move |key| crate::proxy::new_sender(&proxy_config, key))
+        } else {
+            let https = build_https_connector(http, tls_config, config.protocol);
+            let h1_connector =
+                H1Connector::new(https.clone(), conn_metrics.clone(), connect_timeout);
+            let h2_connector = H2Connector::new(
+                https.clone(),
+                conn_metrics.clone(),
+                connect_timeout,
+                *config.http2.keep_alive_interval,
+                *config.http2.keep_alive_timeout,
+                config.http2.keep_alive_while_idle,
+            );
+            match config.protocol {
+                Protocol::Http2 => Box::new(move |key| {
+                    crate::protocol::h2::new_sender(h2_connector.clone(), h2_idle_timeout, key)
+                }),
+                Protocol::Http1 => Box::new(move |key| {
+                    crate::protocol::h1::new_sender(
+                        h1_connector.clone(),
+                        h1_max_idle,
+                        h1_idle_timeout,
+                        key,
+                    )
+                }),
+                Protocol::Alpn => Box::new(move |key| {
+                    crate::protocol::alpn::new_sender(
+                        h1_connector.clone(),
+                        h1_max_idle,
+                        h1_idle_timeout,
+                        h2_connector.clone(),
+                        h2_idle_timeout,
+                        key,
+                    )
+                }),
+            }
+        };
 
         let spans = HttpSpans::new(config.telemetry.spans.clone());
         let dispatch = HttpClientDispatch {

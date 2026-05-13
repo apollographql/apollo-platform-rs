@@ -333,8 +333,8 @@ pub(crate) fn proxy_authorization(url: &url::Url) -> Option<HeaderValue> {
     // requires the decoded `userid:password` pair, so percent-decode both halves
     // before base64-encoding.
     let username = percent_encoding::percent_decode_str(username).decode_utf8_lossy();
-    let password = percent_encoding::percent_decode_str(url.password().unwrap_or(""))
-        .decode_utf8_lossy();
+    let password =
+        percent_encoding::percent_decode_str(url.password().unwrap_or("")).decode_utf8_lossy();
     let encoded =
         base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
     // base64 output is always ASCII, so HeaderValue construction cannot fail.
@@ -646,16 +646,14 @@ mod tests {
     /// the failure future has to stay pending forever for an Ok-exiting driver.
     #[tokio::test]
     async fn driver_failure_stays_pending_when_driver_exits_ok() {
-        let driver: tokio::task::JoinHandle<Result<(), BoxError>> =
-            tokio::spawn(async { Ok(()) });
+        let driver: tokio::task::JoinHandle<Result<(), BoxError>> = tokio::spawn(async { Ok(()) });
         // Give the spawned task a chance to actually complete before we poll the
         // adapter, so we exercise the "JoinHandle already resolved Ok" branch.
         tokio::task::yield_now().await;
 
-        let timed_out =
-            tokio::time::timeout(Duration::from_millis(50), driver_failure(driver))
-                .await
-                .is_err();
+        let timed_out = tokio::time::timeout(Duration::from_millis(50), driver_failure(driver))
+            .await
+            .is_err();
         assert!(
             timed_out,
             "driver_failure should remain pending when driver exits Ok"
@@ -679,9 +677,8 @@ mod tests {
     /// hanging on `upgrade::on` waiting for a signal that will never arrive.
     #[tokio::test]
     async fn driver_failure_propagates_join_error_on_cancel() {
-        let driver: tokio::task::JoinHandle<Result<(), BoxError>> = tokio::spawn(async {
-            std::future::pending::<Result<(), BoxError>>().await
-        });
+        let driver: tokio::task::JoinHandle<Result<(), BoxError>> =
+            tokio::spawn(async { std::future::pending::<Result<(), BoxError>>().await });
         driver.abort();
 
         // We only need to confirm the adapter resolves at all — the exact
