@@ -296,14 +296,14 @@ mcp_servers:
         Config::load(&path).unwrap()
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn build_app_creates_router() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none());
         assert!(app.is_ok(), "build_app should succeed");
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn health_endpoint_returns_ok() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none()).unwrap();
@@ -318,7 +318,7 @@ mcp_servers:
         assert_eq!(response.status(), StatusCode::OK);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn custom_health_path() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.yaml");
@@ -352,7 +352,7 @@ auth:
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn unknown_route_returns_404() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none()).unwrap();
@@ -367,7 +367,7 @@ auth:
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn response_includes_request_id() {
         let config = test_config();
         let app = build_app(&config, &Telemetry::none()).unwrap();
@@ -385,7 +385,7 @@ auth:
         );
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn rate_limited() {
         let config = apollo_configuration::parse_yaml::<Config>(
             r#"
