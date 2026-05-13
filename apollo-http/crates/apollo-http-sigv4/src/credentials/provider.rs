@@ -380,7 +380,7 @@ mod tests {
         let provider = refreshing(scripted.clone(), time.shared());
 
         // Prime the cache, then move to T+5m1s — past the threshold.
-        let _first = provider.provide_credentials().await.expect("ok");
+        let first = provider.provide_credentials().await.expect("ok");
         time.advance(Duration::from_secs(301));
         // Triggers refresh, which fails; cached creds (still ~5min remaining) are returned.
         let _failed_refresh = provider.provide_credentials().await.expect("ok");
@@ -388,8 +388,12 @@ mod tests {
 
         // Within the 1-minute retry window: should NOT call the loader.
         time.advance(Duration::from_secs(30));
-        let _backoff = provider.provide_credentials().await.expect("ok");
+        let backoff = provider.provide_credentials().await.expect("ok");
         assert_eq!(scripted.call_count(), 2);
+        // Same expiry as the original cached credential — proves the
+        // backoff path served the cache rather than the third scripted
+        // response.
+        assert_eq!(backoff.expiry(), first.expiry());
     }
 
     #[tokio::test]
