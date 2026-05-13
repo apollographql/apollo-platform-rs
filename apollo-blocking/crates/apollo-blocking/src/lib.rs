@@ -10,8 +10,8 @@
 //! # Quick start
 //!
 //! [`ServiceBuilderExt::blocking_service`] terminates a tower middleware chain with a closure
-//! or [`BlockingService`]. The drop-guard handles cancellation automatically — pass `None` for
-//! the parent token unless you specifically need external cancellation.
+//! or [`BlockingService`]. Implementations receive a cancellation token that you should check
+//! regularly to support cooperative cancellation.
 //!
 //! **Important:** always pair `blocking_service` with a concurrency-limit layer; see
 //! [Pool exhaustion](#pool-exhaustion) below.
