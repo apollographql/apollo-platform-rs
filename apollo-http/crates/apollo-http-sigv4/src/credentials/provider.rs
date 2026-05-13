@@ -410,7 +410,10 @@ mod tests {
         // Cross the refresh threshold; refresh fails; cached still valid (~3 min).
         time.advance(Duration::from_secs(420));
         let stale = provider.provide_credentials().await.expect("ok");
-        assert_eq!(first.access_key_id(), stale.access_key_id());
+        // Same expiry as the primed credential — proves the failure path
+        // continues to serve the cache. (access_key_id is hardcoded across
+        // scripted responses, so cannot distinguish cache from refresh.)
+        assert_eq!(stale.expiry(), first.expiry());
         assert_eq!(scripted.call_count(), 2);
     }
 
