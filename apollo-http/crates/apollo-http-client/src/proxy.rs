@@ -276,19 +276,11 @@ async fn connect_tunnel(
     // the same time. To avoid racing them against each other, fold the driver
     // result into a future that resolves *only on failure* — a clean exit becomes
     // `pending`, so we always wait for the upgrade signal in the normal path.
-    let upgraded = {
-        let driver_failure = async move {
-            match driver.await {
-                Ok(Ok(())) => std::future::pending::<BoxError>().await,
-                Ok(Err(err)) => err.into(),
-                Err(join_err) => join_err.into(),
-            }
-        };
-        tokio::pin!(driver_failure);
-        tokio::select! {
-            upgraded = hyper::upgrade::on(resp) => upgraded?,
-            err = &mut driver_failure => return Err(err),
-        }
+    let driver_outcome = driver_failure(driver);
+    tokio::pin!(driver_outcome);
+    let upgraded = tokio::select! {
+        upgraded = hyper::upgrade::on(resp) => upgraded?,
+        err = &mut driver_outcome => return Err(err),
     };
 
     // Perform TLS inside the tunnel. The TLS config already has the correct ALPN
@@ -300,6 +292,21 @@ async fn connect_tunnel(
         .await?;
 
     Ok(tls)
+}
+
+/// Adapts a spawned connection-driver `JoinHandle` into a future that resolves
+/// **only on failure** — a clean `Ok(Ok(()))` exit becomes `pending`. This lets
+/// callers race the driver against `hyper::upgrade::on` without the success path
+/// (where both complete around the same time) ever picking the driver branch.
+async fn driver_failure<E>(driver: tokio::task::JoinHandle<Result<(), E>>) -> BoxError
+where
+    E: Into<BoxError>,
+{
+    match driver.await {
+        Ok(Ok(())) => std::future::pending::<BoxError>().await,
+        Ok(Err(err)) => err.into(),
+        Err(join_err) => join_err.into(),
+    }
 }
 
 // ---- Error helper ------------------------------------------------------------
@@ -551,7 +558,11 @@ fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 
 #[cfg(test)]
 mod tests {
-    use super::{into_http_client_error, proxy_authorization};
+    use std::time::Duration;
+
+    use tower::BoxError;
+
+    use super::{driver_failure, into_http_client_error, proxy_authorization};
     use crate::error::HttpClientError;
 
     #[test]
@@ -627,6 +638,58 @@ mod tests {
         assert!(
             matches!(err, HttpClientError::Transport { .. }),
             "expected Transport, got {err}"
+        );
+    }
+
+    /// A clean `Ok(Ok(()))` driver exit must never resolve `driver_failure` — the
+    /// success path of `connect_tunnel` relies on the upgrade branch winning, so
+    /// the failure future has to stay pending forever for an Ok-exiting driver.
+    #[tokio::test]
+    async fn driver_failure_stays_pending_when_driver_exits_ok() {
+        let driver: tokio::task::JoinHandle<Result<(), BoxError>> =
+            tokio::spawn(async { Ok(()) });
+        // Give the spawned task a chance to actually complete before we poll the
+        // adapter, so we exercise the "JoinHandle already resolved Ok" branch.
+        tokio::task::yield_now().await;
+
+        let timed_out =
+            tokio::time::timeout(Duration::from_millis(50), driver_failure(driver))
+                .await
+                .is_err();
+        assert!(
+            timed_out,
+            "driver_failure should remain pending when driver exits Ok"
+        );
+    }
+
+    /// A driver that exits `Err(_)` resolves `driver_failure` with that error,
+    /// preserving it as a `BoxError` so `connect_tunnel` can propagate it through
+    /// the existing `into_http_client_error` mapper.
+    #[tokio::test]
+    async fn driver_failure_propagates_driver_error() {
+        let driver: tokio::task::JoinHandle<Result<(), BoxError>> =
+            tokio::spawn(async { Err("simulated driver IO error".into()) });
+
+        let err = driver_failure(driver).await;
+        assert_eq!(err.to_string(), "simulated driver IO error");
+    }
+
+    /// A driver task that is cancelled (or panics) resolves `driver_failure`
+    /// with the `JoinError`, so the caller learns about the death rather than
+    /// hanging on `upgrade::on` waiting for a signal that will never arrive.
+    #[tokio::test]
+    async fn driver_failure_propagates_join_error_on_cancel() {
+        let driver: tokio::task::JoinHandle<Result<(), BoxError>> = tokio::spawn(async {
+            std::future::pending::<Result<(), BoxError>>().await
+        });
+        driver.abort();
+
+        // We only need to confirm the adapter resolves at all — the exact
+        // message is `JoinError`'s and not something this crate owns.
+        let err = driver_failure(driver).await;
+        assert!(
+            !err.to_string().is_empty(),
+            "JoinError should produce a non-empty BoxError"
         );
     }
 }
