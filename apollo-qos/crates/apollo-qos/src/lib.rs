@@ -16,17 +16,25 @@
 //! ```rust
 //! // Use the provided shared configuration that supports all security layers
 //! use apollo_qos::QosConfig;
+//! use apollo_qos::body_size::BodySizeLimitLayer;
+//! use apollo_qos::body_size::LimitedBody;
 //! use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
 //! use apollo_qos::rate_limit::RateLimitKey;
 //! use apollo_qos::rate_limit::RateLimitLayer;
 //! use apollo_qos::timeout::TimeoutLayer;
+//! use bytes::Bytes;
+//! use http_body_util::Full;
 //!
-//! // A simple example service to protect
-//! let service = tower::service_fn(async |req: http::Request<()>| {
-//!     Ok::<_, tower::BoxError>(http::Response::new("example".to_string()))
-//! });
+//! // A simple example service to protect. The outermost layer wraps the incoming body in
+//! // a `LimitedBody`, so the inner service receives `Request<LimitedBody<_>>`.
+//! let service = tower::service_fn(
+//!     async |_req: http::Request<LimitedBody<Full<Bytes>>>| {
+//!         Ok::<_, tower::BoxError>(http::Response::new("example".to_string()))
+//!     },
+//! );
 //!
 //! let config: QosConfig = apollo_configuration::parse_yaml(r#"
+//!     body_size_limit: 1048576 # 1 MiB
 //!     timeout: 30s
 //!     concurrency: 500
 //!     rate_limit:
@@ -37,13 +45,16 @@
 //! // This is the recommended order to apply layers in!
 //! let service = tower::ServiceBuilder::new()
 //!     .option_layer(
+//!         config.body_size_limit.map(BodySizeLimitLayer::new),
+//!     )
+//!     .option_layer(
 //!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
 //!     )
 //!     .option_layer(
 //!         config.concurrency.map(|config| ConcurrencyLimitLayer::new("server", config)),
 //!     )
 //!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
-//!     .layer(RateLimitKey::provide(|req: &http::Request<()>| {
+//!     .layer(RateLimitKey::provide(|req: &http::Request<LimitedBody<Full<Bytes>>>| {
 //!         client_ip::rightmost_x_forwarded_for(req.headers())
 //!             .map(|ip| ip.to_string())
 //!     }))
@@ -90,6 +101,12 @@ pub mod retry {
 // Obviously the overrides should be merged into the global defaults...
 #[configuration]
 pub struct QosConfig {
+    /// Reject incoming requests whose body exceeds this many bytes with `413 Payload Too Large`.
+    ///
+    /// The byte count is the inclusive upper bound: a body of exactly this size is allowed,
+    /// one byte more is rejected.
+    pub body_size_limit: Option<u64>,
+
     /// Enforce a timeout on requests. If requests take longer than this time to process, they will
     /// be cancelled.
     pub timeout: Option<apollo_configuration::types::Duration>,
