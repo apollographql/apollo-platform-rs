@@ -303,6 +303,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejected_future_keeps_returning_413_on_subsequent_polls() {
+        // Polling a future after it has returned `Ready` is a contract violation, but the layer
+        // defends against it by keeping the rejection state and continuing to return 413 rather
+        // than panicking or producing a stale inner response.
+        use std::future::Future;
+        use std::task::Context;
+        use std::task::Poll;
+        use std::task::Waker;
+        use tower::Service as _;
+
+        // Use an inline `service_fn` so the inner future's concrete type carries its `Future`
+        // bound through (the shared `drain_and_ok_service` helper hides it behind `impl Send`).
+        let mut service = BodySizeLimitLayer::new(4).layer(tower::service_fn(
+            async |req: Request<LimitedBody<Full<Bytes>>>|
+                -> Result<Response<Full<Bytes>>, tower::BoxError> {
+                let _ = req.into_body().collect().await?;
+                Ok(ok_response())
+            },
+        ));
+        let req = Request::post("/")
+            .body(Full::new(Bytes::from_static(b"too much data")))
+            .unwrap();
+
+        let fut = service.ready().await.expect("service ready").call(req);
+        let mut fut = std::pin::pin!(fut);
+
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        // Drive the future to its rejection. Yielding between polls lets the body's threshold
+        // signal propagate to the response future.
+        let first = loop {
+            match fut.as_mut().poll(&mut cx) {
+                Poll::Ready(r) => break r,
+                Poll::Pending => tokio::task::yield_now().await,
+            }
+        };
+        let err = first
+            .expect_err("first poll should reject with 413")
+            .downcast::<QosError>()
+            .unwrap();
+        assert_eq!(err.http_status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // Polling the resolved future again must keep yielding the same rejection rather than
+        // panicking or reverting to `Pending`.
+        let Poll::Ready(second) = fut.as_mut().poll(&mut cx) else {
+            panic!("resolved future must not revert to Pending");
+        };
+        let err = second
+            .expect_err("subsequent poll should still reject with 413")
+            .downcast::<QosError>()
+            .unwrap();
+        assert_eq!(err.http_status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
     async fn rejection_response_shape_via_error_layer() {
         let service = ServiceBuilder::new()
             .layer(ErrorLayer::new())
