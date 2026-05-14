@@ -29,7 +29,8 @@ use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 use crate::protocol::handshake::{Http1Handshake, Http2Handshake};
 use crate::protocol::{
-    HostSender, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task,
+    HostSender, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    spawn_eviction_task,
 };
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -309,19 +310,6 @@ where
     }
 }
 
-// ---- Error helper ------------------------------------------------------------
-
-/// Maps a [`BoxError`] from the proxy connector path into [`HttpClientError`],
-/// preserving any structured variant (e.g. [`HttpClientError::ProxyTunnel`],
-/// [`HttpClientError::ConnectionTimeout`]) that was boxed into it. Errors that
-/// did not originate as an `HttpClientError` are wrapped as [`HttpClientError::Transport`].
-fn into_http_client_error(e: BoxError) -> HttpClientError {
-    match e.downcast::<HttpClientError>() {
-        Ok(http_err) => *http_err,
-        Err(other) => HttpClientError::Transport { source: other },
-    }
-}
-
 // ---- Auth helper -------------------------------------------------------------
 
 pub(crate) fn proxy_authorization(url: &url::Url) -> Option<HeaderValue> {
@@ -562,8 +550,7 @@ mod tests {
 
     use tower::BoxError;
 
-    use super::{driver_failure, into_http_client_error, proxy_authorization};
-    use crate::error::HttpClientError;
+    use super::{driver_failure, proxy_authorization};
 
     #[test]
     fn proxy_authorization_returns_none_when_no_credentials() {
@@ -598,47 +585,6 @@ mod tests {
         let header = proxy_authorization(&url).expect("credentials present");
         // base64("user:pass:word") = "dXNlcjpwYXNzOndvcmQ="
         assert_eq!(header.to_str().unwrap(), "Basic dXNlcjpwYXNzOndvcmQ=");
-    }
-
-    #[test]
-    fn into_http_client_error_unwraps_boxed_proxy_tunnel() {
-        let original = HttpClientError::ProxyTunnel {
-            status: http::StatusCode::PROXY_AUTHENTICATION_REQUIRED,
-        };
-        let boxed: tower::BoxError = Box::new(original);
-
-        let err = into_http_client_error(boxed);
-        assert!(
-            matches!(
-                err,
-                HttpClientError::ProxyTunnel {
-                    status: http::StatusCode::PROXY_AUTHENTICATION_REQUIRED,
-                }
-            ),
-            "expected ProxyTunnel, got {err}"
-        );
-    }
-
-    #[test]
-    fn into_http_client_error_unwraps_boxed_connection_timeout() {
-        let boxed: tower::BoxError = Box::new(HttpClientError::ConnectionTimeout);
-
-        let err = into_http_client_error(boxed);
-        assert!(
-            matches!(err, HttpClientError::ConnectionTimeout),
-            "expected ConnectionTimeout, got {err}"
-        );
-    }
-
-    #[test]
-    fn into_http_client_error_wraps_unstructured_box_error_as_transport() {
-        let boxed: tower::BoxError = "io error".into();
-
-        let err = into_http_client_error(boxed);
-        assert!(
-            matches!(err, HttpClientError::Transport { .. }),
-            "expected Transport, got {err}"
-        );
     }
 
     /// A clean `Ok(Ok(()))` driver exit must never resolve `driver_failure` — the

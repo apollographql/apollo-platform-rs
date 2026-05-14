@@ -320,6 +320,7 @@ impl HttpClient {
                             h1_max_idle,
                             h1_idle_timeout,
                             key,
+                            |_| {},
                         )
                     }),
                     Protocol::Alpn => Box::new(move |key| {

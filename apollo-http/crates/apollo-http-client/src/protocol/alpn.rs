@@ -9,14 +9,18 @@ use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
-use hyper_util::rt::TokioExecutor;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
 use super::h1::H1Connector;
 use super::h2::H2Connector;
 use super::handshake::{Http1Handshake, Http2Handshake};
-use super::{HostSender, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task};
+use super::{
+    HostSender, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    spawn_eviction_task,
+};
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 
@@ -92,8 +96,8 @@ impl Service<PoolKey> for TlsConnector {
 
 // ---- Pool -------------------------------------------------------------------
 
-/// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN and routes
-/// requests to the appropriate connection pool.
+/// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN over a direct
+/// TCP/TLS connection.
 ///
 /// The protocol is determined during the TLS handshake. HTTP/2 connections are
 /// multiplexed over a single TCP connection; HTTP/1.1 connections use a pool.
@@ -109,16 +113,10 @@ pub(crate) fn new_sender(
     h2_idle_timeout: Duration,
     key: PoolKey,
 ) -> HostSender {
-    let (scheme, authority) = &key;
-
     let (h1_inner, h1_metrics, h1_connect_timeout) = h1.into_parts();
-    let mut negotiate = pool::negotiate::builder()
-        .connect(TlsConnector::new(
-            h1_inner,
-            h1_metrics.clone(),
-            h1_connect_timeout,
-        ))
-        .inspect(|io: &_| match io {
+    new_sender_with_connector(
+        TlsConnector::new(h1_inner, h1_metrics.clone(), h1_connect_timeout),
+        |io: &hyper_rustls::MaybeHttpsStream<TokioIo<tokio::net::TcpStream>>| match io {
             // Inspect the ALPN protocol negotiated during the TLS handshake.
             // Plain HTTP has no ALPN and falls back to H1.
             hyper_rustls::MaybeHttpsStream::Https(tls_io) => {
@@ -126,9 +124,53 @@ pub(crate) fn new_sender(
                 rustls_conn.alpn_protocol() == Some(b"h2")
             }
             hyper_rustls::MaybeHttpsStream::Http(_) => false,
-        })
+        },
+        h1_metrics,
+        h1_max_idle,
+        h1_idle_timeout,
+        h2.keep_alive_interval(),
+        h2.keep_alive_timeout(),
+        h2.keep_alive_while_idle(),
+        h2_idle_timeout,
+        key,
+    )
+}
+
+/// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN over a generic
+/// raw-IO connector.
+///
+/// Accepts any [`Service`] producing a raw IO stream keyed by [`PoolKey`], plus an
+/// `inspect` predicate that returns `true` when the IO has negotiated HTTP/2 (e.g. by
+/// reading the ALPN protocol from the underlying TLS session). This is the
+/// behaviour-bearing entry point; the non-generic [`new_sender`] is a thin wrapper for
+/// the common direct-TLS case.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn new_sender_with_connector<C, IO, F>(
+    connector: C,
+    inspect: F,
+    metrics: ConnectionMetrics,
+    h1_max_idle: usize,
+    h1_idle_timeout: Duration,
+    h2_keep_alive_interval: Duration,
+    h2_keep_alive_timeout: Duration,
+    h2_keep_alive_while_idle: bool,
+    h2_idle_timeout: Duration,
+    key: PoolKey,
+) -> HostSender
+where
+    C: Service<PoolKey, Response = IO> + Clone + Send + Sync + 'static,
+    C::Error: Into<BoxError>,
+    C::Future: Send + 'static,
+    IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+    F: Fn(&IO) -> bool + Clone + Send + Sync + 'static,
+{
+    let (scheme, authority) = &key;
+
+    let mut negotiate = pool::negotiate::builder()
+        .connect(connector)
+        .inspect(inspect)
         .fallback(tower::layer::layer_fn({
-            let metrics = h1_metrics.clone();
+            let metrics = metrics.clone();
             move |inspector| {
                 pool::cache::builder()
                     .executor(TokioExecutor::new())
@@ -136,7 +178,7 @@ pub(crate) fn new_sender(
             }
         }))
         .upgrade(tower::layer::layer_fn({
-            let metrics = h1_metrics;
+            let metrics = metrics;
             let scheme = scheme.clone();
             let authority = authority.clone();
             move |inspected| {
@@ -145,9 +187,9 @@ pub(crate) fn new_sender(
                     metrics: metrics.clone(),
                     scheme: scheme.clone(),
                     authority: authority.clone(),
-                    keep_alive_interval: h2.keep_alive_interval(),
-                    keep_alive_timeout: h2.keep_alive_timeout(),
-                    keep_alive_while_idle: h2.keep_alive_while_idle(),
+                    keep_alive_interval: h2_keep_alive_interval,
+                    keep_alive_timeout: h2_keep_alive_timeout,
+                    keep_alive_while_idle: h2_keep_alive_while_idle,
                 })
             }
         }))
@@ -183,13 +225,8 @@ pub(crate) fn new_sender(
         let mut pool = negotiate.clone();
         let k = key.clone();
         Box::pin(async move {
-            pool.ready()
-                .await
-                .map_err(|source| HttpClientError::Transport { source })?;
-            let mut svc = pool
-                .call(k)
-                .await
-                .map_err(|source| HttpClientError::Transport { source })?;
+            pool.ready().await.map_err(into_http_client_error)?;
+            let mut svc = pool.call(k).await.map_err(into_http_client_error)?;
             if svc.upgraded_ref().is_some() {
                 version.set(http::Version::HTTP_2);
             } else {
