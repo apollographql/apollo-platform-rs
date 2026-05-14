@@ -118,9 +118,14 @@ where
         let new_req = Request::from_parts(parts, limited);
         ResponseFuture {
             inner: self.inner.call(new_req),
-            observer: Some(observer),
+            state: ObserverState::Pending(observer),
         }
     }
+}
+
+enum ObserverState {
+    Pending(BodyLimitObserver),
+    Ready(ObserverOutcome),
 }
 
 pin_project_lite::pin_project! {
@@ -128,8 +133,7 @@ pin_project_lite::pin_project! {
     pub struct ResponseFuture<F> {
         #[pin]
         inner: F,
-        // `None` once the observer has resolved, so we stop polling it.
-        observer: Option<BodyLimitObserver>,
+        state: ObserverState,
     }
 }
 
@@ -144,7 +148,7 @@ where
         let this = self.project();
 
         // Check whether the body has already crossed the threshold before doing any other work.
-        if check_threshold_exceeded(this.observer, cx) {
+        if check_threshold_exceeded(this.state, cx) {
             return Poll::Ready(Err(QosError::BodyTooLarge.into()));
         }
 
@@ -153,7 +157,7 @@ where
         // Re-check so a threshold crossing wins over an `Ok` from an inner service that resolved
         // via a path independent of body consumption (e.g. racing the body against a timer or
         // header future in a `select!`) while the body itself was parked on `Pending`.
-        if check_threshold_exceeded(this.observer, cx) {
+        if check_threshold_exceeded(this.state, cx) {
             return Poll::Ready(Err(QosError::BodyTooLarge.into()));
         }
 
@@ -161,22 +165,15 @@ where
     }
 }
 
-/// Polls the observer (if still active) and returns whether the byte threshold was just crossed.
-/// Clears the slot in either resolved variant so the observer is not polled again after firing.
-fn check_threshold_exceeded(
-    observer: &mut Option<BodyLimitObserver>,
-    cx: &mut Context<'_>,
-) -> bool {
-    let Some(o) = observer.as_mut() else {
-        return false;
-    };
-    match Pin::new(o).poll(cx) {
-        Poll::Pending => false,
-        Poll::Ready(outcome) => {
-            *observer = None;
-            matches!(outcome, ObserverOutcome::Exceeded)
-        }
+/// Drives the observer to a resolved state if possible, then reports whether the byte threshold
+/// has been crossed.
+fn check_threshold_exceeded(state: &mut ObserverState, cx: &mut Context<'_>) -> bool {
+    if let ObserverState::Pending(o) = state
+        && let Poll::Ready(outcome) = Pin::new(o).poll(cx)
+    {
+        *state = ObserverState::Ready(outcome);
     }
+    matches!(state, ObserverState::Ready(ObserverOutcome::Exceeded))
 }
 
 #[cfg(test)]
