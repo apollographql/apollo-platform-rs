@@ -3,7 +3,9 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::{EnumDefinition, FieldDefinition, RegularVariantDefinition, VariantDefinition};
+use crate::ir::{
+    EnumDefinition, FieldDefinition, HttpStatusValue, RegularVariantDefinition, VariantDefinition,
+};
 
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 use crate::codegen::helpers::{
@@ -60,8 +62,13 @@ pub fn generate_apollo_error_impl(ir: &EnumDefinition) -> TokenStream {
     // Generate http_status() method for regular variants
     let http_status_regular_arms =
         generate_regular_match_arms(&ir.variants, |variant, _pattern| {
-            let status = variant.http_status.unwrap_or(500);
-            quote! { ::apollo_errors::private::http_status_from_u16(#status) }
+            match &variant.http_status {
+                Some(HttpStatusValue::Code(code)) => {
+                    quote! { ::apollo_errors::private::http_status_from_u16(#code) }
+                }
+                Some(HttpStatusValue::Path(path)) => quote! { #path },
+                None => quote! { ::http::StatusCode::INTERNAL_SERVER_ERROR },
+            }
         });
 
     // Generate http_status() method for transparent variants (delegates to inner)

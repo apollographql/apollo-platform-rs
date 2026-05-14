@@ -97,9 +97,9 @@ impl Service<PoolKey> for TlsConnector {
 /// Wraps a raw IO service and performs the HTTP/1.1 handshake, returning an
 /// instrumented [`H1Connection`].
 #[derive(Clone)]
-struct Http1Handshake<S> {
-    inner: S,
-    metrics: ConnectionMetrics,
+pub(crate) struct Http1Handshake<S> {
+    pub(crate) inner: S,
+    pub(crate) metrics: ConnectionMetrics,
 }
 
 impl<S> Http1Handshake<S> {
@@ -149,14 +149,14 @@ where
 /// Performs the HTTP/2 handshake on an established connection, returning an
 /// instrumented [`H2Connection`].
 #[derive(Clone)]
-struct Http2Handshake<S> {
-    inner: S,
-    metrics: ConnectionMetrics,
-    scheme: Scheme,
-    authority: Authority,
-    keep_alive_interval: Duration,
-    keep_alive_timeout: Duration,
-    keep_alive_while_idle: bool,
+pub(crate) struct Http2Handshake<S> {
+    pub(crate) inner: S,
+    pub(crate) metrics: ConnectionMetrics,
+    pub(crate) scheme: Scheme,
+    pub(crate) authority: Authority,
+    pub(crate) keep_alive_interval: Duration,
+    pub(crate) keep_alive_timeout: Duration,
+    pub(crate) keep_alive_while_idle: bool,
 }
 
 impl<S, IO> Service<()> for Http2Handshake<S>

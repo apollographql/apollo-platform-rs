@@ -347,7 +347,7 @@ impl ::apollo_errors::Error for ErrorWithFields {
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
         match self {
             Self::InvalidPort { port, config_file } => {
-                ::apollo_errors::private::http_status_from_u16(500u16)
+                ::http::StatusCode::INTERNAL_SERVER_ERROR
             }
         }
     }

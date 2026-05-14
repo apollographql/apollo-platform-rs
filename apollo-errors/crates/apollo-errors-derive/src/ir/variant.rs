@@ -2,6 +2,8 @@
 
 use syn::Ident;
 
+use super::HttpStatusValue;
+
 use super::field::FieldDefinition;
 use super::field::TransparentFieldDefinition;
 use super::format_string::validate_no_optional_fields_in_message;
@@ -47,8 +49,8 @@ pub(crate) struct RegularVariantDefinition {
     /// Optional severity from `#[diagnostic(severity(...))]`
     pub(crate) severity: Option<String>,
 
-    /// Optional HTTP status code from `#[http_status(...)]`
-    pub(crate) http_status: Option<u16>,
+    /// Optional HTTP status from `#[http_status(...)]`
+    pub(crate) http_status: Option<HttpStatusValue>,
 
     /// Optional JSON-RPC error code from `#[jsonrpc_code(...)]`
     pub(crate) jsonrpc_code: Option<i32>,
@@ -64,13 +66,6 @@ impl RegularVariantDefinition {
             return Err(syn::Error::new_spanned(
                 &self.name,
                 "variant must have #[error(\"message\")] attribute",
-            ));
-        }
-
-        if self.diagnostic_code.is_empty() {
-            return Err(syn::Error::new_spanned(
-                &self.name,
-                "variant must have #[diagnostic(code(...))] attribute",
             ));
         }
 

@@ -23,63 +23,6 @@ use common::*;
 
 // --- Auto: infrastructure -------------------------------------------------
 
-/// Spawns a local TLS server that advertises only `h2` in its ALPN extension.
-///
-/// The server uses a self-signed certificate; clients must set
-/// `danger_accept_invalid_certs: true`.
-async fn spawn_tls_h2_server(router: Router) -> SocketAddr {
-    use std::sync::Arc;
-
-    use hyper::server::conn::http2;
-    use hyper_util::service::TowerToHyperService;
-    use rcgen::{CertificateParams, KeyPair};
-    use rustls::ServerConfig;
-    use rustls::crypto::ring as ring_crypto;
-    use tokio_rustls::TlsAcceptor;
-
-    let key_pair = KeyPair::generate().unwrap();
-    let params = CertificateParams::new(vec!["127.0.0.1".to_string()]).unwrap();
-    let cert = params.self_signed(&key_pair).unwrap();
-    let cert_der = cert.der().clone();
-    let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(key_pair.serialize_der().into());
-
-    let mut server_config =
-        ServerConfig::builder_with_provider(Arc::new(ring_crypto::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert_der], key_der)
-            .unwrap();
-    server_config.alpn_protocols = vec![b"h2".to_vec()];
-    let acceptor = TlsAcceptor::from(Arc::new(server_config));
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-
-    tokio::spawn(async move {
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                break;
-            };
-            let acceptor = acceptor.clone();
-            let router = router.clone();
-            tokio::spawn(async move {
-                let Ok(tls_stream) = acceptor.accept(stream).await else {
-                    return;
-                };
-                let io = TokioIo::new(tls_stream);
-                let svc = TowerToHyperService::new(router);
-                http2::Builder::new(TokioExecutor::new())
-                    .serve_connection(io, svc)
-                    .await
-                    .ok();
-            });
-        }
-    });
-
-    addr
-}
-
 fn auto_config() -> HttpClientConfig {
     parse_config("protocol: alpn\ndanger_accept_invalid_certs: true")
 }

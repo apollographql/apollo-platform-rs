@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::StructDefinition;
+use crate::ir::{HttpStatusValue, StructDefinition};
 
 use super::helpers::{generate_field_key, generate_field_value};
 use crate::codegen::helpers::{
@@ -17,7 +17,13 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
 
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
-    let http_status = ir.http_status.unwrap_or(500);
+    let http_status_expr = match &ir.http_status {
+        Some(HttpStatusValue::Code(code)) => {
+            quote! { ::apollo_errors::private::http_status_from_u16(#code) }
+        }
+        Some(HttpStatusValue::Path(path)) => quote! { #path },
+        None => quote! { ::http::StatusCode::INTERNAL_SERVER_ERROR },
+    };
 
     // Generate extension field values
     let extension_fields: Vec<_> = ir
@@ -60,7 +66,7 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
             }
 
             fn http_status(&self) -> ::apollo_errors::http::StatusCode {
-                ::apollo_errors::private::http_status_from_u16(#http_status)
+                #http_status_expr
             }
 
             fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {

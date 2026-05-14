@@ -234,13 +234,22 @@ impl HttpClient {
     /// Creates a new [`HttpClient`] with a custom clock. For testing only.
     #[doc(hidden)]
     pub fn with_clock(config: &HttpClientConfig, clock: Clock) -> Result<Self, HttpClientError> {
+        // Re-run validation defensively so callers that bypass
+        // `apollo_configuration::parse_yaml` still get the same parse-time
+        // guarantees (well-formed proxy URL, supported scheme, …) the rest of
+        // this function relies on. `parse_yaml` already calls this; the cost is
+        // negligible and the result is a single source of truth for what a
+        // valid `HttpClientConfig` looks like.
+        apollo_configuration::validate(config.clone())
+            .map_err(|source| HttpClientError::InvalidConfig { source })?;
+
         let mut http = HttpConnector::new();
         http.enforce_http(false);
         http.set_nodelay(config.tcp.nodelay);
         http.set_keepalive(Some(*config.tcp.keepalive));
 
-        let https =
-            build_https_connector(http, config.protocol, config.danger_accept_invalid_certs)
+        let tls_config =
+            crate::tls::build_tls_config(config.protocol, config.danger_accept_invalid_certs)
                 .map_err(|source| HttpClientError::Build { source })?;
 
         let connect_timeout = *config.connect_timeout;
@@ -255,44 +264,71 @@ impl HttpClient {
             config.telemetry.metrics.response_body_size,
             config.telemetry.metrics.url_scheme,
         );
-
         let conn_metrics = metrics.connection_metrics();
-        let h1_connector = H1Connector::new(https.clone(), conn_metrics.clone(), connect_timeout);
-        let h2_connector = H2Connector::new(
-            https.clone(),
-            conn_metrics.clone(),
-            connect_timeout,
-            *config.http2.keep_alive_interval,
-            *config.http2.keep_alive_timeout,
-            config.http2.keep_alive_while_idle,
-        );
         let h1_max_idle = config.http1.pool_max_idle_per_host.get();
         let h1_idle_timeout = *config.http1.pool_idle_timeout;
         let h2_idle_timeout = *config.http2.connection_idle_timeout;
 
-        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send> = match config.protocol {
-            Protocol::Http2 => Box::new(move |key| {
-                crate::protocol::h2::new_sender(h2_connector.clone(), h2_idle_timeout, key)
-            }),
-            Protocol::Http1 => Box::new(move |key| {
-                crate::protocol::h1::new_sender(
-                    h1_connector.clone(),
-                    h1_max_idle,
-                    h1_idle_timeout,
-                    key,
-                )
-            }),
-            Protocol::Alpn => Box::new(move |key| {
-                crate::protocol::alpn::new_sender(
-                    h1_connector.clone(),
-                    h1_max_idle,
-                    h1_idle_timeout,
-                    h2_connector.clone(),
-                    h2_idle_timeout,
-                    key,
-                )
-            }),
-        };
+        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send> =
+            if let Some(proxy) = &config.proxy {
+                let proxy_url = proxy.url.unredact();
+                let proxy_config = Arc::new(crate::proxy::ProxySenderConfig {
+                proxy_host: proxy_url
+                    .host_str()
+                    .expect("validate above rejects URLs with no host")
+                    .to_string(),
+                proxy_port: proxy_url.port_or_known_default().expect(
+                    "validate above rejects non-http(s) schemes, both of which have default ports",
+                ),
+                proxy_auth: crate::proxy::proxy_authorization(proxy_url),
+                tls_config,
+                protocol: config.protocol,
+                connect_timeout,
+                h1_max_idle,
+                h1_idle_timeout,
+                h2_idle_timeout,
+                keep_alive_interval: *config.http2.keep_alive_interval,
+                keep_alive_timeout: *config.http2.keep_alive_timeout,
+                keep_alive_while_idle: config.http2.keep_alive_while_idle,
+                conn_metrics,
+            });
+                Box::new(move |key| crate::proxy::new_sender(&proxy_config, key))
+            } else {
+                let https = build_https_connector(http, tls_config, config.protocol);
+                let h1_connector =
+                    H1Connector::new(https.clone(), conn_metrics.clone(), connect_timeout);
+                let h2_connector = H2Connector::new(
+                    https.clone(),
+                    conn_metrics.clone(),
+                    connect_timeout,
+                    *config.http2.keep_alive_interval,
+                    *config.http2.keep_alive_timeout,
+                    config.http2.keep_alive_while_idle,
+                );
+                match config.protocol {
+                    Protocol::Http2 => Box::new(move |key| {
+                        crate::protocol::h2::new_sender(h2_connector.clone(), h2_idle_timeout, key)
+                    }),
+                    Protocol::Http1 => Box::new(move |key| {
+                        crate::protocol::h1::new_sender(
+                            h1_connector.clone(),
+                            h1_max_idle,
+                            h1_idle_timeout,
+                            key,
+                        )
+                    }),
+                    Protocol::Alpn => Box::new(move |key| {
+                        crate::protocol::alpn::new_sender(
+                            h1_connector.clone(),
+                            h1_max_idle,
+                            h1_idle_timeout,
+                            h2_connector.clone(),
+                            h2_idle_timeout,
+                            key,
+                        )
+                    }),
+                }
+            };
 
         let spans = HttpSpans::new(config.telemetry.spans.clone());
         let dispatch = HttpClientDispatch {
@@ -363,6 +399,30 @@ mod tests {
     fn new_with_default_config_succeeds() {
         let config = HttpClientConfig::default();
         assert!(HttpClient::new(&config).is_ok());
+    }
+
+    #[test]
+    fn new_returns_invalid_config_when_proxy_url_skips_validation() {
+        // Construct a `HttpClientConfig` without going through `parse_yaml`, so
+        // validation is bypassed. The proxy URL parses (every absolute URL does)
+        // but has no host — exactly the case the validator catches.
+        use crate::config::{ProxyConfig, ProxyUrl};
+        let url: apollo_configuration::types::Url =
+            "file:///not-a-network-url".parse().expect("parse");
+        let config = HttpClientConfig {
+            proxy: Some(ProxyConfig {
+                url: ProxyUrl::new(url),
+            }),
+            ..HttpClientConfig::default()
+        };
+
+        let err = HttpClient::new(&config)
+            .err()
+            .expect("hostless proxy URL must be rejected");
+        assert!(
+            matches!(err, HttpClientError::InvalidConfig { .. }),
+            "expected InvalidConfig, got {err:?}"
+        );
     }
 
     #[tokio::test]

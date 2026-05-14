@@ -10,12 +10,12 @@
 //!
 //! | Metric | Description | Key attributes |
 //! |---|---|---|
-//! | `http.client.active_requests` | In-flight request count | method, pool, server.address, server.port |
-//! | `http.client.request.duration` | Request latency | method, pool, server.address, server.port, protocol.version, status or error.type |
-//! | `http.client.request.body.size` | Bytes sent (opt-in) | method, pool, server.address, server.port, protocol.version, status |
-//! | `http.client.response.body.size` | Bytes received (opt-in) | method, pool, server.address, server.port, status |
-//! | `http.client.open_connections` | Open connection gauge | pool, server.address, server.port, protocol.version, http.connection.state |
-//! | `http.client.connection.duration` | Connection lifetime | pool, server.address, server.port, protocol.version |
+//! | `http.client.active_requests` | In-flight request count | method, server.address, server.port |
+//! | `http.client.request.duration` | Request latency | method, server.address, server.port, protocol.version, status or error.type |
+//! | `http.client.request.body.size` | Bytes sent (opt-in) | method, server.address, server.port, protocol.version, status |
+//! | `http.client.response.body.size` | Bytes received (opt-in) | method, server.address, server.port, status |
+//! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
+//! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
 //!
 //! All metrics also include `url.scheme` when `telemetry.metrics.url_scheme` is enabled.
 //!
@@ -84,6 +84,7 @@ mod config;
 mod error;
 mod metrics;
 mod protocol;
+mod proxy;
 mod spans;
 mod tls;
 
@@ -165,6 +166,76 @@ mod tests {
     fn json_schema_snapshot() {
         insta::assert_json_snapshot!(
             apollo_configuration::export_json_schema::<HttpClientConfig>()
+        );
+    }
+
+    #[test]
+    fn proxy_config_rejects_unknown_fields() {
+        let err = apollo_configuration::parse_yaml::<HttpClientConfig>(
+            r#"
+            proxy:
+              url: http://proxy.example.com:3128
+              typo_field: value
+            "#,
+            &Default::default(),
+        )
+        .expect_err("unknown fields under `proxy` should be rejected");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("typo_field"),
+            "error should mention the unknown field, got: {rendered}"
+        );
+    }
+
+    #[test]
+    fn proxy_config_rejects_invalid_url() {
+        apollo_configuration::parse_yaml::<HttpClientConfig>(
+            r#"
+            proxy:
+              url: "not-a-url"
+            "#,
+            &Default::default(),
+        )
+        .expect_err("malformed URL should fail to parse");
+    }
+
+    #[test]
+    fn proxy_config_rejects_unsupported_scheme() {
+        let err = apollo_configuration::parse_yaml::<HttpClientConfig>(
+            r#"
+            proxy:
+              url: "socks5://proxy.corp.example.com:1080"
+            "#,
+            &Default::default(),
+        )
+        .expect_err("non-http(s) proxy scheme should fail validation");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("socks5") || rendered.contains("http or https"),
+            "error should explain the unsupported scheme, got: {rendered}"
+        );
+    }
+
+    #[test]
+    fn proxy_config_accepts_credentials_without_exposing_password() {
+        let config: HttpClientConfig = apollo_configuration::parse_yaml(
+            r#"
+            proxy:
+              url: "http://alice:s3cr3t@proxy.corp.example.com:3128"
+            "#,
+            &Default::default(),
+        )
+        .expect("valid config");
+
+        let proxy = config.proxy.as_ref().expect("proxy set");
+        let debug = format!("{:?}", proxy.url);
+        assert!(
+            !debug.contains("s3cr3t"),
+            "password must not appear in Debug output: {debug}"
+        );
+        assert!(
+            debug.contains("alice"),
+            "username is visible in Debug output: {debug}"
         );
     }
 }

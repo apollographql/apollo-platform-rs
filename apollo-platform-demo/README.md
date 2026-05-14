@@ -8,61 +8,61 @@ A practical example demonstrating how to use the Apollo platform libraries to bu
 
 Type-safe YAML configuration with JSON Schema generation and environment variable expansion.
 
-- [Define configuration structs with `#[configuration]`](<!---@readme:config-structs-->src/config/mod.rs#L30-L53) - Derives parsing, validation, and schema generation
-- [Parse YAML with `parse_yaml()`](<!---@readme:parse-yaml-->src/config/mod.rs#L110) - Type-safe parsing with detailed error messages
-- [Export JSON Schema for IDE autocompletion](<!---@readme:export-schema-->src/cli/init.rs#L78) - Generate schema with `export_json_schema::<T>()`
+- <!-- @readme:config-structs -->[Define configuration structs with `#[configuration]`](src/config/mod.rs#L30-L53) - Derives parsing, validation, and schema generation
+- <!-- @readme:parse-yaml -->[Parse YAML with `parse_yaml()`](src/config/mod.rs#L110) - Type-safe parsing with detailed error messages
+- <!-- @readme:export-schema -->[Export JSON Schema for IDE autocompletion](src/cli/init.rs#L78) - Generate schema with `export_json_schema::<T>()`
 
 ### apollo-cors
 
 Configurable CORS middleware for Tower/Axum applications.
 
-- [Add `CorsConfig` to configuration](<!---@readme:cors-config-->src/config/mod.rs#L37) - Embeddable CORS configuration type
-- [Apply CORS layer to router](<!---@readme:cors-layer-->src/server/mod.rs#L183) - `CorsLayer::new(config.cors.clone())`
+- <!-- @readme:cors-config -->[Add `CorsConfig` to configuration](src/config/mod.rs#L37) - Embeddable CORS configuration type
+- <!-- @readme:cors-layer -->[Apply CORS layer to router](src/server/mod.rs#L209) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
 ### apollo-errors
 
 Structured error handling with HTTP status codes, error catalogs, and Tower middleware.
 
-- [Define errors with `#[derive(Error)]`](<!---@readme:derive-error-->src/auth/mod.rs#L49-L71) - Auto-generates Display, HTTP status, and catalog registration
-- [Use `#[extension]` for public fields](<!---@readme:extension-field-->src/auth/mod.rs#L62) - Fields exposed in error responses
-- [ErrorLayer middleware](<!---@readme:error-layer-->src/server/mod.rs#L184) - Converts errors to structured HTTP responses
-- [Export error catalog](<!---@readme:error-catalog-->src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
+- <!-- @readme:derive-error -->[Define errors with `#[derive(Error)]`](src/auth/mod.rs#L50-L80) - Auto-generates Display, HTTP status, and catalog registration
+- <!-- @readme:extension-field -->[Use `#[extension]` for public fields](src/auth/mod.rs#L63) - Fields exposed in error responses
+- <!-- @readme:error-layer -->[ErrorLayer middleware](src/server/mod.rs#L210) - Converts errors to structured HTTP responses
+- <!-- @readme:error-catalog -->[Export error catalog](src/cli/errors.rs#L37) - `error_catalog()` for documentation generation
 
 ### apollo-redaction
 
 Protect sensitive values from accidental logging exposure.
 
-- [Wrap secrets with `Redacted<T, Strategy>`](<!---@readme:redacted-type-->src/config/mod.rs#L51) - Type-safe secret protection
-- [Access value with `.unredact()`](<!---@readme:unredact-->src/cli/config.rs#L224) - Explicit unwrapping prevents accidental exposure
+- <!-- @readme:redacted-type -->[Wrap secrets with `Redacted<T, Strategy>`](src/config/mod.rs#L51) - Type-safe secret protection
+- <!-- @readme:unredact -->[Access value with `.unredact()`](src/cli/config.rs#L224) - Explicit unwrapping prevents accidental exposure
 
 ### apollo-opentelemetry
 
 OpenTelemetry integration with configuration-driven setup and instrumentation macros.
 
 **Configuration**
-- [Initialize telemetry from config](<!---@readme:telemetry-->src/cli/serve.rs#L33) - `Telemetry::new(config.telemetry.clone())`
+- <!-- @readme:telemetry -->[Initialize telemetry from config](src/cli/serve.rs#L33) - `Telemetry::new(config.telemetry.clone())`
 - [Console exporter with format options](src/cli/config.example.yaml#L81) - Development-friendly trace output
 - [Sampler configuration](src/cli/config.example.yaml#L64) - Control trace sampling rate
 
 **Instrumentation Macros**
-- [`#[traced]` function instrumentation](<!---@readme:traced-fn-->src/mcp/mock/calculator.rs#L50) - Automatic span creation with parameter capture
-- [`#[attr("key")]` parameter attributes](<!---@readme:attr-param-->src/mcp/downstream.rs#L56) - Capture function parameters as span attributes
-- [`span_attr!` for computed values](<!---@readme:span-attr-->src/mcp/mock/weather.rs#L84) - Add attributes during execution
+- <!-- @readme:traced-fn -->[`#[traced]` function instrumentation](src/mcp/mock/calculator.rs#L56) - Automatic span creation with parameter capture
+- <!-- @readme:attr-param -->[`#[attr("key")]` parameter attributes](src/mcp/downstream.rs#L55) - Capture function parameters as span attributes
+- <!-- @readme:span-attr -->[`span_attr!` for computed values](src/mcp/mock/weather.rs#L88) - Add attributes during execution
 
 **Tower Middleware**
-- [Server propagation](<!---@readme:server-propagation-->src/server/mod.rs#L173) - Extract trace context from incoming HTTP requests
-- [Client propagation](<!---@readme:client-propagation-->src/mcp/downstream.rs#L73) - Inject trace context into outgoing HTTP requests
-- [Traced layer](<!---@readme:traced-layer-->src/server/mod.rs#L175) - Create spans for tower services with custom attributes
-- [Record result](<!---@readme:record-result-->src/server/mod.rs#L185) - Set span status from service `Ok`/`Err` results
+- <!-- @readme:server-propagation -->[Server propagation](src/server/mod.rs#L193) - Extract trace context from incoming HTTP requests
+- <!-- @readme:client-propagation -->[Client propagation](src/mcp/downstream.rs#L75) - Inject trace context into outgoing HTTP requests
+- <!-- @readme:traced-layer -->[Traced layer](src/server/mod.rs#L197) - Create spans for tower services with custom attributes
+- <!-- @readme:record-result -->[Record result](src/server/mod.rs#L211) - Set span status from service `Ok`/`Err` results
 
 ### apollo-opentelemetry-test
 
 Testing utilities for OpenTelemetry instrumentation with automatic isolation.
 
-- [`TelemetryContext::new()`](<!---@readme:telemetry-context-->src/mcp/mock/calculator.rs#L125) - Isolated span capture per test
-- [`assert_span!` type-safe assertions](<!---@readme:assert-span-->src/mcp/mock/calculator.rs#L135) - Match span names and attributes
-- [`assert_spans_snapshot!` YAML snapshots](<!---@readme:assert-spans-snapshot-->src/mcp/mock/calculator.rs#L149) - Inline snapshot testing
+- <!-- @readme:telemetry-context -->[`TelemetryContext::new()`](src/mcp/mock/calculator.rs#L155) - Isolated span capture per test
+- <!-- @readme:assert-span -->[`assert_span!` type-safe assertions](src/mcp/mock/calculator.rs#L165) - Match span names and attributes
+- <!-- @readme:assert-spans-snapshot -->[`assert_spans_snapshot!` YAML snapshots](src/mcp/mock/calculator.rs#L179) - Inline snapshot testing
 
 ## Architecture~~
 

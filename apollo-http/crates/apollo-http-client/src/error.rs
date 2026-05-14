@@ -3,6 +3,7 @@ use apollo_errors::miette;
 use tower::BoxError;
 
 /// Errors produced by the HTTP client.
+#[non_exhaustive]
 #[derive(Debug, Error, miette::Diagnostic)]
 pub enum HttpClientError {
     /// The HTTP client could not be constructed.
@@ -53,6 +54,29 @@ pub enum HttpClientError {
         /// The underlying error.
         #[source]
         source: hyper::Error,
+    },
+
+    /// The proxy returned a non-200 response to a CONNECT request.
+    #[error("proxy CONNECT rejected with status {status}")]
+    #[diagnostic(code(http_client::proxy_connect_rejected))]
+    ProxyTunnel {
+        /// The HTTP status code returned by the proxy.
+        status: http::StatusCode,
+    },
+
+    /// The configuration failed validation.
+    ///
+    /// `apollo_configuration::parse_yaml` runs validation before returning, so
+    /// this only fires when the config reached [`HttpClient::new`] through a
+    /// path that bypassed it.
+    ///
+    /// [`HttpClient::new`]: crate::HttpClient::new
+    #[error("invalid HTTP client configuration")]
+    #[diagnostic(code(http_client::invalid_config))]
+    InvalidConfig {
+        /// The collected validation errors.
+        #[source]
+        source: apollo_configuration::ValidationErrors,
     },
 
     /// A `unix://` URI's authority could not be decoded into a socket path.

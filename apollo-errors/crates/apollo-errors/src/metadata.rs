@@ -2,33 +2,44 @@
 
 use serde::Serialize;
 
-/// Field name case for configurable output formatting
+/// Field name case for extension field names in error output.
+///
+/// Applied to every `#[extension]` field name at render time. When a field uses
+/// `#[extension(rename = "...")]`, the rename value is the input; otherwise the
+/// Rust field name is used.
+///
+/// See [`FormatConfig`] for how to set this per renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldCase {
-    /// `config_file` — default
+    /// `"config_file"` → `"config_file"` (default, no transformation)
     SnakeCase,
-    /// `configFile`
+    /// `"config_file"` → `"configFile"`
     CamelCase,
-    /// `ConfigFile`
+    /// `"config_file"` → `"ConfigFile"`
     PascalCase,
-    /// `CONFIG_FILE`
+    /// `"config_file"` → `"CONFIG_FILE"`
     ScreamingSnakeCase,
-    /// `config-file`
+    /// `"config_file"` → `"config-file"`
     KebabCase,
 }
 
-/// Error code case for configurable output formatting
+/// Error code case for error codes in error output.
+///
+/// Applied to every error code at render time. `::` separators are treated as
+/// word boundaries for all non-[`Default`](CodeCase::Default) variants.
+///
+/// See [`FormatConfig`] for how to set this per renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodeCase {
-    /// `config::invalid_port` — unchanged
+    /// `"config::invalid_port"` → `"config::invalid_port"` (no transformation)
     Default,
-    /// `CONFIG_INVALID_PORT`
+    /// `"config::invalid_port"` → `"CONFIG_INVALID_PORT"`
     ScreamingSnakeCase,
-    /// `configInvalidPort`
+    /// `"config::invalid_port"` → `"configInvalidPort"`
     CamelCase,
-    /// `ConfigInvalidPort`
+    /// `"config::invalid_port"` → `"ConfigInvalidPort"`
     PascalCase,
-    /// `config-invalid-port`
+    /// `"config::invalid_port"` → `"config-invalid-port"`
     KebabCase,
 }
 
@@ -95,6 +106,22 @@ impl FieldMetadata {
             FieldCase::KebabCase => self.kebab_case,
         }
     }
+}
+
+/// All pre-computed case variants for an error code.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMetadata {
+    /// Original form, e.g. `"config::invalid_port"`
+    pub default: &'static str,
+    /// `"CONFIG_INVALID_PORT"`
+    pub screaming_snake: &'static str,
+    /// `"configInvalidPort"`
+    pub camel: &'static str,
+    /// `"ConfigInvalidPort"`
+    pub pascal: &'static str,
+    /// `"config-invalid-port"`
+    pub kebab: &'static str,
 }
 
 /// Metadata for a regular error variant with its own message, code, and status
@@ -192,7 +219,41 @@ pub struct ErrorMetadata {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeCase, FieldCase, FieldMetadata, RegularVariantMetadata};
+    use super::{
+        CodeCase, ErrorMetadata, FieldCase, FieldMetadata, RegularVariantMetadata, VariantMetadata,
+    };
+
+    #[test]
+    fn test_serialize_error_metadata() {
+        static FIELDS: &[FieldMetadata] = &[];
+        static VARIANTS: &[VariantMetadata] = &[VariantMetadata::Regular(RegularVariantMetadata {
+            name: "TestVariant",
+            message: "test message",
+            code: "test::code",
+            code_screaming_snake: "TEST_CODE",
+            code_camel: "testCode",
+            code_pascal: "TestCode",
+            code_kebab: "test-code",
+            http_status: 200,
+            jsonrpc_code: -32000,
+            help: None,
+            url: None,
+            severity: None,
+            fields: FIELDS,
+        })];
+
+        let metadata = ErrorMetadata {
+            type_name: "TestError",
+            variants: VARIANTS,
+        };
+
+        let json = serde_json::to_value(&metadata).unwrap();
+        assert_eq!(json["typeName"], "TestError");
+        let variants_json = json["variants"].as_array().unwrap();
+        assert_eq!(variants_json.len(), 1);
+        assert_eq!(variants_json[0]["name"], "TestVariant");
+        assert_eq!(variants_json[0]["code"], "test::code");
+    }
 
     #[test]
     fn test_field_metadata_name_for() {

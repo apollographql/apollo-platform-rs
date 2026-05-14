@@ -7,6 +7,10 @@ description = "HTTP client for Apollo platform"
 
 [dependencies]
 apollo-configuration = { workspace = true }
+apollo-redaction = { workspace = true, features = ["schemars"] }
+url = { workspace = true }
+base64 = { workspace = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "ring"] }
 apollo-errors = { workspace = true }
 apollo-http-shared = { workspace = true }
 apollo-opentelemetry = { workspace = true, features = ["tower"] }
@@ -23,6 +27,7 @@ rustls = { workspace = true }
 rustls-native-certs = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry-semantic-conventions = { workspace = true }
+percent-encoding = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
@@ -46,6 +51,5 @@ opentelemetry_sdk = { workspace = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util", "time"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "ring"] }
 tower = { workspace = true }
 tower-http = { version = "0.6.8", features = ["follow-redirect"] }

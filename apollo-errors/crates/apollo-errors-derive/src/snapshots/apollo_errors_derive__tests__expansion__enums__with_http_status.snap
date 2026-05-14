@@ -370,7 +370,7 @@ impl ::apollo_errors::Error for ErrorWithHttpStatus {
         match self {
             Self::NotFound => ::apollo_errors::private::http_status_from_u16(404u16),
             Self::Unauthorized => ::apollo_errors::private::http_status_from_u16(401u16),
-            Self::InternalError => ::apollo_errors::private::http_status_from_u16(500u16),
+            Self::InternalError => ::http::StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
     fn http_headers(
