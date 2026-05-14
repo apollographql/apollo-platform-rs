@@ -28,6 +28,9 @@ use apollo_http_shared::body::{BodySpanAttr, CountingBody};
 /// Mutable state shared across [`HttpClient`] clones.
 struct HttpClientState {
     pools: HashMap<PoolKey, HostSender>,
+    // `Sync` is required so `HttpClientState` (and transitively the
+    // `BoxCloneSyncService` wrapping the dispatch service) satisfies
+    // `Sync` — which is what makes `HttpClient: Sync`.
     make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync>,
 }
 
