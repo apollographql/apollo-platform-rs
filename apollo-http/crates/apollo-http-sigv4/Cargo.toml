@@ -11,7 +11,6 @@ apollo-redaction = { workspace = true }
 aws-config = { workspace = true }
 aws-credential-types = { workspace = true, features = ["hardcoded-credentials"] }
 aws-smithy-async = { workspace = true }
-aws-smithy-http-client = { workspace = true, features = ["default-client", "rustls-ring"] }
 aws-smithy-runtime-api = { workspace = true }
 aws-smithy-types = { workspace = true }
 aws-types = { workspace = true }

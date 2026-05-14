@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use apollo_http_client::{HttpClient, HttpClientConfig};
 use aws_config::sts::AssumeRoleProvider;
 use aws_config::{BehaviorVersion, SdkConfig};
 use aws_credential_types::Credentials;
@@ -8,10 +9,10 @@ use aws_credential_types::provider::{
     ProvideCredentials, SharedCredentialsProvider, future::ProvideCredentials as ProvideFuture,
 };
 use aws_smithy_async::time::{SharedTimeSource, SystemTimeSource};
-use aws_smithy_http_client::tls;
 use aws_types::region::Region;
 use tokio::sync::Mutex;
 
+use super::http_client::SmithyHttpClientAdapter;
 use super::source::CredentialsSource;
 use super::{MIN_REMAINING_DURATION, RETRY_DURATION};
 
@@ -41,7 +42,13 @@ struct CacheState {
 impl AwsCredentialsProvider {
     /// Build a provider from the supplied source. The supplied region is used
     /// for STS calls and for region-aware default chain resolution.
-    pub(crate) async fn new(source: CredentialsSource, region: Region) -> Self {
+    /// `http_config` configures the HTTP client used for credential-resolution
+    /// traffic (STS, IMDS, SSO); it is unused for [`CredentialsSource::Hardcoded`].
+    pub(crate) async fn new(
+        source: CredentialsSource,
+        region: Region,
+        http_config: &HttpClientConfig,
+    ) -> Self {
         let time_source = SharedTimeSource::new(SystemTimeSource::new());
         let inner = match source {
             CredentialsSource::Hardcoded {
@@ -53,8 +60,13 @@ impl AwsCredentialsProvider {
                 Inner::Static(creds)
             }
             CredentialsSource::DefaultChain { profile_name } => {
-                let base_config =
-                    build_base_config(region, time_source.clone(), profile_name.as_deref()).await;
+                let base_config = build_base_config(
+                    region,
+                    time_source.clone(),
+                    profile_name.as_deref(),
+                    http_config,
+                )
+                .await;
                 let loader = base_config
                     .credentials_provider()
                     .expect("aws_config::defaults() always supplies a credentials provider");
@@ -70,7 +82,7 @@ impl AwsCredentialsProvider {
                 external_id,
             } => {
                 let base_config =
-                    build_base_config(region.clone(), time_source.clone(), None).await;
+                    build_base_config(region.clone(), time_source.clone(), None, http_config).await;
                 let mut builder = AssumeRoleProvider::builder(role_arn)
                     .session_name(session_name)
                     .region(region);
@@ -89,23 +101,20 @@ impl AwsCredentialsProvider {
     }
 }
 
-/// Build an [`SdkConfig`] backed by a rustls/ring HTTPS client.
-///
-/// The bundled `default-https-client` feature of `aws-config` is disabled
-/// at the workspace level to avoid pulling in `aws-lc-sys` (a C library
-/// requiring cmake at build time). Supplying our own client here is what
-/// lets credential resolution still make outbound HTTPS calls (IMDS, SSO,
-/// STS).
+/// Build an [`SdkConfig`] whose outbound HTTP traffic flows through
+/// [`apollo_http_client`] — so credential-resolution requests (IMDS, SSO,
+/// STS) emit the platform's standard OTel metrics and spans.
 async fn build_base_config(
     region: Region,
     time_source: SharedTimeSource,
     profile_name: Option<&str>,
+    http_config: &HttpClientConfig,
 ) -> SdkConfig {
-    let http_client = aws_smithy_http_client::Builder::new()
-        .tls_provider(tls::Provider::Rustls(
-            tls::rustls_provider::CryptoMode::Ring,
-        ))
-        .build_https();
+    // `HttpClient::new` fails only if rustls cannot initialise its native
+    // TLS root store — a fatal startup condition for any AWS credential
+    // path, so panicking is the right termination.
+    let http_client = HttpClient::new(http_config).expect("rustls TLS initialisation failed");
+    let http_client = SmithyHttpClientAdapter::new(http_client);
     let mut loader = aws_config::defaults(BehaviorVersion::latest())
         .http_client(http_client)
         .region(region)
@@ -294,6 +303,7 @@ mod tests {
                 profile_name: Some("nonexistent-profile".into()),
             },
             Region::new("us-east-1"),
+            &HttpClientConfig::default(),
         )
         .await;
     }
@@ -310,6 +320,7 @@ mod tests {
                 external_id: Some("test-external-id".into()),
             },
             Region::new("us-east-1"),
+            &HttpClientConfig::default(),
         )
         .await;
     }
@@ -322,6 +333,7 @@ mod tests {
                 secret_access_key: Redacted::new("secret".into()),
             },
             Region::new("us-east-1"),
+            &HttpClientConfig::default(),
         )
         .await;
 
