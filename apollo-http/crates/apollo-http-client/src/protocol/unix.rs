@@ -3,6 +3,7 @@
 // that point and any remaining dead items will surface naturally.
 #![allow(dead_code)]
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::future::Future;
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
@@ -63,6 +64,19 @@ pub(crate) fn authority_to_path(authority: &Authority) -> Result<PathBuf, HttpCl
     let bytes = hex::decode(authority.host())
         .map_err(|source| HttpClientError::InvalidUnixSocketPath { source })?;
     Ok(PathBuf::from(OsString::from_vec(bytes)))
+}
+
+/// Returns a lossless display form of a Unix socket path for the `server.address`
+/// metric attribute.
+///
+/// UTF-8 paths pass through unchanged; non-UTF-8 paths fall back to the same hex
+/// encoding used in the URI authority, so `server.address` always uniquely identifies
+/// the socket rather than silently embedding U+FFFD replacement characters.
+pub(crate) fn path_to_metric_address(path: &Path) -> Cow<'_, str> {
+    match path.to_str() {
+        Some(s) => Cow::Borrowed(s),
+        None => Cow::Owned(hex::encode(path.as_os_str().as_bytes())),
+    }
 }
 
 // ---- Connection state -------------------------------------------------------
@@ -245,7 +259,7 @@ impl Service<PoolKey> for UnixConnector {
             Ok(UnixConnection::new(
                 sender,
                 &metrics,
-                &path.to_string_lossy(),
+                path_to_metric_address(&path).as_ref(),
             ))
         })
     }
@@ -364,6 +378,22 @@ mod tests {
         let with_port = Authority::from_static("2f736f636b:0");
         let decoded = authority_to_path(&with_port).expect("decode");
         assert_eq!(decoded, Path::new("/sock"));
+    }
+
+    /// UTF-8 paths render unchanged for the `server.address` metric attribute.
+    #[test]
+    fn metric_address_is_path_for_utf8() {
+        let path = Path::new("/var/run/app.sock");
+        assert_eq!(path_to_metric_address(path), "/var/run/app.sock");
+    }
+
+    /// Non-UTF-8 paths render as hex so `server.address` never embeds U+FFFD
+    /// replacement characters and the attribute uniquely identifies the socket.
+    #[test]
+    fn metric_address_is_hex_for_non_utf8() {
+        let raw = OsString::from_vec(vec![0x2f, 0xff, 0xfe, 0x00, 0x73, 0x6f, 0x63, 0x6b]);
+        let path = PathBuf::from(raw);
+        assert_eq!(path_to_metric_address(&path), "2ffffe00736f636b");
     }
 
     // ---- Connection state tests --------------------------------------------
