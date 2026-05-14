@@ -8,7 +8,8 @@ use crate::codegen::helpers::{
     precompute_code_variants, quote_option_str,
 };
 use crate::ir::{
-    EnumDefinition, RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,
+    EnumDefinition, HttpStatusValue, RegularVariantDefinition, TransparentVariantDefinition,
+    VariantDefinition,
 };
 
 /// Generate variant metadata for a single variant
@@ -34,7 +35,11 @@ fn generate_regular_variant_metadata(
     let variant_name = variant.name.to_string();
     let message = &variant.error_message;
     let code = &variant.diagnostic_code;
-    let http_status = variant.http_status.unwrap_or(500);
+    let http_status_expr = match &variant.http_status {
+        Some(HttpStatusValue::Code(code)) => quote! { #code },
+        Some(HttpStatusValue::Path(path)) => quote! { #path.as_u16() },
+        None => quote! { 500u16 },
+    };
     let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
 
     let help = quote_option_str(&variant.help_text);
@@ -69,7 +74,7 @@ fn generate_regular_variant_metadata(
                 code_camel: #code_camel,
                 code_pascal: #code_pascal,
                 code_kebab: #code_kebab,
-                http_status: #http_status,
+                http_status: #http_status_expr,
                 jsonrpc_code: #jsonrpc_code,
                 help: #help,
                 url: #url,
@@ -140,7 +145,7 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         variant_metadata.push(variant_meta);
     }
 
-    // Create static for variants array
+    // Create static name for variants slice
     let variants_static_name = syn::Ident::new(&format!("{static_prefix}_VARIANTS"), name.span());
 
     // Create static for error metadata
@@ -189,10 +194,9 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         // Field metadata statics
         #(#field_statics)*
 
-        // Variants array
-        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] = &[
-            #(#variant_metadata),*
-        ];
+        // Variants
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] =
+            &[#(#variant_metadata),*];
 
         // Error metadata
         static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =

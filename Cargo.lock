@@ -119,6 +119,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-blocking"
+version = "0.1.0"
+dependencies = [
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
+ "apollo-qos",
+ "futures",
+ "opentelemetry",
+ "pin-project-lite",
+ "tokio",
+ "tokio-util",
+ "tower",
+]
+
+[[package]]
 name = "apollo-build-tools"
 version = "0.1.0"
 dependencies = [
@@ -541,10 +556,12 @@ dependencies = [
  "apollo-errors",
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
+ "bytes",
  "client-ip",
  "futures",
  "governor",
  "http 1.4.0",
+ "http-body 1.0.1",
  "http-body-util",
  "opentelemetry",
  "pin-project-lite",
@@ -2474,9 +2491,9 @@ dependencies = [
 
 [[package]]
 name = "hybrid-array"
-version = "0.4.11"
+version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08d46837a0ed51fe95bd3b05de33cd64a1ee88fc797477ca48446872504507c5"
+checksum = "9155a582abd142abc056962c29e3ce5ff2ad5469f4246b537ed42c5deba857da"
 dependencies = [
  "typenum",
 ]
@@ -5040,6 +5057,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "pin-project-lite",
  "tokio",
 ]

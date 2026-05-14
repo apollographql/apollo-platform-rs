@@ -27,14 +27,26 @@ fn test_simple_error_catalog() {
       "typeName": "SimpleError",
       "variants": [
         {
-          "code": "errors::simple",
+          "code": {
+            "camel": "errorsSimple",
+            "default": "errors::simple",
+            "kebab": "errors-simple",
+            "pascal": "ErrorsSimple",
+            "screamingSnake": "ERRORS_SIMPLE"
+          },
           "fields": [],
           "httpStatus": 500,
           "message": "Something went wrong",
           "name": "Simple"
         },
         {
-          "code": "errors::another",
+          "code": {
+            "camel": "errorsAnother",
+            "default": "errors::another",
+            "kebab": "errors-another",
+            "pascal": "ErrorsAnother",
+            "screamingSnake": "ERRORS_ANOTHER"
+          },
           "fields": [],
           "httpStatus": 500,
           "message": "Another error occurred",
@@ -57,7 +69,13 @@ fn test_error_with_fields_catalog() {
       "typeName": "ErrorWithFields",
       "variants": [
         {
-          "code": "config::invalid_port",
+          "code": {
+            "camel": "configInvalidPort",
+            "default": "config::invalid_port",
+            "kebab": "config-invalid-port",
+            "pascal": "ConfigInvalidPort",
+            "screamingSnake": "CONFIG_INVALID_PORT"
+          },
           "fields": [
             {
               "camelCase": "port",
@@ -87,7 +105,13 @@ fn test_error_with_fields_catalog() {
           "name": "InvalidPort"
         },
         {
-          "code": "config::missing",
+          "code": {
+            "camel": "configMissing",
+            "default": "config::missing",
+            "kebab": "config-missing",
+            "pascal": "ConfigMissing",
+            "screamingSnake": "CONFIG_MISSING"
+          },
           "fields": [
             {
               "camelCase": "expectedPath",
@@ -122,28 +146,52 @@ fn test_error_with_status_catalog() {
       "typeName": "ErrorWithStatus",
       "variants": [
         {
-          "code": "resource::not_found",
+          "code": {
+            "camel": "resourceNotFound",
+            "default": "resource::not_found",
+            "kebab": "resource-not-found",
+            "pascal": "ResourceNotFound",
+            "screamingSnake": "RESOURCE_NOT_FOUND"
+          },
           "fields": [],
           "httpStatus": 404,
           "message": "Resource not found",
           "name": "NotFound"
         },
         {
-          "code": "request::bad",
+          "code": {
+            "camel": "requestBad",
+            "default": "request::bad",
+            "kebab": "request-bad",
+            "pascal": "RequestBad",
+            "screamingSnake": "REQUEST_BAD"
+          },
           "fields": [],
           "httpStatus": 400,
           "message": "Bad request",
           "name": "BadRequest"
         },
         {
-          "code": "service::unavailable",
+          "code": {
+            "camel": "serviceUnavailable",
+            "default": "service::unavailable",
+            "kebab": "service-unavailable",
+            "pascal": "ServiceUnavailable",
+            "screamingSnake": "SERVICE_UNAVAILABLE"
+          },
           "fields": [],
           "httpStatus": 503,
           "message": "Service unavailable",
           "name": "ServiceUnavailable"
         },
         {
-          "code": "internal::error",
+          "code": {
+            "camel": "internalError",
+            "default": "internal::error",
+            "kebab": "internal-error",
+            "pascal": "InternalError",
+            "screamingSnake": "INTERNAL_ERROR"
+          },
           "fields": [],
           "httpStatus": 500,
           "message": "Internal error",
@@ -166,7 +214,13 @@ fn test_error_with_help_catalog() {
       "typeName": "ErrorWithHelp",
       "variants": [
         {
-          "code": "config::error",
+          "code": {
+            "camel": "configError",
+            "default": "config::error",
+            "kebab": "config-error",
+            "pascal": "ConfigError",
+            "screamingSnake": "CONFIG_ERROR"
+          },
           "fields": [],
           "help": "Check your configuration file",
           "httpStatus": 500,
@@ -194,14 +248,26 @@ fn test_transparent_wrapper_error_catalog() {
       "typeName": "TransparentWrapperError",
       "variants": [
         {
-          "code": "app::error",
+          "code": {
+            "camel": "appError",
+            "default": "app::error",
+            "kebab": "app-error",
+            "pascal": "AppError",
+            "screamingSnake": "APP_ERROR"
+          },
           "fields": [],
           "httpStatus": 500,
           "message": "Application error",
           "name": "ApplicationError"
         },
         {
-          "code": "db::connection_failed",
+          "code": {
+            "camel": "dbConnectionFailed",
+            "default": "db::connection_failed",
+            "kebab": "db-connection-failed",
+            "pascal": "DbConnectionFailed",
+            "screamingSnake": "DB_CONNECTION_FAILED"
+          },
           "fields": [],
           "help": "Check your database credentials",
           "httpStatus": 503,
@@ -209,7 +275,13 @@ fn test_transparent_wrapper_error_catalog() {
           "name": "DatabaseError"
         },
         {
-          "code": "network::timeout",
+          "code": {
+            "camel": "networkTimeout",
+            "default": "network::timeout",
+            "kebab": "network-timeout",
+            "pascal": "NetworkTimeout",
+            "screamingSnake": "NETWORK_TIMEOUT"
+          },
           "fields": [
             {
               "camelCase": "timeoutMs",
@@ -246,14 +318,26 @@ fn test_transparent_to_struct_error_catalog() {
       "typeName": "TransparentToStructError",
       "variants": [
         {
-          "code": "wrapper::direct",
+          "code": {
+            "camel": "wrapperDirect",
+            "default": "wrapper::direct",
+            "kebab": "wrapper-direct",
+            "pascal": "WrapperDirect",
+            "screamingSnake": "WRAPPER_DIRECT"
+          },
           "fields": [],
           "httpStatus": 500,
           "message": "Direct enum error",
           "name": "Direct"
         },
         {
-          "code": "structs::config_error",
+          "code": {
+            "camel": "structsConfigError",
+            "default": "structs::config_error",
+            "kebab": "structs-config-error",
+            "pascal": "StructsConfigError",
+            "screamingSnake": "STRUCTS_CONFIG_ERROR"
+          },
           "fields": [
             {
               "camelCase": "port",
@@ -284,7 +368,13 @@ fn test_transparent_to_struct_error_catalog() {
           "name": "ConfigStructError"
         },
         {
-          "code": "structs::simple",
+          "code": {
+            "camel": "structsSimple",
+            "default": "structs::simple",
+            "kebab": "structs-simple",
+            "pascal": "StructsSimple",
+            "screamingSnake": "STRUCTS_SIMPLE"
+          },
           "fields": [],
           "httpStatus": 500,
           "message": "Simple struct error occurred",
@@ -306,7 +396,13 @@ fn test_renamed_field_case_variants() {
       "typeName": "ErrorWithRenamedField",
       "variants": [
         {
-          "code": "test::renamed_field",
+          "code": {
+            "camel": "testRenamedField",
+            "default": "test::renamed_field",
+            "kebab": "test-renamed-field",
+            "pascal": "TestRenamedField",
+            "screamingSnake": "TEST_RENAMED_FIELD"
+          },
           "fields": [
             {
               "camelCase": "myRenamedField",

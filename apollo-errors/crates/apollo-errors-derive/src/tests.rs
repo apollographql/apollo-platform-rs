@@ -98,6 +98,30 @@ mod expansion {
         }
 
         #[test]
+        fn with_http_status_named_constant() {
+            let output = derive_error_enum(syn::parse_quote! {
+                enum ErrorWithNamedStatus {
+                    #[error("Resource not found")]
+                    #[diagnostic(code(resource::not_found))]
+                    #[http_status(::http::StatusCode::NOT_FOUND)]
+                    NotFound,
+
+                    #[error("Too many requests")]
+                    #[diagnostic(code(rate::limited))]
+                    #[http_status(::http::StatusCode::TOO_MANY_REQUESTS)]
+                    RateLimited,
+
+                    #[error("Internal server error")]
+                    #[diagnostic(code(server::internal))]
+                    InternalError,
+                }
+            })
+            .unwrap();
+
+            insta::assert_snapshot!(pretty_print(output));
+        }
+
+        #[test]
         fn with_severity() {
             let output = derive_error_enum(syn::parse_quote! {
                 enum ErrorWithSeverity {
@@ -256,6 +280,22 @@ mod expansion {
                 #[error("Not found")]
                 #[diagnostic(code(http::not_found))]
                 #[http_status(404)]
+                struct NotFoundError {
+                    #[extension]
+                    resource: String,
+                }
+            })
+            .unwrap();
+
+            insta::assert_snapshot!(pretty_print(output));
+        }
+
+        #[test]
+        fn struct_with_http_status_named_constant() {
+            let output = derive_error_struct(syn::parse_quote! {
+                #[error("Not found")]
+                #[diagnostic(code(http::not_found))]
+                #[http_status(::http::StatusCode::NOT_FOUND)]
                 struct NotFoundError {
                     #[extension]
                     resource: String,
@@ -481,6 +521,59 @@ mod errors {
         assert!(
             err.to_string().contains("invalid HTTP status code"),
             "expected 'invalid HTTP status code', got: {err}"
+        );
+    }
+
+    #[test]
+    fn enum_empty_error_message() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("")]
+                #[diagnostic(code(errors::test))]
+                Bad,
+            }
+        });
+
+        let Err(err) = result else {
+            panic!("empty error message should return error");
+        };
+        assert!(
+            err.to_string().contains("must have #[error("),
+            "expected error about empty message, got: {err}"
+        );
+    }
+
+    #[test]
+    fn struct_empty_error_message() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("")]
+            #[diagnostic(code(errors::test))]
+            struct BadError;
+        });
+
+        let Err(err) = result else {
+            panic!("empty error message should return error");
+        };
+        assert!(
+            err.to_string().contains("must have #[error("),
+            "expected error about empty message, got: {err}"
+        );
+    }
+
+    #[test]
+    fn generic_enum_produces_compile_error() {
+        let output = derive_error_enum(syn::parse_quote! {
+            enum GenericError<T> {
+                #[error("Something went wrong")]
+                #[diagnostic(code(errors::test))]
+                Bad,
+            }
+        })
+        .unwrap();
+
+        assert!(
+            output.to_string().contains("compile_error"),
+            "generic enum should emit compile_error in output"
         );
     }
 

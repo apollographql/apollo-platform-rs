@@ -7,7 +7,7 @@ use crate::codegen::helpers::{
     DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata,
     precompute_code_variants, quote_option_str,
 };
-use crate::ir::StructDefinition;
+use crate::ir::{HttpStatusValue, StructDefinition};
 
 /// Generate the registry entry for a struct error
 pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
@@ -20,7 +20,11 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
     let name_str = name.to_string();
     let message = &ir.error_message;
     let code = &ir.diagnostic_code;
-    let http_status = ir.http_status.unwrap_or(500);
+    let http_status_expr = match &ir.http_status {
+        Some(HttpStatusValue::Code(code)) => quote! { #code },
+        Some(HttpStatusValue::Path(path)) => quote! { #path.as_u16() },
+        None => quote! { 500u16 },
+    };
     let jsonrpc_code = ir.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
 
     // Create unique static names
@@ -85,9 +89,9 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
             #(#field_metadata),*
         ];
 
-        // Variants array (struct has a single implicit variant)
-        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] = &[
-            ::apollo_errors::private::VariantMetadata::Regular(
+        // Variants
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] =
+            &[::apollo_errors::private::VariantMetadata::Regular(
                 ::apollo_errors::private::RegularVariantMetadata {
                     name: #name_str,
                     message: #message,
@@ -96,15 +100,14 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
                     code_camel: #code_camel,
                     code_pascal: #code_pascal,
                     code_kebab: #code_kebab,
-                    http_status: #http_status,
+                    http_status: #http_status_expr,
                     jsonrpc_code: #jsonrpc_code,
                     help: #help,
                     url: #url,
                     severity: #severity,
                     fields: #fields_static_name,
-                }
-            )
-        ];
+                },
+            )];
 
         // Error metadata
         static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =

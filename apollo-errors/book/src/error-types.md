@@ -98,7 +98,7 @@ Given `#[extension(rename = "userId")]`, the output key for each `FieldCase` var
 | `ScreamingSnakeCase` | `USER_ID` |
 | `KebabCase` | `user-id` |
 
-When no `rename` is specified, the same transformation applies to the Rust field name.
+When no `rename` is specified, the same transformation applies to the Rust field name instead. When `rename` is present, it is the input to all case transformations — the Rust field name is never used in error output.
 
 **Source errors (excluded from output):**
 ```rust
@@ -184,7 +184,7 @@ Help text appears in error introspection and generated documentation.
 
 ## HTTP Status Codes
 
-Override default status code mapping at the variant level:
+Override default status code mapping at the variant level. Accepts either a raw integer or a named `http::StatusCode` constant:
 
 ```rust
 use apollo_errors::Error;
@@ -194,7 +194,7 @@ use miette::Diagnostic;
 pub enum ApiError {
     #[error("Rate limit exceeded")]
     #[diagnostic(code(api::rate_limit_exceeded))]
-    #[http_status(429)]  // Too Many Requests
+    #[http_status(::http::StatusCode::TOO_MANY_REQUESTS)]
     RateLimitExceeded {
         /// Retry after seconds
         #[extension]
@@ -203,12 +203,17 @@ pub enum ApiError {
 
     #[error("Resource not found")]
     #[diagnostic(code(api::not_found))]
-    #[http_status(404)]  // Not Found
+    #[http_status(::http::StatusCode::NOT_FOUND)]
     NotFound {
         /// Resource identifier
         #[extension]
         resource_id: String,
     },
+
+    #[error("Internal error")]
+    #[diagnostic(code(api::internal))]
+    #[http_status(500)]  // Raw integers also accepted
+    Internal,
 }
 ```
 
