@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use apollo_http_client::{HttpClient, HttpClientConfig};
+use apollo_http_client::{HttpClient, HttpClientConfig, HttpClientError};
 use aws_config::sts::AssumeRoleProvider;
 use aws_config::{BehaviorVersion, SdkConfig};
 use aws_credential_types::Credentials;
@@ -44,11 +44,17 @@ impl AwsCredentialsProvider {
     /// for STS calls and for region-aware default chain resolution.
     /// `http_config` configures the HTTP client used for credential-resolution
     /// traffic (STS, IMDS, SSO); it is unused for [`CredentialsSource::Hardcoded`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying [`HttpClientError`] if the credential-resolution
+    /// HTTP client cannot be constructed — typically a rustls TLS-init failure
+    /// caused by a missing or unreadable native root certificate store.
     pub(crate) async fn new(
         source: CredentialsSource,
         region: Region,
         http_config: &HttpClientConfig,
-    ) -> Self {
+    ) -> Result<Self, HttpClientError> {
         let time_source = SharedTimeSource::new(SystemTimeSource::new());
         let inner = match source {
             CredentialsSource::Hardcoded {
@@ -66,7 +72,7 @@ impl AwsCredentialsProvider {
                     profile_name.as_deref(),
                     http_config,
                 )
-                .await;
+                .await?;
                 let loader = base_config
                     .credentials_provider()
                     .expect("aws_config::defaults() always supplies a credentials provider");
@@ -82,7 +88,8 @@ impl AwsCredentialsProvider {
                 external_id,
             } => {
                 let base_config =
-                    build_base_config(region.clone(), time_source.clone(), None, http_config).await;
+                    build_base_config(region.clone(), time_source.clone(), None, http_config)
+                        .await?;
                 let mut builder = AssumeRoleProvider::builder(role_arn)
                     .session_name(session_name)
                     .region(region);
@@ -97,7 +104,7 @@ impl AwsCredentialsProvider {
                 }
             }
         };
-        Self(Arc::new(inner))
+        Ok(Self(Arc::new(inner)))
     }
 }
 
@@ -109,11 +116,8 @@ async fn build_base_config(
     time_source: SharedTimeSource,
     profile_name: Option<&str>,
     http_config: &HttpClientConfig,
-) -> SdkConfig {
-    // `HttpClient::new` fails only if rustls cannot initialise its native
-    // TLS root store — a fatal startup condition for any AWS credential
-    // path, so panicking is the right termination.
-    let http_client = HttpClient::new(http_config).expect("rustls TLS initialisation failed");
+) -> Result<SdkConfig, HttpClientError> {
+    let http_client = HttpClient::new(http_config)?;
     let http_client = SmithyHttpClientAdapter::new(http_client);
     let mut loader = aws_config::defaults(BehaviorVersion::latest())
         .http_client(http_client)
@@ -122,7 +126,7 @@ async fn build_base_config(
     if let Some(name) = profile_name {
         loader = loader.profile_name(name);
     }
-    loader.load().await
+    Ok(loader.load().await)
 }
 
 impl ProvideCredentials for AwsCredentialsProvider {
@@ -305,7 +309,8 @@ mod tests {
             Region::new("us-east-1"),
             &HttpClientConfig::default(),
         )
-        .await;
+        .await
+        .expect("provider builds");
     }
 
     #[tokio::test]
@@ -322,7 +327,8 @@ mod tests {
             Region::new("us-east-1"),
             &HttpClientConfig::default(),
         )
-        .await;
+        .await
+        .expect("provider builds");
     }
 
     #[tokio::test]
@@ -335,7 +341,8 @@ mod tests {
             Region::new("us-east-1"),
             &HttpClientConfig::default(),
         )
-        .await;
+        .await
+        .expect("provider builds");
 
         let first = provider.provide_credentials().await.expect("ok");
         let second = provider.provide_credentials().await.expect("ok");
