@@ -164,6 +164,24 @@ mod tests {
     }
 
     #[test]
+    fn certificate_authorities_is_redacted_in_debug_output() {
+        let pem = "-----BEGIN CERTIFICATE-----\nSUPERSECRETPEMCONTENTS\n-----END CERTIFICATE-----";
+        let yaml = format!(
+            "tls:\n  certificate_authorities: |\n    {}\n",
+            pem.replace('\n', "\n    "),
+        );
+        let config: HttpClientConfig =
+            apollo_configuration::parse_yaml(&yaml, &Default::default()).expect("valid config");
+
+        let debug = format!("{:?}", config.tls.certificate_authorities);
+        assert!(
+            !debug.contains("SUPERSECRETPEMCONTENTS"),
+            "raw PEM leaked through Debug: {debug}"
+        );
+        assert!(debug.contains("REDACTED"), "expected REDACTED in {debug}");
+    }
+
+    #[test]
     fn json_schema_snapshot() {
         insta::assert_json_snapshot!(
             apollo_configuration::export_json_schema::<HttpClientConfig>()

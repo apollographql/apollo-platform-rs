@@ -248,8 +248,7 @@ impl HttpClient {
         http.set_nodelay(config.tcp.nodelay);
         http.set_keepalive(Some(*config.tcp.keepalive));
 
-        let tls_config =
-            crate::tls::build_tls_config(config.protocol, config.tls.danger_accept_invalid_certs)?;
+        let tls_config = crate::tls::build_tls_config(config.protocol, &config.tls)?;
 
         let connect_timeout = *config.connect_timeout;
 

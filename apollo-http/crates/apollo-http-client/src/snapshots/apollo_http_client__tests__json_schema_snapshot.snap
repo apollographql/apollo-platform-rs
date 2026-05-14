@@ -215,9 +215,21 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "additionalProperties": false,
       "description": "TLS settings for outbound connections.",
       "properties": {
+        "certificate_authorities": {
+          "description": "PEM-encoded CA certificate bundle to trust in addition to (or in place\nof) the OS native certificate store. Multiple certificates may be\nconcatenated in a single PEM blob.\n\nTypically loaded from disk with `${file:./certs/ca.pem}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "danger_accept_invalid_certs": {
           "default": false,
           "description": "Skip TLS certificate verification. Only use in development or testing.",
+          "type": "boolean"
+        },
+        "use_native_certificate_store": {
+          "default": true,
+          "description": "Whether the OS native certificate store is trusted in addition to any\nCAs supplied via `certificate_authorities`. Set to `false` to trust\nonly the supplied CAs — useful in air-gapped environments.",
           "type": "boolean"
         }
       },

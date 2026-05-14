@@ -15,6 +15,29 @@ pub enum HttpClientError {
         source: rustls::Error,
     },
 
+    /// `tls.certificate_authorities` could not be parsed as PEM.
+    #[error("failed to parse `tls.certificate_authorities` as PEM")]
+    #[diagnostic(code(http_client::tls_certificate_authorities_invalid))]
+    TlsCertificateAuthoritiesInvalid {
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// `tls.certificate_authorities` contained no PEM certificate blocks.
+    #[error("`tls.certificate_authorities` contained no certificates")]
+    #[diagnostic(code(http_client::tls_certificate_authorities_empty))]
+    TlsCertificateAuthoritiesEmpty,
+
+    /// TLS verification is enabled but no trust anchors are configured.
+    #[error(
+        "TLS has no trust anchors: set `tls.certificate_authorities`, enable \
+         `tls.use_native_certificate_store`, or set `tls.danger_accept_invalid_certs` \
+         for development only"
+    )]
+    #[diagnostic(code(http_client::tls_no_trust_anchors))]
+    TlsNoTrustAnchors,
+
     /// The request URI could not be constructed from its components.
     #[error("invalid request URI")]
     #[diagnostic(code(http_client::invalid_uri))]

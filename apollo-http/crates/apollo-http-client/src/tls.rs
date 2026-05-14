@@ -2,11 +2,13 @@ use std::sync::Arc;
 
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
-use rustls::{ClientConfig, crypto::ring as ring_crypto};
+use rustls::pki_types::CertificateDer;
+use rustls::{ClientConfig, RootCertStore, crypto::ring as ring_crypto};
 
-use crate::config::Protocol;
+use crate::config::{Protocol, TlsConfig};
+use crate::error::HttpClientError;
 
-/// Builds a TLS [`ClientConfig`] for the given protocol and cert settings.
+/// Builds a TLS [`ClientConfig`] for the given protocol and TLS settings.
 ///
 /// The ALPN protocols are set according to `protocol`:
 /// - [`Protocol::Http1`] — `["http/1.1"]`
@@ -17,21 +19,18 @@ use crate::config::Protocol;
 /// perform TLS inside a CONNECT tunnel.
 pub(crate) fn build_tls_config(
     protocol: Protocol,
-    danger_accept_invalid_certs: bool,
-) -> Result<Arc<ClientConfig>, rustls::Error> {
+    tls: &TlsConfig,
+) -> Result<Arc<ClientConfig>, HttpClientError> {
     let provider = Arc::new(ring_crypto::default_provider());
 
-    let base = if danger_accept_invalid_certs {
+    let base = if tls.danger_accept_invalid_certs {
         ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(SkipCertVerification))
             .with_no_client_auth()
     } else {
-        let mut root_store = rustls::RootCertStore::empty();
-        for cert in rustls_native_certs::load_native_certs().certs {
-            root_store.add(cert)?;
-        }
+        let root_store = build_root_cert_store(tls)?;
         ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .with_root_certificates(root_store)
@@ -46,6 +45,67 @@ pub(crate) fn build_tls_config(
     };
 
     Ok(Arc::new(config))
+}
+
+/// Builds the root certificate store from the OS native store (if enabled) and
+/// any user-supplied CA bundle. Errors when verification is enabled but no
+/// trust anchors are configured.
+fn build_root_cert_store(tls: &TlsConfig) -> Result<RootCertStore, HttpClientError> {
+    let mut root_store = RootCertStore::empty();
+
+    if tls.use_native_certificate_store {
+        for cert in rustls_native_certs::load_native_certs().certs {
+            root_store.add(cert)?;
+        }
+    }
+
+    if let Some(pem) = &tls.certificate_authorities {
+        let certs = parse_certificate_authorities(pem.unredact().as_bytes())?;
+        for cert in certs {
+            root_store.add(cert)?;
+        }
+    }
+
+    if root_store.is_empty() {
+        return Err(HttpClientError::TlsNoTrustAnchors);
+    }
+
+    Ok(root_store)
+}
+
+/// Parses a PEM bundle into certificate DER bytes. Non-certificate PEM blocks
+/// in the bundle are silently skipped. Returns `invalid_err(io_error)` if the
+/// bundle is not valid PEM and `empty_err` if it contains no certificate
+/// blocks — these vary per field so callers can attribute the error to the
+/// originating config key.
+fn parse_pem_chain<F>(
+    pem: &[u8],
+    invalid_err: F,
+    empty_err: HttpClientError,
+) -> Result<Vec<CertificateDer<'static>>, HttpClientError>
+where
+    F: FnOnce(std::io::Error) -> HttpClientError,
+{
+    let mut reader = std::io::BufReader::new(pem);
+    let certs: Vec<_> = rustls_pemfile::certs(&mut reader)
+        .collect::<Result<_, _>>()
+        .map_err(invalid_err)?;
+
+    if certs.is_empty() {
+        return Err(empty_err);
+    }
+
+    Ok(certs)
+}
+
+fn parse_certificate_authorities(
+    pem: &[u8],
+) -> Result<Vec<CertificateDer<'static>>, HttpClientError> {
+    parse_pem_chain(
+        pem,
+        |source| HttpClientError::TlsCertificateAuthoritiesInvalid { source },
+        HttpClientError::TlsCertificateAuthoritiesEmpty,
+    )
 }
 
 /// Wraps a [`ClientConfig`] and an [`HttpConnector`] into an HTTPS connector
