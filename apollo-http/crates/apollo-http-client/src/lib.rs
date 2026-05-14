@@ -113,7 +113,8 @@ mod tests {
             tcp:
               nodelay: false
               keepalive: 30s
-            danger_accept_invalid_certs: false
+            tls:
+              danger_accept_invalid_certs: false
             "#,
             &Default::default(),
         )
@@ -136,7 +137,7 @@ mod tests {
         assert!(config.http2.keep_alive_while_idle);
         assert!(!config.tcp.nodelay);
         assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(30));
-        assert!(!config.danger_accept_invalid_certs);
+        assert!(!config.tls.danger_accept_invalid_certs);
     }
 
     #[test]
@@ -159,7 +160,7 @@ mod tests {
         assert!(config.http2.keep_alive_while_idle);
         assert!(config.tcp.nodelay);
         assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(60));
-        assert!(!config.danger_accept_invalid_certs);
+        assert!(!config.tls.danger_accept_invalid_certs);
     }
 
     #[test]

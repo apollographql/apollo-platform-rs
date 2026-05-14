@@ -124,7 +124,7 @@ async fn handle_proxy_request(
 
 /// Spawns a self-signed TLS server that speaks HTTP/1.1 and advertises ALPN
 /// `"http/1.1"`. Used to test HTTPS requests through a CONNECT proxy.
-/// Clients must set `danger_accept_invalid_certs: true`.
+/// Clients must set `tls.danger_accept_invalid_certs: true`.
 async fn spawn_tls_h1_server(router: Router) -> SocketAddr {
     use hyper_util::service::TowerToHyperService;
     use rcgen::{CertificateParams, KeyPair};
@@ -214,7 +214,8 @@ async fn proxy_routes_https_request_via_connect_tunnel() {
         indoc! {r#"
             proxy:
               url: ${env.PROXY_URL}
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://{proxy_addr}"))],
     );
@@ -274,7 +275,8 @@ async fn proxy_sends_proxy_authorization_header_on_https_connect_request() {
         indoc! {r#"
             proxy:
               url: ${env.PROXY_URL}
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://alice:s3cr3t@{proxy_addr}"))],
     );
@@ -348,7 +350,8 @@ async fn proxy_returns_proxy_tunnel_error_when_connect_rejected() {
         indoc! {r#"
             proxy:
               url: ${env.PROXY_URL}
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://{proxy_addr}"))],
     );
@@ -383,7 +386,8 @@ async fn proxy_connect_timeout_fires_when_proxy_unresponsive() {
             proxy:
               url: ${env.PROXY_URL}
             connect_timeout: 100ms
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://{proxy_addr}"))],
     );
@@ -419,7 +423,8 @@ async fn proxy_https_tunnel_fails_when_target_not_tls() {
         indoc! {r#"
             proxy:
               url: ${env.PROXY_URL}
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://{proxy_addr}"))],
     );
@@ -455,7 +460,8 @@ async fn proxy_routes_h2_request_via_connect_tunnel() {
             protocol: http2
             proxy:
               url: ${env.PROXY_URL}
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://{proxy_addr}"))],
     );
@@ -487,7 +493,8 @@ async fn proxy_alpn_negotiates_h2_via_connect_tunnel() {
             protocol: alpn
             proxy:
               url: ${env.PROXY_URL}
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://{proxy_addr}"))],
     );
@@ -519,7 +526,8 @@ async fn proxy_connect_timeout_fires_during_tunnel_tls_handshake() {
             proxy:
               url: ${env.PROXY_URL}
             connect_timeout: 200ms
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://{proxy_addr}"))],
     );

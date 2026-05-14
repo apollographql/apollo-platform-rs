@@ -224,6 +224,14 @@ fn validate_proxy_url(url: &ProxyUrl, mut errors: ErrorCollector<'_>) {
     }
 }
 
+/// TLS settings for outbound connections.
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct TlsConfig {
+    /// Skip TLS certificate verification. Only use in development or testing.
+    pub(crate) danger_accept_invalid_certs: bool,
+}
+
 /// HTTP client configuration.
 ///
 /// Controls the protocol, connection pool, timeouts, and opt-in OTel telemetry.
@@ -249,8 +257,8 @@ pub struct HttpClientConfig {
     /// Telemetry opt-in settings.
     pub(crate) telemetry: TelemetryConfig,
 
-    /// Skip TLS certificate verification. Only use in development or testing.
-    pub(crate) danger_accept_invalid_certs: bool,
+    /// TLS settings for outbound connections.
+    pub(crate) tls: TlsConfig,
 
     /// Proxy server configuration. When set, all outbound HTTP and HTTPS
     /// requests are routed through the specified proxy.

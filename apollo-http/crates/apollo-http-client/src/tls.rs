@@ -73,7 +73,7 @@ pub(crate) fn build_https_connector(
 
 /// A no-op TLS certificate verifier that accepts any certificate.
 ///
-/// Only used when `danger_accept_invalid_certs` is enabled in the client config.
+/// Only used when `tls.danger_accept_invalid_certs` is enabled in the client config.
 #[derive(Debug)]
 struct SkipCertVerification;
 

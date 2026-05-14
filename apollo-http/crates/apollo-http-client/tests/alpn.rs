@@ -24,7 +24,7 @@ use common::*;
 // --- Auto: infrastructure -------------------------------------------------
 
 fn auto_config() -> HttpClientConfig {
-    parse_config("protocol: alpn\ndanger_accept_invalid_certs: true")
+    parse_config("protocol: alpn\ntls:\n  danger_accept_invalid_certs: true")
 }
 
 // --- Auto: error path -----------------------------------------------------

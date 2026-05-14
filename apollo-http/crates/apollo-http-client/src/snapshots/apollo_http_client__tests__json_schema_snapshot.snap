@@ -211,6 +211,18 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       },
       "type": "object"
     },
+    "TlsConfig": {
+      "additionalProperties": false,
+      "description": "TLS settings for outbound connections.",
+      "properties": {
+        "danger_accept_invalid_certs": {
+          "default": false,
+          "description": "Skip TLS certificate verification. Only use in development or testing.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Url": {
       "format": "uri",
       "type": "string"
@@ -224,11 +236,6 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "$ref": "#/$defs/Duration",
       "default": "10s",
       "description": "Connection timeout covering both the TCP dial and TLS handshake."
-    },
-    "danger_accept_invalid_certs": {
-      "default": false,
-      "description": "Skip TLS certificate verification. Only use in development or testing.",
-      "type": "boolean"
     },
     "http1": {
       "$ref": "#/$defs/Http1Config",
@@ -260,6 +267,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
     "telemetry": {
       "$ref": "#/$defs/TelemetryConfig",
       "description": "Telemetry opt-in settings."
+    },
+    "tls": {
+      "$ref": "#/$defs/TlsConfig",
+      "description": "TLS settings for outbound connections."
     }
   },
   "title": "HttpClientConfig",

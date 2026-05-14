@@ -11,7 +11,7 @@ pub enum HttpClientError {
     #[diagnostic(code(http_client::build_failed))]
     Build {
         /// The underlying error.
-        #[source]
+        #[from]
         source: rustls::Error,
     },
 
