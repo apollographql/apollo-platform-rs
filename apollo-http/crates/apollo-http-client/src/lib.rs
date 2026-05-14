@@ -182,6 +182,39 @@ mod tests {
     }
 
     #[test]
+    fn client_authentication_fields_are_redacted_in_debug_output() {
+        let yaml = "\
+tls:
+  client_authentication:
+    certificate_chain: |
+      -----BEGIN CERTIFICATE-----
+      CLIENTCERTSECRET
+      -----END CERTIFICATE-----
+    key: |
+      -----BEGIN PRIVATE KEY-----
+      CLIENTKEYSECRET
+      -----END PRIVATE KEY-----
+";
+        let config: HttpClientConfig =
+            apollo_configuration::parse_yaml(yaml, &Default::default()).expect("valid config");
+
+        let auth = config
+            .tls
+            .client_authentication
+            .as_ref()
+            .expect("client_authentication should parse");
+        let debug = format!("{:?}", auth);
+        assert!(
+            !debug.contains("CLIENTCERTSECRET"),
+            "raw cert leaked through Debug: {debug}"
+        );
+        assert!(
+            !debug.contains("CLIENTKEYSECRET"),
+            "raw key leaked through Debug: {debug}"
+        );
+    }
+
+    #[test]
     fn json_schema_snapshot() {
         insta::assert_json_snapshot!(
             apollo_configuration::export_json_schema::<HttpClientConfig>()

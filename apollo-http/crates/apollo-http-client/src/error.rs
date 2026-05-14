@@ -38,6 +38,43 @@ pub enum HttpClientError {
     #[diagnostic(code(http_client::tls_no_trust_anchors))]
     TlsNoTrustAnchors,
 
+    /// `tls.client_authentication.certificate_chain` could not be parsed as PEM.
+    #[error("failed to parse `tls.client_authentication.certificate_chain` as PEM")]
+    #[diagnostic(code(http_client::tls_client_certificate_chain_invalid))]
+    TlsClientCertificateChainInvalid {
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// `tls.client_authentication.certificate_chain` contained no certificates.
+    #[error("`tls.client_authentication.certificate_chain` contained no certificates")]
+    #[diagnostic(code(http_client::tls_client_certificate_chain_empty))]
+    TlsClientCertificateChainEmpty,
+
+    /// `tls.client_authentication.key` could not be parsed as PEM.
+    #[error("failed to parse `tls.client_authentication.key` as PEM")]
+    #[diagnostic(code(http_client::tls_client_key_invalid))]
+    TlsClientKeyInvalid {
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// `tls.client_authentication.key` contained no recognised private key block.
+    #[error(
+        "`tls.client_authentication.key` contained no PKCS#1, PKCS#8, or SEC1 private key block"
+    )]
+    #[diagnostic(code(http_client::tls_client_key_missing))]
+    TlsClientKeyMissing,
+
+    /// `tls.client_authentication.key` is encrypted. Encrypted keys are not supported.
+    #[error(
+        "`tls.client_authentication.key` is encrypted; only unencrypted private keys are supported"
+    )]
+    #[diagnostic(code(http_client::tls_client_key_encrypted))]
+    TlsClientKeyEncrypted,
+
     /// The request URI could not be constructed from its components.
     #[error("invalid request URI")]
     #[diagnostic(code(http_client::invalid_uri))]

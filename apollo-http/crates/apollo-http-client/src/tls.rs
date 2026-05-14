@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
-use rustls::pki_types::CertificateDer;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ClientConfig, RootCertStore, crypto::ring as ring_crypto};
 
-use crate::config::{Protocol, TlsConfig};
+use crate::config::{ClientAuthentication, Protocol, TlsConfig};
 use crate::error::HttpClientError;
 
 /// Builds a TLS [`ClientConfig`] for the given protocol and TLS settings.
@@ -23,18 +23,24 @@ pub(crate) fn build_tls_config(
 ) -> Result<Arc<ClientConfig>, HttpClientError> {
     let provider = Arc::new(ring_crypto::default_provider());
 
-    let base = if tls.danger_accept_invalid_certs {
-        ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()?
+    let builder =
+        ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions()?;
+
+    let server_auth = if tls.danger_accept_invalid_certs {
+        builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(SkipCertVerification))
-            .with_no_client_auth()
     } else {
         let root_store = build_root_cert_store(tls)?;
-        ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(root_store)
-            .with_no_client_auth()
+        builder.with_root_certificates(root_store)
+    };
+
+    let base = match &tls.client_authentication {
+        None => server_auth.with_no_client_auth(),
+        Some(auth) => {
+            let (chain, key) = parse_client_identity(auth)?;
+            server_auth.with_client_auth_cert(chain, key)?
+        }
     };
 
     let mut config = base;
@@ -106,6 +112,41 @@ fn parse_certificate_authorities(
         |source| HttpClientError::TlsCertificateAuthoritiesInvalid { source },
         HttpClientError::TlsCertificateAuthoritiesEmpty,
     )
+}
+
+fn parse_client_certificate_chain(
+    pem: &[u8],
+) -> Result<Vec<CertificateDer<'static>>, HttpClientError> {
+    parse_pem_chain(
+        pem,
+        |source| HttpClientError::TlsClientCertificateChainInvalid { source },
+        HttpClientError::TlsClientCertificateChainEmpty,
+    )
+}
+
+/// Parses the client certificate chain and private key for mutual TLS.
+fn parse_client_identity(
+    auth: &ClientAuthentication,
+) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), HttpClientError> {
+    let chain = parse_client_certificate_chain(auth.certificate_chain.unredact().as_bytes())?;
+    let key = parse_client_key(auth.key.unredact().as_bytes())?;
+    Ok((chain, key))
+}
+
+/// `rustls_pemfile::private_key` only recognises unencrypted PKCS#1, PKCS#8,
+/// and SEC1 blocks, so encrypted keys would surface as "no key found". Detect
+/// them up front and emit a dedicated error pointing at the actual problem.
+const ENCRYPTED_KEY_HEADER: &str = "-----BEGIN ENCRYPTED PRIVATE KEY-----";
+
+fn parse_client_key(pem: &[u8]) -> Result<PrivateKeyDer<'static>, HttpClientError> {
+    if std::str::from_utf8(pem).is_ok_and(|s| s.contains(ENCRYPTED_KEY_HEADER)) {
+        return Err(HttpClientError::TlsClientKeyEncrypted);
+    }
+
+    let mut reader = std::io::BufReader::new(pem);
+    rustls_pemfile::private_key(&mut reader)
+        .map_err(|source| HttpClientError::TlsClientKeyInvalid { source })?
+        .ok_or(HttpClientError::TlsClientKeyMissing)
 }
 
 /// Wraps a [`ClientConfig`] and an [`HttpConnector`] into an HTTPS connector

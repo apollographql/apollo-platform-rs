@@ -241,8 +241,35 @@ pub(crate) struct TlsConfig {
     #[config(default = true)]
     pub(crate) use_native_certificate_store: bool,
 
+    /// Client certificate and key to present during mutual TLS handshakes.
+    /// Omit to disable client authentication.
+    pub(crate) client_authentication: Option<ClientAuthentication>,
+
     /// Skip TLS certificate verification. Only use in development or testing.
     pub(crate) danger_accept_invalid_certs: bool,
+}
+
+/// Client identity used for mutual TLS authentication.
+///
+/// The certificate is offered to servers during the TLS handshake; servers
+/// that do not require client authentication ignore it. Encrypted private
+/// keys are not supported.
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct ClientAuthentication {
+    /// PEM-encoded client certificate followed by any intermediate
+    /// certificates needed to complete the chain to a CA the server trusts.
+    ///
+    /// Typically loaded from disk with `${file:./certs/client.pem}`.
+    #[config(required)]
+    pub(crate) certificate_chain: Redacted<String>,
+
+    /// PEM-encoded unencrypted private key matching the leaf certificate in
+    /// `certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.
+    ///
+    /// Typically loaded from disk with `${file:./certs/client.key}`.
+    #[config(required)]
+    pub(crate) key: Redacted<String>,
 }
 
 /// HTTP client configuration.

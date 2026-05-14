@@ -4,6 +4,25 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
 ---
 {
   "$defs": {
+    "ClientAuthentication": {
+      "additionalProperties": false,
+      "description": "Client identity used for mutual TLS authentication.\n\nThe certificate is offered to servers during the TLS handshake; servers\nthat do not require client authentication ignore it. Encrypted private\nkeys are not supported.",
+      "properties": {
+        "certificate_chain": {
+          "description": "PEM-encoded client certificate followed by any intermediate\ncertificates needed to complete the chain to a CA the server trusts.\n\nTypically loaded from disk with `${file:./certs/client.pem}`.",
+          "type": "string"
+        },
+        "key": {
+          "description": "PEM-encoded unencrypted private key matching the leaf certificate in\n`certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.\n\nTypically loaded from disk with `${file:./certs/client.key}`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "certificate_chain",
+        "key"
+      ],
+      "type": "object"
+    },
     "Duration": {
       "type": "string"
     },
@@ -221,6 +240,17 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
             "string",
             "null"
           ]
+        },
+        "client_authentication": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClientAuthentication"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Client certificate and key to present during mutual TLS handshakes.\nOmit to disable client authentication."
         },
         "danger_accept_invalid_certs": {
           "default": false,

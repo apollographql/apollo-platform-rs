@@ -1,4 +1,4 @@
-//! Integration tests for TLS configuration (custom CA bundle).
+//! Integration tests for TLS configuration (custom CA bundle and mTLS).
 #![allow(unused_imports)]
 
 #[macro_use]
@@ -29,9 +29,14 @@ use common::*;
 // ---------------------------------------------------------------------------
 
 /// A self-signed CA together with a leaf cert it signed.
+///
+/// Both PEM and DER forms are exposed because rustls server APIs take DER
+/// while the apollo-http-client config takes PEM.
 struct Pki {
     ca_pem: String,
+    leaf_cert_pem: String,
     leaf_cert_der: rustls::pki_types::CertificateDer<'static>,
+    leaf_key_pem: String,
     leaf_key_der: rustls::pki_types::PrivateKeyDer<'static>,
 }
 
@@ -51,14 +56,17 @@ fn generate_pki(sans: &[&str], label: &str) -> Pki {
     let leaf_key = KeyPair::generate().unwrap();
     let san_strings: Vec<String> = sans.iter().map(|s| (*s).to_string()).collect();
     let mut leaf_params = CertificateParams::new(san_strings).unwrap();
-    leaf_params
-        .distinguished_name
-        .push(DnType::CommonName, format!("apollo-http-client {label} leaf"));
+    leaf_params.distinguished_name.push(
+        DnType::CommonName,
+        format!("apollo-http-client {label} leaf"),
+    );
     let leaf_cert = leaf_params.signed_by(&leaf_key, &ca).unwrap();
 
     Pki {
         ca_pem: ca.pem(),
+        leaf_cert_pem: leaf_cert.pem(),
         leaf_cert_der: leaf_cert.der().clone(),
+        leaf_key_pem: leaf_key.serialize_pem(),
         leaf_key_der: rustls::pki_types::PrivateKeyDer::Pkcs8(leaf_key.serialize_der().into()),
     }
 }
@@ -69,19 +77,51 @@ fn generate_server_pki() -> Pki {
     generate_pki(&["127.0.0.1"], "server")
 }
 
+/// Convenience wrapper for an mTLS client identity (no SANs).
+fn generate_client_pki() -> Pki {
+    generate_pki(&[], "client")
+}
+
 /// Spawns an HTTP/1.1 TLS server using the supplied cert and key. The server
 /// answers `GET /` with `"hello"`.
 async fn spawn_tls_server(
     cert: rustls::pki_types::CertificateDer<'static>,
     key: rustls::pki_types::PrivateKeyDer<'static>,
 ) -> SocketAddr {
-    let server_config =
-        ServerConfig::builder_with_provider(Arc::new(ring_crypto::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert], key)
+    spawn_tls_server_with_client_auth(cert, key, None).await
+}
+
+/// Spawns an HTTP/1.1 TLS server, optionally requiring client authentication
+/// against the supplied client-CA PEM.
+async fn spawn_tls_server_with_client_auth(
+    cert: rustls::pki_types::CertificateDer<'static>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+    client_ca_pem: Option<&str>,
+) -> SocketAddr {
+    let provider = Arc::new(ring_crypto::default_provider());
+    let builder = ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap();
+
+    let builder = match client_ca_pem {
+        None => builder.with_no_client_auth(),
+        Some(pem) => {
+            let mut reader = std::io::BufReader::new(pem.as_bytes());
+            let mut roots = rustls::RootCertStore::empty();
+            for cert in rustls_pemfile::certs(&mut reader) {
+                roots.add(cert.unwrap()).unwrap();
+            }
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            )
+            .build()
             .unwrap();
+            builder.with_client_cert_verifier(verifier)
+        }
+    };
+
+    let server_config = builder.with_single_cert(vec![cert], key).unwrap();
     let acceptor = TlsAcceptor::from(Arc::new(server_config));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -260,6 +300,103 @@ async fn danger_accept_invalid_certs_bypasses_verification() {
 }
 
 // ---------------------------------------------------------------------------
+// mTLS (client authentication)
+// ---------------------------------------------------------------------------
+
+/// With a valid client cert/key pair, a server requiring mTLS accepts the
+/// connection.
+#[tokio::test]
+async fn mtls_handshake_succeeds_when_client_cert_is_trusted() {
+    let server_pki = generate_server_pki();
+    let client_pki = generate_client_pki();
+    let addr = spawn_tls_server_with_client_auth(
+        server_pki.leaf_cert_der,
+        server_pki.leaf_key_der,
+        Some(&client_pki.ca_pem),
+    )
+    .await;
+
+    let client = new_client(&parse_config(&yaml_with_mtls(
+        &server_pki.ca_pem,
+        &client_pki.leaf_cert_pem,
+        &client_pki.leaf_key_pem,
+    )));
+
+    let body = get_https(&client, addr).await.expect("request succeeds");
+    assert_eq!(body, "hello");
+}
+
+/// A client configured with `client_authentication` still connects fine to a
+/// server that does not require it — the cert is offered but not required.
+#[tokio::test]
+async fn mtls_client_works_against_server_without_client_auth() {
+    let server_pki = generate_server_pki();
+    let client_pki = generate_client_pki();
+    let addr = spawn_tls_server(server_pki.leaf_cert_der, server_pki.leaf_key_der).await;
+
+    let client = new_client(&parse_config(&yaml_with_mtls(
+        &server_pki.ca_pem,
+        &client_pki.leaf_cert_pem,
+        &client_pki.leaf_key_pem,
+    )));
+
+    let body = get_https(&client, addr).await.expect("request succeeds");
+    assert_eq!(body, "hello");
+}
+
+/// Garbage in `certificate_chain` fails at client construction.
+#[test]
+fn invalid_client_cert_chain_returns_error() {
+    let client_pki = generate_client_pki();
+    let yaml = format!(
+        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: not pem\n    key: |\n{key}\n",
+        ca = indent(&client_pki.ca_pem, "    "),
+        key = indent(&client_pki.leaf_key_pem, "      "),
+    );
+    let err = expect_build_err(&parse_config(&yaml));
+    assert!(
+        matches!(err, HttpClientError::TlsClientCertificateChainEmpty),
+        "expected TlsClientCertificateChainEmpty, got {err:?}"
+    );
+}
+
+/// Garbage in `key` fails at client construction.
+#[test]
+fn invalid_client_key_returns_error() {
+    let client_pki = generate_client_pki();
+    let yaml = format!(
+        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: |\n{cert}\n    key: not a key\n",
+        ca = indent(&client_pki.ca_pem, "    "),
+        cert = indent(&client_pki.leaf_cert_pem, "      "),
+    );
+    let err = expect_build_err(&parse_config(&yaml));
+    assert!(
+        matches!(err, HttpClientError::TlsClientKeyMissing),
+        "expected TlsClientKeyMissing, got {err:?}"
+    );
+}
+
+/// An encrypted private key surfaces a dedicated error rather than the
+/// generic "no key found" path.
+#[test]
+fn encrypted_client_key_returns_targeted_error() {
+    let client_pki = generate_client_pki();
+    let encrypted_key =
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----\nQUFBQUFBQUFB\n-----END ENCRYPTED PRIVATE KEY-----";
+    let yaml = format!(
+        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: |\n{cert}\n    key: |\n{key}\n",
+        ca = indent(&client_pki.ca_pem, "    "),
+        cert = indent(&client_pki.leaf_cert_pem, "      "),
+        key = indent(encrypted_key, "      "),
+    );
+    let err = expect_build_err(&parse_config(&yaml));
+    assert!(
+        matches!(err, HttpClientError::TlsClientKeyEncrypted),
+        "expected TlsClientKeyEncrypted, got {err:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -278,6 +415,17 @@ fn yaml_with_ca_bundle(ca_pem: &str, use_native: bool) -> String {
     format!(
         "tls:\n  use_native_certificate_store: {use_native}\n  certificate_authorities: |\n{pem}\n",
         pem = indent(ca_pem, "    "),
+    )
+}
+
+/// Builds a TLS YAML snippet that trusts the given server CA and presents the
+/// supplied client identity for mTLS.
+fn yaml_with_mtls(server_ca_pem: &str, client_cert_pem: &str, client_key_pem: &str) -> String {
+    format!(
+        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: |\n{cert}\n    key: |\n{key}\n",
+        ca = indent(server_ca_pem, "    "),
+        cert = indent(client_cert_pem, "      "),
+        key = indent(client_key_pem, "      "),
     )
 }
 
