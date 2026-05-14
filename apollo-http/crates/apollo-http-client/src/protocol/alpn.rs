@@ -5,19 +5,17 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use apollo_opentelemetry::metrics::UpDownCounterExt;
-use http::uri::{Authority, Scheme};
-use hyper::client::conn::{http1, http2};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
-use hyper_util::rt::{TokioExecutor, TokioTimer};
-use tower::BoxError;
+use hyper_util::rt::TokioExecutor;
 use tower::Service;
 use tower::ServiceExt as _;
 
-use super::h1::{H1Connection, H1Connector};
-use super::h2::{H2Connection, H2Connector};
+use super::h1::H1Connector;
+use super::h2::H2Connector;
+use super::handshake::{Http1Handshake, Http2Handshake};
 use super::{HostSender, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task};
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
@@ -88,119 +86,6 @@ impl Service<PoolKey> for TlsConnector {
                 .map_err(|source| HttpClientError::Transport { source })?;
 
             Ok(io)
-        })
-    }
-}
-
-// ---- H1 handshake -----------------------------------------------------------
-
-/// Wraps a raw IO service and performs the HTTP/1.1 handshake, returning an
-/// instrumented [`H1Connection`].
-#[derive(Clone)]
-pub(crate) struct Http1Handshake<S> {
-    pub(crate) inner: S,
-    pub(crate) metrics: ConnectionMetrics,
-}
-
-impl<S> Http1Handshake<S> {
-    fn new(inner: S, metrics: ConnectionMetrics) -> Self {
-        Self { inner, metrics }
-    }
-}
-
-impl<S, IO> Service<PoolKey> for Http1Handshake<S>
-where
-    S: Service<PoolKey, Response = IO, Error = BoxError> + Clone + Send + 'static,
-    S::Future: Send + 'static,
-    IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
-{
-    type Response = H1Connection;
-    type Error = BoxError;
-    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
-        let io_fut = self.inner.call((scheme.clone(), authority.clone()));
-        let metrics = self.metrics.clone();
-
-        Box::pin(async move {
-            let io = io_fut.await?;
-            let (sender, conn) = http1::handshake(io).await.map_err(BoxError::from)?;
-            // `conn` drives the connection's I/O loop. It must be polled concurrently
-            // with the sender; without it, no reads or writes happen. When `conn`
-            // completes the sender becomes broken, and the next request will fail.
-            // The connection result itself is discarded — there's nothing useful to do
-            // with it here.
-            tokio::spawn(async move {
-                if let Err(e) = conn.await {
-                    log::debug!(error:% = e; "HTTP/1 connection error");
-                }
-            });
-            Ok(H1Connection::new(sender, &metrics, scheme, authority))
-        })
-    }
-}
-
-// ---- H2 handshake -----------------------------------------------------------
-
-/// Performs the HTTP/2 handshake on an established connection, returning an
-/// instrumented [`H2Connection`].
-#[derive(Clone)]
-pub(crate) struct Http2Handshake<S> {
-    pub(crate) inner: S,
-    pub(crate) metrics: ConnectionMetrics,
-    pub(crate) scheme: Scheme,
-    pub(crate) authority: Authority,
-    pub(crate) keep_alive_interval: Duration,
-    pub(crate) keep_alive_timeout: Duration,
-    pub(crate) keep_alive_while_idle: bool,
-}
-
-impl<S, IO> Service<()> for Http2Handshake<S>
-where
-    S: Service<(), Response = IO, Error = BoxError> + Clone + Send + 'static,
-    S::Future: Send + 'static,
-    IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
-{
-    type Response = H2Connection;
-    type Error = BoxError;
-    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, (): ()) -> Self::Future {
-        let io_fut = self.inner.call(());
-        let metrics = self.metrics.clone();
-        let scheme = self.scheme.clone();
-        let authority = self.authority.clone();
-        let keep_alive_interval = self.keep_alive_interval;
-        let keep_alive_timeout = self.keep_alive_timeout;
-        let keep_alive_while_idle = self.keep_alive_while_idle;
-
-        Box::pin(async move {
-            let io = io_fut.await?;
-            let (sender, conn) = http2::Builder::new(TokioExecutor::new())
-                .timer(TokioTimer::new())
-                .keep_alive_interval(keep_alive_interval)
-                .keep_alive_timeout(keep_alive_timeout)
-                .keep_alive_while_idle(keep_alive_while_idle)
-                .handshake(io)
-                .await
-                .map_err(BoxError::from)?;
-            // Same as H1: `conn` must be driven concurrently to keep the H2 connection
-            // alive. When `conn` completes the sender becomes broken, and the next
-            // request will fail. The connection result itself is discarded.
-            tokio::spawn(async move {
-                if let Err(e) = conn.await {
-                    log::debug!(error:% = e; "HTTP/2 connection error");
-                }
-            });
-            Ok(H2Connection::new(sender, &metrics, scheme, authority))
         })
     }
 }

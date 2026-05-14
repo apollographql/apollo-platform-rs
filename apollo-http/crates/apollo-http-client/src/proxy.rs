@@ -27,7 +27,7 @@ use tower::ServiceExt as _;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::alpn::{Http1Handshake, Http2Handshake};
+use crate::protocol::handshake::{Http1Handshake, Http2Handshake};
 use crate::protocol::{
     HostSender, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task,
 };

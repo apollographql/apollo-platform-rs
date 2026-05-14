@@ -18,6 +18,7 @@ use crate::error::HttpClientError;
 pub(crate) mod alpn;
 pub(crate) mod h1;
 pub(crate) mod h2;
+pub(crate) mod handshake;
 
 pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
 
