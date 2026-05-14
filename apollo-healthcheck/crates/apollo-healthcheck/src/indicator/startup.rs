@@ -4,10 +4,10 @@ use super::IndicatorStatus;
 
 /// One-shot latch that transitions from `Pending` to `Started` exactly once.
 pub(crate) struct StartupLatch {
-    state: Mutex<LatchState>,
+    state: Mutex<State>,
 }
 
-enum LatchState {
+enum State {
     Pending,
     Started,
 }
@@ -15,22 +15,22 @@ enum LatchState {
 impl StartupLatch {
     pub(crate) fn new() -> Self {
         Self {
-            state: Mutex::new(LatchState::Pending),
+            state: Mutex::new(State::Pending),
         }
     }
 
     pub(crate) fn mark_started(&self) {
         let mut state = self.state.lock().expect("startup latch lock poisoned");
-        *state = LatchState::Started;
+        *state = State::Started;
     }
 
-    /// `Started` is reported as [`IndicatorStatus::Healthy`] to match the JSON probe
-    /// contract; `Pending` is reported as [`IndicatorStatus::Pending`].
+    /// `Started` is reported as [`IndicatorStatus::Healthy`]; `Pending` is reported as
+    /// [`IndicatorStatus::Pending`].
     pub(crate) fn status(&self) -> IndicatorStatus {
         let state = self.state.lock().expect("startup latch lock poisoned");
         match *state {
-            LatchState::Pending => IndicatorStatus::Pending,
-            LatchState::Started => IndicatorStatus::Healthy,
+            State::Pending => IndicatorStatus::Pending,
+            State::Started => IndicatorStatus::Healthy,
         }
     }
 }

@@ -8,11 +8,10 @@ pub(crate) use liveness::LivenessIndicator;
 pub(crate) use readiness::ReadinessIndicator;
 pub(crate) use startup::StartupLatch;
 
-/// Observable state of any indicator at the moment of query.
+/// Snapshot of an indicator's state at the time `status()` is called.
 ///
-/// Maps directly onto the JSON probe response: `Healthy` → `"healthy"`,
-/// `Unhealthy { .. }` → `"unhealthy"`, `Pending` → `"pending"`. `since` is the wall-clock
-/// time of the most recent transition into the reported state.
+/// `Unhealthy` carries the reason supplied at the most recent unhealthy signal and the
+/// wall-clock timestamp of that signal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum IndicatorStatus {
     Healthy,

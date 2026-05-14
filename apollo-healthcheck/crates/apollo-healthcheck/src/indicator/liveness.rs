@@ -49,6 +49,8 @@ impl LivenessIndicator {
 
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use super::IndicatorStatus;
     use super::LivenessIndicator;
 
@@ -70,15 +72,21 @@ mod tests {
     }
 
     #[test]
-    fn remains_unhealthy_indefinitely() {
+    fn set_unhealthy_twice_records_latest_reason_and_timestamp() {
         let indicator = LivenessIndicator::new();
         indicator.set_unhealthy("oom");
+        let mid = SystemTime::now();
+        indicator.set_unhealthy("boom");
 
-        for _ in 0..1000 {
-            assert!(matches!(
-                indicator.status(),
-                IndicatorStatus::Unhealthy { .. }
-            ));
+        match indicator.status() {
+            IndicatorStatus::Unhealthy { reason, since } => {
+                assert_eq!(reason, "boom");
+                assert!(
+                    since >= mid,
+                    "since should reflect the second call (>= {mid:?}), got {since:?}"
+                );
+            }
+            other => panic!("expected Unhealthy, got {other:?}"),
         }
     }
 

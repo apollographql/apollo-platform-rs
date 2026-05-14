@@ -1,9 +1,7 @@
 use std::sync::Mutex;
-use std::time::Duration;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use quanta::Clock;
-use quanta::Instant;
+use quanta::{Clock, Instant};
 
 use super::IndicatorStatus;
 
@@ -82,6 +80,7 @@ impl ReadinessIndicator {
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+    use std::time::SystemTime;
 
     use quanta::Clock;
 
@@ -101,10 +100,17 @@ mod tests {
         let (clock, _mock) = Clock::mock();
         let indicator = ReadinessIndicator::with_clock(TTL, clock);
 
+        let before = SystemTime::now();
         indicator.set_unhealthy("boom");
 
         match indicator.status() {
-            IndicatorStatus::Unhealthy { reason, since: _ } => assert_eq!(reason, "boom"),
+            IndicatorStatus::Unhealthy { reason, since } => {
+                assert_eq!(reason, "boom");
+                assert!(
+                    since >= before,
+                    "since should be captured at or after set_unhealthy (>= {before:?}), got {since:?}"
+                );
+            }
             other => panic!("expected Unhealthy, got {other:?}"),
         }
     }
@@ -151,6 +157,27 @@ mod tests {
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }
         ));
+    }
+
+    #[test]
+    fn set_unhealthy_twice_records_latest_reason_and_timestamp() {
+        let (clock, _mock) = Clock::mock();
+        let indicator = ReadinessIndicator::with_clock(TTL, clock);
+
+        indicator.set_unhealthy("oom");
+        let mid = SystemTime::now();
+        indicator.set_unhealthy("boom");
+
+        match indicator.status() {
+            IndicatorStatus::Unhealthy { reason, since } => {
+                assert_eq!(reason, "boom");
+                assert!(
+                    since >= mid,
+                    "since should reflect the second call (>= {mid:?}), got {since:?}"
+                );
+            }
+            other => panic!("expected Unhealthy, got {other:?}"),
+        }
     }
 
     #[test]
