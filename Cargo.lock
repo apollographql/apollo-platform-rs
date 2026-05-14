@@ -414,13 +414,24 @@ dependencies = [
 name = "apollo-http-sigv4"
 version = "0.1.0"
 dependencies = [
+ "apollo-http-client",
  "apollo-redaction",
  "aws-config",
  "aws-credential-types",
  "aws-smithy-async",
  "aws-smithy-http-client",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
  "aws-types",
+ "axum",
+ "bytes",
+ "futures",
+ "http 1.4.0",
+ "http-body 1.0.1",
+ "http-body-util",
+ "sync_wrapper",
  "tokio",
+ "tower",
 ]
 
 [[package]]
