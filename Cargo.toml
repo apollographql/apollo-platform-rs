@@ -9,6 +9,7 @@ members = [
     "apollo-configuration/crates/*",
     "apollo-cors/crates/*",
     "apollo-errors/crates/*",
+    "apollo-healthcheck/crates/*",
     "apollo-json/crates/*",
     "apollo-qos/crates/*",
     "apollo-redaction/crates/*",
