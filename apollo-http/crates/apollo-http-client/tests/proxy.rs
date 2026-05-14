@@ -540,8 +540,8 @@ async fn proxy_connect_timeout_fires_during_tunnel_tls_handshake() {
 }
 
 /// A successful HTTP request through a proxy records the expected connection-
-/// state transitions and uses the **target** server address for `server.address`
-/// rather than the proxy address.
+/// state transitions and uses the **target** server address for `server.address`,
+/// while `network.peer.*` exposes the **proxy** as the actual TCP peer.
 ///
 /// All three states (connecting, active, idle) appear in the snapshot. The
 /// connecting counter increments while the proxy connector establishes TCP,
@@ -596,17 +596,23 @@ async fn proxy_request_records_connection_state_metrics() {
         data_points:
           - attributes:
               http.connection.state: active
+              network.peer.address: 127.0.0.1
+              network.peer.port: "<peer_port>"
               network.protocol.version: "1.1"
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: connecting
+              network.peer.address: 127.0.0.1
+              network.peer.port: "<peer_port>"
               server.address: 127.0.0.1
               server.port: "<port>"
             value: 0
           - attributes:
               http.connection.state: idle
+              network.peer.address: 127.0.0.1
+              network.peer.port: "<peer_port>"
               network.protocol.version: "1.1"
               server.address: 127.0.0.1
               server.port: "<port>"
@@ -669,6 +675,10 @@ async fn proxy_request_records_connection_state_metrics() {
 /// for `open_connections` is incremented and decremented by the
 /// `_connecting` track guard, so its final value must also be zero — this is
 /// the test that catches a regression in the guard's drop behaviour.
+///
+/// `network.peer.*` is set to the proxy address on the failure path too, so
+/// operators can tell from telemetry whether a connect failure was proxy-side
+/// or target-side.
 #[tokio::test]
 async fn proxy_unreachable_records_error_and_resets_counters() {
     let ctx = TelemetryContext::new();
@@ -722,6 +732,8 @@ async fn proxy_unreachable_records_error_and_resets_counters() {
         data_points:
           - attributes:
               http.connection.state: connecting
+              network.peer.address: 127.0.0.1
+              network.peer.port: "1"
               server.address: example.com
               server.port: "80"
             value: 0
