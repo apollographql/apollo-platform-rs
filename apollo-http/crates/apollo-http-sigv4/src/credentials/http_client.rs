@@ -178,6 +178,10 @@ impl SyncResponseBody {
     }
 }
 
+// `is_end_stream` and `size_hint` are not overridden: both take `&self`,
+// but `SyncWrapper` only exposes the inner body through `&mut`. The body
+// still drains correctly via the default implementations; the consumer
+// just receives no early end-of-stream hint.
 impl Body for SyncResponseBody {
     type Data = Bytes;
     type Error = BoxError;
@@ -189,11 +193,6 @@ impl Body for SyncResponseBody {
         // UnsyncBoxBody holds Pin<Box<...>> internally and is Unpin.
         Pin::new(self.inner.get_mut()).poll_frame(cx)
     }
-
-    // `is_end_stream` and `size_hint` take `&self`, but `SyncWrapper` only
-    // exposes the inner body through `&mut`. We accept the conservative
-    // defaults (`false` and `SizeHint::default()`); the body still drains
-    // correctly, the consumer just receives no early end-of-stream hint.
 }
 
 #[cfg(test)]
