@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -14,24 +14,18 @@ use http::header::HeaderValue;
 use http::uri::{Authority, Scheme};
 use http_body_util::Empty;
 use hyper::client::conn::http1;
-use hyper_util::client::pool;
-use hyper_util::client::pool::singleton::Singleton;
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::TokioIo;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tower::BoxError;
 use tower::Service;
-use tower::ServiceExt as _;
 
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 use crate::protocol::handshake::{Http1Handshake, Http2Handshake};
-use crate::protocol::{
-    HostSender, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
-    spawn_eviction_task,
-};
+use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
 
@@ -349,10 +343,10 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 }
 
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let connector = ProxyConnector::from_config(config);
-    let metrics = config.conn_metrics.clone();
-    let max_idle = config.h1_max_idle;
-    let idle_timeout = config.h1_idle_timeout;
+    let connector = Http1Handshake::new(
+        ProxyConnector::from_config(config),
+        config.conn_metrics.clone(),
+    );
     // Proxy-Authorization is added per-request only for plain HTTP forwarding.
     // For HTTPS targets the connection goes through a CONNECT tunnel; the auth
     // header is sent once during tunnel setup and must not appear in the
@@ -363,61 +357,27 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     } else {
         config.proxy_auth.clone()
     };
-
-    let cache = Arc::new(Mutex::new(
-        pool::cache::builder()
-            .executor(TokioExecutor::new())
-            .build(Http1Handshake {
-                inner: connector,
-                metrics,
-            }),
-    ));
-
-    let drop_guard = spawn_eviction_task(&cache, idle_timeout, move |c, now| {
-        let mut count = 0;
-        c.retain(|conn| {
-            retain_predicate(conn.idle_since(), idle_timeout, now, &mut count, max_idle)
-        });
-    });
-
-    Arc::new(move |mut req, version: ProtocolVersionCell| {
-        let _guard = &drop_guard;
-        let mut connector = cache.lock().unwrap().clone();
-        let key = key.clone();
-        if let Some(auth) = &proxy_auth {
-            req.headers_mut()
-                .entry(http::header::PROXY_AUTHORIZATION)
-                .or_insert_with(|| auth.clone());
-        }
-        Box::pin(async move {
-            version.set(http::Version::HTTP_11);
-            let mut conn = connector
-                .ready()
-                .await
-                .map_err(into_http_client_error)?
-                .call(key)
-                .await
-                .map_err(into_http_client_error)?;
-            let resp = conn
-                .ready()
-                .await
-                .map_err(|source| HttpClientError::Request { source })?
-                .call(req)
-                .await
-                .map_err(|source| HttpClientError::Request { source })?;
-            Ok(resp)
-        })
-    })
+    crate::protocol::h1::new_sender(
+        connector,
+        config.h1_max_idle,
+        config.h1_idle_timeout,
+        key,
+        move |req| {
+            if let Some(auth) = &proxy_auth {
+                req.headers_mut()
+                    .entry(http::header::PROXY_AUTHORIZATION)
+                    .or_insert_with(|| auth.clone());
+            }
+        },
+    )
 }
 
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     let (scheme, authority) = key.clone();
-    let idle_timeout = config.h2_idle_timeout;
-
     let handshake = Http2Handshake {
         inner: FixedKeyConnector {
             inner: ProxyConnector::from_config(config),
-            key: key.clone(),
+            key,
         },
         metrics: config.conn_metrics.clone(),
         scheme,
@@ -426,120 +386,22 @@ fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,
     };
-
-    let singleton = Arc::new(Mutex::new(Singleton::new(handshake)));
-    let drop_guard = spawn_eviction_task(&singleton, idle_timeout, move |s, now| {
-        s.retain(|conn| retain_predicate(conn.idle_since(), idle_timeout, now, &mut 0, 1));
-    });
-
-    Arc::new(move |req, version: ProtocolVersionCell| {
-        let _guard = &drop_guard;
-        let mut s = singleton.lock().unwrap().clone();
-        Box::pin(async move {
-            version.set(http::Version::HTTP_2);
-            let mut conn = s
-                .ready()
-                .await
-                .map_err(|e| into_http_client_error(e.into()))?
-                .call(())
-                .await
-                .map_err(|e| into_http_client_error(e.into()))?;
-            let resp = conn
-                .ready()
-                .await
-                .map_err(|source| HttpClientError::Request { source })?
-                .call(req)
-                .await
-                .map_err(|source| HttpClientError::Request { source })?;
-            Ok(resp)
-        })
-    })
+    crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, ())
 }
 
 fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let (scheme, authority) = &key;
-    let metrics = config.conn_metrics.clone();
-    let h1_max_idle = config.h1_max_idle;
-    let h1_idle_timeout = config.h1_idle_timeout;
-    let h2_idle_timeout = config.h2_idle_timeout;
-    let keep_alive_interval = config.keep_alive_interval;
-    let keep_alive_timeout = config.keep_alive_timeout;
-    let keep_alive_while_idle = config.keep_alive_while_idle;
-
-    let mut negotiate = pool::negotiate::builder()
-        .connect(ProxyConnector::from_config(config))
-        .inspect(|io: &ProxyStream| io.alpn_protocol() == Some(b"h2"))
-        .fallback(tower::layer::layer_fn({
-            let metrics = metrics.clone();
-            move |inspector| {
-                pool::cache::builder()
-                    .executor(TokioExecutor::new())
-                    .build(Http1Handshake {
-                        inner: inspector,
-                        metrics: metrics.clone(),
-                    })
-            }
-        }))
-        .upgrade(tower::layer::layer_fn({
-            let metrics = metrics.clone();
-            let scheme = scheme.clone();
-            let authority = authority.clone();
-            move |inspected| {
-                Singleton::new(Http2Handshake {
-                    inner: inspected,
-                    metrics: metrics.clone(),
-                    scheme: scheme.clone(),
-                    authority: authority.clone(),
-                    keep_alive_interval,
-                    keep_alive_timeout,
-                    keep_alive_while_idle,
-                })
-            }
-        }))
-        .build::<PoolKey>();
-
-    // Clone pool services so eviction tasks can prune them. Clones share the same
-    // internal Arc state as the services inside `negotiate`.
-    let h1_evict = Arc::new(Mutex::new(negotiate.fallback_mut().clone()));
-    let h2_evict = Arc::new(Mutex::new(negotiate.upgrade_mut().clone()));
-
-    let h1_guard = spawn_eviction_task(&h1_evict, h1_idle_timeout, move |cache, now| {
-        let mut count = 0;
-        cache.retain(|conn| {
-            retain_predicate(
-                conn.idle_since(),
-                h1_idle_timeout,
-                now,
-                &mut count,
-                h1_max_idle,
-            )
-        });
-    });
-    let h2_guard = spawn_eviction_task(&h2_evict, h2_idle_timeout, move |singleton, now| {
-        singleton
-            .retain(|conn| retain_predicate(conn.idle_since(), h2_idle_timeout, now, &mut 0, 1));
-    });
-
-    Arc::new(move |req, version: ProtocolVersionCell| {
-        let _guards = (&h1_guard, &h2_guard);
-        let mut pool = negotiate.clone();
-        let k = key.clone();
-        Box::pin(async move {
-            pool.ready().await.map_err(into_http_client_error)?;
-            let mut svc = pool.call(k).await.map_err(into_http_client_error)?;
-            if svc.upgraded_ref().is_some() {
-                version.set(http::Version::HTTP_2);
-            } else {
-                version.set(http::Version::HTTP_11);
-            }
-            svc.ready()
-                .await
-                .map_err(|source| HttpClientError::Request { source })?
-                .call(req)
-                .await
-                .map_err(|source| HttpClientError::Request { source })
-        })
-    })
+    crate::protocol::alpn::new_sender_with_connector(
+        ProxyConnector::from_config(config),
+        |io: &ProxyStream| io.alpn_protocol() == Some(b"h2"),
+        config.conn_metrics.clone(),
+        config.h1_max_idle,
+        config.h1_idle_timeout,
+        config.keep_alive_interval,
+        config.keep_alive_timeout,
+        config.keep_alive_while_idle,
+        config.h2_idle_timeout,
+        key,
+    )
 }
 
 // ---- Unit tests --------------------------------------------------------------
