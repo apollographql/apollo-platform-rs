@@ -98,6 +98,20 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         }
       ]
     },
+    "ProxyConfig": {
+      "additionalProperties": false,
+      "description": "Proxy server configuration.\n\nRoutes all outbound HTTP and HTTPS requests through a proxy server.\n\n```yaml\nproxy:\n  url: \"http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/Url",
+          "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${EGRESS_PROXY_URL}\"`"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
     "SpansConfig": {
       "additionalProperties": false,
       "description": "Spans opt-in settings.",
@@ -196,6 +210,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         }
       },
       "type": "object"
+    },
+    "Url": {
+      "format": "uri",
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -223,6 +241,17 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
     "protocol": {
       "$ref": "#/$defs/Protocol",
       "description": "HTTP protocol version to use."
+    },
+    "proxy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProxyConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Proxy server configuration. When set, all outbound HTTP and HTTPS\nrequests are routed through the specified proxy.\n\nWhen absent (the default), connections are made directly to the target."
     },
     "tcp": {
       "$ref": "#/$defs/TcpConfig",

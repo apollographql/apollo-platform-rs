@@ -6,18 +6,22 @@ use rustls::{ClientConfig, crypto::ring as ring_crypto};
 
 use crate::config::Protocol;
 
-/// Builds an HTTPS connector configured for the given protocol.
+/// Builds a TLS [`ClientConfig`] for the given protocol and cert settings.
 ///
-/// When `danger_accept_invalid_certs` is true the connector accepts any certificate
-/// without verification — only for development or testing.
-pub(crate) fn build_https_connector(
-    http: HttpConnector,
+/// The ALPN protocols are set according to `protocol`:
+/// - [`Protocol::Http1`] — `["http/1.1"]`
+/// - [`Protocol::Http2`] — `["h2"]`
+/// - [`Protocol::Alpn`] — `["h2", "http/1.1"]`
+///
+/// The returned `Arc<ClientConfig>` can be shared with a proxy connector to
+/// perform TLS inside a CONNECT tunnel.
+pub(crate) fn build_tls_config(
     protocol: Protocol,
     danger_accept_invalid_certs: bool,
-) -> Result<HttpsConnector<HttpConnector>, rustls::Error> {
+) -> Result<Arc<ClientConfig>, rustls::Error> {
     let provider = Arc::new(ring_crypto::default_provider());
 
-    let tls_config = if danger_accept_invalid_certs {
+    let base = if danger_accept_invalid_certs {
         ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .dangerous()
@@ -34,15 +38,37 @@ pub(crate) fn build_https_connector(
             .with_no_client_auth()
     };
 
+    let mut config = base;
+    config.alpn_protocols = match protocol {
+        Protocol::Http1 => vec![b"http/1.1".to_vec()],
+        Protocol::Http2 => vec![b"h2".to_vec()],
+        Protocol::Alpn => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+    };
+
+    Ok(Arc::new(config))
+}
+
+/// Wraps a [`ClientConfig`] and an [`HttpConnector`] into an HTTPS connector
+/// that handles both plain HTTP and HTTPS connections.
+pub(crate) fn build_https_connector(
+    http: HttpConnector,
+    tls_config: Arc<ClientConfig>,
+    protocol: Protocol,
+) -> HttpsConnector<HttpConnector> {
+    // hyper-rustls sets ALPN itself via enable_http1 / enable_http2 / enable_all_versions;
+    // it panics if the config already has ALPN protocols. Strip them from the clone so the
+    // original Arc<ClientConfig> (with ALPN) can still be used for proxy CONNECT tunnels.
+    let mut base = (*tls_config).clone();
+    base.alpn_protocols.clear();
     let builder = HttpsConnectorBuilder::new()
-        .with_tls_config(tls_config)
+        .with_tls_config(base)
         .https_or_http();
 
-    Ok(match protocol {
+    match protocol {
         Protocol::Http1 => builder.enable_http1().wrap_connector(http),
         Protocol::Http2 => builder.enable_http2().wrap_connector(http),
         Protocol::Alpn => builder.enable_all_versions().wrap_connector(http),
-    })
+    }
 }
 
 /// A no-op TLS certificate verifier that accepts any certificate.

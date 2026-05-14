@@ -343,7 +343,9 @@ dependencies = [
  "apollo-http-shared",
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
+ "apollo-redaction",
  "axum",
+ "base64 0.22.1",
  "bytes",
  "http 1.4.0",
  "http-body 1.0.1",
@@ -357,6 +359,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-semantic-conventions",
  "opentelemetry_sdk",
+ "percent-encoding",
  "rcgen",
  "rustls",
  "rustls-native-certs",
@@ -367,6 +370,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "tower-http",
+ "url",
 ]
 
 [[package]]
