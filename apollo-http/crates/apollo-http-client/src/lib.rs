@@ -45,6 +45,34 @@
 //! **Not supported:** `url.template`, `http.request.size`, `http.response.size`,
 //! `network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.
 //!
+//! # TLS
+//!
+//! Configure trust anchors and client identity under `tls`. The example below
+//! trusts a private CA bundle in addition to the OS native store and presents
+//! a client certificate for mutual TLS:
+//!
+//! ```yaml
+//! tls:
+//!   # PEM bundle of CA certificates to trust. Multiple certificates may be
+//!   # concatenated. Loaded from disk via apollo-configuration file expansion.
+//!   certificate_authorities: ${file:./certs/internal-ca.pem}
+//!
+//!   # Trust the OS native certificate store in addition to the supplied CAs.
+//!   # Set false to trust only the supplied CAs (air-gapped environments).
+//!   use_native_certificate_store: true
+//!
+//!   client_authentication:
+//!     # PEM chain: leaf certificate followed by intermediates.
+//!     certificate_chain: ${file:./certs/client.pem}
+//!     # PEM-encoded unencrypted private key (PKCS#1, PKCS#8, or SEC1).
+//!     # Encrypted keys are not supported.
+//!     key: ${file:./certs/client.key}
+//! ```
+//!
+//! Invalid PEM, empty bundles, encrypted keys, and configurations with no
+//! trust anchors all fail at [`HttpClient::new`] with a dedicated
+//! [`HttpClientError`] variant naming the offending field.
+//!
 //! # Example
 //! ```rust,no_run
 //! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
