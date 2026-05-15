@@ -3,16 +3,33 @@ use std::borrow::Cow;
 use testcontainers::core::{ContainerPort, ContainerState, ExecCommand, Mount, WaitFor};
 use testcontainers::{CopyToContainer, Image, TestcontainersError};
 
-pub use testcontainers_modules::redis::Redis;
 pub use testcontainers_modules::redis::REDIS_PORT;
 
-pub use testcontainers_modules::valkey::Valkey;
 pub use testcontainers_modules::valkey::VALKEY_PORT;
+pub use testcontainers_modules::valkey::Valkey;
+
+#[derive(Default)]
+pub struct Redis;
+
+impl Image for Redis {
+    fn name(&self) -> &str {
+        "redis"
+    }
+
+    fn tag(&self) -> &str {
+        "7.2-alpine"
+    }
+
+    fn ready_conditions(&self) -> Vec<WaitFor> {
+        vec![WaitFor::message_on_stdout("Ready to accept connections")]
+    }
+}
 
 #[derive(Default)]
 pub struct RedisClusterNode {
     // TODO(@goto-bus-stop): this should be a wrapper supporting Redis or Valkey
     inner: Redis,
+    port_s: String,
 }
 
 impl Image for RedisClusterNode {
@@ -29,8 +46,8 @@ impl Image for RedisClusterNode {
     }
 
     fn env_vars(
-            &self,
-        ) -> impl IntoIterator<Item = (impl Into<Cow<'_, str>>, impl Into<Cow<'_, str>>)> {
+        &self,
+    ) -> impl IntoIterator<Item = (impl Into<Cow<'_, str>>, impl Into<Cow<'_, str>>)> {
         self.inner.env_vars()
     }
 
@@ -51,10 +68,8 @@ impl Image for RedisClusterNode {
             "redis-server",
             "--cluster-enabled",
             "yes",
-            "--cluster-config-file",
-            "nodes.conf",
-            "--cluster-node-timeout",
-            "5000",
+            "--port",
+            self.port_s.as_str(),
         ]
     }
 
@@ -62,11 +77,17 @@ impl Image for RedisClusterNode {
         self.inner.expose_ports()
     }
 
-    fn exec_after_start(&self, cs: ContainerState) -> Result<Vec<ExecCommand>, TestcontainersError> {
+    fn exec_after_start(
+        &self,
+        cs: ContainerState,
+    ) -> Result<Vec<ExecCommand>, TestcontainersError> {
         self.inner.exec_after_start(cs)
     }
 
-    fn exec_before_ready(&self, cs: ContainerState) -> Result<Vec<ExecCommand>, TestcontainersError> {
+    fn exec_before_ready(
+        &self,
+        cs: ContainerState,
+    ) -> Result<Vec<ExecCommand>, TestcontainersError> {
         self.inner.exec_before_ready(cs)
     }
 }

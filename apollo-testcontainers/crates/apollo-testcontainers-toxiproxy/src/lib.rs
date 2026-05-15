@@ -1,6 +1,6 @@
+use testcontainers::Image;
 use testcontainers::core::ContainerPort;
 use testcontainers::core::WaitFor;
-use testcontainers::Image;
 
 const IMAGE: &str = "ghcr.io/shopify/toxiproxy";
 const VERSION: &str = "2.12.0";

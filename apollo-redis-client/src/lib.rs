@@ -99,6 +99,17 @@ fn base_attributes(pool_name: &str, client: &RedisClientKind) -> Arc<[KeyValue]>
     Arc::from(attrs)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ErrorSink;
+impl<E: std::fmt::Debug> bb8::ErrorSink<E> for ErrorSink {
+    fn sink(&self, error: E) {
+        dbg!(error);
+    }
+    fn boxed_clone(&self) -> Box<dyn bb8::ErrorSink<E>> {
+        Box::new(*self)
+    }
+}
+
 fn configure_pool<M>(config: PoolConfig) -> bb8::Builder<M>
 where
     M: bb8::ManageConnection,
@@ -106,6 +117,7 @@ where
     let PoolConfig { max_size, min_idle } = config;
 
     bb8::Pool::builder()
+        .error_sink(Box::new(ErrorSink))
         .max_size(max_size.get())
         .min_idle(min_idle)
 }
