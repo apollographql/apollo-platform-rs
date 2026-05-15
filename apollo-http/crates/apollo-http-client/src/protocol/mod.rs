@@ -18,6 +18,7 @@ use crate::error::HttpClientError;
 pub(crate) mod alpn;
 pub(crate) mod h1;
 pub(crate) mod h2;
+pub(crate) mod handshake;
 
 pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
 
@@ -89,6 +90,20 @@ where
     cancel.drop_guard()
 }
 
+// ---- Error helper -----------------------------------------------------------
+
+/// Maps a [`BoxError`] emerging from a pool connector into [`HttpClientError`],
+/// preserving any structured variant that was boxed into it (e.g.
+/// [`HttpClientError::ProxyTunnel`], [`HttpClientError::ConnectionTimeout`]).
+/// Errors that did not originate as an `HttpClientError` are wrapped as
+/// [`HttpClientError::Transport`].
+pub(crate) fn into_http_client_error(e: BoxError) -> HttpClientError {
+    match e.downcast::<HttpClientError>() {
+        Ok(http_err) => *http_err,
+        Err(other) => HttpClientError::Transport { source: other },
+    }
+}
+
 // ---- Pool retain helper -----------------------------------------------------
 
 /// Returns whether a connection should be retained in the pool.
@@ -118,7 +133,48 @@ pub(crate) fn retain_predicate(
 mod tests {
     use std::time::Duration;
 
-    use super::retain_predicate;
+    use super::{HttpClientError, into_http_client_error, retain_predicate};
+
+    #[test]
+    fn into_http_client_error_unwraps_boxed_proxy_tunnel() {
+        let original = HttpClientError::ProxyTunnel {
+            status: http::StatusCode::PROXY_AUTHENTICATION_REQUIRED,
+        };
+        let boxed: tower::BoxError = Box::new(original);
+
+        let err = into_http_client_error(boxed);
+        assert!(
+            matches!(
+                err,
+                HttpClientError::ProxyTunnel {
+                    status: http::StatusCode::PROXY_AUTHENTICATION_REQUIRED,
+                }
+            ),
+            "expected ProxyTunnel, got {err}"
+        );
+    }
+
+    #[test]
+    fn into_http_client_error_unwraps_boxed_connection_timeout() {
+        let boxed: tower::BoxError = Box::new(HttpClientError::ConnectionTimeout);
+
+        let err = into_http_client_error(boxed);
+        assert!(
+            matches!(err, HttpClientError::ConnectionTimeout),
+            "expected ConnectionTimeout, got {err}"
+        );
+    }
+
+    #[test]
+    fn into_http_client_error_wraps_unstructured_box_error_as_transport() {
+        let boxed: tower::BoxError = "io error".into();
+
+        let err = into_http_client_error(boxed);
+        assert!(
+            matches!(err, HttpClientError::Transport { .. }),
+            "expected Transport, got {err}"
+        );
+    }
 
     /// An active connection (idle_since = None) is always retained and does not
     /// count toward the idle limit.

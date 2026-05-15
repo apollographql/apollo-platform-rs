@@ -295,6 +295,58 @@ async fn proxy_sends_proxy_authorization_header_on_https_connect_request() {
     assert_eq!(headers[0], "Basic YWxpY2U6czNjcjN0");
 }
 
+/// The application request flowing through an HTTPS CONNECT tunnel must not
+/// carry `Proxy-Authorization`. That header authenticates the client to the
+/// proxy on the CONNECT exchange only; including it on the tunnelled request
+/// would leak proxy credentials to the backend, which has no business seeing
+/// them. The proxy-sender's HTTPS guard skips the per-request header
+/// injection — this test catches a regression in that guard.
+#[tokio::test]
+async fn proxy_https_tunnelled_request_does_not_leak_proxy_authorization_to_backend() {
+    use axum::http::HeaderMap;
+
+    let backend_headers: Arc<Mutex<Option<HeaderMap>>> = Arc::new(Mutex::new(None));
+    let captured = backend_headers.clone();
+    let backend = spawn_tls_h1_server(Router::new().route(
+        "/",
+        get(move |headers: HeaderMap| {
+            let captured = captured.clone();
+            async move {
+                *captured.lock().unwrap() = Some(headers);
+                "ok"
+            }
+        }),
+    ))
+    .await;
+    let (proxy_addr, _) = spawn_proxy().await;
+
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://alice:s3cr3t@{proxy_addr}"))],
+    );
+    let req = http::Request::builder()
+        .method(http::Method::GET)
+        .uri(format!("https://{backend}/"))
+        .body(empty_body())
+        .unwrap();
+
+    new_client(&config).oneshot(req).await.expect("request ok");
+
+    let received = backend_headers
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("backend must have received the request");
+    assert!(
+        !received.contains_key(http::header::PROXY_AUTHORIZATION),
+        "backend received Proxy-Authorization on tunnelled request: {received:?}"
+    );
+}
+
 /// Handler that rejects any request with a fixed status. Extracted to a free
 /// function because inlining it as a closure runs into HRTB lifetime issues
 /// in the `service_fn` bound.

@@ -17,11 +17,13 @@ use hyper_util::client::pool::singleton::Singleton;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
+use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
 use super::{
-    HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task,
+    HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    spawn_eviction_task,
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
@@ -261,13 +263,20 @@ impl Service<PoolKey> for H2Connector {
 
 /// Creates a [`HostSender`] backed by an HTTP/2 connection pool for the given host.
 ///
+/// Accepts any [`Service`] producing an [`H2Connection`]. The call-key type `K` is
+/// generic so callers can use either a [`PoolKey`] (when the connector dispatches on
+/// scheme/authority) or `()` (when the key is pre-bound at construction, as in proxy
+/// flows that wrap an inner connector with a fixed-key adapter).
+///
 /// At most one TCP connection is maintained per host. Idle connections are evicted
 /// based on `idle_timeout`, and the pool is cleaned up when the sender is dropped.
-pub(crate) fn new_sender(
-    connector: H2Connector,
-    idle_timeout: Duration,
-    key: PoolKey,
-) -> HostSender {
+pub(crate) fn new_sender<C, K>(connector: C, idle_timeout: Duration, key: K) -> HostSender
+where
+    C: Service<K, Response = H2Connection> + Clone + Send + 'static,
+    C::Error: Into<BoxError> + Send + 'static,
+    C::Future: Send + 'static,
+    K: Clone + Send + Sync + 'static,
+{
     // Singleton ensures only one TCP connection is ever established per host.
     // All concurrent callers share the same connection via Clone (HTTP/2 multiplexes).
     let singleton = Arc::new(Mutex::new(Singleton::new(connector)));
@@ -292,10 +301,10 @@ pub(crate) fn new_sender(
             let mut conn = s
                 .ready()
                 .await
-                .map_err(|e| HttpClientError::Transport { source: e.into() })?
+                .map_err(|e| into_http_client_error(e.into()))?
                 .call(k)
                 .await
-                .map_err(|e| HttpClientError::Transport { source: e.into() })?;
+                .map_err(|e| into_http_client_error(e.into()))?;
             let resp = conn
                 .ready()
                 .await
