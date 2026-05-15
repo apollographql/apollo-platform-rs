@@ -68,14 +68,12 @@ fn env_var_substitution_uses_set_variable() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn env_var_substitution_uses_default_when_variable_absent() -> Result<(), Box<dyn std::error::Error>>
-{
-    let config = common::parse_config_with_vars(
+fn env_var_absent_without_fallback_errors() {
+    let result = common::parse_config_with_vars(
         indoc! {"
-            recovery_ttl: ${env.HEALTH_TTL:-1m}
+            recovery_ttl: ${env.HEALTH_TTL}
         "},
         &[],
-    )?;
-    assert_eq!(*config.recovery_ttl, StdDuration::from_secs(60));
-    Ok(())
+    );
+    assert!(result.is_err());
 }
