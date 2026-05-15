@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{
     Clock, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
@@ -217,8 +219,17 @@ impl HttpMetrics {
             counter: self.open_connections.clone(),
             duration: self.connection_duration.clone(),
             record_url_scheme: self.record_url_scheme,
+            peer: None,
         }
     }
+}
+
+/// TCP peer for a connection — set when the peer differs from the logical
+/// `server.*` target, i.e. when a proxy is in the path.
+#[derive(Clone)]
+struct Peer {
+    address: Arc<str>,
+    port: u16,
 }
 
 /// Metrics handles for tracking connection lifecycle.
@@ -227,9 +238,21 @@ pub(crate) struct ConnectionMetrics {
     counter: UpDownCounter<i64>,
     duration: Histogram<f64>,
     record_url_scheme: bool,
+    peer: Option<Peer>,
 }
 
 impl ConnectionMetrics {
+    /// Returns a copy of this `ConnectionMetrics` tagged with `network.peer.*`
+    /// attributes pointing at `host:port`. Use when the actual TCP peer differs
+    /// from the logical `server.*` target — i.e. when a proxy is in the path.
+    pub(crate) fn with_peer(mut self, host: impl Into<Arc<str>>, port: u16) -> Self {
+        self.peer = Some(Peer {
+            address: host.into(),
+            port,
+        });
+        self
+    }
+
     /// Builds the OTel attribute set for a connection.
     ///
     /// Pass `Some(state)` to include `http.connection.state`; pass `None` to omit it.
@@ -258,6 +281,16 @@ impl ConnectionMetrics {
         }
         if let Some(s) = state {
             attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, s));
+        }
+        if let Some(peer) = &self.peer {
+            attrs.push(KeyValue::new(
+                semconv::NETWORK_PEER_ADDRESS,
+                peer.address.to_string(),
+            ));
+            attrs.push(KeyValue::new(
+                semconv::NETWORK_PEER_PORT,
+                i64::from(peer.port),
+            ));
         }
         attrs
     }
@@ -418,5 +451,46 @@ mod tests {
                 "state={state}",
             );
         }
+    }
+
+    /// `network.peer.*` is absent when no peer is configured — server.* alone
+    /// is sufficient for direct (non-proxied) connections per OTel semconv.
+    #[test]
+    fn network_peer_absent_when_unset() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs(
+            Some(http::Version::HTTP_11),
+            &Scheme::HTTP,
+            &Authority::from_static("example.com:80"),
+            None,
+        );
+        assert!(find(&attrs, "network.peer.address").is_none());
+        assert!(find(&attrs, "network.peer.port").is_none());
+    }
+
+    /// `network.peer.*` carries the configured peer host and port, distinct from
+    /// `server.*` which continues to point at the logical target.
+    #[test]
+    fn network_peer_present_when_set() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false).with_peer("proxy.example.com", 3128);
+        let attrs = metrics.connection_attrs(
+            Some(http::Version::HTTP_11),
+            &Scheme::HTTP,
+            &Authority::from_static("example.com:80"),
+            None,
+        );
+        assert_eq!(
+            find(&attrs, "network.peer.address"),
+            Some(&Value::from("proxy.example.com")),
+        );
+        assert_eq!(find(&attrs, "network.peer.port"), Some(&Value::I64(3128)));
+        // server.* still points at the logical target.
+        assert_eq!(
+            find(&attrs, "server.address"),
+            Some(&Value::from("example.com"))
+        );
+        assert_eq!(find(&attrs, "server.port"), Some(&Value::I64(80)));
     }
 }

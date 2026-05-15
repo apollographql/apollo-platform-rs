@@ -17,6 +17,11 @@
 //! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
 //! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
 //!
+//! Connection-state metrics (`http.client.open_connections`,
+//! `http.client.connection.duration`) also include `network.peer.address` and
+//! `network.peer.port` when a proxy is configured — set to the proxy host and
+//! port. They are omitted when no proxy is in the path.
+//!
 //! All metrics also include `url.scheme` when `telemetry.metrics.url_scheme` is enabled.
 //!
 //! # Span attributes
