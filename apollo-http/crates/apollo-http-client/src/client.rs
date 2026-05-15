@@ -320,7 +320,9 @@ impl HttpClient {
                             h1_max_idle,
                             h1_idle_timeout,
                             key,
-                            |_| {},
+                            // Direct H1 path: no per-request header injection needed.
+                            // Only the proxy H1 path decorates (Proxy-Authorization).
+                            |_req| {},
                         )
                     }),
                     Protocol::Alpn => Box::new(move |key| {
