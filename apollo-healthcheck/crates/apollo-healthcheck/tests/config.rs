@@ -56,23 +56,26 @@ fn paths_parse_custom_values() {
 // --- env-var substitution ---
 
 #[test]
-fn env_var_substitution_uses_set_variable() {
+fn env_var_substitution_uses_set_variable() -> Result<(), Box<dyn std::error::Error>> {
     let config = common::parse_config_with_vars(
         indoc! {"
             recovery_ttl: ${env.HEALTH_TTL}
         "},
         &[("HEALTH_TTL", "2m")],
-    );
+    )?;
     assert_eq!(*config.recovery_ttl, StdDuration::from_secs(120));
+    Ok(())
 }
 
 #[test]
-fn env_var_substitution_uses_default_when_variable_absent() {
+fn env_var_substitution_uses_default_when_variable_absent() -> Result<(), Box<dyn std::error::Error>>
+{
     let config = common::parse_config_with_vars(
         indoc! {"
             recovery_ttl: ${env.HEALTH_TTL:-45s}
         "},
         &[],
-    );
+    )?;
     assert_eq!(*config.recovery_ttl, StdDuration::from_secs(45));
+    Ok(())
 }
