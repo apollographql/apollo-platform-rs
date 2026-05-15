@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+mod http_client;
 mod provider;
 mod source;
 

@@ -115,9 +115,10 @@ url = "2.5.8"
 
 # AWS SDK
 # Disable default features to avoid pulling in `rustls-aws-lc` via
-# `default-https-client`. We build our own HTTPS client with the ring crypto
-# backend in apollo-http-sigv4, so the bundled default-https-client is dead
-# weight that also drags in aws-lc-sys (a C library requiring cmake + a C
+# `default-https-client`. Credential-resolution HTTP traffic flows through
+# `apollo-http-client` (wrapped to satisfy the AWS Smithy `HttpClient`
+# trait) so the bundled default-https-client is dead weight that would
+# otherwise drag in aws-lc-sys (a C library requiring cmake + a C
 # toolchain at build time). Features below are the non-https subset of the
 # default set.
 aws-config = { version = "1.8", default-features = false, features = [
@@ -127,8 +128,10 @@ aws-config = { version = "1.8", default-features = false, features = [
 ] }
 aws-credential-types = "1.2"
 aws-smithy-async = "1.2"
-aws-smithy-http-client = "1.1"
+aws-smithy-runtime-api = { version = "1.12", features = ["client", "http-1x"] }
+aws-smithy-types = { version = "1.4", features = ["http-body-1-x"] }
 aws-types = "1.3"
+sync_wrapper = "1.0"
 
 # Internal crates - apollo-http
 apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" , version = "0.1.1", registry = "apollographql-apollo-platform"}
