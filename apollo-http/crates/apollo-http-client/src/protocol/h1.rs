@@ -16,11 +16,13 @@ use hyper_util::client::pool;
 use hyper_util::rt::TokioExecutor;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
+use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
 use super::{
-    HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task,
+    HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    spawn_eviction_task,
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
@@ -171,7 +173,6 @@ impl Service<http::Request<HttpBody>> for H1Connection {
 #[derive(Clone)]
 pub(crate) struct H1Connector {
     inner: HttpsConnector<HttpConnector>,
-    exec: TokioExecutor,
     metrics: ConnectionMetrics,
     connect_timeout: std::time::Duration,
 }
@@ -184,7 +185,6 @@ impl H1Connector {
     ) -> Self {
         Self {
             inner,
-            exec: TokioExecutor::new(),
             metrics,
             connect_timeout,
         }
@@ -260,17 +260,29 @@ fn get_host_name<B>(req: &http::Request<B>) -> Option<http::HeaderValue> {
 
 /// Creates a [`HostSender`] backed by an HTTP/1.1 connection pool for the given host.
 ///
+/// Accepts any [`Service`] producing an [`H1Connection`] keyed by [`PoolKey`], so both
+/// direct connectors (e.g. [`H1Connector`]) and proxy-aware adapters can be wired up the
+/// same way. `decorate_request` is called on every outgoing request before dispatch,
+/// allowing callers to inject per-host headers (e.g. `Proxy-Authorization`).
+///
 /// Idle connections are evicted periodically based on `idle_timeout` and `max_idle`.
 /// The pool and its eviction task are cleaned up when the sender is dropped.
-pub(crate) fn new_sender(
-    connector: H1Connector,
+pub(crate) fn new_sender<C, D>(
+    connector: C,
     max_idle: usize,
     idle_timeout: Duration,
     key: PoolKey,
-) -> HostSender {
+    decorate_request: D,
+) -> HostSender
+where
+    C: Service<PoolKey, Response = H1Connection> + Clone + Send + 'static,
+    C::Error: Into<BoxError> + Send + 'static,
+    C::Future: Send + Unpin + 'static,
+    D: Fn(&mut http::Request<HttpBody>) + Send + Sync + 'static,
+{
     let cache = Arc::new(Mutex::new(
         pool::cache::builder()
-            .executor(connector.exec.clone())
+            .executor(TokioExecutor::new())
             .build(connector),
     ));
     let drop_guard = spawn_eviction_task(&cache, idle_timeout, move |c, now| {
@@ -285,13 +297,14 @@ pub(crate) fn new_sender(
             )
         });
     });
-    Arc::new(move |req, version: ProtocolVersionCell| {
+    Arc::new(move |mut req, version: ProtocolVersionCell| {
         // Reference drop_guard so it is captured by this move closure and lives
         // as long as the Arc. Without this, it would not be captured and would
         // fire cancel() immediately after new_sender returns.
         let _guard = &drop_guard;
         let mut c = cache.lock().unwrap().clone();
         let k = key.clone();
+        decorate_request(&mut req);
         Box::pin(async move {
             version.set(http::Version::HTTP_11);
             // Backpressure is not propagated here: the pool selects a connection only at call time,
@@ -299,7 +312,13 @@ pub(crate) fn new_sender(
             // connection also starts unready until established, which would cause spurious
             // not-ready signals. Meaningful backpressure would require pinning each caller to
             // exactly one target host.
-            let mut conn = c.ready().await?.call(k).await?;
+            let mut conn = c
+                .ready()
+                .await
+                .map_err(|e| into_http_client_error(e.into()))?
+                .call(k)
+                .await
+                .map_err(|e| into_http_client_error(e.into()))?;
             let resp = conn
                 .ready()
                 .await

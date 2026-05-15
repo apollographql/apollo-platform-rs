@@ -12,7 +12,7 @@ use http_body_util::combinators::UnsyncBoxBody;
 use hyper_util::client::legacy::connect::HttpConnector;
 use opentelemetry::{Context as OtelContext, KeyValue};
 use opentelemetry_semantic_conventions::attribute as semconv;
-use tower::util::BoxCloneService;
+use tower::util::BoxCloneSyncService;
 use tower::{BoxError, Service, ServiceBuilder};
 
 use crate::config::{HttpClientConfig, Protocol};
@@ -28,7 +28,10 @@ use apollo_http_shared::body::{BodySpanAttr, CountingBody};
 /// Mutable state shared across [`HttpClient`] clones.
 struct HttpClientState {
     pools: HashMap<PoolKey, HostSender>,
-    make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send>,
+    // `Sync` is required so `HttpClientState` (and transitively the
+    // `BoxCloneSyncService` wrapping the dispatch service) satisfies
+    // `Sync` — which is what makes `HttpClient: Sync`.
+    make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync>,
 }
 
 impl HttpClientState {
@@ -208,7 +211,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 ///
 /// [`Service`]: tower::Service
 pub struct HttpClient {
-    inner: BoxCloneService<
+    inner: BoxCloneSyncService<
         http::Request<HttpBody>,
         http::Response<UnsyncBoxBody<Bytes, BoxError>>,
         HttpClientError,
@@ -269,7 +272,7 @@ impl HttpClient {
         let h1_idle_timeout = *config.http1.pool_idle_timeout;
         let h2_idle_timeout = *config.http2.connection_idle_timeout;
 
-        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send> =
+        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> =
             if let Some(proxy) = &config.proxy {
                 let proxy_url = proxy.url.unredact();
                 let proxy_host = proxy_url
@@ -320,6 +323,7 @@ impl HttpClient {
                             h1_max_idle,
                             h1_idle_timeout,
                             key,
+                            |_req| {},
                         )
                     }),
                     Protocol::Alpn => Box::new(move |key| {
@@ -352,7 +356,7 @@ impl HttpClient {
             )
             .http_client_propagation()
             .service(dispatch);
-        let inner = BoxCloneService::new(service);
+        let inner = BoxCloneSyncService::new(service);
 
         Ok(Self { inner })
     }
@@ -376,6 +380,14 @@ impl Service<http::Request<HttpBody>> for HttpClient {
         self.inner.call(req)
     }
 }
+
+/// Compile-time assertion that [`HttpClient`] is `Send + Sync` so consumers can
+/// hold it inside `Arc<_>` or hand it to APIs that require both auto-traits
+/// (e.g. AWS Smithy's `HttpConnector`).
+const _: fn() = || {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<HttpClient>();
+};
 
 #[cfg(test)]
 mod tests {
