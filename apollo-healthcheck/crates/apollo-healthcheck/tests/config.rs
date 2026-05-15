@@ -69,11 +69,15 @@ fn env_var_substitution_uses_set_variable() -> Result<(), Box<dyn std::error::Er
 
 #[test]
 fn env_var_absent_without_fallback_errors() {
-    let result = common::parse_config_with_vars(
+    let err = common::parse_config_with_vars(
         indoc! {"
             recovery_ttl: ${env.HEALTH_TTL}
         "},
         &[],
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("could not expand"),
+        "expected an expansion error, got: {err}"
     );
-    assert!(result.is_err());
 }
