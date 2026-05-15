@@ -399,7 +399,7 @@ fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,
     };
-    crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, ())
+    crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, (), |_| {})
 }
 
 fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {

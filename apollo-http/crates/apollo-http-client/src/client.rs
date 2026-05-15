@@ -315,7 +315,12 @@ impl HttpClient {
                 );
                 match config.protocol {
                     Protocol::Http2 => Box::new(move |key| {
-                        crate::protocol::h2::new_sender(h2_connector.clone(), h2_idle_timeout, key)
+                        crate::protocol::h2::new_sender(
+                            h2_connector.clone(),
+                            h2_idle_timeout,
+                            key,
+                            |_| {},
+                        )
                     }),
                     Protocol::Http1 => Box::new(move |key| {
                         crate::protocol::h1::new_sender(
