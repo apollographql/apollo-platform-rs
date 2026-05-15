@@ -39,7 +39,9 @@ pub(crate) fn build_tls_config(
         None => server_auth.with_no_client_auth(),
         Some(auth) => {
             let (chain, key) = parse_client_identity(auth)?;
-            server_auth.with_client_auth_cert(chain, key)?
+            server_auth
+                .with_client_auth_cert(chain, key)
+                .map_err(|source| HttpClientError::TlsClientAuth { source })?
         }
     };
 

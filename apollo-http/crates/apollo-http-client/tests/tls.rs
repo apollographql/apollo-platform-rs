@@ -422,6 +422,24 @@ fn invalid_client_key_returns_error() {
     );
 }
 
+/// A client certificate paired with a private key from a different PKI is
+/// rejected at build time with a dedicated error attributing the failure to
+/// `tls.client_authentication`.
+#[test]
+fn mismatched_client_cert_and_key_return_client_auth_error() {
+    let pki_a = generate_client_pki();
+    let pki_b = generate_client_pki();
+    let err = expect_build_err(&parse_mtls_config(
+        &pki_a.ca_pem,
+        &pki_a.leaf_cert_pem,
+        &pki_b.leaf_key_pem,
+    ));
+    assert!(
+        matches!(err, HttpClientError::TlsClientAuth { .. }),
+        "expected TlsClientAuth, got {err:?}"
+    );
+}
+
 /// An encrypted private key surfaces a dedicated error rather than the
 /// generic "no key found" path.
 #[test]

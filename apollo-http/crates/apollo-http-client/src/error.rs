@@ -75,6 +75,19 @@ pub enum HttpClientError {
     #[diagnostic(code(http_client::tls_client_key_encrypted))]
     TlsClientKeyEncrypted,
 
+    /// `tls.client_authentication` was rejected by rustls — typically because
+    /// the private key is not usable as a TLS signer.
+    ///
+    /// Cert/key pair mismatches that pass the build but fail the handshake
+    /// surface as [`Transport`](Self::Transport).
+    #[error("failed to configure TLS client authentication from `tls.client_authentication`")]
+    #[diagnostic(code(http_client::tls_client_auth))]
+    TlsClientAuth {
+        /// The underlying error.
+        #[source]
+        source: rustls::Error,
+    },
+
     /// The request URI could not be constructed from its components.
     #[error("invalid request URI")]
     #[diagnostic(code(http_client::invalid_uri))]
