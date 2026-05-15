@@ -2,15 +2,21 @@
 //!
 //! Both adapters take a `Service` that returns an established IO stream and
 //! produce an instrumented [`H1Connection`] or [`H2Connection`].
+//!
+//! Each adapter is generic over an attribute-builder closure that produces the
+//! `http.client.open_connections` and `http.client.connection.duration`
+//! attribute sets. TCP callers wire it to [`ConnectionMetrics::connection_attrs`];
+//! Unix-domain-socket callers wire it to [`ConnectionMetrics::connection_attrs_unix`].
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use http::uri::{Authority, Scheme};
 use hyper::client::conn::{http1, http2};
 use hyper_util::rt::{TokioExecutor, TokioTimer};
+use opentelemetry::KeyValue;
 use tower::BoxError;
 use tower::Service;
 
@@ -19,17 +25,31 @@ use super::h1::H1Connection;
 use super::h2::H2Connection;
 use crate::metrics::ConnectionMetrics;
 
+/// Builds the metric attribute set for a connection, parameterized by
+/// `http.connection.state` (`Some(state)` for the open-connections counter,
+/// `None` for the duration histogram).
+///
+/// TCP callers wrap [`ConnectionMetrics::connection_attrs`]; Unix-domain-socket
+/// callers wrap [`ConnectionMetrics::connection_attrs_unix`].
+pub(crate) type AttrsBuilder =
+    Arc<dyn Fn(Option<&'static str>) -> Vec<KeyValue> + Send + Sync>;
+
 /// Wraps a raw IO service and performs the HTTP/1.1 handshake, returning an
 /// instrumented [`H1Connection`].
 #[derive(Clone)]
 pub(crate) struct Http1Handshake<S> {
     pub(crate) inner: S,
     pub(crate) metrics: ConnectionMetrics,
+    pub(crate) attrs: AttrsBuilder,
 }
 
 impl<S> Http1Handshake<S> {
-    pub(crate) fn new(inner: S, metrics: ConnectionMetrics) -> Self {
-        Self { inner, metrics }
+    pub(crate) fn new(inner: S, metrics: ConnectionMetrics, attrs: AttrsBuilder) -> Self {
+        Self {
+            inner,
+            metrics,
+            attrs,
+        }
     }
 }
 
@@ -47,9 +67,10 @@ where
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
-        let io_fut = self.inner.call((scheme.clone(), authority.clone()));
+    fn call(&mut self, key: PoolKey) -> Self::Future {
+        let io_fut = self.inner.call(key);
         let metrics = self.metrics.clone();
+        let attrs = self.attrs.clone();
 
         Box::pin(async move {
             let io = io_fut.await?;
@@ -64,7 +85,14 @@ where
                     log::debug!(error:% = e; "HTTP/1 connection error");
                 }
             });
-            Ok(H1Connection::new(sender, &metrics, scheme, authority))
+            let counter_attrs = attrs(Some(crate::metrics::STATE_ACTIVE));
+            let duration_attrs = attrs(None);
+            Ok(H1Connection::new(
+                sender,
+                &metrics,
+                counter_attrs,
+                duration_attrs,
+            ))
         })
     }
 }
@@ -75,8 +103,7 @@ where
 pub(crate) struct Http2Handshake<S> {
     pub(crate) inner: S,
     pub(crate) metrics: ConnectionMetrics,
-    pub(crate) scheme: Scheme,
-    pub(crate) authority: Authority,
+    pub(crate) attrs: AttrsBuilder,
     pub(crate) keep_alive_interval: Duration,
     pub(crate) keep_alive_timeout: Duration,
     pub(crate) keep_alive_while_idle: bool,
@@ -99,8 +126,7 @@ where
     fn call(&mut self, (): ()) -> Self::Future {
         let io_fut = self.inner.call(());
         let metrics = self.metrics.clone();
-        let scheme = self.scheme.clone();
-        let authority = self.authority.clone();
+        let attrs = self.attrs.clone();
         let keep_alive_interval = self.keep_alive_interval;
         let keep_alive_timeout = self.keep_alive_timeout;
         let keep_alive_while_idle = self.keep_alive_while_idle;
@@ -123,7 +149,16 @@ where
                     log::debug!(error:% = e; "HTTP/2 connection error");
                 }
             });
-            Ok(H2Connection::new(sender, &metrics, scheme, authority))
+            // H2 connections start idle because the connection is multiplexed: it's
+            // established and ready for requests before any request flows.
+            let counter_attrs = attrs(Some(crate::metrics::STATE_IDLE));
+            let duration_attrs = attrs(None);
+            Ok(H2Connection::new(
+                sender,
+                &metrics,
+                counter_attrs,
+                duration_attrs,
+            ))
         })
     }
 }

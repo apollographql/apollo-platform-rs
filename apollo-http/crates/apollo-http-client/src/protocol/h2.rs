@@ -1,4 +1,3 @@
-use http::uri::{Authority, Scheme};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -120,17 +119,9 @@ impl H2Connection {
     pub(crate) fn new(
         sender: http2::SendRequest<HttpBody>,
         metrics: &ConnectionMetrics,
-        scheme: Scheme,
-        authority: Authority,
+        counter_attrs: Vec<KeyValue>,
+        duration_attrs: Vec<KeyValue>,
     ) -> Self {
-        let counter_attrs = metrics.connection_attrs(
-            Some(http::Version::HTTP_2),
-            &scheme,
-            &authority,
-            Some(STATE_IDLE),
-        );
-        let duration_attrs =
-            metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, None);
         Self {
             sender,
             inner: Arc::new(H2ConnectionInner {
@@ -254,7 +245,20 @@ impl Service<PoolKey> for H2Connector {
                 let _ = conn.await;
             });
 
-            Ok(H2Connection::new(sender, &metrics, scheme, authority))
+            let counter_attrs = metrics.connection_attrs(
+                Some(http::Version::HTTP_2),
+                &scheme,
+                &authority,
+                Some(STATE_IDLE),
+            );
+            let duration_attrs =
+                metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, None);
+            Ok(H2Connection::new(
+                sender,
+                &metrics,
+                counter_attrs,
+                duration_attrs,
+            ))
         })
     }
 }

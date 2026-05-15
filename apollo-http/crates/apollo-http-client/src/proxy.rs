@@ -24,7 +24,7 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{Http1Handshake, Http2Handshake};
+use crate::protocol::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
 use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -343,9 +343,17 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 }
 
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
+    let attrs: AttrsBuilder = Arc::new({
+        let metrics = config.conn_metrics.clone();
+        let (scheme, authority) = key.clone();
+        move |state| {
+            metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, state)
+        }
+    });
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
+        attrs,
     );
     // Proxy-Authorization is added per-request only for plain HTTP forwarding.
     // For HTTPS targets the connection goes through a CONNECT tunnel; the auth
@@ -373,15 +381,20 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 }
 
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let (scheme, authority) = key.clone();
+    let attrs: AttrsBuilder = Arc::new({
+        let metrics = config.conn_metrics.clone();
+        let (scheme, authority) = key.clone();
+        move |state| {
+            metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, state)
+        }
+    });
     let handshake = Http2Handshake {
         inner: FixedKeyConnector {
             inner: ProxyConnector::from_config(config),
             key,
         },
         metrics: config.conn_metrics.clone(),
-        scheme,
-        authority,
+        attrs,
         keep_alive_interval: config.keep_alive_interval,
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,
