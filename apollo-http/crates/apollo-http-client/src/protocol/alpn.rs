@@ -96,6 +96,16 @@ impl Service<PoolKey> for TlsConnector {
 
 // ---- Pool -------------------------------------------------------------------
 
+/// Pool and keep-alive timing parameters threaded into the ALPN sender.
+pub(crate) struct AlpnPoolConfig {
+    pub(crate) h1_max_idle: usize,
+    pub(crate) h1_idle_timeout: Duration,
+    pub(crate) h2_keep_alive_interval: Duration,
+    pub(crate) h2_keep_alive_timeout: Duration,
+    pub(crate) h2_keep_alive_while_idle: bool,
+    pub(crate) h2_idle_timeout: Duration,
+}
+
 /// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN over a direct
 /// TCP/TLS connection. Thin wrapper around [`new_sender_with_connector`] for the
 /// common direct-TLS case; see that function for full behaviour.
@@ -120,12 +130,14 @@ pub(crate) fn new_sender(
             hyper_rustls::MaybeHttpsStream::Http(_) => false,
         },
         h1_metrics,
-        h1_max_idle,
-        h1_idle_timeout,
-        h2.keep_alive_interval(),
-        h2.keep_alive_timeout(),
-        h2.keep_alive_while_idle(),
-        h2_idle_timeout,
+        AlpnPoolConfig {
+            h1_max_idle,
+            h1_idle_timeout,
+            h2_keep_alive_interval: h2.keep_alive_interval(),
+            h2_keep_alive_timeout: h2.keep_alive_timeout(),
+            h2_keep_alive_while_idle: h2.keep_alive_while_idle(),
+            h2_idle_timeout,
+        },
         key,
     )
 }
@@ -142,17 +154,11 @@ pub(crate) fn new_sender(
 ///
 /// Idle connections are evicted based on the configured timeouts, and both pools
 /// are cleaned up when the sender is dropped.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn new_sender_with_connector<C, IO, F>(
     connector: C,
     inspect: F,
     metrics: ConnectionMetrics,
-    h1_max_idle: usize,
-    h1_idle_timeout: Duration,
-    h2_keep_alive_interval: Duration,
-    h2_keep_alive_timeout: Duration,
-    h2_keep_alive_while_idle: bool,
-    h2_idle_timeout: Duration,
+    config: AlpnPoolConfig,
     key: PoolKey,
 ) -> HostSender
 where
@@ -162,6 +168,14 @@ where
     IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
     F: Fn(&IO) -> bool + Clone + Send + Sync + 'static,
 {
+    let AlpnPoolConfig {
+        h1_max_idle,
+        h1_idle_timeout,
+        h2_keep_alive_interval,
+        h2_keep_alive_timeout,
+        h2_keep_alive_while_idle,
+        h2_idle_timeout,
+    } = config;
     let (scheme, authority) = &key;
 
     let mut negotiate = pool::negotiate::builder()

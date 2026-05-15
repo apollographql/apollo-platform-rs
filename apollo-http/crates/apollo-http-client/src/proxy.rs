@@ -394,12 +394,14 @@ fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
         ProxyConnector::from_config(config),
         |io: &ProxyStream| io.alpn_protocol() == Some(b"h2"),
         config.conn_metrics.clone(),
-        config.h1_max_idle,
-        config.h1_idle_timeout,
-        config.keep_alive_interval,
-        config.keep_alive_timeout,
-        config.keep_alive_while_idle,
-        config.h2_idle_timeout,
+        crate::protocol::alpn::AlpnPoolConfig {
+            h1_max_idle: config.h1_max_idle,
+            h1_idle_timeout: config.h1_idle_timeout,
+            h2_keep_alive_interval: config.keep_alive_interval,
+            h2_keep_alive_timeout: config.keep_alive_timeout,
+            h2_keep_alive_while_idle: config.keep_alive_while_idle,
+            h2_idle_timeout: config.h2_idle_timeout,
+        },
         key,
     )
 }
