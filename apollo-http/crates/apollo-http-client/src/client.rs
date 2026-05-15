@@ -272,26 +272,31 @@ impl HttpClient {
         let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send> =
             if let Some(proxy) = &config.proxy {
                 let proxy_url = proxy.url.unredact();
-                let proxy_config = Arc::new(crate::proxy::ProxySenderConfig {
-                proxy_host: proxy_url
+                let proxy_host = proxy_url
                     .host_str()
                     .expect("validate above rejects URLs with no host")
-                    .to_string(),
-                proxy_port: proxy_url.port_or_known_default().expect(
+                    .to_string();
+                let proxy_port = proxy_url.port_or_known_default().expect(
                     "validate above rejects non-http(s) schemes, both of which have default ports",
-                ),
-                proxy_auth: crate::proxy::proxy_authorization(proxy_url),
-                tls_config,
-                protocol: config.protocol,
-                connect_timeout,
-                h1_max_idle,
-                h1_idle_timeout,
-                h2_idle_timeout,
-                keep_alive_interval: *config.http2.keep_alive_interval,
-                keep_alive_timeout: *config.http2.keep_alive_timeout,
-                keep_alive_while_idle: config.http2.keep_alive_while_idle,
-                conn_metrics,
-            });
+                );
+                // Tag connection metrics with the proxy as `network.peer.*` so
+                // operators can tell from telemetry that traffic was proxied.
+                let conn_metrics = conn_metrics.with_peer(proxy_host.as_str(), proxy_port);
+                let proxy_config = Arc::new(crate::proxy::ProxySenderConfig {
+                    proxy_host,
+                    proxy_port,
+                    proxy_auth: crate::proxy::proxy_authorization(proxy_url),
+                    tls_config,
+                    protocol: config.protocol,
+                    connect_timeout,
+                    h1_max_idle,
+                    h1_idle_timeout,
+                    h2_idle_timeout,
+                    keep_alive_interval: *config.http2.keep_alive_interval,
+                    keep_alive_timeout: *config.http2.keep_alive_timeout,
+                    keep_alive_while_idle: config.http2.keep_alive_while_idle,
+                    conn_metrics,
+                });
                 Box::new(move |key| crate::proxy::new_sender(&proxy_config, key))
             } else {
                 let https = build_https_connector(http, tls_config, config.protocol);

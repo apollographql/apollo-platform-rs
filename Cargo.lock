@@ -335,6 +335,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-healthcheck"
+version = "0.1.0"
+dependencies = [
+ "quanta",
+]
+
+[[package]]
 name = "apollo-http-client"
 version = "0.1.1"
 dependencies = [

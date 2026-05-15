@@ -9,6 +9,7 @@ members = [
     "apollo-configuration/crates/*",
     "apollo-cors/crates/*",
     "apollo-errors/crates/*",
+    "apollo-healthcheck/crates/*",
     "apollo-json/crates/*",
     "apollo-qos/crates/*",
     "apollo-redaction/crates/*",
@@ -106,6 +107,9 @@ tempfile = "3"
 
 # Rate limiting
 governor = "0.10"
+
+# Time
+quanta = "0.12.6"
 
 # URL
 percent-encoding = "2.3.1"

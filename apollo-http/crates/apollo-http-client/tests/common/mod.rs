@@ -46,13 +46,16 @@ pub fn integration_context() -> TelemetryContext {
         .build()
 }
 
-/// Wraps `assert_metrics_snapshot!` with an insta filter that normalizes the
-/// OS-assigned `server.port` to `"<port>"` before comparing or storing snapshots.
+/// Wraps `assert_metrics_snapshot!` with insta filters that normalize the
+/// OS-assigned `server.port` and `network.peer.port` to placeholder values
+/// before comparing or storing snapshots. `network.peer.port` appears on
+/// proxied connections and is the OS-assigned port of the proxy.
 macro_rules! snapshot {
     ($ctx:expr, @$snapshot:literal) => {{
         insta::with_settings!({
             filters => [
                 (r#"server\.port: "\d+""#, r#"server.port: "<port>""#),
+                (r#"network\.peer\.port: "\d+""#, r#"network.peer.port: "<peer_port>""#),
             ]
         }, {
             apollo_opentelemetry_test::assert_metrics_snapshot!($ctx, @$snapshot);
