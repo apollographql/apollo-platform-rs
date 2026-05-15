@@ -50,6 +50,34 @@
 //! **Not supported:** `url.template`, `http.request.size`, `http.response.size`,
 //! `network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.
 //!
+//! # TLS
+//!
+//! Configure trust anchors and client identity under `tls`. The example below
+//! trusts a private CA bundle in addition to the OS native store and presents
+//! a client certificate for mutual TLS:
+//!
+//! ```yaml
+//! tls:
+//!   # PEM bundle of CA certificates to trust. Multiple certificates may be
+//!   # concatenated. Loaded from disk via apollo-configuration file expansion.
+//!   certificate_authorities: ${file:./certs/internal-ca.pem}
+//!
+//!   # Trust the OS native certificate store in addition to the supplied CAs.
+//!   # Set false to trust only the supplied CAs (air-gapped environments).
+//!   use_native_certificate_store: true
+//!
+//!   client_authentication:
+//!     # PEM chain: leaf certificate followed by intermediates.
+//!     certificate_chain: ${file:./certs/client.pem}
+//!     # PEM-encoded unencrypted private key (PKCS#1, PKCS#8, or SEC1).
+//!     # Encrypted keys are not supported.
+//!     key: ${file:./certs/client.key}
+//! ```
+//!
+//! Invalid PEM, empty bundles, encrypted keys, and configurations with no
+//! trust anchors all fail at [`HttpClient::new`] with a dedicated
+//! [`HttpClientError`] variant naming the offending field.
+//!
 //! # Example
 //! ```rust,no_run
 //! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
@@ -118,7 +146,8 @@ mod tests {
             tcp:
               nodelay: false
               keepalive: 30s
-            danger_accept_invalid_certs: false
+            tls:
+              danger_accept_invalid_certs: false
             "#,
             &Default::default(),
         )
@@ -141,7 +170,7 @@ mod tests {
         assert!(config.http2.keep_alive_while_idle);
         assert!(!config.tcp.nodelay);
         assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(30));
-        assert!(!config.danger_accept_invalid_certs);
+        assert!(!config.tls.danger_accept_invalid_certs);
     }
 
     #[test]
@@ -164,7 +193,59 @@ mod tests {
         assert!(config.http2.keep_alive_while_idle);
         assert!(config.tcp.nodelay);
         assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(60));
-        assert!(!config.danger_accept_invalid_certs);
+        assert!(!config.tls.danger_accept_invalid_certs);
+    }
+
+    #[test]
+    fn certificate_authorities_is_redacted_in_debug_output() {
+        let pem = "-----BEGIN CERTIFICATE-----\nSUPERSECRETPEMCONTENTS\n-----END CERTIFICATE-----";
+        let yaml = format!(
+            "tls:\n  certificate_authorities: |\n    {}\n",
+            pem.replace('\n', "\n    "),
+        );
+        let config: HttpClientConfig =
+            apollo_configuration::parse_yaml(&yaml, &Default::default()).expect("valid config");
+
+        let debug = format!("{:?}", config.tls.certificate_authorities);
+        assert!(
+            !debug.contains("SUPERSECRETPEMCONTENTS"),
+            "raw PEM leaked through Debug: {debug}"
+        );
+        assert!(debug.contains("REDACTED"), "expected REDACTED in {debug}");
+    }
+
+    #[test]
+    fn client_authentication_fields_are_redacted_in_debug_output() {
+        let yaml = "\
+tls:
+  client_authentication:
+    certificate_chain: |
+      -----BEGIN CERTIFICATE-----
+      CLIENTCERTSECRET
+      -----END CERTIFICATE-----
+    key: |
+      -----BEGIN PRIVATE KEY-----
+      CLIENTKEYSECRET
+      -----END PRIVATE KEY-----
+";
+        let config: HttpClientConfig =
+            apollo_configuration::parse_yaml(yaml, &Default::default()).expect("valid config");
+
+        let auth = config
+            .tls
+            .client_authentication
+            .as_ref()
+            .expect("client_authentication should parse");
+        let debug = format!("{:?}", auth);
+        assert!(
+            !debug.contains("CLIENTCERTSECRET"),
+            "raw cert leaked through Debug: {debug}"
+        );
+        assert!(
+            !debug.contains("CLIENTKEYSECRET"),
+            "raw key leaked through Debug: {debug}"
+        );
+        assert!(debug.contains("REDACTED"), "expected REDACTED in {debug}");
     }
 
     #[test]

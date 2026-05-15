@@ -4,6 +4,25 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
 ---
 {
   "$defs": {
+    "ClientAuthentication": {
+      "additionalProperties": false,
+      "description": "Client identity used for mutual TLS authentication.\n\nThe certificate is offered to servers during the TLS handshake; servers\nthat do not require client authentication ignore it. Encrypted private\nkeys are not supported.",
+      "properties": {
+        "certificate_chain": {
+          "description": "PEM-encoded client certificate followed by any intermediate\ncertificates needed to complete the chain to a CA the server trusts.\n\nTypically loaded from disk with `${file:./certs/client.pem}`.",
+          "type": "string"
+        },
+        "key": {
+          "description": "PEM-encoded unencrypted private key matching the leaf certificate in\n`certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.\n\nTypically loaded from disk with `${file:./certs/client.key}`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "certificate_chain",
+        "key"
+      ],
+      "type": "object"
+    },
     "Duration": {
       "type": "string"
     },
@@ -211,6 +230,41 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       },
       "type": "object"
     },
+    "TlsConfig": {
+      "additionalProperties": false,
+      "description": "TLS settings for outbound connections.",
+      "properties": {
+        "certificate_authorities": {
+          "description": "PEM-encoded CA certificate bundle to trust. Multiple certificates may\nbe concatenated in a single PEM blob. When `use_native_certificate_store`\nis also enabled (the default), these CAs are added to the OS native\nstore; set `use_native_certificate_store: false` to trust only the\nsupplied bundle.\n\nTypically loaded from disk with `${file:./certs/ca.pem}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_authentication": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClientAuthentication"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Client certificate and key to present during mutual TLS handshakes.\nOmit to disable client authentication."
+        },
+        "danger_accept_invalid_certs": {
+          "default": false,
+          "description": "Skip TLS certificate verification. **Never use in production.** When\nenabled, the client accepts any certificate regardless of issuer or\nvalidity, making all outbound HTTPS connections vulnerable to\nmachine-in-the-middle interception.",
+          "type": "boolean"
+        },
+        "use_native_certificate_store": {
+          "default": true,
+          "description": "Whether the OS native certificate store is trusted. When `true` (the\ndefault), any CAs supplied via `certificate_authorities` are layered\non top. Set to `false` to trust only the supplied bundle — useful in\nair-gapped environments.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Url": {
       "format": "uri",
       "type": "string"
@@ -224,11 +278,6 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "$ref": "#/$defs/Duration",
       "default": "10s",
       "description": "Connection timeout covering both the TCP dial and TLS handshake."
-    },
-    "danger_accept_invalid_certs": {
-      "default": false,
-      "description": "Skip TLS certificate verification. Only use in development or testing.",
-      "type": "boolean"
     },
     "http1": {
       "$ref": "#/$defs/Http1Config",
@@ -260,6 +309,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
     "telemetry": {
       "$ref": "#/$defs/TelemetryConfig",
       "description": "Telemetry opt-in settings."
+    },
+    "tls": {
+      "$ref": "#/$defs/TlsConfig",
+      "description": "TLS settings for outbound connections."
     }
   },
   "title": "HttpClientConfig",

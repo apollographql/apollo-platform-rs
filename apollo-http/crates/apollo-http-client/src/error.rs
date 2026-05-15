@@ -11,6 +11,83 @@ pub enum HttpClientError {
     #[diagnostic(code(http_client::build_failed))]
     Build {
         /// The underlying error.
+        #[from]
+        source: rustls::Error,
+    },
+
+    /// `tls.certificate_authorities` could not be parsed as PEM.
+    #[error("failed to parse `tls.certificate_authorities` as PEM")]
+    #[diagnostic(code(http_client::tls_certificate_authorities_invalid))]
+    TlsCertificateAuthoritiesInvalid {
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// `tls.certificate_authorities` contained no PEM certificate blocks.
+    #[error("`tls.certificate_authorities` contained no certificates")]
+    #[diagnostic(code(http_client::tls_certificate_authorities_empty))]
+    TlsCertificateAuthoritiesEmpty,
+
+    /// TLS verification is enabled but no trust anchors are configured.
+    #[error(
+        "TLS has no trust anchors: set `tls.certificate_authorities`, enable \
+         `tls.use_native_certificate_store`, or set `tls.danger_accept_invalid_certs` \
+         for development only"
+    )]
+    #[diagnostic(code(http_client::tls_no_trust_anchors))]
+    TlsNoTrustAnchors,
+
+    /// `tls.client_authentication.certificate_chain` could not be parsed as PEM.
+    #[error("failed to parse `tls.client_authentication.certificate_chain` as PEM")]
+    #[diagnostic(code(http_client::tls_client_certificate_chain_invalid))]
+    TlsClientCertificateChainInvalid {
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// `tls.client_authentication.certificate_chain` contained no certificates.
+    #[error("`tls.client_authentication.certificate_chain` contained no certificates")]
+    #[diagnostic(code(http_client::tls_client_certificate_chain_empty))]
+    TlsClientCertificateChainEmpty,
+
+    /// `tls.client_authentication.key` could not be parsed as PEM.
+    #[error("failed to parse `tls.client_authentication.key` as PEM")]
+    #[diagnostic(code(http_client::tls_client_key_invalid))]
+    TlsClientKeyInvalid {
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// `tls.client_authentication.key` contained no recognised private key block.
+    #[error(
+        "`tls.client_authentication.key` contained no PKCS#1, PKCS#8, or SEC1 private key block"
+    )]
+    #[diagnostic(code(http_client::tls_client_key_missing))]
+    TlsClientKeyMissing,
+
+    /// `tls.client_authentication.key` is encrypted. Encrypted keys are not supported.
+    #[error(
+        "`tls.client_authentication.key` is encrypted; only unencrypted private keys are supported"
+    )]
+    #[diagnostic(code(http_client::tls_client_key_encrypted))]
+    TlsClientKeyEncrypted,
+
+    /// `tls.client_authentication` was rejected by rustls — typically because
+    /// the private key is not usable as a TLS signer or does not match the
+    /// leaf certificate's public key.
+    ///
+    /// Cert/key pair mismatches that pass the build but fail the handshake
+    /// surface as [`Transport`](Self::Transport).
+    #[error(
+        "failed to configure TLS client authentication from `tls.client_authentication` \
+         — verify `certificate_chain` and `key` are from the same key pair"
+    )]
+    #[diagnostic(code(http_client::tls_client_auth))]
+    TlsClientAuth {
+        /// The underlying error.
         #[source]
         source: rustls::Error,
     },
