@@ -249,6 +249,33 @@ async fn native_only_rejects_unknown_ca() {
     );
 }
 
+/// With `use_native_certificate_store: false` and a CA bundle that does not
+/// cover the server, the handshake is rejected — the native store is excluded
+/// even when it would otherwise vouch for the server.
+#[tokio::test]
+async fn bundle_only_rejects_server_signed_by_native_ca() {
+    let server_pki = generate_server_pki();
+    let other_pki = generate_server_pki();
+    let addr = spawn_tls_server(server_pki.leaf_cert_der, server_pki.leaf_key_der).await;
+
+    // Bundle trusts `other_pki.ca_pem`, which did not sign the server cert.
+    let client = new_client(&parse_config_with_vars(
+        indoc! {r#"
+            tls:
+              use_native_certificate_store: false
+              certificate_authorities: ${env.CA_PEM}
+        "#},
+        &[("CA_PEM", &other_pki.ca_pem)],
+    ));
+    let err = get_https(&client, addr)
+        .await
+        .expect_err("server signed by an out-of-bundle CA should be rejected");
+    assert!(
+        matches!(err, HttpClientError::Transport { .. }),
+        "expected Transport error, got {err:?}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Build-time errors
 // ---------------------------------------------------------------------------
