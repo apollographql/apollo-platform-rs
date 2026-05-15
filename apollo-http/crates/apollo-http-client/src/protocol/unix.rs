@@ -3,11 +3,7 @@
 // that point and any remaining dead items will surface naturally.
 #![allow(dead_code)]
 
-use std::borrow::Cow;
-use std::ffi::OsString;
 use std::future::Future;
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
-use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -49,34 +45,23 @@ use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
 ///
 /// Returns an error for an empty path, the only input that produces an invalid authority —
 /// hex digits are otherwise always valid host characters.
-pub(crate) fn path_to_authority(path: &Path) -> Result<Authority, http::uri::InvalidUri> {
-    let encoded = hex::encode(path.as_os_str().as_bytes());
+pub(crate) fn path_to_authority(socket_path: &str) -> Result<Authority, http::uri::InvalidUri> {
+    let encoded = hex::encode(socket_path.as_bytes());
     Authority::try_from(encoded.as_bytes())
 }
 
 /// Converts a `unix://` URI authority back into the Unix socket path.
 ///
 /// Only the host portion of the authority is decoded — any port suffix (e.g. the `:0`
-/// used by [hyperlocal]) is ignored.
+/// used by [hyperlocal]) is ignored. Non-UTF-8 paths are rejected: there is no way to
+/// construct a `unix://` URI for one through this crate's helpers, and a hand-crafted
+/// URI that decodes to non-UTF-8 bytes returns [`HttpClientError::NonUtf8UnixSocketPath`].
 ///
 /// [hyperlocal]: https://github.com/softprops/hyperlocal
-pub(crate) fn authority_to_path(authority: &Authority) -> Result<PathBuf, HttpClientError> {
+pub(crate) fn authority_to_str(authority: &Authority) -> Result<String, HttpClientError> {
     let bytes = hex::decode(authority.host())
         .map_err(|source| HttpClientError::InvalidUnixSocketPath { source })?;
-    Ok(PathBuf::from(OsString::from_vec(bytes)))
-}
-
-/// Returns a lossless display form of a Unix socket path for the `server.address`
-/// metric attribute.
-///
-/// UTF-8 paths pass through unchanged; non-UTF-8 paths fall back to the same hex
-/// encoding used in the URI authority, so `server.address` always uniquely identifies
-/// the socket rather than silently embedding U+FFFD replacement characters.
-pub(crate) fn path_to_metric_address(path: &Path) -> Cow<'_, str> {
-    match path.to_str() {
-        Some(s) => Cow::Borrowed(s),
-        None => Cow::Owned(hex::encode(path.as_os_str().as_bytes())),
-    }
+    String::from_utf8(bytes).map_err(|source| HttpClientError::NonUtf8UnixSocketPath { source })
 }
 
 // ---- Connection state -------------------------------------------------------
@@ -239,9 +224,9 @@ impl Service<PoolKey> for UnixConnector {
         let connect_timeout = self.connect_timeout;
 
         Box::pin(async move {
-            let path = authority_to_path(&authority)?;
+            let socket_path = authority_to_str(&authority)?;
 
-            let stream = tokio::time::timeout(connect_timeout, UnixStream::connect(&path))
+            let stream = tokio::time::timeout(connect_timeout, UnixStream::connect(&socket_path))
                 .await
                 .map_err(|_| HttpClientError::ConnectionTimeout)?
                 .map_err(|e| HttpClientError::Transport {
@@ -256,11 +241,7 @@ impl Service<PoolKey> for UnixConnector {
                 let _ = conn.await;
             });
 
-            Ok(UnixConnection::new(
-                sender,
-                &metrics,
-                path_to_metric_address(&path).as_ref(),
-            ))
+            Ok(UnixConnection::new(sender, &metrics, &socket_path))
         })
     }
 }
@@ -339,19 +320,9 @@ mod tests {
     /// A path round-trips to and from a hex-encoded authority unchanged.
     #[test]
     fn path_authority_round_trip() {
-        let path = Path::new("/var/run/app.sock");
+        let path = "/var/run/app.sock";
         let authority = path_to_authority(path).expect("encode");
-        let decoded = authority_to_path(&authority).expect("decode");
-        assert_eq!(decoded, path);
-    }
-
-    /// Bytes that aren't valid UTF-8 round-trip identically — Unix paths can hold any bytes.
-    #[test]
-    fn non_utf8_path_round_trips() {
-        let raw = OsString::from_vec(vec![0x2f, 0xff, 0xfe, 0x00, 0x73, 0x6f, 0x63, 0x6b]);
-        let path = PathBuf::from(raw);
-        let authority = path_to_authority(&path).expect("encode");
-        let decoded = authority_to_path(&authority).expect("decode");
+        let decoded = authority_to_str(&authority).expect("decode");
         assert_eq!(decoded, path);
     }
 
@@ -359,15 +330,24 @@ mod tests {
     #[test]
     fn non_hex_authority_returns_invalid_unix_path() {
         let authority = Authority::from_static("not-hex-zz");
-        let err = authority_to_path(&authority).expect_err("should fail");
+        let err = authority_to_str(&authority).expect_err("should fail");
         assert!(matches!(err, HttpClientError::InvalidUnixSocketPath { .. }));
+    }
+
+    /// A hex authority that decodes to non-UTF-8 bytes is rejected with a typed
+    /// `NonUtf8UnixSocketPath` error. Non-UTF-8 socket paths are not supported.
+    #[test]
+    fn non_utf8_hex_authority_returns_non_utf8_unix_path() {
+        // Valid hex, but the bytes (0xff 0xfe) are not valid UTF-8.
+        let authority = Authority::from_static("fffe");
+        let err = authority_to_str(&authority).expect_err("should fail");
+        assert!(matches!(err, HttpClientError::NonUtf8UnixSocketPath { .. }));
     }
 
     /// An empty path cannot be encoded as a valid authority.
     #[test]
     fn empty_path_cannot_be_encoded() {
-        let path = Path::new("");
-        assert!(path_to_authority(path).is_err());
+        assert!(path_to_authority("").is_err());
     }
 
     /// A `host:port` style authority decodes to the path encoded in the host portion;
@@ -376,24 +356,8 @@ mod tests {
     #[test]
     fn authority_with_port_uses_host_only() {
         let with_port = Authority::from_static("2f736f636b:0");
-        let decoded = authority_to_path(&with_port).expect("decode");
-        assert_eq!(decoded, Path::new("/sock"));
-    }
-
-    /// UTF-8 paths render unchanged for the `server.address` metric attribute.
-    #[test]
-    fn metric_address_is_path_for_utf8() {
-        let path = Path::new("/var/run/app.sock");
-        assert_eq!(path_to_metric_address(path), "/var/run/app.sock");
-    }
-
-    /// Non-UTF-8 paths render as hex so `server.address` never embeds U+FFFD
-    /// replacement characters and the attribute uniquely identifies the socket.
-    #[test]
-    fn metric_address_is_hex_for_non_utf8() {
-        let raw = OsString::from_vec(vec![0x2f, 0xff, 0xfe, 0x00, 0x73, 0x6f, 0x63, 0x6b]);
-        let path = PathBuf::from(raw);
-        assert_eq!(path_to_metric_address(&path), "2ffffe00736f636b");
+        let decoded = authority_to_str(&with_port).expect("decode");
+        assert_eq!(decoded, "/sock");
     }
 
     // ---- Connection state tests --------------------------------------------
@@ -636,8 +600,12 @@ mod tests {
 
     /// Spawns an axum server bound to a Unix socket inside `tmp_dir`, returning the
     /// socket path. Each test owns its own `tempfile::tempdir`, so the filename is fixed.
-    async fn spawn_unix_server(tmp_dir: &Path, router: Router) -> PathBuf {
-        let socket_path = tmp_dir.join("test.sock");
+    async fn spawn_unix_server(tmp_dir: &std::path::Path, router: Router) -> String {
+        let socket_path = tmp_dir
+            .join("test.sock")
+            .into_os_string()
+            .into_string()
+            .expect("tempdir path is UTF-8");
         let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
         tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
@@ -801,7 +769,12 @@ mod tests {
     async fn connection_refused_returns_transport_error() {
         let ctx = TelemetryContext::new();
         let tmp = tempfile::tempdir().unwrap();
-        let missing_path = tmp.path().join("does-not-exist.sock");
+        let missing_path = tmp
+            .path()
+            .join("does-not-exist.sock")
+            .into_os_string()
+            .into_string()
+            .expect("tempdir path is UTF-8");
         let authority = path_to_authority(&missing_path).expect("encode");
 
         let sender = make_sender(&authority, false);
@@ -853,8 +826,12 @@ mod tests {
 
     /// Spawns a raw Unix listener that immediately closes each accepted connection,
     /// modelling a server that drops the request before responding.
-    async fn spawn_unix_drop_server(tmp_dir: &Path) -> PathBuf {
-        let socket_path = tmp_dir.join("test.sock");
+    async fn spawn_unix_drop_server(tmp_dir: &std::path::Path) -> String {
+        let socket_path = tmp_dir
+            .join("test.sock")
+            .into_os_string()
+            .into_string()
+            .expect("tempdir path is UTF-8");
         let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {

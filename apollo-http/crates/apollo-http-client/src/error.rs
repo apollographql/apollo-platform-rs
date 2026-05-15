@@ -79,7 +79,7 @@ pub enum HttpClientError {
         source: apollo_configuration::ValidationErrors,
     },
 
-    /// A `unix://` URI's authority could not be decoded into a socket path.
+    /// A `unix://` URI's authority could not be hex-decoded into a socket path.
     #[cfg(unix)]
     #[error("invalid Unix socket path in URI authority")]
     #[diagnostic(code(http_client::invalid_unix_socket_path))]
@@ -87,5 +87,17 @@ pub enum HttpClientError {
         /// The underlying decoding error.
         #[source]
         source: hex::FromHexError,
+    },
+
+    /// A `unix://` URI's authority decoded to bytes that are not valid UTF-8.
+    ///
+    /// Non-UTF-8 socket paths are not supported.
+    #[cfg(unix)]
+    #[error("Unix socket path is not valid UTF-8")]
+    #[diagnostic(code(http_client::non_utf8_unix_socket_path))]
+    NonUtf8UnixSocketPath {
+        /// The underlying UTF-8 decoding error.
+        #[source]
+        source: std::string::FromUtf8Error,
     },
 }
