@@ -326,7 +326,8 @@ async fn proxy_https_tunnelled_request_does_not_leak_proxy_authorization_to_back
         indoc! {r#"
             proxy:
               url: ${env.PROXY_URL}
-            danger_accept_invalid_certs: true
+            tls:
+              danger_accept_invalid_certs: true
         "#},
         &[("PROXY_URL", &format!("http://alice:s3cr3t@{proxy_addr}"))],
     );
