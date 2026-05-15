@@ -1,5 +1,5 @@
 ---
-type: minor
+type: feat
 description: add ReadinessSignal, LivenessSignal, and StartupLatch write handles
 ---
 
