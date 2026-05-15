@@ -26,9 +26,14 @@ enum State {
 
 impl ReadinessIndicator {
     pub(crate) fn new(ttl: Duration) -> Self {
-        Self::with_clock(ttl, Clock::new())
+        Self {
+            state: Mutex::new(State::Healthy),
+            ttl,
+            clock: Clock::new(),
+        }
     }
 
+    #[cfg(test)]
     pub(crate) fn with_clock(ttl: Duration, clock: Clock) -> Self {
         Self {
             state: Mutex::new(State::Healthy),

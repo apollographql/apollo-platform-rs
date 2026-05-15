@@ -9,12 +9,16 @@ pub(crate) use readiness::ReadinessIndicator;
 pub(crate) use startup::StartupLatch;
 
 /// Snapshot of an indicator's state at the time `status()` is called.
-///
-/// `Unhealthy` carries the reason supplied at the most recent unhealthy signal and the
-/// wall-clock timestamp of that signal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum IndicatorStatus {
+    /// The component is operational. Returned by readiness and liveness indicators when
+    /// their underlying component is healthy, and by the startup latch once it has
+    /// transitioned to `Started`.
     Healthy,
+    /// The component is not operational. `reason` is the message supplied at the most
+    /// recent unhealthy signal; `since` is the wall-clock time of that signal.
     Unhealthy { reason: String, since: SystemTime },
+    /// The component has not yet started. Only produced by the startup latch before
+    /// `mark_started` has been called.
     Pending,
 }

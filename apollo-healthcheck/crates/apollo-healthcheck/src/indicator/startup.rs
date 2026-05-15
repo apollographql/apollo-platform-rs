@@ -3,20 +3,21 @@ use std::sync::Mutex;
 use super::IndicatorStatus;
 
 /// One-shot latch that transitions from `Pending` to `Started` exactly once.
+#[derive(Default)]
 pub(crate) struct StartupLatch {
     state: Mutex<State>,
 }
 
+#[derive(Default)]
 enum State {
+    #[default]
     Pending,
     Started,
 }
 
 impl StartupLatch {
     pub(crate) fn new() -> Self {
-        Self {
-            state: Mutex::new(State::Pending),
-        }
+        Self::default()
     }
 
     pub(crate) fn mark_started(&self) {
