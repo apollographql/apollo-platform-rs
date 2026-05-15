@@ -240,6 +240,7 @@ tls:
             !debug.contains("CLIENTKEYSECRET"),
             "raw key leaked through Debug: {debug}"
         );
+        assert!(debug.contains("REDACTED"), "expected REDACTED in {debug}");
     }
 
     #[test]
