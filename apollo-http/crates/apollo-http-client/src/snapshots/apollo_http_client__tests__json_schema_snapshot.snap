@@ -235,7 +235,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "description": "TLS settings for outbound connections.",
       "properties": {
         "certificate_authorities": {
-          "description": "PEM-encoded CA certificate bundle to trust in addition to (or in place\nof) the OS native certificate store. Multiple certificates may be\nconcatenated in a single PEM blob.\n\nTypically loaded from disk with `${file:./certs/ca.pem}`.",
+          "description": "PEM-encoded CA certificate bundle to trust. Multiple certificates may\nbe concatenated in a single PEM blob. When `use_native_certificate_store`\nis also enabled (the default), these CAs are added to the OS native\nstore; set `use_native_certificate_store: false` to trust only the\nsupplied bundle.\n\nTypically loaded from disk with `${file:./certs/ca.pem}`.",
           "type": [
             "string",
             "null"
@@ -254,12 +254,12 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         },
         "danger_accept_invalid_certs": {
           "default": false,
-          "description": "Skip TLS certificate verification. Only use in development or testing.",
+          "description": "Skip TLS certificate verification. **Never use in production.** When\nenabled, the client accepts any certificate regardless of issuer or\nvalidity, making all outbound HTTPS connections vulnerable to\nmachine-in-the-middle interception.",
           "type": "boolean"
         },
         "use_native_certificate_store": {
           "default": true,
-          "description": "Whether the OS native certificate store is trusted in addition to any\nCAs supplied via `certificate_authorities`. Set to `false` to trust\nonly the supplied CAs — useful in air-gapped environments.",
+          "description": "Whether the OS native certificate store is trusted. When `true` (the\ndefault), any CAs supplied via `certificate_authorities` are layered\non top. Set to `false` to trust only the supplied bundle — useful in\nair-gapped environments.",
           "type": "boolean"
         }
       },

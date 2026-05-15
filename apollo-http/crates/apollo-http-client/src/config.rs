@@ -228,16 +228,19 @@ fn validate_proxy_url(url: &ProxyUrl, mut errors: ErrorCollector<'_>) {
 #[non_exhaustive]
 #[configuration]
 pub(crate) struct TlsConfig {
-    /// PEM-encoded CA certificate bundle to trust in addition to (or in place
-    /// of) the OS native certificate store. Multiple certificates may be
-    /// concatenated in a single PEM blob.
+    /// PEM-encoded CA certificate bundle to trust. Multiple certificates may
+    /// be concatenated in a single PEM blob. When `use_native_certificate_store`
+    /// is also enabled (the default), these CAs are added to the OS native
+    /// store; set `use_native_certificate_store: false` to trust only the
+    /// supplied bundle.
     ///
     /// Typically loaded from disk with `${file:./certs/ca.pem}`.
     pub(crate) certificate_authorities: Option<Redacted<String>>,
 
-    /// Whether the OS native certificate store is trusted in addition to any
-    /// CAs supplied via `certificate_authorities`. Set to `false` to trust
-    /// only the supplied CAs — useful in air-gapped environments.
+    /// Whether the OS native certificate store is trusted. When `true` (the
+    /// default), any CAs supplied via `certificate_authorities` are layered
+    /// on top. Set to `false` to trust only the supplied bundle — useful in
+    /// air-gapped environments.
     #[config(default = true)]
     pub(crate) use_native_certificate_store: bool,
 
@@ -245,7 +248,10 @@ pub(crate) struct TlsConfig {
     /// Omit to disable client authentication.
     pub(crate) client_authentication: Option<ClientAuthentication>,
 
-    /// Skip TLS certificate verification. Only use in development or testing.
+    /// Skip TLS certificate verification. **Never use in production.** When
+    /// enabled, the client accepts any certificate regardless of issuer or
+    /// validity, making all outbound HTTPS connections vulnerable to
+    /// machine-in-the-middle interception.
     pub(crate) danger_accept_invalid_certs: bool,
 }
 
