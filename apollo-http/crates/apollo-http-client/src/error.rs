@@ -76,11 +76,15 @@ pub enum HttpClientError {
     TlsClientKeyEncrypted,
 
     /// `tls.client_authentication` was rejected by rustls — typically because
-    /// the private key is not usable as a TLS signer.
+    /// the private key is not usable as a TLS signer or does not match the
+    /// leaf certificate's public key.
     ///
     /// Cert/key pair mismatches that pass the build but fail the handshake
     /// surface as [`Transport`](Self::Transport).
-    #[error("failed to configure TLS client authentication from `tls.client_authentication`")]
+    #[error(
+        "failed to configure TLS client authentication from `tls.client_authentication` \
+         — verify `certificate_chain` and `key` are from the same key pair"
+    )]
     #[diagnostic(code(http_client::tls_client_auth))]
     TlsClientAuth {
         /// The underlying error.
