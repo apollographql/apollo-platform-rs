@@ -1,0 +1,78 @@
+mod common;
+
+use std::time::Duration as StdDuration;
+
+use apollo_configuration::parse_yaml;
+use apollo_healthcheck::config::HealthServiceConfig;
+use indoc::indoc;
+
+// --- recovery_ttl ---
+
+#[test]
+fn recovery_ttl_defaults_to_30s() {
+    let config: HealthServiceConfig = parse_yaml("{}", &Default::default()).unwrap();
+    assert_eq!(*config.recovery_ttl, StdDuration::from_secs(30));
+}
+
+#[test]
+fn recovery_ttl_parses_explicit_value() {
+    let config: HealthServiceConfig = parse_yaml(
+        indoc! {"
+            recovery_ttl: 60s
+        "},
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(*config.recovery_ttl, StdDuration::from_secs(60));
+}
+
+// --- probe paths ---
+
+#[test]
+fn paths_default_to_health_endpoints() {
+    let config: HealthServiceConfig = parse_yaml("{}", &Default::default()).unwrap();
+    assert_eq!(config.paths.liveness, "/health/live");
+    assert_eq!(config.paths.readiness, "/health/ready");
+    assert_eq!(config.paths.startup, "/health/startup");
+}
+
+#[test]
+fn paths_parse_custom_values() {
+    let config: HealthServiceConfig = parse_yaml(
+        indoc! {"
+            paths:
+              liveness:  /healthz/live
+              readiness: /healthz/ready
+              startup:   /healthz/startup
+        "},
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(config.paths.liveness, "/healthz/live");
+    assert_eq!(config.paths.readiness, "/healthz/ready");
+    assert_eq!(config.paths.startup, "/healthz/startup");
+}
+
+// --- env-var substitution ---
+
+#[test]
+fn env_var_substitution_uses_set_variable() {
+    let config = common::parse_config_with_vars(
+        indoc! {"
+            recovery_ttl: ${env.HEALTH_TTL}
+        "},
+        &[("HEALTH_TTL", "2m")],
+    );
+    assert_eq!(*config.recovery_ttl, StdDuration::from_secs(120));
+}
+
+#[test]
+fn env_var_substitution_uses_default_when_variable_absent() {
+    let config = common::parse_config_with_vars(
+        indoc! {"
+            recovery_ttl: ${env.HEALTH_TTL:-45s}
+        "},
+        &[],
+    );
+    assert_eq!(*config.recovery_ttl, StdDuration::from_secs(45));
+}

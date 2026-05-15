@@ -338,6 +338,8 @@ dependencies = [
 name = "apollo-healthcheck"
 version = "0.1.0"
 dependencies = [
+ "apollo-configuration",
+ "indoc",
  "quanta",
 ]
 

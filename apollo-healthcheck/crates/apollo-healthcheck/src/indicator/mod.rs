@@ -4,8 +4,11 @@ mod liveness;
 mod readiness;
 mod startup;
 
+#[allow(unused_imports)]
 pub(crate) use liveness::LivenessIndicator;
+#[allow(unused_imports)]
 pub(crate) use readiness::ReadinessIndicator;
+#[allow(unused_imports)]
 pub(crate) use startup::StartupLatch;
 
 /// Snapshot of an indicator's state at the time `status()` is called.
