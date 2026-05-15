@@ -172,7 +172,14 @@ async fn bundle_only_trust_accepts_signed_server() {
     let pki = generate_server_pki();
     let addr = spawn_tls_server(pki.leaf_cert_der, pki.leaf_key_der).await;
 
-    let client = new_client(&parse_config(&yaml_with_ca_bundle(&pki.ca_pem, false)));
+    let client = new_client(&parse_config_with_vars(
+        indoc! {r#"
+            tls:
+              use_native_certificate_store: false
+              certificate_authorities: ${env.CA_PEM}
+        "#},
+        &[("CA_PEM", &pki.ca_pem)],
+    ));
 
     let body = get_https(&client, addr).await.expect("request succeeds");
     assert_eq!(body, "hello");
@@ -185,7 +192,14 @@ async fn bundle_plus_native_trust_accepts_signed_server() {
     let pki = generate_server_pki();
     let addr = spawn_tls_server(pki.leaf_cert_der, pki.leaf_key_der).await;
 
-    let client = new_client(&parse_config(&yaml_with_ca_bundle(&pki.ca_pem, true)));
+    let client = new_client(&parse_config_with_vars(
+        indoc! {r#"
+            tls:
+              use_native_certificate_store: true
+              certificate_authorities: ${env.CA_PEM}
+        "#},
+        &[("CA_PEM", &pki.ca_pem)],
+    ));
 
     let body = get_https(&client, addr).await.expect("request succeeds");
     assert_eq!(body, "hello");
@@ -200,7 +214,14 @@ async fn multi_cert_pem_is_supported() {
     let addr_b = spawn_tls_server(pki_b.leaf_cert_der, pki_b.leaf_key_der).await;
 
     let bundle = format!("{}{}", pki_a.ca_pem, pki_b.ca_pem);
-    let client = new_client(&parse_config(&yaml_with_ca_bundle(&bundle, false)));
+    let client = new_client(&parse_config_with_vars(
+        indoc! {r#"
+            tls:
+              use_native_certificate_store: false
+              certificate_authorities: ${env.CA_PEM}
+        "#},
+        &[("CA_PEM", &bundle)],
+    ));
 
     let body = get_https(&client, addr_b).await.expect("request succeeds");
     assert_eq!(body, "hello");
@@ -316,11 +337,11 @@ async fn mtls_handshake_succeeds_when_client_cert_is_trusted() {
     )
     .await;
 
-    let client = new_client(&parse_config(&yaml_with_mtls(
+    let client = new_client(&parse_mtls_config(
         &server_pki.ca_pem,
         &client_pki.leaf_cert_pem,
         &client_pki.leaf_key_pem,
-    )));
+    ));
 
     let body = get_https(&client, addr).await.expect("request succeeds");
     assert_eq!(body, "hello");
@@ -334,11 +355,11 @@ async fn mtls_client_works_against_server_without_client_auth() {
     let client_pki = generate_client_pki();
     let addr = spawn_tls_server(server_pki.leaf_cert_der, server_pki.leaf_key_der).await;
 
-    let client = new_client(&parse_config(&yaml_with_mtls(
+    let client = new_client(&parse_mtls_config(
         &server_pki.ca_pem,
         &client_pki.leaf_cert_pem,
         &client_pki.leaf_key_pem,
-    )));
+    ));
 
     let body = get_https(&client, addr).await.expect("request succeeds");
     assert_eq!(body, "hello");
@@ -348,12 +369,11 @@ async fn mtls_client_works_against_server_without_client_auth() {
 #[test]
 fn invalid_client_cert_chain_returns_error() {
     let client_pki = generate_client_pki();
-    let yaml = format!(
-        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: not pem\n    key: |\n{key}\n",
-        ca = indent(&client_pki.ca_pem, "    "),
-        key = indent(&client_pki.leaf_key_pem, "      "),
-    );
-    let err = expect_build_err(&parse_config(&yaml));
+    let err = expect_build_err(&parse_mtls_config(
+        &client_pki.ca_pem,
+        "not pem",
+        &client_pki.leaf_key_pem,
+    ));
     assert!(
         matches!(err, HttpClientError::TlsClientCertificateChainEmpty),
         "expected TlsClientCertificateChainEmpty, got {err:?}"
@@ -364,12 +384,11 @@ fn invalid_client_cert_chain_returns_error() {
 #[test]
 fn invalid_client_key_returns_error() {
     let client_pki = generate_client_pki();
-    let yaml = format!(
-        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: |\n{cert}\n    key: not a key\n",
-        ca = indent(&client_pki.ca_pem, "    "),
-        cert = indent(&client_pki.leaf_cert_pem, "      "),
-    );
-    let err = expect_build_err(&parse_config(&yaml));
+    let err = expect_build_err(&parse_mtls_config(
+        &client_pki.ca_pem,
+        &client_pki.leaf_cert_pem,
+        "not a key",
+    ));
     assert!(
         matches!(err, HttpClientError::TlsClientKeyMissing),
         "expected TlsClientKeyMissing, got {err:?}"
@@ -383,13 +402,11 @@ fn encrypted_client_key_returns_targeted_error() {
     let client_pki = generate_client_pki();
     let encrypted_key =
         "-----BEGIN ENCRYPTED PRIVATE KEY-----\nQUFBQUFBQUFB\n-----END ENCRYPTED PRIVATE KEY-----";
-    let yaml = format!(
-        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: |\n{cert}\n    key: |\n{key}\n",
-        ca = indent(&client_pki.ca_pem, "    "),
-        cert = indent(&client_pki.leaf_cert_pem, "      "),
-        key = indent(encrypted_key, "      "),
-    );
-    let err = expect_build_err(&parse_config(&yaml));
+    let err = expect_build_err(&parse_mtls_config(
+        &client_pki.ca_pem,
+        &client_pki.leaf_cert_pem,
+        encrypted_key,
+    ));
     assert!(
         matches!(err, HttpClientError::TlsClientKeyEncrypted),
         "expected TlsClientKeyEncrypted, got {err:?}"
@@ -400,32 +417,28 @@ fn encrypted_client_key_returns_targeted_error() {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Prefixes every line of `s` with `prefix`. Used to embed PEM as a YAML block
-/// scalar.
-fn indent(s: &str, prefix: &str) -> String {
-    s.lines()
-        .map(|line| format!("{prefix}{line}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Builds a TLS YAML snippet that trusts `ca_pem` (optionally alongside the
-/// native store).
-fn yaml_with_ca_bundle(ca_pem: &str, use_native: bool) -> String {
-    format!(
-        "tls:\n  use_native_certificate_store: {use_native}\n  certificate_authorities: |\n{pem}\n",
-        pem = indent(ca_pem, "    "),
-    )
-}
-
-/// Builds a TLS YAML snippet that trusts the given server CA and presents the
-/// supplied client identity for mTLS.
-fn yaml_with_mtls(server_ca_pem: &str, client_cert_pem: &str, client_key_pem: &str) -> String {
-    format!(
-        "tls:\n  use_native_certificate_store: false\n  certificate_authorities: |\n{ca}\n  client_authentication:\n    certificate_chain: |\n{cert}\n    key: |\n{key}\n",
-        ca = indent(server_ca_pem, "    "),
-        cert = indent(client_cert_pem, "      "),
-        key = indent(client_key_pem, "      "),
+/// Parses a TLS YAML config that trusts `server_ca_pem` and presents the given
+/// client identity for mTLS. Reused across the mTLS tests so the YAML template
+/// is declared once and PEM material flows in through `${env.…}` expansion.
+fn parse_mtls_config(
+    server_ca_pem: &str,
+    client_cert_pem: &str,
+    client_key_pem: &str,
+) -> HttpClientConfig {
+    parse_config_with_vars(
+        indoc! {r#"
+            tls:
+              use_native_certificate_store: false
+              certificate_authorities: ${env.CA_PEM}
+              client_authentication:
+                certificate_chain: ${env.CLIENT_CERT}
+                key: ${env.CLIENT_KEY}
+        "#},
+        &[
+            ("CA_PEM", server_ca_pem),
+            ("CLIENT_CERT", client_cert_pem),
+            ("CLIENT_KEY", client_key_pem),
+        ],
     )
 }
 
