@@ -31,8 +31,7 @@ use crate::metrics::ConnectionMetrics;
 ///
 /// TCP callers wrap [`ConnectionMetrics::connection_attrs`]; Unix-domain-socket
 /// callers wrap [`ConnectionMetrics::connection_attrs_unix`].
-pub(crate) type AttrsBuilder =
-    Arc<dyn Fn(Option<&'static str>) -> Vec<KeyValue> + Send + Sync>;
+pub(crate) type AttrsBuilder = Arc<dyn Fn(Option<&'static str>) -> Vec<KeyValue> + Send + Sync>;
 
 /// Wraps a raw IO service and performs the HTTP/1.1 handshake, returning an
 /// instrumented [`H1Connection`].

@@ -1,45 +1,34 @@
 // Items in this module are used by `#[cfg(test)]` tests but are not yet wired into
-// `HttpClient` — that happens in RR-834. This `allow(dead_code)` will be removed at
-// that point and any remaining dead items will surface naturally.
+// `HttpClient`. This `allow(dead_code)` will be removed when scheme-aware dispatch
+// lands and any remaining dead items will surface naturally.
 #![allow(dead_code)]
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
-use tokio::time::Instant;
 
-use apollo_opentelemetry::metrics::{
-    FutureExt, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
-};
 use http::uri::Authority;
-use hyper::client::conn::http1;
-use hyper_util::client::pool;
-use hyper_util::rt::{TokioExecutor, TokioIo};
-use opentelemetry::KeyValue;
-use opentelemetry::metrics::UpDownCounter;
+use hyper_util::rt::TokioIo;
 use tokio::net::UnixStream;
+use tower::BoxError;
 use tower::Service;
-use tower::ServiceExt as _;
 
-use super::{
-    HostSender, HttpBody, PoolKey, ProtocolVersionCell, retain_predicate, spawn_eviction_task,
-};
+use super::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
+use super::{HostSender, HttpBody, PoolKey};
+use crate::config::Protocol;
 use crate::error::HttpClientError;
-use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
+use crate::metrics::ConnectionMetrics;
 
 // ---- Path / authority conversion --------------------------------------------
 
 // `unix://` URIs hex-encode the socket path bytes into the URI authority — e.g.
 // `/var/run/app.sock` becomes `unix://2f7661722f72756e2f6170702e736f636b/`.
-//
-// `http::Uri` (RFC 3986) restricts the authority to host characters: ASCII letters,
-// digits, and `-`, `_`, `~`, `.`. It rejects `/` and percent-encoded `%2F`, so neither
-// `unix:///var/run/app.sock` nor `unix://%2Fvar%2Frun%2Fapp.sock` parses. Hex digits
-// are a strict subset of valid host chars and round-trip unambiguously, so they are
-// the only encoding that fits cleanly. The convention matches hyperlocal and bollard.
-// Base64 is unsuitable — its alphabet includes `/` and `+`, which `Authority` rejects.
+// `http::Uri`'s authority rejects `/` and percent-encoded `%2F`, so the raw path
+// can't appear there directly. Hex digits are a strict subset of valid host
+// characters and round-trip unambiguously. The encoding is an implementation
+// detail; callers should use [`unix_uri`] rather than constructing URIs by hand.
 
 /// Converts a Unix socket path into a URI authority by hex-encoding its bytes.
 ///
@@ -94,155 +83,27 @@ pub(crate) fn authority_to_str(authority: &Authority) -> Result<String, HttpClie
     String::from_utf8(bytes).map_err(|source| HttpClientError::NonUtf8UnixSocketPath { source })
 }
 
-// ---- Connection state -------------------------------------------------------
+// ---- IO connector -----------------------------------------------------------
 
-/// Tracks the `http.client.open_connections` state for a Unix-socket HTTP/1.1 connection.
+/// Establishes a Unix-domain-socket IO stream for a given [`PoolKey`].
 ///
-/// Starts active on construction. Transitions between active and idle as requests
-/// start and complete. Decrements the current state counter on drop.
-struct ConnectionState {
-    guard: TrackGuard<i64>,
-    idle_since: Option<Instant>,
-}
-
-impl ConnectionState {
-    fn new(counter: &UpDownCounter<i64>, base_attrs: Vec<KeyValue>) -> Self {
-        Self {
-            guard: counter.track(base_attrs),
-            idle_since: None,
-        }
-    }
-
-    fn is_active(&self) -> bool {
-        self.idle_since.is_none()
-    }
-
-    fn transition_to_idle(&mut self) {
-        if self.is_active() {
-            self.guard
-                .set(KeyValue::new("http.connection.state", STATE_IDLE));
-            self.idle_since = Some(Instant::now());
-        }
-    }
-
-    fn transition_to_active(&mut self) {
-        if !self.is_active() {
-            self.guard
-                .set(KeyValue::new("http.connection.state", STATE_ACTIVE));
-            self.idle_since = None;
-        }
-    }
-
-    fn idle_since(&self) -> Option<Instant> {
-        self.idle_since
-    }
-}
-
-/// Transitions the connection to active on construction and back to idle on drop,
-/// covering the full lifetime of a single in-flight request.
-struct RequestGuard(Arc<Mutex<ConnectionState>>);
-
-impl RequestGuard {
-    fn new(state: Arc<Mutex<ConnectionState>>) -> Self {
-        state.lock().unwrap().transition_to_active();
-        Self(state)
-    }
-}
-
-impl Drop for RequestGuard {
-    fn drop(&mut self) {
-        self.0.lock().unwrap().transition_to_idle();
-    }
-}
-
-// ---- Connection -------------------------------------------------------------
-
-/// An HTTP/1.1 connection over a Unix domain socket with instrumented open-connection
-/// and duration metrics.
-pub(crate) struct UnixConnection {
-    inner: http1::SendRequest<HttpBody>,
-    state: Arc<Mutex<ConnectionState>>,
-    _connection_duration: RecordDurationGuard,
-}
-
-impl Unpin for UnixConnection {}
-
-impl UnixConnection {
-    pub(crate) fn new(
-        sender: http1::SendRequest<HttpBody>,
-        metrics: &ConnectionMetrics,
-        socket_path: &str,
-    ) -> Self {
-        let counter_attrs = metrics.connection_attrs_unix(socket_path, Some(STATE_ACTIVE));
-        let duration_attrs = metrics.connection_attrs_unix(socket_path, None);
-        Self {
-            inner: sender,
-            state: Arc::new(Mutex::new(ConnectionState::new(
-                metrics.counter(),
-                counter_attrs,
-            ))),
-            _connection_duration: metrics
-                .duration_histogram()
-                .record_duration_on_drop(duration_attrs),
-        }
-    }
-
-    /// Returns when the connection became idle, used by the pool to apply idle timeout
-    /// and max-idle eviction. `None` means a request is currently in flight.
-    pub(crate) fn idle_since(&self) -> Option<Instant> {
-        self.state.lock().unwrap().idle_since()
-    }
-}
-
-impl std::fmt::Debug for UnixConnection {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UnixConnection").finish_non_exhaustive()
-    }
-}
-
-impl Service<http::Request<HttpBody>> for UnixConnection {
-    type Response = http::Response<hyper::body::Incoming>;
-    type Error = hyper::Error;
-    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, req: http::Request<HttpBody>) -> Self::Future {
-        Box::pin(
-            self.inner
-                .send_request(req)
-                .with_guard(RequestGuard::new(self.state.clone())),
-        )
-    }
-}
-
-// ---- Connector --------------------------------------------------------------
-
-/// Establishes HTTP/1.1 connections to a Unix socket identified by a [`PoolKey`].
-///
-/// Each call connects via [`UnixStream`] and returns a [`UnixConnection`] ready for use.
+/// Decodes the socket path from the URI authority, applies the connect timeout,
+/// and returns a `TokioIo<UnixStream>` ready to be fed into [`Http1Handshake`] or
+/// [`Http2Handshake`].
 #[derive(Clone)]
-pub(crate) struct UnixConnector {
-    exec: TokioExecutor,
-    metrics: ConnectionMetrics,
+pub(crate) struct UnixIoConnector {
     connect_timeout: Duration,
 }
 
-impl UnixConnector {
-    pub(crate) fn new(metrics: ConnectionMetrics, connect_timeout: Duration) -> Self {
-        Self {
-            exec: TokioExecutor::new(),
-            metrics,
-            connect_timeout,
-        }
+impl UnixIoConnector {
+    pub(crate) fn new(connect_timeout: Duration) -> Self {
+        Self { connect_timeout }
     }
 }
 
-impl Service<PoolKey> for UnixConnector {
-    type Response = UnixConnection;
-    type Error = HttpClientError;
+impl Service<PoolKey> for UnixIoConnector {
+    type Response = TokioIo<UnixStream>;
+    type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
@@ -250,88 +111,136 @@ impl Service<PoolKey> for UnixConnector {
     }
 
     fn call(&mut self, (_scheme, authority): PoolKey) -> Self::Future {
-        let metrics = self.metrics.clone();
         let connect_timeout = self.connect_timeout;
-
         Box::pin(async move {
             let socket_path = authority_to_str(&authority)?;
-
             let stream = tokio::time::timeout(connect_timeout, UnixStream::connect(&socket_path))
                 .await
                 .map_err(|_| HttpClientError::ConnectionTimeout)?
                 .map_err(|e| HttpClientError::Transport {
                     source: Box::new(e),
                 })?;
-
-            let (sender, conn) = http1::handshake(TokioIo::new(stream))
-                .await
-                .map_err(|source| HttpClientError::Handshake { source })?;
-
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
-
-            Ok(UnixConnection::new(sender, &metrics, &socket_path))
+            Ok(TokioIo::new(stream))
         })
     }
 }
 
-// ---- Pool -------------------------------------------------------------------
-
-/// Creates a [`HostSender`] backed by a Unix-socket HTTP/1.1 connection pool.
-///
-/// Idle connections are evicted periodically based on `idle_timeout` and `max_idle`.
-/// The pool and its eviction task are cleaned up when the sender is dropped.
-pub(crate) fn new_sender(
-    connector: UnixConnector,
-    max_idle: usize,
-    idle_timeout: Duration,
+/// Adapts [`UnixIoConnector`] from `Service<PoolKey>` to `Service<()>` by binding
+/// a fixed pool key at construction time. Required by [`Http2Handshake`], which
+/// operates on a singleton connection rather than a per-request key.
+#[derive(Clone)]
+struct FixedKeyConnector {
+    inner: UnixIoConnector,
     key: PoolKey,
-) -> HostSender {
-    let cache = Arc::new(Mutex::new(
-        pool::cache::builder()
-            .executor(connector.exec.clone())
-            .build(connector),
-    ));
-    let drop_guard = spawn_eviction_task(&cache, idle_timeout, move |c, now| {
-        let mut idle_count = 0;
-        c.retain(|conn| {
-            retain_predicate(
-                conn.idle_since(),
-                idle_timeout,
-                now,
-                &mut idle_count,
-                max_idle,
-            )
-        });
-    });
-    Arc::new(move |req, version: ProtocolVersionCell| {
-        // Reference drop_guard so it is captured by this move closure and lives
-        // as long as the Arc. Without this, it would not be captured and would
-        // fire cancel() immediately after new_sender returns.
-        let _guard = &drop_guard;
-        let mut c = cache.lock().unwrap().clone();
-        let k = key.clone();
-        Box::pin(async move {
-            version.set(http::Version::HTTP_11);
-            let mut conn = c.ready().await?.call(k).await?;
-            let resp = conn
-                .ready()
-                .await
-                .map_err(|source| HttpClientError::Request { source })?
-                .call(req)
-                .await
-                .map_err(|source| HttpClientError::Request { source })?;
-            Ok(resp)
-        })
-    })
+}
+
+impl Service<()> for FixedKeyConnector {
+    type Response = TokioIo<UnixStream>;
+    type Error = BoxError;
+    type Future = <UnixIoConnector as Service<PoolKey>>::Future;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, (): ()) -> Self::Future {
+        self.inner.call(self.key.clone())
+    }
+}
+
+// ---- Senders ----------------------------------------------------------------
+
+/// All Unix-socket-related configuration extracted from
+/// [`crate::config::HttpClientConfig`].
+pub(crate) struct UnixSenderConfig {
+    pub(crate) protocol: Protocol,
+    pub(crate) connect_timeout: Duration,
+    pub(crate) h1_max_idle: usize,
+    pub(crate) h1_idle_timeout: Duration,
+    pub(crate) h2_idle_timeout: Duration,
+    pub(crate) keep_alive_interval: Duration,
+    pub(crate) keep_alive_timeout: Duration,
+    pub(crate) keep_alive_while_idle: bool,
+    pub(crate) conn_metrics: ConnectionMetrics,
+}
+
+/// Returns a [`HostSender`] that routes requests for `key` through a Unix
+/// domain socket using the configured HTTP protocol.
+///
+/// - `Protocol::Http1` and `Protocol::Alpn` use a pooled HTTP/1.1 sender.
+///   UDS has no TLS to negotiate, so ALPN falls back to HTTP/1.1.
+/// - `Protocol::Http2` uses a single multiplexed HTTP/2 connection.
+pub(crate) fn new_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
+    match config.protocol {
+        Protocol::Http2 => new_h2_sender(config, key),
+        Protocol::Http1 | Protocol::Alpn => new_h1_sender(config, key),
+    }
+}
+
+fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
+    let attrs = unix_attrs(&config.conn_metrics, &key, http::Version::HTTP_11);
+    let handshake = Http1Handshake::new(
+        UnixIoConnector::new(config.connect_timeout),
+        config.conn_metrics.clone(),
+        attrs,
+    );
+    crate::protocol::h1::new_sender(
+        handshake,
+        config.h1_max_idle,
+        config.h1_idle_timeout,
+        key,
+        rewrite_authority_to_localhost,
+    )
+}
+
+fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
+    let attrs = unix_attrs(&config.conn_metrics, &key, http::Version::HTTP_2);
+    let handshake = Http2Handshake {
+        inner: FixedKeyConnector {
+            inner: UnixIoConnector::new(config.connect_timeout),
+            key,
+        },
+        metrics: config.conn_metrics.clone(),
+        attrs,
+        keep_alive_interval: config.keep_alive_interval,
+        keep_alive_timeout: config.keep_alive_timeout,
+        keep_alive_while_idle: config.keep_alive_while_idle,
+    };
+    crate::protocol::h2::new_sender(
+        handshake,
+        config.h2_idle_timeout,
+        (),
+        rewrite_authority_to_localhost,
+    )
+}
+
+/// Builds the metric attribute closure for a UDS pool key. Decoded once at sender
+/// construction: if the authority is malformed the IO connector rejects the
+/// connect attempt with the same error and the closure is never invoked, so a
+/// placeholder string is safe.
+fn unix_attrs(metrics: &ConnectionMetrics, key: &PoolKey, version: http::Version) -> AttrsBuilder {
+    let metrics = metrics.clone();
+    let socket_path =
+        authority_to_str(&key.1).unwrap_or_else(|_| String::from("<invalid socket path>"));
+    Arc::new(move |state| metrics.connection_attrs_unix(&socket_path, Some(version), state))
+}
+
+/// Rewrites the request URI authority to `localhost` so HTTP/1.1 `Host` headers
+/// and HTTP/2 `:authority` pseudo-headers carry a human-readable value rather
+/// than the hex-encoded socket path. The path, query, and scheme are preserved.
+fn rewrite_authority_to_localhost(req: &mut http::Request<HttpBody>) {
+    let mut parts = req.uri().clone().into_parts();
+    parts.authority = Some(Authority::from_static("localhost"));
+    if let Ok(new_uri) = http::Uri::from_parts(parts) {
+        *req.uri_mut() = new_uri;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use std::sync::{Arc, Mutex};
+    use std::path::Path;
 
     use apollo_opentelemetry::metrics::Clock;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_metrics_snapshot};
@@ -340,10 +249,10 @@ mod tests {
     use bytes::Bytes;
     use http::uri::Scheme;
     use http_body_util::{BodyExt as _, Full};
-    use opentelemetry::global;
     use opentelemetry_sdk::metrics::{Aggregation, Instrument, StreamBuilder};
 
-    use crate::metrics::{HttpMetrics, STATE_ACTIVE};
+    use crate::metrics::HttpMetrics;
+    use crate::protocol::ProtocolVersionCell;
 
     // ---- Hex helper tests ---------------------------------------------------
 
@@ -411,214 +320,29 @@ mod tests {
         assert!(unix_uri("").is_err());
     }
 
-    // ---- Connection state tests --------------------------------------------
+    // ---- Decorate tests -----------------------------------------------------
 
-    fn make_counter() -> UpDownCounter<i64> {
-        global::meter_provider()
-            .meter("test")
-            .i64_up_down_counter("test.connections")
-            .build()
-    }
-
-    fn base_attrs() -> Vec<KeyValue> {
-        vec![
-            KeyValue::new("server.address", "/sock"),
-            KeyValue::new("http.connection.state", STATE_ACTIVE),
-        ]
-    }
-
-    /// A new Unix connection immediately increments the active counter.
+    /// `rewrite_authority_to_localhost` replaces a hex authority with `localhost`
+    /// while preserving the scheme, path, and query.
     #[test]
-    fn new_connection_is_active() {
-        let ctx = TelemetryContext::new();
-        let _state = ConnectionState::new(&make_counter(), base_attrs());
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 1
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-    }
+    fn rewrite_authority_replaces_hex_with_localhost() {
+        let mut req = http::Request::builder()
+            .uri(
+                unix_uri("/var/run/app.sock")
+                    .unwrap()
+                    .path_and_query("/api?x=1")
+                    .build()
+                    .unwrap(),
+            )
+            .body(empty_body())
+            .unwrap();
 
-    /// `transition_to_idle` moves the connection from active to idle.
-    #[test]
-    fn transition_to_idle_marks_idle() {
-        let ctx = TelemetryContext::new();
-        let mut state = ConnectionState::new(&make_counter(), base_attrs());
-        state.transition_to_idle();
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 0
-              - attributes:
-                  http.connection.state: idle
-                  server.address: /sock
-                value: 1
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-    }
+        rewrite_authority_to_localhost(&mut req);
 
-    /// `transition_to_active` after idle returns the connection to active.
-    #[test]
-    fn transition_to_active_after_idle() {
-        let ctx = TelemetryContext::new();
-        let mut state = ConnectionState::new(&make_counter(), base_attrs());
-        state.transition_to_idle();
-        state.transition_to_active();
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 1
-              - attributes:
-                  http.connection.state: idle
-                  server.address: /sock
-                value: 0
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-    }
-
-    /// Calling `transition_to_idle` twice does not double-decrement the active counter.
-    #[test]
-    fn transition_to_idle_is_idempotent() {
-        let ctx = TelemetryContext::new();
-        let mut state = ConnectionState::new(&make_counter(), base_attrs());
-        state.transition_to_idle();
-        state.transition_to_idle();
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 0
-              - attributes:
-                  http.connection.state: idle
-                  server.address: /sock
-                value: 1
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-    }
-
-    /// Calling `transition_to_active` twice does not double-decrement the idle counter.
-    #[test]
-    fn transition_to_active_is_idempotent() {
-        let ctx = TelemetryContext::new();
-        let mut state = ConnectionState::new(&make_counter(), base_attrs());
-        state.transition_to_idle();
-        state.transition_to_active();
-        state.transition_to_active();
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 1
-              - attributes:
-                  http.connection.state: idle
-                  server.address: /sock
-                value: 0
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-    }
-
-    /// The request guard transitions the connection to idle when dropped, mirroring
-    /// what happens when the request future completes or is cancelled.
-    #[test]
-    fn request_guard_transitions_to_idle_on_drop() {
-        let ctx = TelemetryContext::new();
-        let state = Arc::new(Mutex::new(ConnectionState::new(
-            &make_counter(),
-            base_attrs(),
-        )));
-        state.lock().unwrap().transition_to_idle();
-        let guard = RequestGuard::new(state.clone());
-        drop(guard);
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 0
-              - attributes:
-                  http.connection.state: idle
-                  server.address: /sock
-                value: 1
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-    }
-
-    /// Dropping an active connection decrements the active counter.
-    #[test]
-    fn drop_active_decrements_active() {
-        let ctx = TelemetryContext::new();
-        let state = ConnectionState::new(&make_counter(), base_attrs());
-        drop(state);
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 0
-            is_monotonic: false
-            temporality: Cumulative
-        ");
-    }
-
-    /// Dropping an idle connection decrements the idle counter, not the active counter.
-    #[test]
-    fn drop_idle_decrements_idle() {
-        let ctx = TelemetryContext::new();
-        let mut state = ConnectionState::new(&make_counter(), base_attrs());
-        state.transition_to_idle();
-        drop(state);
-        assert_metrics_snapshot!(ctx, @r"
-        - name: test.connections
-          data:
-            type: Sum
-            data_points:
-              - attributes:
-                  http.connection.state: active
-                  server.address: /sock
-                value: 0
-              - attributes:
-                  http.connection.state: idle
-                  server.address: /sock
-                value: 0
-            is_monotonic: false
-            temporality: Cumulative
-        ");
+        assert_eq!(req.uri().scheme_str(), Some("unix"));
+        assert_eq!(req.uri().authority().unwrap().as_str(), "localhost");
+        assert_eq!(req.uri().path(), "/api");
+        assert_eq!(req.uri().query(), Some("x=1"));
     }
 
     // ---- Real UnixListener integration tests --------------------------------
@@ -651,7 +375,7 @@ mod tests {
 
     /// Spawns an axum server bound to a Unix socket inside `tmp_dir`, returning the
     /// socket path. Each test owns its own `tempfile::tempdir`, so the filename is fixed.
-    async fn spawn_unix_server(tmp_dir: &std::path::Path, router: Router) -> String {
+    async fn spawn_unix_server(tmp_dir: &Path, router: Router) -> String {
         let socket_path = tmp_dir
             .join("test.sock")
             .into_os_string()
@@ -660,6 +384,23 @@ mod tests {
         let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
         tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
+        });
+        socket_path
+    }
+
+    /// Spawns a raw Unix listener that immediately closes each accepted connection,
+    /// modelling a server that drops the request before responding.
+    async fn spawn_unix_drop_server(tmp_dir: &Path) -> String {
+        let socket_path = tmp_dir
+            .join("test.sock")
+            .into_os_string()
+            .into_string()
+            .expect("tempdir path is UTF-8");
+        let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                drop(socket);
+            }
         });
         socket_path
     }
@@ -684,20 +425,36 @@ mod tests {
             .unwrap()
     }
 
-    fn make_sender(authority: &Authority, record_url_scheme: bool) -> HostSender {
-        let connector = UnixConnector::new(make_metrics(record_url_scheme), Duration::from_secs(5));
+    fn make_config(protocol: Protocol, record_url_scheme: bool) -> Arc<UnixSenderConfig> {
+        Arc::new(UnixSenderConfig {
+            protocol,
+            connect_timeout: Duration::from_secs(5),
+            h1_max_idle: 10,
+            h1_idle_timeout: Duration::from_secs(60),
+            h2_idle_timeout: Duration::from_secs(60),
+            keep_alive_interval: Duration::from_secs(30),
+            keep_alive_timeout: Duration::from_secs(10),
+            keep_alive_while_idle: false,
+            conn_metrics: make_metrics(record_url_scheme),
+        })
+    }
+
+    fn make_sender_for(
+        authority: &Authority,
+        protocol: Protocol,
+        record_url_scheme: bool,
+    ) -> HostSender {
+        let config = make_config(protocol, record_url_scheme);
         new_sender(
-            connector,
-            10,
-            Duration::from_secs(60),
+            &config,
             (Scheme::try_from("unix").unwrap(), authority.clone()),
         )
     }
 
     /// Snapshots `http.client.open_connections` after a successful request, masking the
     /// dynamic socket path. The snapshot captures the full attribute set — verifying that
-    /// `server.address` carries the decoded path, `network.protocol.version = "1.1"`,
-    /// and that `server.port` is **absent** (it would otherwise appear in the snapshot).
+    /// `server.address` carries the decoded path and that `server.port` is **absent**
+    /// (it would otherwise appear in the snapshot).
     macro_rules! snapshot_open_connections {
         ($ctx:expr, @$snapshot:literal) => {{
             insta::with_settings!({
@@ -708,11 +465,13 @@ mod tests {
         }};
     }
 
-    /// A successful GET over a Unix socket dispatches via `new_sender`, returns the
-    /// expected body, and emits `open_connections` with the right attributes (decoded
-    /// path as `server.address`, HTTP/1.1, no `server.port`).
+    // ---- HTTP/1.1 over UDS --------------------------------------------------
+
+    /// A successful HTTP/1.1 GET over a Unix socket dispatches via `new_sender`,
+    /// returns the expected body, and emits `open_connections` with the right
+    /// attributes (decoded path as `server.address`, HTTP/1.1, no `server.port`).
     #[tokio::test]
-    async fn successful_request_returns_response_and_emits_metrics() {
+    async fn h1_successful_request_returns_response_and_emits_metrics() {
         let ctx = integration_context();
         let tmp = tempfile::tempdir().unwrap();
         let path = spawn_unix_server(
@@ -722,7 +481,7 @@ mod tests {
         .await;
         let authority = path_to_authority(&path).expect("encode");
 
-        let sender = make_sender(&authority, false);
+        let sender = make_sender_for(&authority, Protocol::Http1, false);
         let resp = sender(
             make_request(&authority),
             ProtocolVersionCell::new(http::Version::HTTP_11),
@@ -756,14 +515,14 @@ mod tests {
 
     /// `url.scheme = "unix"` is added as a metric attribute when the opt-in flag is on.
     #[tokio::test]
-    async fn url_scheme_attr_present_when_enabled() {
+    async fn h1_url_scheme_attr_present_when_enabled() {
         let ctx = TelemetryContext::new();
         let tmp = tempfile::tempdir().unwrap();
         let path =
             spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "ok" }))).await;
         let authority = path_to_authority(&path).expect("encode");
 
-        let sender = make_sender(&authority, true);
+        let sender = make_sender_for(&authority, Protocol::Http1, true);
         sender(
             make_request(&authority),
             ProtocolVersionCell::new(http::Version::HTTP_11),
@@ -778,17 +537,17 @@ mod tests {
         assert_metric!(ctx, "http.client.open_connections", "url.scheme" = "unix");
     }
 
-    /// Two sequential requests to the same socket reuse a single pooled connection —
-    /// only one connection ends up in the idle state.
+    /// Two sequential HTTP/1.1 requests to the same socket reuse a single pooled
+    /// connection — only one connection ends up in the idle state.
     #[tokio::test]
-    async fn pool_reuses_connection_for_same_path() {
+    async fn h1_pool_reuses_connection_for_same_path() {
         let ctx = integration_context();
         let tmp = tempfile::tempdir().unwrap();
         let path =
             spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "ok" }))).await;
         let authority = path_to_authority(&path).expect("encode");
 
-        let sender = make_sender(&authority, false);
+        let sender = make_sender_for(&authority, Protocol::Http1, false);
         for _ in 0..2 {
             let resp = sender(
                 make_request(&authority),
@@ -799,7 +558,6 @@ mod tests {
             resp.into_body().collect().await.unwrap();
         }
 
-        // Exactly one idle connection — pool reused for the second request.
         assert_metric!(
             ctx,
             "http.client.open_connections",
@@ -817,7 +575,7 @@ mod tests {
     /// Connecting to a non-existent socket path returns a typed transport error and
     /// never increments the connection counter.
     #[tokio::test]
-    async fn connection_refused_returns_transport_error() {
+    async fn h1_connection_refused_returns_transport_error() {
         let ctx = TelemetryContext::new();
         let tmp = tempfile::tempdir().unwrap();
         let missing_path = tmp
@@ -828,7 +586,7 @@ mod tests {
             .expect("tempdir path is UTF-8");
         let authority = path_to_authority(&missing_path).expect("encode");
 
-        let sender = make_sender(&authority, false);
+        let sender = make_sender_for(&authority, Protocol::Http1, false);
         let err = sender(
             make_request(&authority),
             ProtocolVersionCell::new(http::Version::HTTP_11),
@@ -852,16 +610,16 @@ mod tests {
     }
 
     /// `http.client.connection.duration` is recorded on every successfully established
-    /// Unix connection.
+    /// Unix HTTP/1.1 connection.
     #[tokio::test]
-    async fn connection_duration_is_recorded() {
+    async fn h1_connection_duration_is_recorded() {
         let ctx = TelemetryContext::new();
         let tmp = tempfile::tempdir().unwrap();
         let path =
             spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "ok" }))).await;
         let authority = path_to_authority(&path).expect("encode");
 
-        let sender = make_sender(&authority, false);
+        let sender = make_sender_for(&authority, Protocol::Http1, false);
         let resp = sender(
             make_request(&authority),
             ProtocolVersionCell::new(http::Version::HTTP_11),
@@ -875,33 +633,16 @@ mod tests {
         assert_metric!(ctx, "http.client.connection.duration");
     }
 
-    /// Spawns a raw Unix listener that immediately closes each accepted connection,
-    /// modelling a server that drops the request before responding.
-    async fn spawn_unix_drop_server(tmp_dir: &std::path::Path) -> String {
-        let socket_path = tmp_dir
-            .join("test.sock")
-            .into_os_string()
-            .into_string()
-            .expect("tempdir path is UTF-8");
-        let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
-        tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
-                drop(socket);
-            }
-        });
-        socket_path
-    }
-
     /// When the server accepts the connection then closes it before responding, the
     /// dispatcher returns a `Request` error rather than `Transport`.
     #[tokio::test]
-    async fn server_closes_before_response_returns_request_error() {
+    async fn h1_server_closes_before_response_returns_request_error() {
         let _ctx = TelemetryContext::new();
         let tmp = tempfile::tempdir().unwrap();
         let path = spawn_unix_drop_server(tmp.path()).await;
         let authority = path_to_authority(&path).expect("encode");
 
-        let sender = make_sender(&authority, false);
+        let sender = make_sender_for(&authority, Protocol::Http1, false);
         let err = sender(
             make_request(&authority),
             ProtocolVersionCell::new(http::Version::HTTP_11),
@@ -909,5 +650,151 @@ mod tests {
         .await
         .expect_err("should fail");
         assert!(matches!(err, HttpClientError::Request { .. }));
+    }
+
+    /// The hex-encoded socket path doesn't leak into the upstream `Host` header —
+    /// it's rewritten to `localhost` before dispatch.
+    #[tokio::test]
+    async fn h1_host_header_is_localhost_not_hex_authority() {
+        use std::sync::Arc as StdArc;
+        let captured: StdArc<std::sync::Mutex<Option<String>>> =
+            StdArc::new(std::sync::Mutex::new(None));
+        let captured_clone = captured.clone();
+
+        let router = Router::new().route(
+            "/",
+            get(move |headers: axum::http::HeaderMap| {
+                let captured = captured_clone.clone();
+                async move {
+                    *captured.lock().unwrap() =
+                        headers.get("host").map(|v| v.to_str().unwrap().to_string());
+                    "ok"
+                }
+            }),
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = spawn_unix_server(tmp.path(), router).await;
+        let authority = path_to_authority(&path).expect("encode");
+
+        let sender = make_sender_for(&authority, Protocol::Http1, false);
+        sender(
+            make_request(&authority),
+            ProtocolVersionCell::new(http::Version::HTTP_11),
+        )
+        .await
+        .expect("request ok")
+        .into_body()
+        .collect()
+        .await
+        .unwrap();
+
+        let host = captured.lock().unwrap().clone();
+        assert_eq!(host.as_deref(), Some("localhost"));
+    }
+
+    // ---- HTTP/2 over UDS ----------------------------------------------------
+
+    /// A successful HTTP/2 GET over a Unix socket. Verifies that the connector
+    /// negotiates h2 prior-knowledge over the socket and that the response
+    /// completes correctly. `network.protocol.version = "2"` is recorded.
+    #[tokio::test]
+    async fn h2_successful_request_returns_response_and_emits_metrics() {
+        let ctx = integration_context();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = spawn_unix_server(
+            tmp.path(),
+            Router::new().route("/", get(|| async { "hello" })),
+        )
+        .await;
+        let authority = path_to_authority(&path).expect("encode");
+
+        let sender = make_sender_for(&authority, Protocol::Http2, false);
+        let resp = sender(
+            make_request(&authority),
+            ProtocolVersionCell::new(http::Version::HTTP_2),
+        )
+        .await
+        .expect("request ok");
+        assert_eq!(resp.version(), http::Version::HTTP_2);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], b"hello");
+
+        snapshot_open_connections!(ctx, @r#"
+        - name: http.client.open_connections
+          description: Number of open connections in the HTTP client pool
+          unit: "{connection}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  http.connection.state: active
+                  network.protocol.version: "2"
+                  server.address: <path>
+                value: 0
+              - attributes:
+                  http.connection.state: idle
+                  network.protocol.version: "2"
+                  server.address: <path>
+                value: 1
+            is_monotonic: false
+            temporality: Cumulative
+        "#);
+    }
+
+    /// HTTP/2 over UDS multiplexes — repeated requests reuse the single h2
+    /// connection rather than opening new ones.
+    #[tokio::test]
+    async fn h2_pool_reuses_connection_for_same_path() {
+        let ctx = integration_context();
+        let tmp = tempfile::tempdir().unwrap();
+        let path =
+            spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "ok" }))).await;
+        let authority = path_to_authority(&path).expect("encode");
+
+        let sender = make_sender_for(&authority, Protocol::Http2, false);
+        for _ in 0..3 {
+            let resp = sender(
+                make_request(&authority),
+                ProtocolVersionCell::new(http::Version::HTTP_2),
+            )
+            .await
+            .expect("request ok");
+            resp.into_body().collect().await.unwrap();
+        }
+
+        // Exactly one idle h2 connection — singleton pool reused for every request.
+        assert_metric!(
+            ctx,
+            "http.client.open_connections",
+            value: 1,
+            "http.connection.state" = "idle"
+        );
+    }
+
+    /// `Protocol::Alpn` over UDS falls back to HTTP/1.1 (no TLS to negotiate).
+    #[tokio::test]
+    async fn alpn_falls_back_to_h1_over_uds() {
+        let ctx = TelemetryContext::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let path =
+            spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "ok" }))).await;
+        let authority = path_to_authority(&path).expect("encode");
+
+        let sender = make_sender_for(&authority, Protocol::Alpn, false);
+        let resp = sender(
+            make_request(&authority),
+            ProtocolVersionCell::new(http::Version::HTTP_11),
+        )
+        .await
+        .expect("request ok");
+        assert_eq!(resp.version(), http::Version::HTTP_11);
+        resp.into_body().collect().await.unwrap();
+
+        assert_metric!(
+            ctx,
+            "http.client.open_connections",
+            "network.protocol.version" = "1.1"
+        );
     }
 }

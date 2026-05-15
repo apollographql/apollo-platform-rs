@@ -297,22 +297,26 @@ impl ConnectionMetrics {
 
     /// Builds the OTel attribute set for a Unix domain socket connection.
     ///
-    /// Unlike [`Self::connection_attrs`], this omits `server.port` (sockets have no port)
-    /// and uses HTTP/1.1 as the protocol version. `server.address` carries the literal
-    /// socket path. When `record_url_scheme` is enabled, `url.scheme = "unix"`.
+    /// Unlike [`Self::connection_attrs`], this omits `server.port` (sockets have no
+    /// port). `server.address` carries the literal socket path. When `record_url_scheme`
+    /// is enabled, `url.scheme = "unix"`.
     #[cfg(unix)]
     pub(crate) fn connection_attrs_unix(
         &self,
         server_address: &str,
+        protocol_version: Option<http::Version>,
         state: Option<&'static str>,
     ) -> Vec<KeyValue> {
-        let mut attrs = vec![
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
-            KeyValue::new(
+        let mut attrs = vec![KeyValue::new(
+            semconv::SERVER_ADDRESS,
+            server_address.to_owned(),
+        )];
+        if let Some(protocol_version) = protocol_version {
+            attrs.push(KeyValue::new(
                 semconv::NETWORK_PROTOCOL_VERSION,
-                version_str(http::Version::HTTP_11),
-            ),
-        ];
+                version_str(protocol_version),
+            ));
+        }
         if self.record_url_scheme {
             attrs.push(KeyValue::new(semconv::URL_SCHEME, "unix"));
         }
@@ -481,24 +485,28 @@ mod tests {
     }
 
     /// `http.connection.state` is absent when no state is provided — matches the
-    /// duration-histogram attribute shape used by `UnixConnection`.
+    /// duration-histogram attribute shape.
     #[cfg(unix)]
     #[test]
     fn unix_state_absent_when_none() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix("/sock", None);
+        let attrs = metrics.connection_attrs_unix("/sock", Some(http::Version::HTTP_11), None);
         assert!(find(&attrs, "http.connection.state").is_none());
     }
 
     /// Unix attributes: `server.address` is the literal path, `server.port` is omitted,
-    /// and `network.protocol.version` is `1.1`.
+    /// and the supplied protocol version is recorded.
     #[cfg(unix)]
     #[test]
     fn unix_attrs_set_address_and_omit_port() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix("/var/run/app.sock", Some(STATE_ACTIVE));
+        let attrs = metrics.connection_attrs_unix(
+            "/var/run/app.sock",
+            Some(http::Version::HTTP_11),
+            Some(STATE_ACTIVE),
+        );
         assert_eq!(
             find(&attrs, "server.address"),
             Some(&Value::from("/var/run/app.sock"))
@@ -514,15 +522,40 @@ mod tests {
         );
     }
 
+    /// HTTP/2 is recorded as the protocol version when supplied.
+    #[cfg(unix)]
+    #[test]
+    fn unix_attrs_record_http2_version() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs_unix("/sock", Some(http::Version::HTTP_2), None);
+        assert_eq!(
+            find(&attrs, "network.protocol.version"),
+            Some(&Value::from("2"))
+        );
+    }
+
+    /// `network.protocol.version` is absent when no version is supplied — matches
+    /// the duration-histogram attribute shape, which omits version-dependent
+    /// attributes so cumulative histograms aren't split per version.
+    #[cfg(unix)]
+    #[test]
+    fn unix_attrs_omit_version_when_none() {
+        let _ctx = TelemetryContext::new();
+        let metrics = make_conn_metrics(false);
+        let attrs = metrics.connection_attrs_unix("/sock", None, None);
+        assert!(find(&attrs, "network.protocol.version").is_none());
+    }
+
     /// Unix `url.scheme` follows the same opt-in flag and is always `"unix"` when set.
     #[cfg(unix)]
     #[test]
     fn unix_url_scheme_respects_flag() {
         let _ctx = TelemetryContext::new();
-        let off = make_conn_metrics(false).connection_attrs_unix("/sock", None);
+        let off = make_conn_metrics(false).connection_attrs_unix("/sock", None, None);
         assert!(find(&off, "url.scheme").is_none());
 
-        let on = make_conn_metrics(true).connection_attrs_unix("/sock", None);
+        let on = make_conn_metrics(true).connection_attrs_unix("/sock", None, None);
         assert_eq!(find(&on, "url.scheme"), Some(&Value::from("unix")));
     }
 
