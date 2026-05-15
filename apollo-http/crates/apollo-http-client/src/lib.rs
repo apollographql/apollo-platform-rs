@@ -98,6 +98,8 @@ pub use client::HttpClient;
 pub use config::{HttpClientConfig, Protocol};
 pub use error::HttpClientError;
 pub use protocol::HttpBody;
+#[cfg(unix)]
+pub use protocol::unix::unix_uri;
 
 #[cfg(test)]
 mod tests {

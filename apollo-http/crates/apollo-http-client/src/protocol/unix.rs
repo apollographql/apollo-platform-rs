@@ -50,6 +50,34 @@ pub(crate) fn path_to_authority(socket_path: &str) -> Result<Authority, http::ur
     Authority::try_from(encoded.as_bytes())
 }
 
+/// Returns a [`http::uri::Builder`] pre-configured with the `unix` scheme and the
+/// hex-encoded socket path as authority.
+///
+/// Use [`http::uri::Builder::path_and_query`] to set the request path before calling
+/// [`http::uri::Builder::build`].
+///
+/// Taking `&str` makes non-UTF-8 socket paths unrepresentable through this API.
+///
+/// # Errors
+/// Returns [`HttpClientError::InvalidUri`] for an empty `socket_path`.
+///
+/// # Example
+/// ```
+/// use apollo_http_client::unix_uri;
+///
+/// let uri = unix_uri("/var/run/app.sock")?
+///     .path_and_query("/api/v1/users")
+///     .build()?;
+/// assert_eq!(uri.scheme_str(), Some("unix"));
+/// assert_eq!(uri.path(), "/api/v1/users");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn unix_uri(socket_path: &str) -> Result<http::uri::Builder, HttpClientError> {
+    let authority = path_to_authority(socket_path)
+        .map_err(|source| HttpClientError::InvalidUri { source: source.into() })?;
+    Ok(http::Uri::builder().scheme("unix").authority(authority))
+}
+
 /// Converts a `unix://` URI authority back into the Unix socket path.
 ///
 /// Only the host portion of the authority is decoded — any port suffix (e.g. the `:0`
@@ -358,6 +386,27 @@ mod tests {
         let with_port = Authority::from_static("2f736f636b:0");
         let decoded = authority_to_str(&with_port).expect("decode");
         assert_eq!(decoded, "/sock");
+    }
+
+    /// `unix_uri` builds a URI whose authority decodes back to the original socket path.
+    #[test]
+    fn unix_uri_builds_uri_with_encoded_authority() {
+        let uri = unix_uri("/var/run/app.sock")
+            .expect("encode")
+            .path_and_query("/api")
+            .build()
+            .expect("build");
+
+        assert_eq!(uri.scheme_str(), Some("unix"));
+        assert_eq!(uri.path(), "/api");
+        let decoded = authority_to_str(uri.authority().expect("authority")).expect("decode");
+        assert_eq!(decoded, "/var/run/app.sock");
+    }
+
+    /// `unix_uri` rejects an empty socket path.
+    #[test]
+    fn unix_uri_rejects_empty_path() {
+        assert!(unix_uri("").is_err());
     }
 
     // ---- Connection state tests --------------------------------------------
