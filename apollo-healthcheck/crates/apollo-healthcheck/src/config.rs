@@ -3,18 +3,6 @@
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
 
-fn default_liveness_path() -> String {
-    "/health/live".to_string()
-}
-
-fn default_readiness_path() -> String {
-    "/health/ready".to_string()
-}
-
-fn default_startup_path() -> String {
-    "/health/startup".to_string()
-}
-
 fn default_recovery_ttl() -> Duration {
     "30s".parse().expect("30s is a valid duration")
 }
@@ -24,13 +12,13 @@ fn default_recovery_ttl() -> Duration {
 #[derive(PartialEq, Eq)]
 pub struct ProbePathsConfig {
     /// Path for the liveness probe. Defaults to `/health/live`.
-    #[config(default = default_liveness_path())]
+    #[config(default = "/health/live".to_string())]
     pub liveness: String,
     /// Path for the readiness probe. Defaults to `/health/ready`.
-    #[config(default = default_readiness_path())]
+    #[config(default = "/health/ready".to_string())]
     pub readiness: String,
     /// Path for the startup probe. Defaults to `/health/startup`.
-    #[config(default = default_startup_path())]
+    #[config(default = "/health/startup".to_string())]
     pub startup: String,
 }
 

@@ -3,7 +3,6 @@
 //! Indicator types model the state of named components reported through HTTP probe
 //! endpoints.
 
-#![allow(dead_code)]
-
 pub mod config;
+#[allow(dead_code)]
 mod indicator;
