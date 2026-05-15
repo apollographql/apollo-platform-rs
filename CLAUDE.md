@@ -29,6 +29,24 @@ here.
 - **`apollo-configuration`** — typed configuration loading. Use the `#[configuration]` attribute for YAML
   parsing with friendly error reporting, JSON Schema generation, validation, field defaults, and environment
   variable expansion. **Reach for it whenever** a crate needs to read user-supplied config.
+
+  **Parsing YAML — always go through apollo-configuration.** Do not hand-roll `serde_yaml::from_str` or
+  similar; `apollo_configuration::parse_yaml` is the only supported entry point and gives you validation,
+  defaults, and the `${...}` expansion that users hit in real configs.
+
+  **Test fixtures — `indoc!` + variable substitution, never `format!`.** Building YAML by `format!`'ing
+  string fragments together produces fragile, hard-to-read fixtures and bypasses the expansion path users
+  actually use. Instead:
+
+  - Write the YAML as a single `indoc!` block so indentation and structure are visible.
+  - Use `${env.VAR_NAME}` placeholders for dynamic values and substitute them via a `ParseYamlOptions` with
+    `MapVariables`. Crates typically expose a `parse_config_with_vars(yaml, &[(name, value), ...])` helper in
+    `tests/common/mod.rs` — use it (and add it if it isn't there yet). The substitution path is exactly the
+    one users exercise via `${env.…}` in their configs.
+
+  For inline PEM, encoded credentials, or other multi-line literals, declare them as separate `let` bindings
+  above the YAML and reference them through `${env.…}` rather than templating them in via `format!`. See
+  `apollo-http-client/tests/proxy.rs` for the canonical pattern.
 - **`apollo-redaction`** — sensitive-data handling. Wrap secrets in `Redacted<T, Strategy>` so they redact on
   `Display`, `Debug`, and serde output; strategies cover passwords, URL hosts/passwords, IPs, emails, and
   custom prefixes/suffixes. **Reach for it whenever** a value (credentials, tokens, PII, connection strings)

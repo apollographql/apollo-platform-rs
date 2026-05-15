@@ -25,6 +25,7 @@ hyper-rustls = { workspace = true }
 hyper-util = { workspace = true }
 rustls = { workspace = true }
 rustls-native-certs = { workspace = true }
+rustls-pemfile = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry-semantic-conventions = { workspace = true }
 percent-encoding = { workspace = true }
@@ -48,7 +49,7 @@ hyper-util = { workspace = true }
 indoc = "2"
 insta = { workspace = true, features = ["filters"] }
 opentelemetry_sdk = { workspace = true }
-rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util", "time"] }
 tower = { workspace = true }

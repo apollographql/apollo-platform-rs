@@ -224,6 +224,60 @@ fn validate_proxy_url(url: &ProxyUrl, mut errors: ErrorCollector<'_>) {
     }
 }
 
+/// TLS settings for outbound connections.
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct TlsConfig {
+    /// PEM-encoded CA certificate bundle to trust. Multiple certificates may
+    /// be concatenated in a single PEM blob. When `use_native_certificate_store`
+    /// is also enabled (the default), these CAs are added to the OS native
+    /// store; set `use_native_certificate_store: false` to trust only the
+    /// supplied bundle.
+    ///
+    /// Typically loaded from disk with `${file:./certs/ca.pem}`.
+    pub(crate) certificate_authorities: Option<Redacted<String>>,
+
+    /// Whether the OS native certificate store is trusted. When `true` (the
+    /// default), any CAs supplied via `certificate_authorities` are layered
+    /// on top. Set to `false` to trust only the supplied bundle — useful in
+    /// air-gapped environments.
+    #[config(default = true)]
+    pub(crate) use_native_certificate_store: bool,
+
+    /// Client certificate and key to present during mutual TLS handshakes.
+    /// Omit to disable client authentication.
+    pub(crate) client_authentication: Option<ClientAuthentication>,
+
+    /// Skip TLS certificate verification. **Never use in production.** When
+    /// enabled, the client accepts any certificate regardless of issuer or
+    /// validity, making all outbound HTTPS connections vulnerable to
+    /// machine-in-the-middle interception.
+    pub(crate) danger_accept_invalid_certs: bool,
+}
+
+/// Client identity used for mutual TLS authentication.
+///
+/// The certificate is offered to servers during the TLS handshake; servers
+/// that do not require client authentication ignore it. Encrypted private
+/// keys are not supported.
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct ClientAuthentication {
+    /// PEM-encoded client certificate followed by any intermediate
+    /// certificates needed to complete the chain to a CA the server trusts.
+    ///
+    /// Typically loaded from disk with `${file:./certs/client.pem}`.
+    #[config(required)]
+    pub(crate) certificate_chain: Redacted<String>,
+
+    /// PEM-encoded unencrypted private key matching the leaf certificate in
+    /// `certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.
+    ///
+    /// Typically loaded from disk with `${file:./certs/client.key}`.
+    #[config(required)]
+    pub(crate) key: Redacted<String>,
+}
+
 /// HTTP client configuration.
 ///
 /// Controls the protocol, connection pool, timeouts, and opt-in OTel telemetry.
@@ -249,8 +303,8 @@ pub struct HttpClientConfig {
     /// Telemetry opt-in settings.
     pub(crate) telemetry: TelemetryConfig,
 
-    /// Skip TLS certificate verification. Only use in development or testing.
-    pub(crate) danger_accept_invalid_certs: bool,
+    /// TLS settings for outbound connections.
+    pub(crate) tls: TlsConfig,
 
     /// Proxy server configuration. When set, all outbound HTTP and HTTPS
     /// requests are routed through the specified proxy.

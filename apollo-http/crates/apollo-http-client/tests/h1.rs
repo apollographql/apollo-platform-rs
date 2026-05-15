@@ -1423,7 +1423,7 @@ async fn connect_timeout_fires_during_tls_handshake() {
     let ctx = TelemetryContext::new();
 
     let addr = spawn_stall_server().await;
-    let config = parse_config("connect_timeout: 100ms\ndanger_accept_invalid_certs: true");
+    let config = parse_config("connect_timeout: 100ms\ntls:\n  danger_accept_invalid_certs: true");
     let req = http::Request::builder()
         .method(http::Method::GET)
         .uri(format!("https://{addr}/"))

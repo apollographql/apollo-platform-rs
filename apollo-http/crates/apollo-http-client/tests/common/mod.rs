@@ -123,7 +123,7 @@ pub async fn spawn_stall_server() -> SocketAddr {
 /// Spawns a self-signed TLS server that speaks HTTP/2 and advertises ALPN
 /// `"h2"`. Because the only advertised protocol is `h2`, a successful request
 /// proves that the client negotiated HTTP/2 — falling back to HTTP/1.1 would
-/// fail the ALPN match. Clients must set `danger_accept_invalid_certs: true`.
+/// fail the ALPN match. Clients must set `tls.danger_accept_invalid_certs: true`.
 pub async fn spawn_tls_h2_server(router: Router) -> SocketAddr {
     use std::sync::Arc as SyncArc;
 
