@@ -1,8 +1,6 @@
 use std::collections::HashMap;
 
-use apollo_configuration::ConfigError;
-use apollo_configuration::ParseYamlOptions;
-use apollo_configuration::expansion::MapVariables;
+use apollo_configuration::{ConfigError, ParseYamlOptions, expansion::MapVariables};
 use apollo_healthcheck::config::HealthServiceConfig;
 
 /// Parse a `HealthServiceConfig` from YAML, substituting `vars` for `${env.VAR}` placeholders.

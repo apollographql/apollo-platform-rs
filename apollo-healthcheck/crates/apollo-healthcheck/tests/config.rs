@@ -72,10 +72,10 @@ fn env_var_substitution_uses_default_when_variable_absent() -> Result<(), Box<dy
 {
     let config = common::parse_config_with_vars(
         indoc! {"
-            recovery_ttl: ${env.HEALTH_TTL:-45s}
+            recovery_ttl: ${env.HEALTH_TTL:-1m}
         "},
         &[],
     )?;
-    assert_eq!(*config.recovery_ttl, StdDuration::from_secs(45));
+    assert_eq!(*config.recovery_ttl, StdDuration::from_secs(60));
     Ok(())
 }
