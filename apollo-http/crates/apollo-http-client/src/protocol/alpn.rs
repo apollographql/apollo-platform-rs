@@ -97,14 +97,8 @@ impl Service<PoolKey> for TlsConnector {
 // ---- Pool -------------------------------------------------------------------
 
 /// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN over a direct
-/// TCP/TLS connection.
-///
-/// The protocol is determined during the TLS handshake. HTTP/2 connections are
-/// multiplexed over a single TCP connection; HTTP/1.1 connections use a pool.
-/// If the HTTP/2 connection dies, the next request transparently re-negotiates.
-///
-/// Idle connections are evicted based on the configured timeouts, and both pools
-/// are cleaned up when the sender is dropped.
+/// TCP/TLS connection. Thin wrapper around [`new_sender_with_connector`] for the
+/// common direct-TLS case; see that function for full behaviour.
 pub(crate) fn new_sender(
     h1: H1Connector,
     h1_max_idle: usize,
@@ -136,14 +130,18 @@ pub(crate) fn new_sender(
     )
 }
 
-/// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN over a generic
-/// raw-IO connector.
+/// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN.
 ///
 /// Accepts any [`Service`] producing a raw IO stream keyed by [`PoolKey`], plus an
-/// `inspect` predicate that returns `true` when the IO has negotiated HTTP/2 (e.g. by
-/// reading the ALPN protocol from the underlying TLS session). This is the
-/// behaviour-bearing entry point; the non-generic [`new_sender`] is a thin wrapper for
-/// the common direct-TLS case.
+/// `inspect` predicate that returns `true` when the IO has negotiated HTTP/2 (e.g.
+/// by reading the ALPN protocol from the underlying TLS session).
+///
+/// HTTP/2 connections are multiplexed over a single TCP connection; HTTP/1.1
+/// connections use a pool. If the HTTP/2 connection dies, the next request
+/// transparently re-negotiates.
+///
+/// Idle connections are evicted based on the configured timeouts, and both pools
+/// are cleaned up when the sender is dropped.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn new_sender_with_connector<C, IO, F>(
     connector: C,
