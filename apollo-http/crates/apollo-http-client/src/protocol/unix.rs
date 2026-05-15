@@ -73,8 +73,10 @@ pub(crate) fn path_to_authority(socket_path: &str) -> Result<Authority, http::ur
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn unix_uri(socket_path: &str) -> Result<http::uri::Builder, HttpClientError> {
-    let authority = path_to_authority(socket_path)
-        .map_err(|source| HttpClientError::InvalidUri { source: source.into() })?;
+    let authority =
+        path_to_authority(socket_path).map_err(|source| HttpClientError::InvalidUri {
+            source: source.into(),
+        })?;
     Ok(http::Uri::builder().scheme("unix").authority(authority))
 }
 
