@@ -6,4 +6,8 @@ license.workspace = true
 description = "Health indicator primitives for the Apollo platform probe service"
 
 [dependencies]
+apollo-configuration = { workspace = true }
 quanta = { workspace = true }
+
+[dev-dependencies]
+indoc = "2"
