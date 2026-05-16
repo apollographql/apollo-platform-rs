@@ -2,7 +2,7 @@ mod common;
 
 use std::time::Duration as StdDuration;
 
-use apollo_configuration::parse_yaml;
+use apollo_configuration::{ConfigError, parse_yaml};
 use apollo_healthcheck::config::HealthServiceConfig;
 use indoc::indoc;
 
@@ -89,7 +89,7 @@ fn env_var_absent_errors() {
     )
     .unwrap_err();
     assert!(
-        err.to_string().contains("could not expand"),
-        "expected an expansion error, got: {err}"
+        matches!(err, ConfigError::ExpansionError(_)),
+        "expected an expansion error, got: {err:?}"
     );
 }

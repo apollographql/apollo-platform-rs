@@ -3,13 +3,8 @@
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
 
-fn default_recovery_ttl() -> Duration {
-    "30s".parse().expect("30s is a valid duration")
-}
-
 /// URL paths at which the three probe endpoints are served.
 #[configuration]
-#[derive(PartialEq, Eq)]
 pub struct ProbePathsConfig {
     /// Path for the liveness probe. Defaults to `/health/live`.
     #[config(default = "/health/live".to_string())]
@@ -24,25 +19,23 @@ pub struct ProbePathsConfig {
 
 /// Configuration for the health probe service.
 ///
-/// Parse from a `healthcheck:` YAML block using [`apollo_configuration::parse_yaml`].
+/// Parse from YAML using [`apollo_configuration::parse_yaml`].
 ///
 /// # Example
 ///
 /// ```yaml
-/// healthcheck:
-///   recovery_ttl: 30s
-///   paths:
-///     liveness:  /health/live
-///     readiness: /health/ready
-///     startup:   /health/startup
+/// recovery_ttl: 30s
+/// paths:
+///   liveness:  /health/live
+///   readiness: /health/ready
+///   startup:   /health/startup
 /// ```
 #[configuration]
-#[derive(PartialEq, Eq)]
 pub struct HealthServiceConfig {
     /// How long a readiness indicator stays unhealthy before auto-recovering.
     ///
     /// Accepts human-readable durations: `30s`, `5m`, `1h30m`. Defaults to `30s`.
-    #[config(default = default_recovery_ttl())]
+    #[config(default = "30s".parse().unwrap())]
     pub recovery_ttl: Duration,
     /// URL paths at which the probe endpoints are served.
     pub paths: ProbePathsConfig,
