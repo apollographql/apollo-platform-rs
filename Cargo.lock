@@ -339,9 +339,12 @@ name = "apollo-healthcheck"
 version = "0.1.0"
 dependencies = [
  "apollo-configuration",
+ "axum",
+ "http 1.4.0",
  "indoc",
  "quanta",
  "tokio",
+ "tower",
 ]
 
 [[package]]

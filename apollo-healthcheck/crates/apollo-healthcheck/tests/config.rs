@@ -3,20 +3,20 @@ mod common;
 use std::time::Duration as StdDuration;
 
 use apollo_configuration::{ConfigError, parse_yaml};
-use apollo_healthcheck::config::HealthServiceConfig;
+use apollo_healthcheck::config::HealthEndpointsConfig;
 use indoc::indoc;
 
 // --- recovery_ttl ---
 
 #[test]
 fn recovery_ttl_defaults_to_30s() {
-    let config: HealthServiceConfig = parse_yaml("{}", &Default::default()).unwrap();
+    let config: HealthEndpointsConfig = parse_yaml("{}", &Default::default()).unwrap();
     assert_eq!(*config.recovery_ttl, StdDuration::from_secs(30));
 }
 
 #[test]
 fn recovery_ttl_parses_explicit_value() {
-    let config: HealthServiceConfig = parse_yaml(
+    let config: HealthEndpointsConfig = parse_yaml(
         indoc! {"
             recovery_ttl: 60s
         "},
@@ -30,7 +30,7 @@ fn recovery_ttl_parses_explicit_value() {
 
 #[test]
 fn paths_default_to_health_endpoints() {
-    let config: HealthServiceConfig = parse_yaml("{}", &Default::default()).unwrap();
+    let config: HealthEndpointsConfig = parse_yaml("{}", &Default::default()).unwrap();
     assert_eq!(config.paths.liveness, "/health/live");
     assert_eq!(config.paths.readiness, "/health/ready");
     assert_eq!(config.paths.startup, "/health/startup");
@@ -38,7 +38,7 @@ fn paths_default_to_health_endpoints() {
 
 #[test]
 fn paths_parse_custom_values() {
-    let config: HealthServiceConfig = parse_yaml(
+    let config: HealthEndpointsConfig = parse_yaml(
         indoc! {"
             paths:
               liveness:  /healthz/live

@@ -31,7 +31,7 @@ pub struct ProbePathsConfig {
 ///   startup:   /health/startup
 /// ```
 #[configuration]
-pub struct HealthServiceConfig {
+pub struct HealthEndpointsConfig {
     /// How long a readiness indicator stays unhealthy before auto-recovering.
     ///
     /// Accepts human-readable durations: `30s`, `5m`, `1h30m`. Defaults to `30s`.
