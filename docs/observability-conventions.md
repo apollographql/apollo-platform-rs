@@ -125,7 +125,9 @@ of. The spec uses `file.owner.name` over `file.owner`, and
   the named pool across every apollo-blocking signal.
 - **Signal-specific** (`apollo.<subsystem>.<noun>.<attr>`) when the attribute
   only makes sense for one specific metric or span. `apollo.qos.rate_limit.reason`
-  is specific to the rate-limit counter. When in doubt, deeper.
+  is specific to the rate-limit counter.
+
+When in doubt, use the most specific namespace you can.
 
 Other rules:
 
