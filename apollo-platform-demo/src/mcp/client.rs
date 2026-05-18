@@ -27,7 +27,7 @@
 //! );
 //! ```
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream::BoxStream};
@@ -111,6 +111,7 @@ where
         session_id: Arc<str>,
         last_event_id: Option<String>,
         auth_token: Option<String>,
+        extra_headers: HashMap<http::HeaderName, http::HeaderValue>,
     ) -> Result<BoxStream<'static, Result<Sse, SseError>>, StreamableHttpError<Self::Error>> {
         let mut request_builder = Request::builder()
             .method(http::Method::GET)
@@ -124,6 +125,9 @@ where
         if let Some(auth_header) = auth_token {
             request_builder = request_builder
                 .header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
+        }
+        for (name, value) in extra_headers {
+            request_builder = request_builder.header(name, value);
         }
 
         let request = request_builder.body(Body::default()).map_err(|e| {
@@ -178,6 +182,7 @@ where
         uri: Arc<str>,
         session: Arc<str>,
         auth_token: Option<String>,
+        extra_headers: HashMap<http::HeaderName, http::HeaderValue>,
     ) -> Result<(), StreamableHttpError<Self::Error>> {
         let mut request_builder = Request::builder()
             .method(http::Method::DELETE)
@@ -187,6 +192,9 @@ where
         if let Some(auth_header) = auth_token {
             request_builder = request_builder
                 .header(http::header::AUTHORIZATION, format!("Bearer {auth_header}"));
+        }
+        for (name, value) in extra_headers {
+            request_builder = request_builder.header(name, value);
         }
 
         let request = request_builder.body(Body::default()).map_err(|e| {
@@ -217,6 +225,7 @@ where
         message: ClientJsonRpcMessage,
         session_id: Option<Arc<str>>,
         auth_token: Option<String>,
+        extra_headers: HashMap<http::HeaderName, http::HeaderValue>,
     ) -> Result<StreamableHttpPostResponse, StreamableHttpError<Self::Error>> {
         let body = serde_json::to_vec(&message)
             .map_err(|e| StreamableHttpError::Client(TowerHttpClientError::Json(e.to_string())))?;
@@ -233,6 +242,9 @@ where
         }
         if let Some(session_id) = &session_id {
             request_builder = request_builder.header(HEADER_SESSION_ID, session_id.as_ref());
+        }
+        for (name, value) in extra_headers {
+            request_builder = request_builder.header(name, value);
         }
 
         let request = request_builder.body(Body::from(body)).map_err(|e| {

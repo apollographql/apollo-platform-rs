@@ -14,7 +14,7 @@ use rmcp::transport::streamable_http_server::{
 };
 use rmcp::{
     ClientHandler, RoleClient,
-    model::CallToolRequestParam,
+    model::CallToolRequestParams,
     service::{NotificationContext, ServiceExt},
 };
 use serde::{Deserialize, Serialize};
@@ -56,11 +56,10 @@ fn create_transport(
     url: &str,
     auth_token: Option<&str>,
 ) -> StreamableHttpClientTransport<reqwest::Client> {
-    let config = StreamableHttpClientTransportConfig {
-        uri: url.into(),
-        auth_header: auth_token.map(String::from),
-        ..Default::default()
-    };
+    let mut config = StreamableHttpClientTransportConfig::with_uri(url);
+    if let Some(token) = auth_token {
+        config = config.auth_header(token);
+    }
     StreamableHttpClientTransport::from_config(config)
 }
 
@@ -249,11 +248,10 @@ async fn anonymous_denied_access_to_protected_server() {
 
     // Anonymous users cannot call calculator tools
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "calculator/add".into(),
-            arguments: json_args(serde_json::json!({"a": 5, "b": 3})),
-            task: None,
-        })
+        .call_tool(
+            CallToolRequestParams::new("calculator/add")
+                .with_arguments(json_args(serde_json::json!({"a": 5, "b": 3})).unwrap()),
+        )
         .await;
 
     assert!(
@@ -274,11 +272,10 @@ async fn public_tool_callable_without_auth() {
 
     // Anonymous users can call weather tools (public server)
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "weather/get_weather".into(),
-            arguments: json_args(serde_json::json!({"city": "London"})),
-            task: None,
-        })
+        .call_tool(
+            CallToolRequestParams::new("weather/get_weather")
+                .with_arguments(json_args(serde_json::json!({"city": "London"})).unwrap()),
+        )
         .await
         .expect("failed to call tool");
 
@@ -298,11 +295,10 @@ async fn protected_tool_callable_with_auth() {
     let mcp_client = ().serve(transport).await.expect("failed to connect");
 
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "calculator/add".into(),
-            arguments: json_args(serde_json::json!({"a": 5, "b": 3})),
-            task: None,
-        })
+        .call_tool(
+            CallToolRequestParams::new("calculator/add")
+                .with_arguments(json_args(serde_json::json!({"a": 5, "b": 3})).unwrap()),
+        )
         .await
         .expect("failed to call tool");
 
@@ -358,11 +354,10 @@ async fn invalid_tool_format_rejected() {
 
     // Try to call a tool without server prefix - should fail
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "add".into(), // Missing "calculator/" prefix
-            arguments: json_args(serde_json::json!({"a": 1, "b": 2})),
-            task: None,
-        })
+        .call_tool(
+            CallToolRequestParams::new("add") // Missing "calculator/" prefix
+                .with_arguments(json_args(serde_json::json!({"a": 1, "b": 2})).unwrap()),
+        )
         .await;
 
     assert!(result.is_err(), "should fail without server/tool format");
@@ -380,11 +375,7 @@ async fn unknown_server_rejected() {
     let mcp_client = ().serve(transport).await.expect("failed to connect");
 
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "unknown_server/some_tool".into(),
-            arguments: None,
-            task: None,
-        })
+        .call_tool(CallToolRequestParams::new("unknown_server/some_tool"))
         .await;
 
     assert!(result.is_err(), "should fail for unknown server");
@@ -425,11 +416,7 @@ async fn forwards_tool_list_changed_notification() {
 
     // Toggle the forecast tool, which sends a notification
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "weather/toggle_forecast".into(),
-            arguments: None,
-            task: None,
-        })
+        .call_tool(CallToolRequestParams::new("weather/toggle_forecast"))
         .await
         .expect("failed to call toggle_forecast");
 
@@ -498,11 +485,7 @@ async fn toggle_forecast_removes_and_adds_tool() {
 
     // Toggle forecast off
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "weather/toggle_forecast".into(),
-            arguments: None,
-            task: None,
-        })
+        .call_tool(CallToolRequestParams::new("weather/toggle_forecast"))
         .await
         .expect("failed to toggle forecast");
 
@@ -525,11 +508,7 @@ async fn toggle_forecast_removes_and_adds_tool() {
 
     // Toggle forecast back on
     let result = mcp_client
-        .call_tool(CallToolRequestParam {
-            name: "weather/toggle_forecast".into(),
-            arguments: None,
-            task: None,
-        })
+        .call_tool(CallToolRequestParams::new("weather/toggle_forecast"))
         .await
         .expect("failed to toggle forecast");
 
