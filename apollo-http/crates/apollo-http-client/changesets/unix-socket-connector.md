@@ -1,5 +1,5 @@
 ---
-type: feat!
+type: feat
 description: groundwork for Unix domain socket connections
 ---
 
@@ -16,7 +16,7 @@ This helper is the only supported way to create unix domain socket URLs.
 Non-UTF-8 socket paths are not supported. Two new `HttpClientError`
 variants are added:
 
-- `InvalidUnixSocketPath` — the `unix://` URI authority was not valid UTF-8
+- `InvalidUnixSocketPath` — the `unix://` URI authority could not be decoded
 - `NonUtf8UnixSocketPath` — the decoded bytes are not valid UTF-8
 
 `HttpClientConfig::protocol` selects the HTTP version over UDS just as it does
