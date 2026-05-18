@@ -90,14 +90,14 @@ or shares an existing one with a discriminator attribute.
 
 **Split** when *any* of these differ from an existing metric:
 
+- **Attribute schema** — if you can name one attribute that belongs on one
+  operation and not the other, split. Strongest signal; usually settles
+  edge cases on its own.
 - **Perspective** — server vs client, request vs response. Per OTel, request
   and response are *namespace elements* (`http.server.request.body.size` vs
   `http.server.response.body.size`), not a `direction` discriminator value.
 - **Physical observable** — body size vs duration; in-flight count vs
   duration histogram; connection-create time vs operation duration.
-- **Attribute schema** — if you can name one attribute that belongs on one
-  operation and not the other, split. (Strongest signal; usually settles
-  edge cases on its own.)
 
 **Share with a discriminator attribute** when same mechanism, varying inputs:
 SQL operations on `db.client.operation.duration` (SELECT vs INSERT vs UPDATE,
