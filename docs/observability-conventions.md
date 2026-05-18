@@ -169,11 +169,10 @@ qualifiers ("currently", "for now").
 
 ### Code organisation
 
-- **Instrumentation scope per crate.** Use `default_instrumentation_scope!()`
-  from `apollo-opentelemetry`; it reads `CARGO_PKG_NAME` and
-  `CARGO_PKG_VERSION` at compile time so renames and version bumps flow into
-  the scope automatically. Pass the returned scope to `meter_with_scope` /
-  `tracer_with_scope`. Don't hand-roll `InstrumentationScope::builder("apollo-qos")`.
+- **Instrumentation scope per crate.** Don't make up your own instrumentation
+  scopes, but use `default_instrumentation_scope!()` from
+  `apollo-opentelemetry`. It uses the crate name and version as the scope.
+  Pass the returned scope to `meter_with_scope` / `tracer_with_scope`.
 - **One recording site per metric instrument.** Each instrument's `.add()` /
   `.record()` / `.observe()` appears once in the codebase, routed through a
   typed guard or helper (`LimitCounter::request_guard`,
