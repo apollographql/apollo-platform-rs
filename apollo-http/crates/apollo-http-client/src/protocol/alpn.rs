@@ -64,7 +64,7 @@ impl Service<PoolKey> for TlsConnector {
 
     fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
         let connector = self.inner.clone();
-        let mut connector = std::mem::replace(&mut self.inner, connector);
+        let connector = std::mem::replace(&mut self.inner, connector);
         let metrics = self.metrics.clone();
         let connect_timeout = self.connect_timeout;
 
@@ -75,21 +75,7 @@ impl Service<PoolKey> for TlsConnector {
                 metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
             let _connecting = metrics.counter().track(attrs);
 
-            // The connector uses only scheme + authority to establish the TCP/TLS
-            // connection; a path is required to build a syntactically valid URI.
-            let uri = http::Uri::builder()
-                .scheme(scheme)
-                .authority(authority)
-                .path_and_query("/")
-                .build()
-                .map_err(|source| HttpClientError::InvalidUri { source })?;
-
-            let io = tokio::time::timeout(connect_timeout, connector.call(uri))
-                .await
-                .map_err(|_| HttpClientError::ConnectionTimeout)?
-                .map_err(|source| HttpClientError::Transport { source })?;
-
-            Ok(io)
+            super::connect_with_timeout(connector, scheme, authority, connect_timeout).await
         })
     }
 }

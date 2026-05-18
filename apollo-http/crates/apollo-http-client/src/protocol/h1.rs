@@ -209,24 +209,18 @@ impl Service<PoolKey> for H1Connector {
 
     fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
         let connector = self.inner.clone();
-        let mut connector = std::mem::replace(&mut self.inner, connector);
+        let connector = std::mem::replace(&mut self.inner, connector);
         let metrics = self.metrics.clone();
         let connect_timeout = self.connect_timeout;
 
         Box::pin(async move {
-            // The connector uses only scheme + authority to establish the TCP/TLS
-            // connection; a path is required to build a syntactically valid URI.
-            let uri = http::Uri::builder()
-                .scheme(scheme.clone())
-                .authority(authority.clone())
-                .path_and_query("/")
-                .build()
-                .map_err(|source| HttpClientError::InvalidUri { source })?;
-
-            let io = tokio::time::timeout(connect_timeout, connector.call(uri))
-                .await
-                .map_err(|_| HttpClientError::ConnectionTimeout)?
-                .map_err(|source| HttpClientError::Transport { source })?;
+            let io = super::connect_with_timeout(
+                connector,
+                scheme.clone(),
+                authority.clone(),
+                connect_timeout,
+            )
+            .await?;
 
             let (sender, conn) = http1::handshake(io)
                 .await
