@@ -1,6 +1,10 @@
 use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::tower::FutureExt as _;
+use apollo_opentelemetry::tower::TracedFuture;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
+use opentelemetry::trace::SpanBuilder;
+use std::future::Future;
 use std::sync::Arc;
 
 const STATUS_ACCEPTED: &str = "accepted";
@@ -34,15 +38,23 @@ impl LimitCounter {
         }
     }
 
-    /// The user-provided label this counter is tagged with.
-    pub(crate) fn name(&self) -> &Arc<str> {
-        &self.name
-    }
-
     /// Return a guard that increments the counter when dropped. When using this, all code paths
     /// are guaranteed to actually increment the counter.
     pub(crate) fn request_guard(&self) -> LimitMetricGuard {
         LimitMetricGuard::new(self.counter.clone(), self.kind, self.name.clone())
+    }
+
+    /// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`
+    /// and tags it with the layer's name under `name_attr`.
+    pub(crate) fn instrument<F: Future>(
+        &self,
+        response: F,
+        span_name: &'static str,
+        name_attr: &'static str,
+    ) -> TracedFuture<F> {
+        let span = SpanBuilder::from_name(span_name)
+            .with_attributes([KeyValue::new(name_attr, self.name.clone())]);
+        response.traced(default_instrumentation_scope!(), span)
     }
 }
 

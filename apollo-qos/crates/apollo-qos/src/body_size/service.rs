@@ -4,13 +4,9 @@ use std::pin::Pin;
 use std::task::Context;
 use std::task::Poll;
 
-use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::tower::FutureExt as _;
 use apollo_opentelemetry::tower::TracedFuture;
 use http::Request;
 use http_body::Body;
-use opentelemetry::KeyValue;
-use opentelemetry::trace::SpanBuilder;
 use tower::BoxError;
 use tower::Layer;
 use tower::Service;
@@ -153,9 +149,7 @@ where
             state: ObserverState::Pending(observer),
             metric_guard: Some(self.counter.request_guard()),
         };
-        let span = SpanBuilder::from_name(SPAN_NAME)
-            .with_attributes([KeyValue::new(ATTR_NAME, self.counter.name().clone())]);
-        response.traced(default_instrumentation_scope!(), span)
+        self.counter.instrument(response, SPAN_NAME, ATTR_NAME)
     }
 }
 

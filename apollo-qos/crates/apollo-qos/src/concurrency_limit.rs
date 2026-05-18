@@ -4,11 +4,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::task::Poll;
 
-use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::tower::FutureExt as _;
 use apollo_opentelemetry::tower::TracedFuture;
-use opentelemetry::KeyValue;
-use opentelemetry::trace::SpanBuilder;
 use tokio::sync::Semaphore;
 use tower::BoxError;
 use tower::Layer;
@@ -161,9 +157,7 @@ where
             metric_guard.reject();
             ResponseFuture::error(QosError::Overloaded.into())
         };
-        let span = SpanBuilder::from_name(SPAN_NAME)
-            .with_attributes([KeyValue::new(ATTR_NAME, self.counter.name().clone())]);
-        response.traced(default_instrumentation_scope!(), span)
+        self.counter.instrument(response, SPAN_NAME, ATTR_NAME)
     }
 }
 

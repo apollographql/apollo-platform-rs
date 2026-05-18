@@ -13,16 +13,12 @@ use crate::rate_limit::key::KeyFromFn;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
-use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::tower::FutureExt as _;
 use apollo_opentelemetry::tower::TracedFuture;
 use governor::Quota;
 use governor::RateLimiter;
 use governor::clock::DefaultClock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
-use opentelemetry::KeyValue;
-use opentelemetry::trace::SpanBuilder;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -304,9 +300,7 @@ where
             Err(err) => ResponseFuture::error(err),
         };
 
-        let span = SpanBuilder::from_name(SPAN_NAME)
-            .with_attributes([KeyValue::new(ATTR_NAME, self.counter.name().clone())]);
-        response.traced(default_instrumentation_scope!(), span)
+        self.counter.instrument(response, SPAN_NAME, ATTR_NAME)
     }
 }
 
