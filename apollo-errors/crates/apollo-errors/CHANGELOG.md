@@ -5,6 +5,16 @@ All notable changes to **apollo-errors** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### ✨ Features
+
+#### support `Box<dyn Error + Send + Sync>` in `#[source]` fields ([#343](https://github.com/apollographql/apollo-platform-rs/pull/343)) by @BrynCooke
+
+The derive macro now correctly boxed trait objects as error sources.
+
+
+
 ## [0.4.0]
 
 ### 💥 Breaking Changes

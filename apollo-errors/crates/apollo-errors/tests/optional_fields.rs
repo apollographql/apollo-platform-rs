@@ -3,6 +3,7 @@
 //! Option<T> fields are automatically detected and:
 //! - Omitted from output when None
 //! - Serialized as the inner value when Some
+use apollo_errors::FormatConfig;
 
 mod common;
 
@@ -20,7 +21,7 @@ fn test_all_none_fields_omitted_json() {
         request_id: None,
         retry_after: None,
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "request::failed",
@@ -35,7 +36,7 @@ fn test_all_some_fields_included_json() {
         request_id: Some("req-123".to_string()),
         retry_after: Some(30),
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "request::failed",
@@ -52,7 +53,7 @@ fn test_mixed_optional_fields_json() {
         request_id: Some("req-456".to_string()),
         retry_after: None,
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "request::failed",
@@ -68,7 +69,7 @@ fn test_mixed_required_and_optional_fields_json() {
         succeeded: 5,
         failed: None,
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "request::partial",
@@ -84,7 +85,7 @@ fn test_mixed_required_and_optional_fields_with_value_json() {
         succeeded: 5,
         failed: Some(2),
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "request::partial",
@@ -105,7 +106,7 @@ fn test_all_none_fields_omitted_graphql() {
         request_id: None,
         retry_after: None,
     };
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -122,7 +123,7 @@ fn test_all_some_fields_included_graphql() {
         request_id: Some("req-123".to_string()),
         retry_after: Some(30),
     };
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -145,7 +146,7 @@ fn test_all_none_fields_omitted_jsonrpc() {
         request_id: None,
         retry_after: None,
     };
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -163,7 +164,7 @@ fn test_all_some_fields_included_jsonrpc() {
         request_id: Some("req-123".to_string()),
         retry_after: Some(30),
     };
-    let jsonrpc = error.to_jsonrpc().unwrap();
+    let jsonrpc = error.to_jsonrpc(FormatConfig::default()).unwrap();
     assert_json_snapshot!(jsonrpc, @r#"
     {
       "code": -32000,
@@ -187,7 +188,7 @@ fn test_all_none_fields_omitted_html() {
         request_id: None,
         retry_after: None,
     };
-    let html = error.to_html();
+    let html = error.to_html(FormatConfig::default());
     assert!(!html.contains("error-extensions"));
     assert!(!html.contains("request_id"));
     assert!(!html.contains("retry_after"));
@@ -199,7 +200,7 @@ fn test_some_fields_included_html() {
         request_id: Some("req-123".to_string()),
         retry_after: None,
     };
-    let html = error.to_html();
+    let html = error.to_html(FormatConfig::default());
     assert!(html.contains("request_id"));
     assert!(html.contains("req-123"));
     assert!(!html.contains("retry_after"));
@@ -215,7 +216,7 @@ fn test_struct_optional_field_none() {
         field: "email".to_string(),
         suggestion: None,
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "validation::failed",
@@ -231,7 +232,7 @@ fn test_struct_optional_field_some() {
         field: "email".to_string(),
         suggestion: Some("Did you mean user@example.com?".to_string()),
     };
-    let json = error.to_json().unwrap();
+    let json = error.to_json(FormatConfig::default()).unwrap();
     assert_json_snapshot!(json, @r#"
     {
       "error": "validation::failed",
@@ -252,7 +253,7 @@ fn test_struct_optional_field_none_graphql() {
         field: "email".to_string(),
         suggestion: None,
     };
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -270,7 +271,7 @@ fn test_struct_optional_field_some_graphql() {
         field: "email".to_string(),
         suggestion: Some("Check the format".to_string()),
     };
-    let graphql = error.to_graphql().unwrap();
+    let graphql = error.to_graphql(FormatConfig::default()).unwrap();
     assert_json_snapshot!(graphql, @r#"
     {
       "extensions": {
@@ -293,7 +294,7 @@ fn test_struct_optional_field_none_html() {
         field: "email".to_string(),
         suggestion: None,
     };
-    let html = error.to_html();
+    let html = error.to_html(FormatConfig::default());
     assert!(html.contains("field"));
     assert!(html.contains("email"));
     assert!(!html.contains("suggestion"));
@@ -305,7 +306,7 @@ fn test_struct_optional_field_some_html() {
         field: "email".to_string(),
         suggestion: Some("Try again".to_string()),
     };
-    let html = error.to_html();
+    let html = error.to_html(FormatConfig::default());
     assert!(html.contains("field"));
     assert!(html.contains("email"));
     assert!(html.contains("suggestion"));

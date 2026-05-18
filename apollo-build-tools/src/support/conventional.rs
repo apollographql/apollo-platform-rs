@@ -54,20 +54,6 @@ impl ConventionalCommit {
             description: caps.get(4).unwrap().as_str().to_string(),
         })
     }
-
-    /// Format back to a title string
-    pub(crate) fn to_title(&self) -> String {
-        let mut title = self.commit_type.clone();
-        if let Some(ref scope) = self.scope {
-            title.push_str(&format!("({})", scope));
-        }
-        if self.breaking {
-            title.push('!');
-        }
-        title.push_str(": ");
-        title.push_str(&self.description);
-        title
-    }
 }
 
 #[cfg(test)]
@@ -105,13 +91,6 @@ mod tests {
         assert_eq!(cc.commit_type, "feat");
         assert_eq!(cc.scope, Some("api".to_string()));
         assert!(cc.breaking);
-    }
-
-    #[test]
-    fn test_roundtrip() {
-        let original = "feat(apollo-cache)!: add breaking feature";
-        let cc = ConventionalCommit::parse(original).unwrap();
-        assert_eq!(cc.to_title(), original);
     }
 
     #[test]

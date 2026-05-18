@@ -26,22 +26,16 @@ just test
 
 ## Development Workflow
 
-### Creating a PR
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for commit, changeset, and PR
+authoring guidance.
 
 ```sh
-# Create a changeset for your changes (AI-assisted, falls back to template)
-just changeset-new
+# Validate PR title, body, and changesets locally
+just pr-check
 
-# Preview what the changelog will look like
+# Preview what the changelog will look like after rollup
 just changeset-preview
-
-# Create a PR with AI-generated conventional commit title (falls back to manual input)
-just pr
 ```
-
-AI features require one of: `claude`, `codex`, or `gh copilot`. If unavailable, commands fall back to:
-- `changeset new` - creates a template changeset for you to fill in
-- `pr create` - prompts for manual title input
 
 ### Release Workflow
 
@@ -85,7 +79,6 @@ Run `just --list` for the full list. Key commands:
 
 | Command | Description |
 |---------|-------------|
-| `just changeset-new [crate]` | Create a changeset file (AI-assisted) |
 | `just changeset-list [crate]` | List pending changesets |
 | `just changeset-preview [crate]` | Preview changelog after rollup |
 
@@ -93,8 +86,6 @@ Run `just --list` for the full list. Key commands:
 
 | Command | Description |
 |---------|-------------|
-| `just pr [base]` | Create a PR with AI-generated title |
-| `just pr-draft [base]` | Create a draft PR |
 | `just pr-check [number]` | Validate PR title, body, and changesets |
 
 ### Release Management

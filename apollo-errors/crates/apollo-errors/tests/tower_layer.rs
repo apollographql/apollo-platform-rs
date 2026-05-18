@@ -7,8 +7,11 @@ mod common;
 use std::convert::Infallible;
 
 use apollo_errors::tower_http::{ErrorLayer, NegotiationConfig, Renderer};
+use apollo_errors::{CodeCase, FieldCase, FormatConfig};
 use bytes::Bytes;
-use common::{ErrorWithFields, ErrorWithHeaders, ErrorWithStatus, JsonRpcError};
+use common::{
+    ErrorWithFields, ErrorWithHeaders, ErrorWithRenamedField, ErrorWithStatus, JsonRpcError,
+};
 use http::{Request, Response, StatusCode, header};
 use http_body::Body;
 use http_body_util::{Full, combinators::UnsyncBoxBody};
@@ -91,19 +94,19 @@ async fn test_real_error_with_fields_graphql() {
     let body = collect_body(response.into_body()).await;
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
-    insta::assert_json_snapshot!(json, @r###"
+    insta::assert_json_snapshot!(json, @r#"
     {
       "errors": [
         {
           "extensions": {
-            "code": "config::missing",
-            "expected_path": "/app/config.yaml"
+            "code": "CONFIG_MISSING",
+            "expectedPath": "/app/config.yaml"
           },
           "message": "Missing configuration"
         }
       ]
     }
-    "###);
+    "#);
 }
 
 #[tokio::test]
@@ -248,8 +251,8 @@ async fn test_graphql_legacy_content_type() {
       "errors": [
         {
           "extensions": {
-            "code": "config::invalid_port",
-            "config_file": "/etc/config.toml",
+            "code": "CONFIG_INVALID_PORT",
+            "configFile": "/etc/config.toml",
             "port": 8080
           },
           "message": "Invalid port"
@@ -481,5 +484,146 @@ async fn test_http_headers_option_some_included() {
     assert_eq!(
         response.headers().get("x-ratelimit-remaining").unwrap(),
         "5"
+    );
+}
+
+#[tokio::test]
+async fn test_with_format_override_json() {
+    let config = NegotiationConfig::new().with_format_config(
+        Renderer::Json,
+        FormatConfig {
+            field_case: FieldCase::CamelCase,
+            code_case: CodeCase::ScreamingSnakeCase,
+        },
+    );
+    let mut service =
+        ErrorLayer::with_config(config).layer(error_service(ErrorWithFields::InvalidPort {
+            port: 8080,
+            config_file: "/etc/config.toml".to_string(),
+        }));
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "configFile": "/etc/config.toml",
+      "error": "CONFIG_INVALID_PORT",
+      "message": "Invalid port",
+      "port": 8080
+    }
+    "#);
+}
+
+#[tokio::test]
+async fn test_with_format_override_graphql_wins_over_default() {
+    let config = NegotiationConfig::new().with_format_config(
+        Renderer::GraphQL,
+        FormatConfig {
+            field_case: FieldCase::SnakeCase,
+            code_case: CodeCase::Default,
+        },
+    );
+    let mut service =
+        ErrorLayer::with_config(config).layer(error_service(ErrorWithRenamedField::WithRename {
+            my_field: "value".to_string(),
+        }));
+
+    let req = Request::builder()
+        .header(header::ACCEPT, "application/graphql-response+json")
+        .body(())
+        .unwrap();
+
+    let response = service.ready().await.unwrap().call(req).await.unwrap();
+
+    let body = collect_body(response.into_body()).await;
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    insta::assert_json_snapshot!(json, @r#"
+    {
+      "errors": [
+        {
+          "extensions": {
+            "code": "test::renamed_field",
+            "my_renamed_field": "value"
+          },
+          "message": "Field was renamed"
+        }
+      ]
+    }
+    "#);
+}
+
+#[tokio::test]
+async fn test_format_config_isolated_across_services() {
+    let error = ErrorWithFields::InvalidPort {
+        port: 8080,
+        config_file: "/etc/config.toml".to_string(),
+    };
+
+    let camel_config = NegotiationConfig::new().with_format_config(
+        Renderer::Json,
+        FormatConfig {
+            field_case: FieldCase::CamelCase,
+            code_case: CodeCase::ScreamingSnakeCase,
+        },
+    );
+    let mut camel_svc = ErrorLayer::with_config(camel_config).layer(error_service(error.clone()));
+    let mut default_svc = ErrorLayer::new().layer(error_service(error));
+
+    let make_req = || {
+        Request::builder()
+            .header(header::ACCEPT, "application/json")
+            .body(())
+            .unwrap()
+    };
+
+    let camel_body = collect_body(
+        camel_svc
+            .ready()
+            .await
+            .unwrap()
+            .call(make_req())
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    let snake_body = collect_body(
+        default_svc
+            .ready()
+            .await
+            .unwrap()
+            .call(make_req())
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+
+    let camel_json: serde_json::Value = serde_json::from_slice(&camel_body).unwrap();
+    let snake_json: serde_json::Value = serde_json::from_slice(&snake_body).unwrap();
+
+    // camelCase service applies its own config
+    assert_eq!(camel_json["configFile"], "/etc/config.toml");
+    assert_eq!(camel_json["error"], "CONFIG_INVALID_PORT");
+    assert!(
+        camel_json.get("config_file").is_none(),
+        "camelCase service produced snake_case field"
+    );
+
+    // snake_case (default) service applies its own config independently
+    assert_eq!(snake_json["config_file"], "/etc/config.toml");
+    assert_eq!(snake_json["error"], "config::invalid_port");
+    assert!(
+        snake_json.get("configFile").is_none(),
+        "snake_case service produced camelCase field"
     );
 }

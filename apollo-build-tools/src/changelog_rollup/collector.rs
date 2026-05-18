@@ -360,9 +360,7 @@ mod tests {
     fn test_collect_empty_when_directory_exists_but_no_files() {
         let ctx = test_ctx();
         let collector = ChangelogCollector::with_context(&ctx);
-        let fs = FakeFileOps::new();
-        fs.create_dir_all(Path::new("/workspace/my-crate/changesets"))
-            .unwrap();
+        let fs = FakeFileOps::with_dirs(["/workspace/my-crate/changesets"]);
 
         let entries = collector
             .collect(Path::new("/workspace/my-crate"), &fs)

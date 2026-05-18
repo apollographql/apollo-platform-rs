@@ -240,22 +240,6 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
 
-    fn log(&self, base_ref: &str, path: Option<&Path>) -> Result<String> {
-        let range = format!("{}..HEAD", base_ref);
-        let output = match path {
-            Some(p) => {
-                let path_str = p.to_string_lossy();
-                Command::new("git")
-                    .args(["log", "--oneline", &range, "--", &path_str])
-                    .current_dir(&self.workspace_root)
-                    .output()
-                    .into_diagnostic()?
-            }
-            None => self.run(&["log", "--oneline", &range])?,
-        };
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
-    }
-
     fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
         let output = self.run(&["log", "--grep", pattern, "--oneline", "-1"])?;
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -383,11 +367,6 @@ impl GitOps for RealGitOps {
             &["branch", "-D", name],
             &format!("Failed to delete branch '{}'", name),
         )
-    }
-
-    fn add(&self, path: &Path) -> Result<()> {
-        let path_str = path.to_string_lossy();
-        self.run_check(&["add", &path_str], "Failed to stage file")
     }
 
     fn add_all(&self) -> Result<()> {

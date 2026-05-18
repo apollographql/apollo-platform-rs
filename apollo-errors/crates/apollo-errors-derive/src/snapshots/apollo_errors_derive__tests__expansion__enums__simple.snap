@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 39
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -26,13 +25,22 @@ impl ::std::error::Error for SimpleError {
 impl ::apollo_errors::Error for SimpleError {
     fn to_json(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
         match self {
             Self::Simple => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "errors::simple",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "ERRORS_SIMPLE"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "errorsSimple",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ErrorsSimple",
+                    ::apollo_errors::private::CodeCase::KebabCase => "errors-simple",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -42,15 +50,21 @@ impl ::apollo_errors::Error for SimpleError {
             }
         }
     }
-    fn to_debug(&self) -> ::std::string::String {
-        match self {
-            Self::Simple => format!("{}", stringify!(Simple)),
-        }
-    }
-    fn to_html(&self) -> ::std::string::String {
+    fn to_html(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
         match self {
             Self::Simple => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "errors::simple",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "ERRORS_SIMPLE"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "errorsSimple",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ErrorsSimple",
+                    ::apollo_errors::private::CodeCase::KebabCase => "errors-simple",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
                     .map(|h| {
@@ -72,13 +86,22 @@ impl ::apollo_errors::Error for SimpleError {
     }
     fn to_graphql(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
         match self {
             Self::Simple => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "errors::simple",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "ERRORS_SIMPLE"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "errorsSimple",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ErrorsSimple",
+                    ::apollo_errors::private::CodeCase::KebabCase => "errors-simple",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 ::std::result::Result::Ok(
                     ::apollo_errors::private::serde_json::json!(
@@ -89,10 +112,21 @@ impl ::apollo_errors::Error for SimpleError {
             }
         }
     }
-    fn to_text(&self) -> ::std::string::String {
+    fn to_text(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
         match self {
             Self::Simple => {
-                let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+                let __apollo_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "errors::simple",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "ERRORS_SIMPLE"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "errorsSimple",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ErrorsSimple",
+                    ::apollo_errors::private::CodeCase::KebabCase => "errors-simple",
+                };
                 let __apollo_message = ::std::string::ToString::to_string(self);
                 format!("[{__apollo_code}] {__apollo_message}")
             }
@@ -100,14 +134,23 @@ impl ::apollo_errors::Error for SimpleError {
     }
     fn to_jsonrpc(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
         let __apollo_message = ::std::string::ToString::to_string(self);
-        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
         match self {
             Self::Simple => {
+                let __apollo_diagnostic_code = match config.code_case {
+                    ::apollo_errors::private::CodeCase::Default => "errors::simple",
+                    ::apollo_errors::private::CodeCase::ScreamingSnakeCase => {
+                        "ERRORS_SIMPLE"
+                    }
+                    ::apollo_errors::private::CodeCase::CamelCase => "errorsSimple",
+                    ::apollo_errors::private::CodeCase::PascalCase => "ErrorsSimple",
+                    ::apollo_errors::private::CodeCase::KebabCase => "errors-simple",
+                };
                 let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
                     { "diagnostic_code" : __apollo_diagnostic_code }
                 );
@@ -125,7 +168,7 @@ impl ::apollo_errors::Error for SimpleError {
     }
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
         match self {
-            Self::Simple => ::apollo_errors::http::StatusCode::from_u16(500u16).unwrap(),
+            Self::Simple => ::http::StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
     fn http_headers(
@@ -142,6 +185,10 @@ static _APOLLO_ERROR_SIMPLEERROR_VARIANTS: &[::apollo_errors::private::VariantMe
         name: "Simple",
         message: "Something went wrong",
         code: "errors::simple",
+        code_screaming_snake: "ERRORS_SIMPLE",
+        code_camel: "errorsSimple",
+        code_pascal: "ErrorsSimple",
+        code_kebab: "errors-simple",
         http_status: 500u16,
         jsonrpc_code: -32000i32,
         help: None,
@@ -156,6 +203,7 @@ static _APOLLO_ERROR_SIMPLEERROR_METADATA: ::apollo_errors::private::ErrorMetada
 };
 fn _apollo_error_simpleerror_render_json(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -163,55 +211,40 @@ fn _apollo_error_simpleerror_render_json(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<SimpleError>() {
-        return Some(::apollo_errors::Error::to_json(concrete));
+        return Some(::apollo_errors::Error::to_json(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_json(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_json(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_json(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_json(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleError>>>() {
-        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref()));
-    }
-    None
-}
-fn _apollo_error_simpleerror_render_debug(
-    error: &(dyn std::error::Error + 'static),
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<SimpleError>() {
-        return Some(::apollo_errors::Error::to_debug(concrete));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref()));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref()));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleError>>>() {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref(), config));
     }
     None
 }
 fn _apollo_error_simpleerror_render_html(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<SimpleError>() {
-        return Some(::apollo_errors::Error::to_html(concrete));
+        return Some(::apollo_errors::Error::to_html(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_html(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_html(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_html(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_html(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleError>>>() {
-        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref(), config));
     }
     None
 }
 fn _apollo_error_simpleerror_render_graphql(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -219,33 +252,36 @@ fn _apollo_error_simpleerror_render_graphql(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<SimpleError>() {
-        return Some(::apollo_errors::Error::to_graphql(concrete));
+        return Some(::apollo_errors::Error::to_graphql(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_graphql(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleError>>>() {
-        return Some(::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref()));
+        return Some(
+            ::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref(), config),
+        );
     }
     None
 }
 fn _apollo_error_simpleerror_render_text(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<SimpleError>() {
-        return Some(::apollo_errors::Error::to_text(concrete));
+        return Some(::apollo_errors::Error::to_text(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_text(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_text(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_text(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_text(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleError>>>() {
-        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref(), config));
     }
     None
 }
@@ -268,6 +304,7 @@ fn _apollo_error_simpleerror_http_status(
 }
 fn _apollo_error_simpleerror_render_jsonrpc(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -275,16 +312,18 @@ fn _apollo_error_simpleerror_render_jsonrpc(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<SimpleError>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(concrete));
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<SimpleError>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<SimpleError>>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref()));
+        return Some(
+            ::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref(), config),
+        );
     }
     None
 }
@@ -317,7 +356,6 @@ static _APOLLO_ERROR_SIMPLEERROR_REGISTRY_ENTRY: ::apollo_errors::private::Error
     type_name: "SimpleError",
     metadata: &_APOLLO_ERROR_SIMPLEERROR_METADATA,
     render_json: _apollo_error_simpleerror_render_json,
-    render_debug: _apollo_error_simpleerror_render_debug,
     render_html: _apollo_error_simpleerror_render_html,
     render_graphql: _apollo_error_simpleerror_render_graphql,
     render_text: _apollo_error_simpleerror_render_text,

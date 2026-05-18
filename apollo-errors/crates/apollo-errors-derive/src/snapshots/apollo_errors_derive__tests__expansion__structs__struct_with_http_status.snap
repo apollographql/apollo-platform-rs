@@ -1,6 +1,5 @@
 ---
 source: apollo-errors/crates/apollo-errors-derive/src/tests.rs
-assertion_line: 266
 expression: pretty_print(output)
 ---
 #[automatically_derived]
@@ -23,11 +22,18 @@ impl ::std::error::Error for NotFoundError {
 impl ::apollo_errors::Error for NotFoundError {
     fn to_json(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_code = match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => "http::not_found",
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "HTTP_NOT_FOUND",
+            ::apollo_errors::private::CodeCase::CamelCase => "httpNotFound",
+            ::apollo_errors::private::CodeCase::PascalCase => "HttpNotFound",
+            ::apollo_errors::private::CodeCase::KebabCase => "http-not-found",
+        };
         let __apollo_message = ::std::string::ToString::to_string(self);
         let mut __apollo_obj = ::apollo_errors::private::serde_json::json!(
             { "error" : __apollo_code, "message" : __apollo_message }
@@ -36,7 +42,13 @@ impl ::apollo_errors::Error for NotFoundError {
             ref mut __apollo_map,
         ) = __apollo_obj {
             if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
-                "resource",
+                match config.field_case {
+                    ::apollo_errors::private::FieldCase::SnakeCase => "resource",
+                    ::apollo_errors::private::FieldCase::CamelCase => "resource",
+                    ::apollo_errors::private::FieldCase::PascalCase => "Resource",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "RESOURCE",
+                    ::apollo_errors::private::FieldCase::KebabCase => "resource",
+                },
                 ::apollo_errors::private::serde_json::to_value(&self.resource)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             )) {
@@ -45,14 +57,17 @@ impl ::apollo_errors::Error for NotFoundError {
         }
         ::std::result::Result::Ok(__apollo_obj)
     }
-    fn to_debug(&self) -> ::std::string::String {
-        format!(
-            "{} {{ {} }}", "NotFoundError", [format!("{}: {:?}", "resource", self
-            .resource)].join(", ")
-        )
-    }
-    fn to_html(&self) -> ::std::string::String {
-        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+    fn to_html(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
+        let __apollo_code = match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => "http::not_found",
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "HTTP_NOT_FOUND",
+            ::apollo_errors::private::CodeCase::CamelCase => "httpNotFound",
+            ::apollo_errors::private::CodeCase::PascalCase => "HttpNotFound",
+            ::apollo_errors::private::CodeCase::KebabCase => "http-not-found",
+        };
         let __apollo_message = ::std::string::ToString::to_string(self);
         let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
             .map(|h| {
@@ -67,7 +82,13 @@ impl ::apollo_errors::Error for NotFoundError {
             if let ::std::option::Option::Some(__apollo_field_html) = ::std::option::Option::Some(
                 format!(
                     "<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                    "resource", ::apollo_errors::private::HtmlEscaped(& self.resource)
+                    match config.field_case {
+                    ::apollo_errors::private::FieldCase::SnakeCase => "resource",
+                    ::apollo_errors::private::FieldCase::CamelCase => "resource",
+                    ::apollo_errors::private::FieldCase::PascalCase => "Resource",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase =>
+                    "RESOURCE", ::apollo_errors::private::FieldCase::KebabCase =>
+                    "resource", }, ::apollo_errors::private::HtmlEscaped(& self.resource)
                 ),
             ) {
                 __apollo_fields.push(__apollo_field_html);
@@ -90,11 +111,18 @@ impl ::apollo_errors::Error for NotFoundError {
     }
     fn to_graphql(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_code = match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => "http::not_found",
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "HTTP_NOT_FOUND",
+            ::apollo_errors::private::CodeCase::CamelCase => "httpNotFound",
+            ::apollo_errors::private::CodeCase::PascalCase => "HttpNotFound",
+            ::apollo_errors::private::CodeCase::KebabCase => "http-not-found",
+        };
         let __apollo_message = ::std::string::ToString::to_string(self);
         let mut __apollo_extensions = ::apollo_errors::private::serde_json::json!(
             { "code" : __apollo_code }
@@ -103,7 +131,13 @@ impl ::apollo_errors::Error for NotFoundError {
             ref mut __apollo_map,
         ) = __apollo_extensions {
             if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
-                "resource",
+                match config.field_case {
+                    ::apollo_errors::private::FieldCase::SnakeCase => "resource",
+                    ::apollo_errors::private::FieldCase::CamelCase => "resource",
+                    ::apollo_errors::private::FieldCase::PascalCase => "Resource",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "RESOURCE",
+                    ::apollo_errors::private::FieldCase::KebabCase => "resource",
+                },
                 ::apollo_errors::private::serde_json::to_value(&self.resource)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             )) {
@@ -116,18 +150,34 @@ impl ::apollo_errors::Error for NotFoundError {
             ),
         )
     }
-    fn to_text(&self) -> ::std::string::String {
-        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+    fn to_text(
+        &self,
+        config: ::apollo_errors::private::FormatConfig,
+    ) -> ::std::string::String {
+        let __apollo_code = match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => "http::not_found",
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "HTTP_NOT_FOUND",
+            ::apollo_errors::private::CodeCase::CamelCase => "httpNotFound",
+            ::apollo_errors::private::CodeCase::PascalCase => "HttpNotFound",
+            ::apollo_errors::private::CodeCase::KebabCase => "http-not-found",
+        };
         let __apollo_message = ::std::string::ToString::to_string(self);
         format!("[{__apollo_code}] {__apollo_message}")
     }
     fn to_jsonrpc(
         &self,
+        config: ::apollo_errors::private::FormatConfig,
     ) -> ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
         ::apollo_errors::private::serde_json::Error,
     > {
-        let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_diagnostic_code = match config.code_case {
+            ::apollo_errors::private::CodeCase::Default => "http::not_found",
+            ::apollo_errors::private::CodeCase::ScreamingSnakeCase => "HTTP_NOT_FOUND",
+            ::apollo_errors::private::CodeCase::CamelCase => "httpNotFound",
+            ::apollo_errors::private::CodeCase::PascalCase => "HttpNotFound",
+            ::apollo_errors::private::CodeCase::KebabCase => "http-not-found",
+        };
         let __apollo_message = ::std::string::ToString::to_string(self);
         let mut __apollo_data = ::apollo_errors::private::serde_json::json!(
             { "diagnostic_code" : __apollo_diagnostic_code }
@@ -136,7 +186,13 @@ impl ::apollo_errors::Error for NotFoundError {
             ref mut __apollo_map,
         ) = __apollo_data {
             if let ::std::option::Option::Some((__apollo_key, __apollo_value)) = ::std::option::Option::Some((
-                "resource",
+                match config.field_case {
+                    ::apollo_errors::private::FieldCase::SnakeCase => "resource",
+                    ::apollo_errors::private::FieldCase::CamelCase => "resource",
+                    ::apollo_errors::private::FieldCase::PascalCase => "Resource",
+                    ::apollo_errors::private::FieldCase::ScreamingSnakeCase => "RESOURCE",
+                    ::apollo_errors::private::FieldCase::KebabCase => "resource",
+                },
                 ::apollo_errors::private::serde_json::to_value(&self.resource)
                     .unwrap_or(::apollo_errors::private::serde_json::Value::Null),
             )) {
@@ -151,7 +207,7 @@ impl ::apollo_errors::Error for NotFoundError {
         )
     }
     fn http_status(&self) -> ::apollo_errors::http::StatusCode {
-        ::apollo_errors::http::StatusCode::from_u16(404u16).unwrap()
+        ::apollo_errors::private::http_status_from_u16(404u16)
     }
     fn http_headers(
         &self,
@@ -163,6 +219,11 @@ static _APOLLO_ERROR_NOTFOUNDERROR_FIELDS: &[::apollo_errors::private::FieldMeta
     ::apollo_errors::private::FieldMetadata {
         rust_name: "resource",
         output_name: "resource",
+        snake_case: "resource",
+        camel_case: "resource",
+        pascal_case: "Resource",
+        screaming_snake_case: "RESOURCE",
+        kebab_case: "resource",
         ty: "String",
         is_extension: true,
         http_header: None,
@@ -173,6 +234,10 @@ static _APOLLO_ERROR_NOTFOUNDERROR_VARIANTS: &[::apollo_errors::private::Variant
         name: "NotFoundError",
         message: "Not found",
         code: "http::not_found",
+        code_screaming_snake: "HTTP_NOT_FOUND",
+        code_camel: "httpNotFound",
+        code_pascal: "HttpNotFound",
+        code_kebab: "http-not-found",
         http_status: 404u16,
         jsonrpc_code: -32000i32,
         help: None,
@@ -187,6 +252,7 @@ static _APOLLO_ERROR_NOTFOUNDERROR_METADATA: ::apollo_errors::private::ErrorMeta
 };
 fn _apollo_error_notfounderror_render_json(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -194,55 +260,40 @@ fn _apollo_error_notfounderror_render_json(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
-        return Some(::apollo_errors::Error::to_json(concrete));
+        return Some(::apollo_errors::Error::to_json(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_json(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_json(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_json(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_json(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<NotFoundError>>>() {
-        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref()));
-    }
-    None
-}
-fn _apollo_error_notfounderror_render_debug(
-    error: &(dyn std::error::Error + 'static),
-) -> Option<String> {
-    if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
-        return Some(::apollo_errors::Error::to_debug(concrete));
-    }
-    if let Some(boxed) = error.downcast_ref::<Box<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_debug(boxed.as_ref()));
-    }
-    if let Some(arc) = error.downcast_ref::<std::sync::Arc<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_debug(arc.as_ref()));
-    }
-    if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<NotFoundError>>>() {
-        return Some(::apollo_errors::Error::to_debug(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_json(box_arc.as_ref().as_ref(), config));
     }
     None
 }
 fn _apollo_error_notfounderror_render_html(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
-        return Some(::apollo_errors::Error::to_html(concrete));
+        return Some(::apollo_errors::Error::to_html(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_html(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_html(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_html(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_html(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<NotFoundError>>>() {
-        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_html(box_arc.as_ref().as_ref(), config));
     }
     None
 }
 fn _apollo_error_notfounderror_render_graphql(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -250,33 +301,36 @@ fn _apollo_error_notfounderror_render_graphql(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
-        return Some(::apollo_errors::Error::to_graphql(concrete));
+        return Some(::apollo_errors::Error::to_graphql(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_graphql(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_graphql(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<NotFoundError>>>() {
-        return Some(::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref()));
+        return Some(
+            ::apollo_errors::Error::to_graphql(box_arc.as_ref().as_ref(), config),
+        );
     }
     None
 }
 fn _apollo_error_notfounderror_render_text(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<String> {
     if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
-        return Some(::apollo_errors::Error::to_text(concrete));
+        return Some(::apollo_errors::Error::to_text(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_text(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_text(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_text(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_text(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<NotFoundError>>>() {
-        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref()));
+        return Some(::apollo_errors::Error::to_text(box_arc.as_ref().as_ref(), config));
     }
     None
 }
@@ -299,6 +353,7 @@ fn _apollo_error_notfounderror_http_status(
 }
 fn _apollo_error_notfounderror_render_jsonrpc(
     error: &(dyn std::error::Error + 'static),
+    config: ::apollo_errors::private::FormatConfig,
 ) -> Option<
     ::std::result::Result<
         ::apollo_errors::private::serde_json::Value,
@@ -306,16 +361,18 @@ fn _apollo_error_notfounderror_render_jsonrpc(
     >,
 > {
     if let Some(concrete) = error.downcast_ref::<NotFoundError>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(concrete));
+        return Some(::apollo_errors::Error::to_jsonrpc(concrete, config));
     }
     if let Some(boxed) = error.downcast_ref::<Box<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref()));
+        return Some(::apollo_errors::Error::to_jsonrpc(boxed.as_ref(), config));
     }
     if let Some(arc) = error.downcast_ref::<std::sync::Arc<NotFoundError>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref()));
+        return Some(::apollo_errors::Error::to_jsonrpc(arc.as_ref(), config));
     }
     if let Some(box_arc) = error.downcast_ref::<Box<std::sync::Arc<NotFoundError>>>() {
-        return Some(::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref()));
+        return Some(
+            ::apollo_errors::Error::to_jsonrpc(box_arc.as_ref().as_ref(), config),
+        );
     }
     None
 }
@@ -348,7 +405,6 @@ static _APOLLO_ERROR_NOTFOUNDERROR_REGISTRY_ENTRY: ::apollo_errors::private::Err
     type_name: "NotFoundError",
     metadata: &_APOLLO_ERROR_NOTFOUNDERROR_METADATA,
     render_json: _apollo_error_notfounderror_render_json,
-    render_debug: _apollo_error_notfounderror_render_debug,
     render_html: _apollo_error_notfounderror_render_html,
     render_graphql: _apollo_error_notfounderror_render_graphql,
     render_text: _apollo_error_notfounderror_render_text,

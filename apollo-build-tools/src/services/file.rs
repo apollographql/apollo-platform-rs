@@ -20,9 +20,6 @@ pub(crate) trait FileOps {
     /// Check if path exists
     fn exists(&self, path: &Path) -> bool;
 
-    /// Create directory and all parent directories
-    fn create_dir_all(&self, path: &Path) -> Result<()>;
-
     /// Read directory contents, returning paths of entries
     fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
 

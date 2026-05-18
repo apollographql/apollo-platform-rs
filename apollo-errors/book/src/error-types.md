@@ -64,6 +64,42 @@ Fields typed as `Option<T>` are automatically detected. When the value is `None`
 
 > **Note:** Optional fields cannot be referenced in `#[error("...")]` messages since `Option<T>` doesn't implement `Display`. Use optional fields only for extension data, not for message interpolation.
 
+**Renamed fields:**
+
+Use `rename` to change the output name for a field:
+
+```rust
+/// User identifier
+#[extension(rename = "userId")]
+user_id: String,
+```
+
+All case variants are pre-computed from the `rename` value (or the field name when no rename is given) and selected at render time via `FormatConfig::field_case`:
+
+```rust
+use apollo_errors::{FormatConfig, FieldCase};
+
+// Default: snake_case output
+let config = FormatConfig::default();
+error.to_json(&config)?;  // { "user_id": "alice" }
+
+// camelCase output
+let config = FormatConfig { field_case: FieldCase::CamelCase, ..Default::default() };
+error.to_json(&config)?;  // { "userId": "alice" }
+```
+
+Given `#[extension(rename = "userId")]`, the output key for each `FieldCase` variant:
+
+| `FieldCase` variant | Output key |
+|---------------------|------------|
+| `SnakeCase` (default) | `user_id` |
+| `CamelCase` | `userId` |
+| `PascalCase` | `UserId` |
+| `ScreamingSnakeCase` | `USER_ID` |
+| `KebabCase` | `user-id` |
+
+When no `rename` is specified, the same transformation applies to the Rust field name instead. When `rename` is present, it is the input to all case transformations — the Rust field name is never used in error output.
+
 **Source errors (excluded from output):**
 ```rust
 #[source]
@@ -71,7 +107,7 @@ cause: std::io::Error,  // Available in error chain, not in extensions
 ```
 
 **Field naming:**
-- Field names are preserved as-is in output (e.g., `config_file` stays `config_file`)
+- Field names default to `snake_case` in output; use `FormatConfig::field_case` to change this
 - Documentation: Use Rust doc comments (`///`) above extension fields
 
 ## Error Codes
@@ -112,6 +148,29 @@ Use descriptive, domain-specific prefixes. Do not include application or product
 #[diagnostic(code(AUTH_FAILED))]               // ✗
 ```
 
+### Code Case Formatting
+
+By default error codes are output as-is. Use `FormatConfig::code_case` to control the format:
+
+```rust
+use apollo_errors::{FormatConfig, CodeCase};
+
+let config = FormatConfig { code_case: CodeCase::CamelCase, ..Default::default() };
+error.to_json(&config)?;  // { "error": "authInvalidToken", ... }
+```
+
+Given `#[diagnostic(code(auth::invalid_token))]`, the output code for each `CodeCase` variant:
+
+| `CodeCase` variant | Output code |
+|--------------------|-------------|
+| `Default` (default) | `auth::invalid_token` |
+| `ScreamingSnakeCase` | `AUTH_INVALID_TOKEN` |
+| `CamelCase` | `authInvalidToken` |
+| `PascalCase` | `AuthInvalidToken` |
+| `KebabCase` | `auth-invalid-token` |
+
+`::` separators are treated as word boundaries for all non-default variants.
+
 ## Help Text
 
 ```rust
@@ -125,7 +184,7 @@ Help text appears in error introspection and generated documentation.
 
 ## HTTP Status Codes
 
-Override default status code mapping at the variant level:
+Override default status code mapping at the variant level. Accepts either a raw integer or a named `http::StatusCode` constant:
 
 ```rust
 use apollo_errors::Error;
@@ -135,7 +194,7 @@ use miette::Diagnostic;
 pub enum ApiError {
     #[error("Rate limit exceeded")]
     #[diagnostic(code(api::rate_limit_exceeded))]
-    #[http_status(429)]  // Too Many Requests
+    #[http_status(::http::StatusCode::TOO_MANY_REQUESTS)]
     RateLimitExceeded {
         /// Retry after seconds
         #[extension]
@@ -144,12 +203,17 @@ pub enum ApiError {
 
     #[error("Resource not found")]
     #[diagnostic(code(api::not_found))]
-    #[http_status(404)]  // Not Found
+    #[http_status(::http::StatusCode::NOT_FOUND)]
     NotFound {
         /// Resource identifier
         #[extension]
         resource_id: String,
     },
+
+    #[error("Internal error")]
+    #[diagnostic(code(api::internal))]
+    #[http_status(500)]  // Raw integers also accepted
+    Internal,
 }
 ```
 
@@ -345,7 +409,7 @@ pub enum ServiceError {
 **Transparent variant behavior:**
 - `Display` - Delegates to inner error's message
 - `Error::source()` - Returns inner error as the source
-- `to_json()` / `to_graphql()` - Uses inner error's code, message, and fields
+- `to_json(&config)` / `to_graphql(&config)` - Uses inner error's code, message, and fields
 - `http_status()` - Returns inner error's HTTP status
 - `Diagnostic` - Forwards code, help, and other diagnostic attributes
 

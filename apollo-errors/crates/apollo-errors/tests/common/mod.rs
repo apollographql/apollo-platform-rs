@@ -280,3 +280,15 @@ pub struct BoolHeaderError {
     #[http_header("X-Feature-Enabled")]
     pub enabled: bool,
 }
+
+/// Error with an explicitly renamed extension field
+#[derive(Debug, Error, Diagnostic, Clone)]
+#[allow(dead_code)]
+pub enum ErrorWithRenamedField {
+    #[error("Field was renamed")]
+    #[diagnostic(code(test::renamed_field))]
+    WithRename {
+        #[extension(rename = "myRenamedField")]
+        my_field: String,
+    },
+}

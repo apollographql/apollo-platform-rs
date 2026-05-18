@@ -3,10 +3,12 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::ir::StructDefinition;
+use crate::ir::{HttpStatusValue, StructDefinition};
 
-use super::helpers::generate_field_value;
-use crate::codegen::helpers::{DEFAULT_JSONRPC_CODE, generate_http_headers_body};
+use super::helpers::{generate_field_key, generate_field_value};
+use crate::codegen::helpers::{
+    DEFAULT_JSONRPC_CODE, generate_code_expr, generate_http_headers_body,
+};
 
 /// Generate the apollo_errors::Error trait implementation
 pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
@@ -15,7 +17,13 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
 
     let name = &ir.name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
-    let http_status = ir.http_status.unwrap_or(500);
+    let http_status_expr = match &ir.http_status {
+        Some(HttpStatusValue::Code(code)) => {
+            quote! { ::apollo_errors::private::http_status_from_u16(#code) }
+        }
+        Some(HttpStatusValue::Path(path)) => quote! { #path },
+        None => quote! { ::http::StatusCode::INTERNAL_SERVER_ERROR },
+    };
 
     // Generate extension field values
     let extension_fields: Vec<_> = ir
@@ -25,43 +33,40 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
         .map(generate_field_value)
         .collect();
 
-    let to_json_body = generate_to_json_body(&extension_fields);
-    let to_graphql_body = generate_to_graphql_body(ir);
-    let to_debug_body = generate_to_debug_body(ir);
-    let to_text_body = generate_to_text_body();
-    let to_html_body = generate_to_html_body(ir);
-    let to_jsonrpc_body = generate_to_jsonrpc_body(ir);
+    let code_expr = generate_code_expr(&ir.diagnostic_code);
+
+    let to_json_body = generate_to_json_body(&extension_fields, &code_expr);
+    let to_graphql_body = generate_to_graphql_body(ir, &code_expr);
+    let to_text_body = generate_to_text_body(&code_expr);
+    let to_html_body = generate_to_html_body(ir, &code_expr);
+    let to_jsonrpc_body = generate_to_jsonrpc_body(ir, &code_expr);
     let http_headers_body = generate_http_headers_body(&ir.fields, true);
 
     quote! {
         #[automatically_derived]
         impl #impl_generics ::apollo_errors::Error for #name #ty_generics #where_clause {
-            fn to_json(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_json(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_json_body
             }
 
-            fn to_debug(&self) -> ::std::string::String {
-                #to_debug_body
-            }
-
-            fn to_html(&self) -> ::std::string::String {
+            fn to_html(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::string::String {
                 #to_html_body
             }
 
-            fn to_graphql(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_graphql(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_graphql_body
             }
 
-            fn to_text(&self) -> ::std::string::String {
+            fn to_text(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::string::String {
                 #to_text_body
             }
 
-            fn to_jsonrpc(&self) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
+            fn to_jsonrpc(&self, config: ::apollo_errors::private::FormatConfig) -> ::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error> {
                 #to_jsonrpc_body
             }
 
             fn http_status(&self) -> ::apollo_errors::http::StatusCode {
-                ::apollo_errors::http::StatusCode::from_u16(#http_status).unwrap()
+                #http_status_expr
             }
 
             fn http_headers(&self) -> Vec<(::apollo_errors::http::HeaderName, ::apollo_errors::http::HeaderValue)> {
@@ -71,13 +76,13 @@ pub fn generate_apollo_impl(ir: &StructDefinition) -> TokenStream {
     }
 }
 
-fn generate_to_json_body(extension_fields: &[TokenStream]) -> TokenStream {
+fn generate_to_json_body(extension_fields: &[TokenStream], code_expr: &TokenStream) -> TokenStream {
     let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
     if extension_fields.is_empty() {
         quote! {
-            let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+            let __apollo_code = #code_expr;
             let __apollo_message = ::std::string::ToString::to_string(self);
             ::std::result::Result::Ok(#serde_json_crate::json!({
                 "error": __apollo_code,
@@ -86,7 +91,7 @@ fn generate_to_json_body(extension_fields: &[TokenStream]) -> TokenStream {
         }
     } else {
         quote! {
-            let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+            let __apollo_code = #code_expr;
             let __apollo_message = ::std::string::ToString::to_string(self);
             let mut __apollo_obj = #serde_json_crate::json!({
                 "error": __apollo_code,
@@ -104,7 +109,7 @@ fn generate_to_json_body(extension_fields: &[TokenStream]) -> TokenStream {
     }
 }
 
-fn generate_to_graphql_body(ir: &StructDefinition) -> TokenStream {
+fn generate_to_graphql_body(ir: &StructDefinition, code_expr: &TokenStream) -> TokenStream {
     let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
@@ -117,7 +122,7 @@ fn generate_to_graphql_body(ir: &StructDefinition) -> TokenStream {
 
     if extension_fields.is_empty() {
         quote! {
-            let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+            let __apollo_code = #code_expr;
             let __apollo_message = ::std::string::ToString::to_string(self);
             ::std::result::Result::Ok(#serde_json_crate::json!({
                 "message": __apollo_message,
@@ -128,7 +133,7 @@ fn generate_to_graphql_body(ir: &StructDefinition) -> TokenStream {
         }
     } else {
         quote! {
-            let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+            let __apollo_code = #code_expr;
             let __apollo_message = ::std::string::ToString::to_string(self);
             let mut __apollo_extensions = #serde_json_crate::json!({
                 "code": __apollo_code
@@ -148,52 +153,28 @@ fn generate_to_graphql_body(ir: &StructDefinition) -> TokenStream {
     }
 }
 
-fn generate_to_debug_body(ir: &StructDefinition) -> TokenStream {
-    let name = &ir.name;
-    let name_str = name.to_string();
-
-    let field_debug_items: Vec<_> = ir
-        .fields
-        .iter()
-        .map(|field| {
-            let rust_name = &field.rust_name;
-            let field_name_str = rust_name.to_string();
-
-            quote! { format!("{}: {:?}", #field_name_str, self.#rust_name) }
-        })
-        .collect();
-
-    if field_debug_items.is_empty() {
-        quote! { #name_str.to_string() }
-    } else {
-        quote! {
-            format!("{} {{ {} }}", #name_str, [#(#field_debug_items),*].join(", "))
-        }
-    }
-}
-
-fn generate_to_text_body() -> TokenStream {
+fn generate_to_text_body(code_expr: &TokenStream) -> TokenStream {
     quote! {
-        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_code = #code_expr;
         let __apollo_message = ::std::string::ToString::to_string(self);
         format!("[{__apollo_code}] {__apollo_message}")
     }
 }
 
-fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
+fn generate_to_html_body(ir: &StructDefinition, code_expr: &TokenStream) -> TokenStream {
     let html_field_items: Vec<_> = ir
         .fields
         .iter()
         .filter(|f| f.is_extension)
         .map(|field| {
             let rust_name = &field.rust_name;
-            let output_name = &field.output_name;
+            let field_key = generate_field_key(field);
 
             if field.is_option {
                 quote! {
                     self.#rust_name.as_ref().map(|__apollo_inner| {
                         format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                            #output_name,
+                            #field_key,
                             ::apollo_errors::private::HtmlEscaped(__apollo_inner)
                         )
                     })
@@ -201,7 +182,7 @@ fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
             } else {
                 quote! {
                     ::std::option::Option::Some(format!("<div class=\"error-field\"><span class=\"field-name\">{}:</span> <span class=\"field-value\">{}</span></div>",
-                        #output_name,
+                        #field_key,
                         ::apollo_errors::private::HtmlEscaped(&self.#rust_name)
                     ))
                 }
@@ -230,7 +211,7 @@ fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
     };
 
     quote! {
-        let __apollo_code = ::apollo_errors::private::diagnostic_code(self);
+        let __apollo_code = #code_expr;
         let __apollo_message = ::std::string::ToString::to_string(self);
         let __apollo_help_html = ::apollo_errors::private::diagnostic_help(self)
             .map(|h| format!("<p class=\"error-help\">{}</p>", ::apollo_errors::private::HtmlEscaped(h)))
@@ -246,7 +227,7 @@ fn generate_to_html_body(ir: &StructDefinition) -> TokenStream {
     }
 }
 
-fn generate_to_jsonrpc_body(ir: &StructDefinition) -> TokenStream {
+fn generate_to_jsonrpc_body(ir: &StructDefinition, code_expr: &TokenStream) -> TokenStream {
     let private = quote!(::apollo_errors::private);
     let serde_json_crate = quote!(#private::serde_json);
 
@@ -259,10 +240,9 @@ fn generate_to_jsonrpc_body(ir: &StructDefinition) -> TokenStream {
 
     let jsonrpc_code = ir.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
 
-    // Use Display (self.to_string()) to get the interpolated message
     if extension_fields.is_empty() {
         quote! {
-            let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+            let __apollo_diagnostic_code = #code_expr;
             let __apollo_message = ::std::string::ToString::to_string(self);
             ::std::result::Result::Ok(#serde_json_crate::json!({
                 "code": #jsonrpc_code,
@@ -274,7 +254,7 @@ fn generate_to_jsonrpc_body(ir: &StructDefinition) -> TokenStream {
         }
     } else {
         quote! {
-            let __apollo_diagnostic_code = ::apollo_errors::private::diagnostic_code(self);
+            let __apollo_diagnostic_code = #code_expr;
             let __apollo_message = ::std::string::ToString::to_string(self);
             let mut __apollo_data = #serde_json_crate::json!({
                 "diagnostic_code": __apollo_diagnostic_code
