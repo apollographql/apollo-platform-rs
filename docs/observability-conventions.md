@@ -39,15 +39,22 @@ Take every name from `opentelemetry_semantic_conventions::{metric, attribute}`
 so a typo is a compile error. Use the spec's units (`s`, `By`) and
 requirement levels (required / conditionally required / opt-in).
 
-Common mistakes:
+Practices:
 
-- **No `apollo.*` prefix on semconv names.** `apollo.http.server.request.duration`
-  is wrong; the metric is `http.server.request.duration`.
-- **No custom names for semconv-covered concepts.** `my_service.host` is wrong;
-  use `server.address`.
+- **Check related semconv namespaces for design help.** When semconv doesn't
+  cover the exact thing you're emitting, scan the nearest related spec first
+  (`messaging.*` for queue-like flows, `db.client.*` for pool semantics,
+  `http.*` for request/response shape). Even if you end up in Tier 2, the
+  related semconv usually tells you what to name the noun, how to split, and
+  which discriminator attributes already exist.
 - **No custom attributes under a semconv namespace.** `http.x_apollo_session_id`
   is wrong — a future semconv revision could collide. Put custom attributes
   under `apollo.<subsystem>.*` (Tier 2).
+- **No non-standard attributes on signals you don't own.** Don't decorate the
+  semconv-defined http server span, a hyper trace, or a third-party metric
+  with your own attributes — emit your own span or metric instead. Generic
+  semconv attributes (`error.type`, etc.) are cross-component by design and
+  exempt.
 
 ## Tier 2 — `apollo.*`
 
@@ -139,13 +146,6 @@ Other rules:
   time, bounded by what operators configure — never derived from a request
   value (paths, customer IDs, query hashes — that's a cardinality blow-up).
   Make it a required constructor argument, not an `Option`.
-- **Component owns its own spans.** Set `apollo.<your-subsystem>.*` attributes
-  only on spans your component creates. Don't graffiti spans owned by other
-  components (the outer HTTP server span, a parent request span). If you have
-  data to record, create your own span. Generic semconv attributes
-  (`error.type`, etc.) are exempt — the spec defines them as
-  cross-component.
-
 ### Units
 
 UCUM codes:
@@ -248,8 +248,8 @@ split" (request and response as namespace elements, not a discriminator).
       perspective, observable, or attribute schema differs.
 - [ ] **`apollo.<subsystem>.name` discriminator** is construction-time and
       bounded (not request-derived), required not optional.
-- [ ] **Component owns its own spans** — no `apollo.*` graffiti on spans the
-      component didn't create.
+- [ ] **No graffiti on signals you don't own** — no custom attributes on
+      semconv or third-party spans/metrics; emit your own instead.
 - [ ] **Plumbing**: `default_instrumentation_scope!()` for the scope; one
       recording site per metric; descriptions operator-facing.
 
