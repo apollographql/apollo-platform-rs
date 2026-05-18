@@ -24,7 +24,7 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{Http1Handshake, Http2Handshake, attrs_for};
+use crate::protocol::handshake::{FixedKey, Http1Handshake, Http2Handshake, attrs_for};
 use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -189,31 +189,6 @@ impl Service<PoolKey> for ProxyConnector {
                 Err(_) => Err(HttpClientError::ConnectionTimeout.into()),
             }
         })
-    }
-}
-
-// ---- FixedKeyConnector -------------------------------------------------------
-
-/// Adapts [`ProxyConnector`] from `Service<PoolKey>` to `Service<()>` by binding
-/// a fixed pool key at construction time. Required by [`Http2Handshake`], which
-/// operates on a singleton connection rather than a per-request key.
-#[derive(Clone)]
-struct FixedKeyConnector {
-    inner: ProxyConnector,
-    key: PoolKey,
-}
-
-impl Service<()> for FixedKeyConnector {
-    type Response = ProxyStream;
-    type Error = BoxError;
-    type Future = <ProxyConnector as Service<PoolKey>>::Future;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, (): ()) -> Self::Future {
-        self.inner.call(self.key.clone())
     }
 }
 
@@ -387,12 +362,13 @@ fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
         key.1.clone(),
     );
     let handshake = Http2Handshake {
-        inner: FixedKeyConnector {
+        inner: FixedKey {
             inner: ProxyConnector::from_config(config),
-            key,
+            key: key.clone(),
         },
         metrics: config.conn_metrics.clone(),
         attrs,
+        key,
         keep_alive_interval: config.keep_alive_interval,
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,

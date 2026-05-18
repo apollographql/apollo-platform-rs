@@ -198,6 +198,7 @@ where
                     inner: inspected,
                     metrics: metrics.clone(),
                     attrs,
+                    key: (scheme.clone(), authority.clone()),
                     keep_alive_interval: h2_keep_alive_interval,
                     keep_alive_timeout: h2_keep_alive_timeout,
                     keep_alive_while_idle: h2_keep_alive_while_idle,

@@ -13,13 +13,13 @@ use hyper::client::conn::http2;
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool::singleton::Singleton;
-use hyper_util::rt::{TokioExecutor, TokioTimer};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
+use super::handshake::{FixedKey, Http2Handshake, TcpConnect, attrs_for};
 use super::{
     HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
@@ -199,61 +199,35 @@ impl H2Connector {
 
 impl Service<PoolKey> for H2Connector {
     type Response = H2Connection;
-    type Error = HttpClientError;
+    type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner
-            .poll_ready(cx)
-            .map_err(|source| HttpClientError::Transport { source })
+        self.inner.poll_ready(cx).map_err(BoxError::from)
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
-        let connector = self.inner.clone();
-        let connector = std::mem::replace(&mut self.inner, connector);
-        let metrics = self.metrics.clone();
-        let connect_timeout = self.connect_timeout;
-        let keep_alive_interval = self.keep_alive_interval;
-        let keep_alive_timeout = self.keep_alive_timeout;
-        let keep_alive_while_idle = self.keep_alive_while_idle;
-
-        Box::pin(async move {
-            let io = super::connect_with_timeout(
-                connector,
-                scheme.clone(),
-                authority.clone(),
-                connect_timeout,
-            )
-            .await?;
-
-            let (sender, conn) = http2::Builder::new(TokioExecutor::new())
-                .timer(TokioTimer::new())
-                .keep_alive_interval(keep_alive_interval)
-                .keep_alive_timeout(keep_alive_timeout)
-                .keep_alive_while_idle(keep_alive_while_idle)
-                .handshake(io)
-                .await
-                .map_err(|source| HttpClientError::Handshake { source })?;
-
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
-
-            let counter_attrs = metrics.connection_attrs(
-                Some(http::Version::HTTP_2),
-                &scheme,
-                &authority,
-                Some(STATE_IDLE),
-            );
-            let duration_attrs =
-                metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, None);
-            Ok(H2Connection::new(
-                sender,
-                &metrics,
-                counter_attrs,
-                duration_attrs,
-            ))
-        })
+    fn call(&mut self, key: PoolKey) -> Self::Future {
+        let attrs = attrs_for(
+            self.metrics.clone(),
+            http::Version::HTTP_2,
+            key.0.clone(),
+            key.1.clone(),
+        );
+        let clone = self.inner.clone();
+        let inner = std::mem::replace(&mut self.inner, clone);
+        let mut handshake = Http2Handshake {
+            inner: FixedKey {
+                inner: TcpConnect::new(inner, self.connect_timeout),
+                key: key.clone(),
+            },
+            metrics: self.metrics.clone(),
+            attrs,
+            key,
+            keep_alive_interval: self.keep_alive_interval,
+            keep_alive_timeout: self.keep_alive_timeout,
+            keep_alive_while_idle: self.keep_alive_while_idle,
+        };
+        Box::pin(async move { handshake.call(()).await })
     }
 }
 
