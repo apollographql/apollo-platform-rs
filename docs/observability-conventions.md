@@ -39,17 +39,15 @@ Take every name from `opentelemetry_semantic_conventions::{metric, attribute}`
 so a typo is a compile error. Use the spec's units (`s`, `By`) and
 requirement levels (required / conditionally required / opt-in).
 
-Three things to avoid:
+Common mistakes:
 
-- **Don't prefix semconv names with `apollo.*`** — `apollo.http.server.request.duration`
-  is wrong; the metric is `http.server.request.duration` regardless of which
-  crate emits it.
-- **Don't invent custom names for things semconv already covers** —
-  `my_service.host` is wrong; use `server.address`.
-- **Don't add new custom attributes under a semconv namespace** —
-  `http.x_apollo_session_id` is wrong. The OTel naming spec discourages it
-  (a future semconv revision could collide); custom attributes go under
-  `apollo.<your-subsystem>.*` (Tier 2).
+- **No `apollo.*` prefix on semconv names.** `apollo.http.server.request.duration`
+  is wrong; the metric is `http.server.request.duration`.
+- **No custom names for semconv-covered concepts.** `my_service.host` is wrong;
+  use `server.address`.
+- **No custom attributes under a semconv namespace.** `http.x_apollo_session_id`
+  is wrong — a future semconv revision could collide. Put custom attributes
+  under `apollo.<subsystem>.*` (Tier 2).
 
 ## Tier 2 — `apollo.*`
 
