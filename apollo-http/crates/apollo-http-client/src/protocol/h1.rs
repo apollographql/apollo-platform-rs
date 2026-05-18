@@ -1,4 +1,3 @@
-use http::uri::{Authority, Scheme};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -103,17 +102,9 @@ impl H1Connection {
     pub(crate) fn new(
         sender: http1::SendRequest<HttpBody>,
         metrics: &ConnectionMetrics,
-        scheme: Scheme,
-        authority: Authority,
+        counter_attrs: Vec<KeyValue>,
+        duration_attrs: Vec<KeyValue>,
     ) -> Self {
-        let counter_attrs = metrics.connection_attrs(
-            Some(http::Version::HTTP_11),
-            &scheme,
-            &authority,
-            Some(STATE_ACTIVE),
-        );
-        let duration_attrs =
-            metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, None);
         Self {
             inner: sender,
             state: Arc::new(Mutex::new(ConnectionState::new(
@@ -245,7 +236,20 @@ impl Service<PoolKey> for H1Connector {
                 let _ = conn.await;
             });
 
-            Ok(H1Connection::new(sender, &metrics, scheme, authority))
+            let counter_attrs = metrics.connection_attrs(
+                Some(http::Version::HTTP_11),
+                &scheme,
+                &authority,
+                Some(STATE_ACTIVE),
+            );
+            let duration_attrs =
+                metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, None);
+            Ok(H1Connection::new(
+                sender,
+                &metrics,
+                counter_attrs,
+                duration_attrs,
+            ))
         })
     }
 }

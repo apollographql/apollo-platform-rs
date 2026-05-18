@@ -1,4 +1,3 @@
-use http::uri::{Authority, Scheme};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -120,17 +119,9 @@ impl H2Connection {
     pub(crate) fn new(
         sender: http2::SendRequest<HttpBody>,
         metrics: &ConnectionMetrics,
-        scheme: Scheme,
-        authority: Authority,
+        counter_attrs: Vec<KeyValue>,
+        duration_attrs: Vec<KeyValue>,
     ) -> Self {
-        let counter_attrs = metrics.connection_attrs(
-            Some(http::Version::HTTP_2),
-            &scheme,
-            &authority,
-            Some(STATE_IDLE),
-        );
-        let duration_attrs =
-            metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, None);
         Self {
             sender,
             inner: Arc::new(H2ConnectionInner {
@@ -254,7 +245,20 @@ impl Service<PoolKey> for H2Connector {
                 let _ = conn.await;
             });
 
-            Ok(H2Connection::new(sender, &metrics, scheme, authority))
+            let counter_attrs = metrics.connection_attrs(
+                Some(http::Version::HTTP_2),
+                &scheme,
+                &authority,
+                Some(STATE_IDLE),
+            );
+            let duration_attrs =
+                metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, None);
+            Ok(H2Connection::new(
+                sender,
+                &metrics,
+                counter_attrs,
+                duration_attrs,
+            ))
         })
     }
 }
@@ -266,16 +270,24 @@ impl Service<PoolKey> for H2Connector {
 /// Accepts any [`Service`] producing an [`H2Connection`]. The call-key type `K` is
 /// generic so callers can use either a [`PoolKey`] (when the connector dispatches on
 /// scheme/authority) or `()` (when the key is pre-bound at construction, as in proxy
-/// flows that wrap an inner connector with a fixed-key adapter).
+/// flows that wrap an inner connector with a fixed-key adapter). `decorate_request`
+/// is called on every outgoing request before dispatch, allowing callers to inject
+/// per-host headers or rewrite the request URI.
 ///
 /// At most one TCP connection is maintained per host. Idle connections are evicted
 /// based on `idle_timeout`, and the pool is cleaned up when the sender is dropped.
-pub(crate) fn new_sender<C, K>(connector: C, idle_timeout: Duration, key: K) -> HostSender
+pub(crate) fn new_sender<C, K, D>(
+    connector: C,
+    idle_timeout: Duration,
+    key: K,
+    decorate_request: D,
+) -> HostSender
 where
     C: Service<K, Response = H2Connection> + Clone + Send + 'static,
     C::Error: Into<BoxError> + Send + 'static,
     C::Future: Send + 'static,
     K: Clone + Send + Sync + 'static,
+    D: Fn(&mut http::Request<HttpBody>) + Send + Sync + 'static,
 {
     // Singleton ensures only one TCP connection is ever established per host.
     // All concurrent callers share the same connection via Clone (HTTP/2 multiplexes).
@@ -284,13 +296,14 @@ where
         let mut idle_count = 0;
         s.retain(|conn| retain_predicate(conn.idle_since(), idle_timeout, now, &mut idle_count, 1));
     });
-    Arc::new(move |req, version: ProtocolVersionCell| {
+    Arc::new(move |mut req, version: ProtocolVersionCell| {
         // Reference drop_guard so it is captured by this move closure and lives
         // as long as the Arc. Without this, it would not be captured and would
         // fire cancel() immediately after new_sender returns.
         let _guard = &drop_guard;
         let mut s = singleton.lock().unwrap().clone();
         let k = key.clone();
+        decorate_request(&mut req);
         Box::pin(async move {
             version.set(http::Version::HTTP_2);
             // Backpressure is not propagated here: the pool selects a connection only at call time,

@@ -68,6 +68,27 @@ If a core library is *almost* a fit but missing a capability, extend the core li
 
 ## Comments and Documentation
 
+### Document what was done, not what was avoided
+
+Phrases that announce the absence of a problem nobody raised — "No X required",
+"No additional Y", "No impact on Z" — introduce doubt where there wasn't any.
+They draw attention to a non-issue and signal defensiveness. Apply to commit
+messages, changesets, PR descriptions, rustdoc, and code comments.
+
+**Reject:**
+
+- *"No user-facing behaviour changes for callers using X."* — if the change is
+  to Y, X being unaffected is implicit.
+- *"No new dependencies."* — if a dependency was added, name it; otherwise don't.
+- *"No backwards-compatibility issues."* — the breaking-change marker (or its
+  absence) already conveys this.
+- *"No additional configuration needed."* — describe what was added; the existing
+  config surface is implicitly unchanged.
+
+**Acceptable** when omitting the statement would leave a *reasonable* reader
+genuinely wondering — e.g. "No migration required" for a change that resembles
+ones that historically required migration. When in doubt, omit.
+
 ### Code Comments
 
 - No useless comments explaining what changed or why something was removed. Comments must be useful for the
@@ -119,6 +140,8 @@ implementation is top-of-mind — resist the temptation to document it.
   guide). Item docs instruct.
 - *Architectural overviews of the codebase* ("mod foo holds X, mod bar holds Y") — that is an internal
   architecture note, not user documentation.
+- *Pre-empting non-existent concerns* — "No X required", "No impact on Y", and similar reassurances about
+  issues nobody raised. See "Document what was done, not what was avoided" above.
 
 **Good vs reject — same type, two doc styles:**
 

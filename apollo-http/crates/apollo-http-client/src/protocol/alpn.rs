@@ -16,7 +16,7 @@ use tower::ServiceExt as _;
 
 use super::h1::H1Connector;
 use super::h2::H2Connector;
-use super::handshake::{Http1Handshake, Http2Handshake};
+use super::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
 use super::{
     HostSender, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
@@ -183,10 +183,25 @@ where
         .inspect(inspect)
         .fallback(tower::layer::layer_fn({
             let metrics = metrics.clone();
+            let scheme = scheme.clone();
+            let authority = authority.clone();
             move |inspector| {
+                let attrs: AttrsBuilder = Arc::new({
+                    let metrics = metrics.clone();
+                    let scheme = scheme.clone();
+                    let authority = authority.clone();
+                    move |state| {
+                        metrics.connection_attrs(
+                            Some(http::Version::HTTP_11),
+                            &scheme,
+                            &authority,
+                            state,
+                        )
+                    }
+                });
                 pool::cache::builder()
                     .executor(TokioExecutor::new())
-                    .build(Http1Handshake::new(inspector, metrics.clone()))
+                    .build(Http1Handshake::new(inspector, metrics.clone(), attrs))
             }
         }))
         .upgrade(tower::layer::layer_fn({
@@ -194,11 +209,23 @@ where
             let scheme = scheme.clone();
             let authority = authority.clone();
             move |inspected| {
+                let attrs: AttrsBuilder = Arc::new({
+                    let metrics = metrics.clone();
+                    let scheme = scheme.clone();
+                    let authority = authority.clone();
+                    move |state| {
+                        metrics.connection_attrs(
+                            Some(http::Version::HTTP_2),
+                            &scheme,
+                            &authority,
+                            state,
+                        )
+                    }
+                });
                 Singleton::new(Http2Handshake {
                     inner: inspected,
                     metrics: metrics.clone(),
-                    scheme: scheme.clone(),
-                    authority: authority.clone(),
+                    attrs,
                     keep_alive_interval: h2_keep_alive_interval,
                     keep_alive_timeout: h2_keep_alive_timeout,
                     keep_alive_while_idle: h2_keep_alive_while_idle,
