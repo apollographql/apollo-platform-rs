@@ -33,6 +33,18 @@ use crate::metrics::ConnectionMetrics;
 /// callers wrap [`ConnectionMetrics::connection_attrs_unix`].
 pub(crate) type AttrsBuilder = Arc<dyn Fn(Option<&'static str>) -> Vec<KeyValue> + Send + Sync>;
 
+/// Returns an [`AttrsBuilder`] that records TCP connection metric attributes
+/// (`server.address`, `server.port`, `network.protocol.version`, and optionally
+/// `url.scheme`) for the given pool key and HTTP version.
+pub(crate) fn attrs_for(
+    metrics: ConnectionMetrics,
+    version: http::Version,
+    scheme: http::uri::Scheme,
+    authority: http::uri::Authority,
+) -> AttrsBuilder {
+    Arc::new(move |state| metrics.connection_attrs(Some(version), &scheme, &authority, state))
+}
+
 /// Wraps a raw IO service and performs the HTTP/1.1 handshake, returning an
 /// instrumented [`H1Connection`].
 #[derive(Clone)]

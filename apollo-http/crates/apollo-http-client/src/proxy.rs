@@ -24,7 +24,7 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
+use crate::protocol::handshake::{Http1Handshake, Http2Handshake, attrs_for};
 use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -343,13 +343,12 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 }
 
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs: AttrsBuilder = Arc::new({
-        let metrics = config.conn_metrics.clone();
-        let (scheme, authority) = key.clone();
-        move |state| {
-            metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, state)
-        }
-    });
+    let attrs = attrs_for(
+        config.conn_metrics.clone(),
+        http::Version::HTTP_11,
+        key.0.clone(),
+        key.1.clone(),
+    );
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
@@ -381,13 +380,12 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 }
 
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs: AttrsBuilder = Arc::new({
-        let metrics = config.conn_metrics.clone();
-        let (scheme, authority) = key.clone();
-        move |state| {
-            metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, state)
-        }
-    });
+    let attrs = attrs_for(
+        config.conn_metrics.clone(),
+        http::Version::HTTP_2,
+        key.0.clone(),
+        key.1.clone(),
+    );
     let handshake = Http2Handshake {
         inner: FixedKeyConnector {
             inner: ProxyConnector::from_config(config),
