@@ -4,8 +4,13 @@ use std::pin::Pin;
 use std::task::Context;
 use std::task::Poll;
 
+use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::tower::FutureExt as _;
+use apollo_opentelemetry::tower::TracedFuture;
 use http::Request;
 use http_body::Body;
+use opentelemetry::KeyValue;
+use opentelemetry::trace::SpanBuilder;
 use tower::BoxError;
 use tower::Layer;
 use tower::Service;
@@ -19,6 +24,10 @@ use crate::metrics::LimitMetricGuard;
 
 /// `limit.kind` attribute used by the rejection counter.
 const METRIC_KIND: &str = "body_size";
+/// Name of the span opened per request by [`BodySizeLimitService`].
+const SPAN_NAME: &str = "apollo.qos.body_size_limit";
+/// `name` attribute on the per-request span.
+const ATTR_NAME: &str = "apollo.qos.body_size_limit.name";
 
 /// A layer that wraps incoming request bodies in a [`LimitedBody`] and short-circuits with
 /// [`HTTP 413`] the moment the cumulative request body byte count exceeds the configured limit.
@@ -42,7 +51,8 @@ const METRIC_KIND: &str = "body_size";
 ///
 /// Every request increments the shared `apollo.platform.qos.limits.requests` counter with
 /// `limit.kind = "body_size"`, `limit.name = <name>`, and `limit.status = "accepted"` or
-/// `"rejected"`. On rejection, the active tracing span is also annotated with
+/// `"rejected"`. Every request also opens an `apollo.qos.body_size_limit` span carrying
+/// `apollo.qos.body_size_limit.name = <name>`; on rejection the span additionally records
 /// `apollo.qos.body_size_limit.exceeded = true`.
 ///
 /// # Example
@@ -128,7 +138,7 @@ where
 {
     type Response = S::Response;
     type Error = BoxError;
-    type Future = ResponseFuture<S::Future>;
+    type Future = TracedFuture<ResponseFuture<S::Future>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.inner.poll_ready(cx).map_err(Into::into)
@@ -138,11 +148,14 @@ where
         let (parts, body) = req.into_parts();
         let (limited, observer) = LimitedBody::new(body, self.max_bytes);
         let new_req = Request::from_parts(parts, limited);
-        ResponseFuture {
+        let response = ResponseFuture {
             inner: self.inner.call(new_req),
             state: ObserverState::Pending(observer),
             metric_guard: Some(self.counter.request_guard()),
-        }
+        };
+        let span = SpanBuilder::from_name(SPAN_NAME)
+            .with_attributes([KeyValue::new(ATTR_NAME, self.counter.name().clone())]);
+        response.traced(default_instrumentation_scope!(), span)
     }
 }
 
@@ -518,50 +531,47 @@ mod tests {
 
         let service = BodySizeLimitLayer::new("server", 4).layer(drain_and_ok_service());
 
-        apollo_opentelemetry::span!("request", async {
-            let _ = service
-                .oneshot(
-                    Request::post("/")
-                        .body(Full::new(Bytes::from_static(b"too much data")))
-                        .unwrap(),
-                )
-                .await
-                .expect_err("over-limit request should be rejected");
-        })
-        .await;
+        let _ = service
+            .oneshot(
+                Request::post("/")
+                    .body(Full::new(Bytes::from_static(b"too much data")))
+                    .unwrap(),
+            )
+            .await
+            .expect_err("over-limit request should be rejected");
 
         apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
-        - name: request
+        - name: apollo.qos.body_size_limit
           span_kind: Internal
           is_sampled: true
           attributes:
             apollo.qos.body_size_limit.exceeded: "true"
+            apollo.qos.body_size_limit.name: server
         "#);
     }
 
     #[tokio::test]
-    async fn accepted_request_does_not_set_span_attribute() {
+    async fn accepted_request_emits_span_without_exceeded_attribute() {
         let ctx = apollo_opentelemetry_test::TelemetryContext::new();
 
         let service = BodySizeLimitLayer::new("server", 1024).layer(drain_and_ok_service());
 
-        apollo_opentelemetry::span!("request", async {
-            let res = service
-                .oneshot(
-                    Request::post("/")
-                        .body(Full::new(Bytes::from_static(b"ok")))
-                        .unwrap(),
-                )
-                .await
-                .expect("under-limit request should succeed");
-            assert_eq!(res.status(), StatusCode::OK);
-        })
-        .await;
+        let res = service
+            .oneshot(
+                Request::post("/")
+                    .body(Full::new(Bytes::from_static(b"ok")))
+                    .unwrap(),
+            )
+            .await
+            .expect("under-limit request should succeed");
+        assert_eq!(res.status(), StatusCode::OK);
 
         apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
-        - name: request
+        - name: apollo.qos.body_size_limit
           span_kind: Internal
           is_sampled: true
+          attributes:
+            apollo.qos.body_size_limit.name: server
         "#);
     }
 

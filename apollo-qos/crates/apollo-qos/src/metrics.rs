@@ -34,6 +34,11 @@ impl LimitCounter {
         }
     }
 
+    /// The user-provided label this counter is tagged with.
+    pub(crate) fn name(&self) -> &Arc<str> {
+        &self.name
+    }
+
     /// Return a guard that increments the counter when dropped. When using this, all code paths
     /// are guaranteed to actually increment the counter.
     pub(crate) fn request_guard(&self) -> LimitMetricGuard {
