@@ -2,7 +2,8 @@
 //!
 //! Provides an [`HttpClient`] configured via [`HttpClientConfig`] and usable as a
 //! Tower [`Service`]. Supports HTTP/1.1, HTTP/2, and automatic protocol negotiation
-//! via ALPN ([`Protocol::Alpn`]).
+//! via ALPN ([`Protocol::Alpn`]). On Unix targets, `unix://` URIs are dispatched
+//! over Unix domain sockets; build request URIs with the `unix_uri` helper.
 //!
 //! # Metrics
 //!

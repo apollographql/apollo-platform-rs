@@ -57,20 +57,49 @@ fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
     }
 }
 
-/// Logical target of a single HTTP request, resolved from a [`PoolKey`] once at
-/// dispatch and threaded through the metric and span helpers.
+/// Server-attribute values passed into the metric and span helpers for a single
+/// HTTP request.
 ///
-/// `metric_port` records the `server.port` attribute on instruments that follow the
-/// OTel HTTP client spec verbatim — default ports are included. `span_port` follows
-/// the span semconv which suppresses default ports. Both are `None` for transports
-/// without a port (Unix domain sockets).
+/// `metric_port` follows the OTel HTTP client metric spec (default ports included).
+/// `span_port` follows the OTel HTTP span semconv (default ports suppressed).
+/// Both are `None` for transports without a port (Unix domain sockets).
 struct ResolvedTarget {
     address: String,
     metric_port: Option<i64>,
     span_port: Option<i64>,
 }
 
+/// Returns a [`HostSender`] that fails every dispatched request with
+/// [`HttpClientError::UnsupportedScheme`]. Wired as the unix-scheme sender
+/// in non-Unix builds.
+#[cfg(not(unix))]
+fn unsupported_scheme_sender() -> HostSender {
+    Arc::new(|_, _| {
+        Box::pin(async {
+            Err(HttpClientError::UnsupportedScheme {
+                scheme: "unix".to_owned(),
+            })
+        })
+    })
+}
+
 fn resolve_target(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> ResolvedTarget {
+    if scheme.as_str() == "unix" {
+        // Unix domain sockets carry the socket path hex-encoded in the authority.
+        // Decode it for observability; if decoding fails the IO connector rejects
+        // the request with `InvalidUnixSocketPath` / `NonUtf8UnixSocketPath` and
+        // metrics fall back to a placeholder rather than leaking the hex string.
+        #[cfg(unix)]
+        let address = crate::protocol::unix::authority_to_str(authority)
+            .unwrap_or_else(|_| String::from("<invalid socket path>"));
+        #[cfg(not(unix))]
+        let address = authority.as_str().to_owned();
+        return ResolvedTarget {
+            address,
+            metric_port: None,
+            span_port: None,
+        };
+    }
     let metric_port = crate::metrics::default_port(scheme, authority);
     let span_port =
         apollo_http_shared::port::suppress_default_port(authority.port_u16(), scheme.as_str())
@@ -306,7 +335,20 @@ impl HttpClient {
         let h1_idle_timeout = *config.http1.pool_idle_timeout;
         let h2_idle_timeout = *config.http2.connection_idle_timeout;
 
-        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> =
+        #[cfg(unix)]
+        let unix_config = Arc::new(crate::protocol::unix::UnixSenderConfig {
+            protocol: config.protocol,
+            connect_timeout,
+            h1_max_idle,
+            h1_idle_timeout,
+            h2_idle_timeout,
+            keep_alive_interval: *config.http2.keep_alive_interval,
+            keep_alive_timeout: *config.http2.keep_alive_timeout,
+            keep_alive_while_idle: config.http2.keep_alive_while_idle,
+            conn_metrics: conn_metrics.clone(),
+        });
+
+        let tcp_make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> =
             if let Some(proxy) = &config.proxy {
                 let proxy_url = proxy.url.unredact();
                 let proxy_host = proxy_url
@@ -378,6 +420,33 @@ impl HttpClient {
                 }
             };
 
+        // Branch on the URI scheme: `unix://` keys route through the Unix socket
+        // connector; everything else goes through the TCP/TLS path built above.
+        // Unix sockets are a separate transport — proxy configuration does not
+        // apply to them.
+        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> = {
+            #[cfg(unix)]
+            {
+                Box::new(move |key| {
+                    if key.0.as_str() == "unix" {
+                        crate::protocol::unix::new_sender(&unix_config, key)
+                    } else {
+                        tcp_make_sender(key)
+                    }
+                })
+            }
+            #[cfg(not(unix))]
+            {
+                Box::new(move |key| {
+                    if key.0.as_str() == "unix" {
+                        unsupported_scheme_sender()
+                    } else {
+                        tcp_make_sender(key)
+                    }
+                })
+            }
+        };
+
         let spans = HttpSpans::new(config.telemetry.spans.clone());
         let dispatch = HttpClientDispatch {
             state: Arc::new(Mutex::new(HttpClientState {
@@ -412,9 +481,13 @@ impl Service<http::Request<HttpBody>> for HttpClient {
 
     /// Sends an HTTP request to the URI specified in the request.
     ///
-    /// The request URI must be absolute — it must include both a scheme (`http` or `https`)
-    /// and a host. Path-only URIs (e.g. `"/v1/data"`) return
+    /// The request URI must be absolute — it must include both a scheme and a host.
+    /// `http://`, `https://`, and (on Unix targets) `unix://` are dispatched to the
+    /// appropriate transport. Path-only URIs (e.g. `"/v1/data"`) return
     /// [`HttpClientError::Request`](crate::HttpClientError::Request).
+    ///
+    /// On non-Unix targets, a `unix://` request returns
+    /// [`HttpClientError::UnsupportedScheme`](crate::HttpClientError::UnsupportedScheme).
     fn call(&mut self, req: http::Request<HttpBody>) -> Self::Future {
         self.inner.call(req)
     }

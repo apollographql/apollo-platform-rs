@@ -87,6 +87,22 @@ pub async fn spawn_server(router: Router) -> SocketAddr {
     addr
 }
 
+/// Spawns an axum server bound to a Unix socket inside `tmp_dir` and returns the
+/// socket path. Each test owns its own `tempfile::tempdir`, so the filename is fixed.
+#[cfg(unix)]
+pub async fn spawn_unix_server(tmp_dir: &std::path::Path, router: Router) -> String {
+    let socket_path = tmp_dir
+        .join("test.sock")
+        .into_os_string()
+        .into_string()
+        .expect("tempdir path is UTF-8");
+    let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    socket_path
+}
+
 /// Spawns a raw TCP listener that immediately closes each accepted connection.
 ///
 /// Simulates a server that drops the connection before reading the request —

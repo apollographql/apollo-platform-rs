@@ -1,8 +1,3 @@
-// Items in this module are used by `#[cfg(test)]` tests but are not yet wired into
-// `HttpClient`. This `allow(dead_code)` will be removed when scheme-aware dispatch
-// lands and any remaining dead items will surface naturally.
-#![allow(dead_code)]
-
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

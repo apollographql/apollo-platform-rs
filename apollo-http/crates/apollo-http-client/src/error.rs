@@ -158,8 +158,8 @@ pub enum HttpClientError {
 
     /// The request URI scheme is not supported on this platform.
     ///
-    /// Currently only fires for `unix://` requests on non-Unix targets; the
-    /// `unix` scheme is only compiled in when `cfg(unix)`.
+    /// Returned for `unix://` requests on non-Unix targets; the Unix socket
+    /// transport is only available on Unix.
     #[error("URI scheme `{scheme}` is not supported on this platform")]
     #[diagnostic(code(http_client::unsupported_scheme))]
     UnsupportedScheme {
