@@ -135,12 +135,19 @@ mod tests {
     }
 
     #[test]
-    fn set_unhealthy_twice_records_latest_reason() {
+    fn set_unhealthy_twice_records_latest_reason_and_timestamp() {
         let (signal, indicator) = LivenessSignal::pair("test");
         signal.set_unhealthy("first");
+        let mid = SystemTime::now();
         signal.set_unhealthy("second");
         match indicator.status() {
-            IndicatorStatus::Unhealthy { reason, .. } => assert_eq!(reason, "second"),
+            IndicatorStatus::Unhealthy { reason, since } => {
+                assert_eq!(reason, "second");
+                assert!(
+                    since >= mid,
+                    "since should reflect the second call (>= {mid:?}), got {since:?}"
+                );
+            }
             other => panic!("expected Unhealthy, got {other:?}"),
         }
     }
