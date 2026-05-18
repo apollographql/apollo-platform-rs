@@ -157,7 +157,8 @@ pin_project_lite::pin_project! {
         #[pin]
         inner: F,
         state: ObserverState,
-        // Records `accepted` on drop. Replaced with `None` after explicit rejection.
+        // `Some` until consumed by an explicit rejection; the accepted-on-drop default fires
+        // only if we never reject.
         metric_guard: Option<LimitMetricGuard>,
     }
 }
@@ -193,11 +194,13 @@ where
 }
 
 /// Records the rejection signals: the rejection counter and the active span's exceeded flag.
+/// Both fire exactly once: the metric guard is consumed by `reject()`, and the span attribute is
+/// emitted only on the first rejection so a poll-after-`Ready` does not re-emit it.
 fn record_rejection(metric_guard: Option<LimitMetricGuard>) {
     if let Some(guard) = metric_guard {
         guard.reject();
+        apollo_opentelemetry::span_attr!("apollo.qos.body_size_limit.exceeded" = true);
     }
-    apollo_opentelemetry::span_attr!("apollo.qos.body_size_limit.exceeded" = true);
 }
 
 /// Drives the observer to a resolved state if possible, then reports whether the byte threshold
