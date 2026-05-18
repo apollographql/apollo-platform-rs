@@ -65,8 +65,14 @@ apollo-blocking.
   not `rate-limit` or `ratelimit`). Use underscore for a single concept;
   use dot for namespace hierarchy — `rate_limit` is one thing, `rate.limit`
   would imply a `limit` property of a `rate` namespace.
-- **Singular by default.** Plural only when the unit is a count-noun
-  (`{fault}`, `{operation}`). UpDownCounter names never pluralised.
+- **Plural when the name *is* the thing being counted, singular when it
+  names a property.** `apollo.qos.rate_limit.requests` (a count of
+  requests) is plural; `apollo.blocking.task.duration` (a property of each
+  task) is singular. The same distinction explains why semconv has both
+  `http.server.active_requests` (UpDownCounter, plural) and
+  `db.client.connection.count` (UpDownCounter, singular) — instrument
+  type doesn't decide it, what the name refers to does. Unit annotations
+  in braces stay singular regardless (`{request}`, `{connection}`).
 - **No `_total` suffix on counters** — confuses delta backends; the
   Prometheus exporter adds it for that backend when needed.
 - **No name reuse.** Two metrics, two spans, or two events MUST NOT share a
