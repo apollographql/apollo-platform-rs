@@ -9,8 +9,8 @@ use crate::indicator::IndicatorStatus;
 /// Call [`StartupLatch::pair`] to create a paired write handle and indicator.
 /// All clones of this handle drive the same underlying indicator.
 ///
-/// Once [`mark_started`](Self::mark_started) is called the transition to
-/// `Started` is permanent.
+/// Once [`mark_started`](Self::mark_started) is called the indicator reports
+/// [`Healthy`](crate::IndicatorStatus::Healthy) permanently.
 ///
 /// # Example
 ///
@@ -53,7 +53,7 @@ impl StartupLatch {
         )
     }
 
-    /// Permanently transitions the indicator to `Started`.
+    /// Permanently transitions the indicator to [`Healthy`](crate::IndicatorStatus::Healthy).
     ///
     /// Calling this more than once has no effect.
     pub fn mark_started(&self) {

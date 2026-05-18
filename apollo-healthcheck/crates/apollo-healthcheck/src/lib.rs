@@ -4,7 +4,7 @@
 //! the probe service builder receives the read-side indicator.
 //!
 //! ```rust
-//! use apollo_healthcheck::{ReadinessSignal, LivenessSignal, StartupLatch, IndicatorStatus};
+//! use apollo_healthcheck::{ReadinessSignal, LivenessSignal, StartupLatch};
 //!
 //! let (backpressure, bp_indicator) = ReadinessSignal::pair("backpressure");
 //! let (process, lv_indicator)      = LivenessSignal::pair("process");
