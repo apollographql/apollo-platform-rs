@@ -14,6 +14,11 @@ use crate::body_size::limited_body::BodyLimitObserver;
 use crate::body_size::limited_body::LimitedBody;
 use crate::body_size::limited_body::ObserverOutcome;
 use crate::error::QosError;
+use crate::metrics::LimitCounter;
+use crate::metrics::LimitMetricGuard;
+
+/// `limit.kind` attribute used by the rejection counter.
+const METRIC_KIND: &str = "body_size";
 
 /// A layer that wraps incoming request bodies in a [`LimitedBody`] and short-circuits with
 /// [`HTTP 413`] the moment the cumulative request body byte count exceeds the configured limit.
@@ -33,6 +38,13 @@ use crate::error::QosError;
 /// The layer must also be placed before any layer or service that reads the request body, since
 /// the byte count is recorded as the wrapped body is polled.
 ///
+/// # Observability
+///
+/// Every request increments the shared `apollo.platform.qos.limits.requests` counter with
+/// `limit.kind = "body_size"`, `limit.name = <name>`, and `limit.status = "accepted"` or
+/// `"rejected"`. On rejection, the active tracing span is also annotated with
+/// `apollo.qos.body_size_limit.exceeded = true`.
+///
 /// # Example
 ///
 /// ```rust
@@ -46,7 +58,7 @@ use crate::error::QosError;
 /// use tower::ServiceBuilder;
 ///
 /// // Reject any request whose body exceeds 1 MiB.
-/// let layer = BodySizeLimitLayer::new(1024 * 1024);
+/// let layer = BodySizeLimitLayer::new("server", 1024 * 1024);
 ///
 /// // The inner service receives requests whose body has been wrapped in `LimitedBody`.
 /// let service = tower::service_fn(async |_req: Request<LimitedBody<Full<Bytes>>>| {
@@ -66,6 +78,7 @@ use crate::error::QosError;
 #[derive(Clone, Debug)]
 pub struct BodySizeLimitLayer {
     max_bytes: u64,
+    counter: LimitCounter,
 }
 
 impl BodySizeLimitLayer {
@@ -73,8 +86,15 @@ impl BodySizeLimitLayer {
     ///
     /// `max_bytes` is the inclusive upper bound: a body whose total data byte count is exactly
     /// `max_bytes` is allowed; one byte more is rejected with `413 Payload Too Large`.
-    pub fn new(max_bytes: u64) -> Self {
-        Self { max_bytes }
+    ///
+    /// `name` is used to tag this layer's metrics. For limiting incoming requests from the
+    /// network, the recommended name is `"server"`. The name lets operators distinguish between
+    /// multiple body size limit layers in the same process.
+    pub fn new(name: &str, max_bytes: u64) -> Self {
+        Self {
+            max_bytes,
+            counter: LimitCounter::new(METRIC_KIND, name),
+        }
     }
 }
 
@@ -85,6 +105,7 @@ impl<S> Layer<S> for BodySizeLimitLayer {
         BodySizeLimitService {
             inner,
             max_bytes: self.max_bytes,
+            counter: self.counter.clone(),
         }
     }
 }
@@ -96,6 +117,7 @@ impl<S> Layer<S> for BodySizeLimitLayer {
 pub struct BodySizeLimitService<S> {
     inner: S,
     max_bytes: u64,
+    counter: LimitCounter,
 }
 
 impl<S, B> Service<Request<B>> for BodySizeLimitService<S>
@@ -119,6 +141,7 @@ where
         ResponseFuture {
             inner: self.inner.call(new_req),
             state: ObserverState::Pending(observer),
+            metric_guard: Some(self.counter.request_guard()),
         }
     }
 }
@@ -134,6 +157,9 @@ pin_project_lite::pin_project! {
         #[pin]
         inner: F,
         state: ObserverState,
+        // `Some` until consumed by an explicit rejection; the accepted-on-drop default fires
+        // only if we never reject.
+        metric_guard: Option<LimitMetricGuard>,
     }
 }
 
@@ -149,6 +175,7 @@ where
 
         // Check whether the body has already crossed the threshold before doing any other work.
         if check_threshold_exceeded(this.state, cx) {
+            record_rejection(this.metric_guard.take());
             return Poll::Ready(Err(QosError::BodyTooLarge.into()));
         }
 
@@ -158,10 +185,21 @@ where
         // via a path independent of body consumption (e.g. racing the body against a timer or
         // header future in a `select!`) while the body itself was parked on `Pending`.
         if check_threshold_exceeded(this.state, cx) {
+            record_rejection(this.metric_guard.take());
             return Poll::Ready(Err(QosError::BodyTooLarge.into()));
         }
 
         inner_result.map(|r| r.map_err(Into::into))
+    }
+}
+
+/// Records the rejection signals: the rejection counter and the active span's exceeded flag.
+/// Both fire exactly once: the metric guard is consumed by `reject()`, and the span attribute is
+/// emitted only on the first rejection so a poll-after-`Ready` does not re-emit it.
+fn record_rejection(metric_guard: Option<LimitMetricGuard>) {
+    if let Some(guard) = metric_guard {
+        guard.reject();
+        apollo_opentelemetry::span_attr!("apollo.qos.body_size_limit.exceeded" = true);
     }
 }
 
@@ -229,7 +267,7 @@ mod tests {
 
     #[tokio::test]
     async fn under_limit_passes_through_unchanged() {
-        let layer = BodySizeLimitLayer::new(1024);
+        let layer = BodySizeLimitLayer::new("server", 1024);
         let service = layer.layer(drain_and_ok_service());
 
         let body = Full::new(Bytes::from_static(b"small payload"));
@@ -242,7 +280,7 @@ mod tests {
     #[tokio::test]
     async fn exactly_at_limit_passes_through() {
         let payload: &[u8] = b"hello";
-        let layer = BodySizeLimitLayer::new(payload.len() as u64);
+        let layer = BodySizeLimitLayer::new("server", payload.len() as u64);
         let service = layer.layer(drain_and_ok_service());
 
         let req = Request::post("/")
@@ -255,7 +293,7 @@ mod tests {
 
     #[tokio::test]
     async fn over_limit_rejected_with_413() {
-        let layer = BodySizeLimitLayer::new(4);
+        let layer = BodySizeLimitLayer::new("server", 4);
         let service = layer.layer(drain_and_ok_service());
 
         let req = Request::post("/")
@@ -278,7 +316,7 @@ mod tests {
         // Once the threshold is crossed, `LimitedBody` returns `Pending` forever, so an inner
         // service that consumes the body is parked indefinitely. The outer layer must still
         // resolve with 413 without waiting for the inner service to make progress.
-        let layer = BodySizeLimitLayer::new(4);
+        let layer = BodySizeLimitLayer::new("server", 4);
         let service = layer.layer(tower::service_fn(
             async |req: Request<LimitedBody<Full<Bytes>>>|
                 -> Result<Response<Full<Bytes>>, tower::BoxError> {
@@ -315,7 +353,7 @@ mod tests {
 
         // Use an inline `service_fn` so the inner future's concrete type carries its `Future`
         // bound through (the shared `drain_and_ok_service` helper hides it behind `impl Send`).
-        let mut service = BodySizeLimitLayer::new(4).layer(tower::service_fn(
+        let mut service = BodySizeLimitLayer::new("server", 4).layer(tower::service_fn(
             async |req: Request<LimitedBody<Full<Bytes>>>|
                 -> Result<Response<Full<Bytes>>, tower::BoxError> {
                 let _ = req.into_body().collect().await?;
@@ -362,7 +400,7 @@ mod tests {
     async fn rejection_response_shape_via_error_layer() {
         let service = ServiceBuilder::new()
             .layer(ErrorLayer::new())
-            .layer(BodySizeLimitLayer::new(4))
+            .layer(BodySizeLimitLayer::new("server", 4))
             .service(drain_and_ok_service());
 
         let json_request = Request::post("/")
@@ -401,7 +439,7 @@ mod tests {
 
     #[tokio::test]
     async fn empty_body_is_allowed_with_zero_limit() {
-        let layer = BodySizeLimitLayer::new(0);
+        let layer = BodySizeLimitLayer::new("server", 0);
         let service = layer.layer(drain_and_ok_service());
 
         let req = Request::post("/").body(Full::new(Bytes::new())).unwrap();
@@ -412,17 +450,159 @@ mod tests {
 
     #[tokio::test]
     async fn layer_is_clone_and_debug() {
-        let layer = BodySizeLimitLayer::new(1024);
+        let layer = BodySizeLimitLayer::new("server", 1024);
         let _cloned = layer.clone();
         let _debug = format!("{layer:?}");
     }
 
     #[tokio::test]
     async fn service_is_clone_and_debug() {
-        let service = BodySizeLimitLayer::new(1024).layer(tower::service_fn(
+        let service = BodySizeLimitLayer::new("server", 1024).layer(tower::service_fn(
             async |_req: Request<LimitedBody<Full<Bytes>>>| Ok::<_, Infallible>(ok_response()),
         ));
         let _cloned = service.clone();
         let _debug = format!("{service:?}");
+    }
+
+    #[tokio::test]
+    async fn rejection_increments_counter_with_layer_name() {
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service = BodySizeLimitLayer::new("server", 4).layer(drain_and_ok_service());
+
+        // One accepted request and one rejected request.
+        let _ = service
+            .clone()
+            .oneshot(
+                Request::post("/")
+                    .body(Full::new(Bytes::from_static(b"ok")))
+                    .unwrap(),
+            )
+            .await
+            .expect("under-limit request should succeed");
+
+        let _ = service
+            .oneshot(
+                Request::post("/")
+                    .body(Full::new(Bytes::from_static(b"too much data")))
+                    .unwrap(),
+            )
+            .await
+            .expect_err("over-limit request should be rejected");
+
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: body_size
+                  limit.name: server
+                  limit.status: accepted
+                value: 1
+              - attributes:
+                  limit.kind: body_size
+                  limit.name: server
+                  limit.status: rejected
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    #[tokio::test]
+    async fn rejection_records_span_attribute() {
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service = BodySizeLimitLayer::new("server", 4).layer(drain_and_ok_service());
+
+        apollo_opentelemetry::span!("request", async {
+            let _ = service
+                .oneshot(
+                    Request::post("/")
+                        .body(Full::new(Bytes::from_static(b"too much data")))
+                        .unwrap(),
+                )
+                .await
+                .expect_err("over-limit request should be rejected");
+        })
+        .await;
+
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: request
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.body_size_limit.exceeded: "true"
+        "#);
+    }
+
+    #[tokio::test]
+    async fn accepted_request_does_not_set_span_attribute() {
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service = BodySizeLimitLayer::new("server", 1024).layer(drain_and_ok_service());
+
+        apollo_opentelemetry::span!("request", async {
+            let res = service
+                .oneshot(
+                    Request::post("/")
+                        .body(Full::new(Bytes::from_static(b"ok")))
+                        .unwrap(),
+                )
+                .await
+                .expect("under-limit request should succeed");
+            assert_eq!(res.status(), StatusCode::OK);
+        })
+        .await;
+
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: request
+          span_kind: Internal
+          is_sampled: true
+        "#);
+    }
+
+    #[tokio::test]
+    async fn distinct_layer_names_record_independent_counters() {
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let server = BodySizeLimitLayer::new("server", 4).layer(drain_and_ok_service());
+        let upload = BodySizeLimitLayer::new("upload", 4).layer(drain_and_ok_service());
+
+        let _ = server
+            .oneshot(
+                Request::post("/")
+                    .body(Full::new(Bytes::from_static(b"too much data")))
+                    .unwrap(),
+            )
+            .await
+            .expect_err("server limit should reject");
+
+        let _ = upload
+            .oneshot(
+                Request::post("/")
+                    .body(Full::new(Bytes::from_static(b"too much data")))
+                    .unwrap(),
+            )
+            .await
+            .expect_err("upload limit should reject");
+
+        apollo_opentelemetry_test::assert_metric!(
+            ctx,
+            "apollo.platform.qos.limits.requests",
+            "limit.kind" = "body_size",
+            "limit.name" = "server",
+            "limit.status" = "rejected",
+        );
+        apollo_opentelemetry_test::assert_metric!(
+            ctx,
+            "apollo.platform.qos.limits.requests",
+            "limit.kind" = "body_size",
+            "limit.name" = "upload",
+            "limit.status" = "rejected",
+        );
     }
 }

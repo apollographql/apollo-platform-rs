@@ -7,7 +7,7 @@ const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
 
 /// A metric instrument to count possibly limited requests.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct LimitCounter {
     counter: Counter<u64>,
     kind: &'static str,
@@ -36,8 +36,8 @@ impl LimitCounter {
 
     /// Return a guard that increments the counter when dropped. When using this, all code paths
     /// are guaranteed to actually increment the counter.
-    pub(crate) fn request_guard(&self) -> LimitMetricGuard<'_> {
-        LimitMetricGuard::new(&self.counter, self.kind, &self.name)
+    pub(crate) fn request_guard(&self) -> LimitMetricGuard {
+        LimitMetricGuard::new(self.counter.clone(), self.kind, self.name.clone())
     }
 }
 
@@ -45,15 +45,15 @@ impl LimitCounter {
 ///
 /// By using this, all exit paths from a limiting layer's `call()` function are guaranteed to
 /// increment the counter.
-pub(crate) struct LimitMetricGuard<'a> {
-    counter: &'a Counter<u64>,
+pub(crate) struct LimitMetricGuard {
+    counter: Counter<u64>,
     kind: &'static str,
-    name: &'a Arc<str>,
+    name: Arc<str>,
     status: &'static str,
 }
 
-impl<'a> LimitMetricGuard<'a> {
-    fn new(counter: &'a Counter<u64>, kind: &'static str, name: &'a Arc<str>) -> Self {
+impl LimitMetricGuard {
+    fn new(counter: Counter<u64>, kind: &'static str, name: Arc<str>) -> Self {
         Self {
             counter,
             kind,
@@ -70,7 +70,7 @@ impl<'a> LimitMetricGuard<'a> {
     }
 }
 
-impl Drop for LimitMetricGuard<'_> {
+impl Drop for LimitMetricGuard {
     fn drop(&mut self) {
         self.counter.add(
             1,
