@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::sync::mpsc;
 
@@ -9,7 +9,7 @@ use crate::indicator::{IndicatorStatus, ReadinessState};
 const DEFAULT_READINESS_TTL: Duration = Duration::from_secs(30);
 
 enum Cmd {
-    SetUnhealthy(String),
+    SetUnhealthy { reason: String, since: SystemTime },
     Clear,
 }
 
@@ -70,8 +70,14 @@ impl ReadinessSignal {
 
     /// Marks the component unhealthy, recording `reason` and resetting the recovery TTL.
     pub fn report_unhealthy(&self, reason: impl Into<String>) {
+        // Capture the timestamp at the call site so that even if signals pile up
+        // before the next status() drain, `since` reflects the actual failure time.
+        let since = SystemTime::now();
         // Ignore error: receiver dropped means the indicator was disposed.
-        let _ = self.sender.send(Cmd::SetUnhealthy(reason.into()));
+        let _ = self.sender.send(Cmd::SetUnhealthy {
+            reason: reason.into(),
+            since,
+        });
     }
 
     /// Clears the unhealthy state, transitioning the indicator to healthy immediately.
@@ -97,7 +103,7 @@ impl ReadinessIndicator {
         // report_unhealthy call is observed (important for TTL-reset semantics).
         while let Ok(cmd) = inner.receiver.try_recv() {
             match cmd {
-                Cmd::SetUnhealthy(reason) => inner.state.set_unhealthy(reason),
+                Cmd::SetUnhealthy { reason, since } => inner.state.set_unhealthy(reason, since),
                 Cmd::Clear => inner.state.clear(),
             }
         }
