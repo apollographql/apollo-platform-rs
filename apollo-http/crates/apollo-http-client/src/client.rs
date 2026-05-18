@@ -57,6 +57,31 @@ fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
     }
 }
 
+/// Logical target of a single HTTP request, resolved from a [`PoolKey`] once at
+/// dispatch and threaded through the metric and span helpers.
+///
+/// `metric_port` records the `server.port` attribute on instruments that follow the
+/// OTel HTTP client spec verbatim — default ports are included. `span_port` follows
+/// the span semconv which suppresses default ports. Both are `None` for transports
+/// without a port (Unix domain sockets).
+struct ResolvedTarget {
+    address: String,
+    metric_port: Option<i64>,
+    span_port: Option<i64>,
+}
+
+fn resolve_target(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> ResolvedTarget {
+    let metric_port = crate::metrics::default_port(scheme, authority);
+    let span_port =
+        apollo_http_shared::port::suppress_default_port(authority.port_u16(), scheme.as_str())
+            .map(i64::from);
+    ResolvedTarget {
+        address: authority.host().to_owned(),
+        metric_port: Some(metric_port),
+        span_port,
+    }
+}
+
 /// Guards held until the response body is consumed, ensuring spans and metrics cover
 /// the full response transfer per OTel HTTP semantic conventions.
 struct ClientGuards {
@@ -101,14 +126,20 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
             // and inject_current_context propagates it into the outgoing request headers.
             let span_cx = OtelContext::current();
             let (scheme, authority) = extract_pool_key(req.uri())?;
+            let target = resolve_target(&scheme, &authority);
             let per_host = state
                 .lock()
                 .unwrap()
                 .get_or_create((scheme.clone(), authority.clone()));
             let method = req.method().clone();
 
-            let (mut req_metrics, req_body_size) =
-                metrics.begin_request(&method, &scheme, &authority, protocol_version.clone());
+            let (mut req_metrics, req_body_size) = metrics.begin_request(
+                &method,
+                &scheme,
+                &target.address,
+                target.metric_port,
+                protocol_version.clone(),
+            );
 
             let req_span_attr = spans.request_body_size().then(|| {
                 let attr = BodySpanAttr::new(semconv::HTTP_REQUEST_BODY_SIZE);
@@ -136,14 +167,19 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                     ));
                     spans.on_response(
                         protocol_version.get(),
-                        &scheme,
-                        &authority,
+                        &target.address,
+                        target.span_port,
                         status,
                         resp.headers(),
                     );
 
-                    let resp_body_size =
-                        metrics.begin_response(&method, &scheme, &authority, status);
+                    let resp_body_size = metrics.begin_response(
+                        &method,
+                        &scheme,
+                        &target.address,
+                        target.metric_port,
+                        status,
+                    );
 
                     let resp_span_attr = spans.response_body_size().then(|| {
                         let attr = BodySpanAttr::new(semconv::HTTP_RESPONSE_BODY_SIZE);
@@ -169,7 +205,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                 Err(e) => {
                     req_metrics.on_error();
                     req_body_size.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
-                    spans.on_error(&scheme, &authority, &e.to_string());
+                    spans.on_error(&target.address, target.span_port, &e.to_string());
                     Err(e)
                 }
             }

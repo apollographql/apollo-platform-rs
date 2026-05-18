@@ -17,7 +17,7 @@ use crate::protocol::{ProtocolVersionCell, version_str};
 
 /// Returns the effective port for a connection for use in the OTel `server.port` metric attribute,
 /// defaulting to 443 for HTTPS and 80 for HTTP.
-fn default_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> i64 {
+pub(crate) fn default_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> i64 {
     authority.port_u16().map(i64::from).unwrap_or_else(|| {
         if *scheme == http::uri::Scheme::HTTPS {
             443
@@ -133,18 +133,20 @@ impl HttpMetrics {
 
     /// Starts tracking a single in-flight request.
     ///
+    /// `server_port` is recorded as the `server.port` attribute when `Some`; for transports
+    /// without a port (e.g. Unix domain sockets) pass `None` and the attribute is omitted.
+    ///
     /// Returns OTel metric guards for the request. Call [`RequestMetrics::on_success`] or
     /// [`RequestMetrics::on_error`] to record the outcome before dropping.
     pub(crate) fn begin_request(
         &self,
         method: &Method,
         scheme: &Scheme,
-        authority: &Authority,
+        server_address: &str,
+        server_port: Option<i64>,
         version: ProtocolVersionCell,
     ) -> (RequestMetrics, BodySizeGuard) {
         let method = normalize_method(method);
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
 
         // `base` is the common starting attribute set for both the duration timer and the
         // request body size guard. `active_requests` uses a separate set without `network.protocol.version` —
@@ -155,14 +157,16 @@ impl HttpMetrics {
                 semconv::NETWORK_PROTOCOL_VERSION,
                 version_str(version.get()),
             ),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
         ];
         let mut active_attrs = vec![
             KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
         ];
+        if let Some(port) = server_port {
+            base.push(KeyValue::new(semconv::SERVER_PORT, port));
+            active_attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+        }
         if self.record_url_scheme {
             base.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
             active_attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
@@ -183,16 +187,18 @@ impl HttpMetrics {
     }
 
     /// Returns a guard that records `http.client.response.body.size` when the response body is dropped.
+    ///
+    /// `server_port` is recorded as the `server.port` attribute when `Some`; pass `None`
+    /// for transports without a port.
     pub(crate) fn begin_response(
         &self,
         method: &Method,
         scheme: &Scheme,
-        authority: &Authority,
+        server_address: &str,
+        server_port: Option<i64>,
         status_code: StatusCode,
     ) -> BodySizeGuard {
         let method = normalize_method(method);
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
 
         if self.record_response_body_size {
             let mut attrs = vec![
@@ -201,9 +207,11 @@ impl HttpMetrics {
                     semconv::HTTP_RESPONSE_STATUS_CODE,
                     i64::from(status_code.as_u16()),
                 ),
-                KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-                KeyValue::new(semconv::SERVER_PORT, server_port),
+                KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_owned()),
             ];
+            if let Some(port) = server_port {
+                attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+            }
             if self.record_url_scheme {
                 attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
             }
