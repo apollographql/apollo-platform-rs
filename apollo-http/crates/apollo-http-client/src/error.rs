@@ -156,6 +156,17 @@ pub enum HttpClientError {
         source: apollo_configuration::ValidationErrors,
     },
 
+    /// The request URI scheme is not supported on this platform.
+    ///
+    /// Currently only fires for `unix://` requests on non-Unix targets; the
+    /// `unix` scheme is only compiled in when `cfg(unix)`.
+    #[error("URI scheme `{scheme}` is not supported on this platform")]
+    #[diagnostic(code(http_client::unsupported_scheme))]
+    UnsupportedScheme {
+        /// The unsupported scheme as it appeared on the request URI.
+        scheme: String,
+    },
+
     /// A `unix://` URI's authority could not be hex-decoded into a socket path.
     #[cfg(unix)]
     #[error("invalid Unix socket path in URI authority")]
