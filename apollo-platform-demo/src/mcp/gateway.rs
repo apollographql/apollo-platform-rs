@@ -11,8 +11,8 @@ use opentelemetry::trace::FutureExt as _;
 use rmcp::{
     RoleServer, ServerHandler,
     model::{
-        CallToolRequestParam, CallToolResult, ErrorData as McpError, Implementation,
-        ListToolsResult, PaginatedRequestParam, ProtocolVersion, ServerCapabilities, ServerInfo,
+        CallToolRequestParams, CallToolResult, ErrorData as McpError, Implementation,
+        ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerInfo,
     },
     service::RequestContext,
 };
@@ -103,7 +103,7 @@ impl McpGateway {
     #[traced("mcp.gateway.initialize", kind: SpanKind::Server)]
     async fn initialize_impl(
         &self,
-        request: rmcp::model::InitializeRequestParam,
+        request: rmcp::model::InitializeRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::InitializeResult, McpError> {
         // Store peer info
@@ -140,24 +140,20 @@ impl McpGateway {
     }
 
     fn get_info(&self) -> ServerInfo {
-        ServerInfo {
-            protocol_version: ProtocolVersion::V_2024_11_05,
-            capabilities: ServerCapabilities::builder()
+        ServerInfo::new(
+            ServerCapabilities::builder()
                 .enable_tools()
                 .enable_tool_list_changed()
                 .build(),
-            server_info: Implementation {
-                name: "mcp-gateway".to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-                title: Some("MCP Gateway".to_string()),
-                icons: None,
-                website_url: None,
-            },
-            instructions: Some(
-                "MCP Gateway that aggregates tools from multiple downstream servers based on your permissions."
-                    .to_string(),
-            ),
-        }
+        )
+        .with_protocol_version(ProtocolVersion::V_2024_11_05)
+        .with_server_info(
+            Implementation::new("mcp-gateway", env!("CARGO_PKG_VERSION"))
+                .with_title("MCP Gateway"),
+        )
+        .with_instructions(
+            "MCP Gateway that aggregates tools from multiple downstream servers based on your permissions.",
+        )
     }
 
     #[traced("mcp.gateway.list_tools", kind: SpanKind::Server)]
@@ -175,7 +171,7 @@ impl McpGateway {
     #[traced("mcp.gateway.call_tool", kind: SpanKind::Server, "tool.qualified_name" = request.name.as_ref())]
     async fn call_tool_impl(
         &self,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, McpError> {
         // Parse tool name to get server and actual tool name
         let (server_name, tool_name) = request.name.split_once('/').ok_or_else(|| {
@@ -205,7 +201,7 @@ impl McpGateway {
 impl ServerHandler for McpGateway {
     async fn initialize(
         &self,
-        request: rmcp::model::InitializeRequestParam,
+        request: rmcp::model::InitializeRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::InitializeResult, McpError> {
         // Restore trace context from HTTP Parts extensions (not rmcp's RequestContext.extensions)
@@ -222,7 +218,7 @@ impl ServerHandler for McpGateway {
 
     async fn list_tools(
         &self,
-        _request: Option<PaginatedRequestParam>,
+        _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         let cx = context
@@ -236,7 +232,7 @@ impl ServerHandler for McpGateway {
 
     async fn call_tool(
         &self,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
         let cx = context
