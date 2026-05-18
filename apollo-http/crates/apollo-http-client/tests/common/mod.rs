@@ -46,13 +46,16 @@ pub fn integration_context() -> TelemetryContext {
         .build()
 }
 
-/// Wraps `assert_metrics_snapshot!` with an insta filter that normalizes the
-/// OS-assigned `server.port` to `"<port>"` before comparing or storing snapshots.
+/// Wraps `assert_metrics_snapshot!` with insta filters that normalize the
+/// OS-assigned `server.port` and `network.peer.port` to placeholder values
+/// before comparing or storing snapshots. `network.peer.port` appears on
+/// proxied connections and is the OS-assigned port of the proxy.
 macro_rules! snapshot {
     ($ctx:expr, @$snapshot:literal) => {{
         insta::with_settings!({
             filters => [
                 (r#"server\.port: "\d+""#, r#"server.port: "<port>""#),
+                (r#"network\.peer\.port: "\d+""#, r#"network.peer.port: "<peer_port>""#),
             ]
         }, {
             apollo_opentelemetry_test::assert_metrics_snapshot!($ctx, @$snapshot);
@@ -99,6 +102,81 @@ pub async fn spawn_drop_server() -> SocketAddr {
     addr
 }
 
+/// Spawns a raw TCP listener that accepts connections then holds them open
+/// without reading or writing, so the client stalls. Used to test handshake
+/// timeouts where a server completes the TCP three-way handshake but never
+/// responds.
+pub async fn spawn_stall_server() -> SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                drop(socket);
+            });
+        }
+    });
+    addr
+}
+
+/// Spawns a self-signed TLS server that speaks HTTP/2 and advertises ALPN
+/// `"h2"`. Because the only advertised protocol is `h2`, a successful request
+/// proves that the client negotiated HTTP/2 — falling back to HTTP/1.1 would
+/// fail the ALPN match. Clients must set `tls.danger_accept_invalid_certs: true`.
+pub async fn spawn_tls_h2_server(router: Router) -> SocketAddr {
+    use std::sync::Arc as SyncArc;
+
+    use hyper::server::conn::http2;
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::service::TowerToHyperService;
+    use rcgen::{CertificateParams, KeyPair};
+    use rustls::ServerConfig;
+    use rustls::crypto::ring as ring_crypto;
+    use tokio_rustls::TlsAcceptor;
+
+    let key_pair = KeyPair::generate().unwrap();
+    let params = CertificateParams::new(vec!["127.0.0.1".to_string()]).unwrap();
+    let cert = params.self_signed(&key_pair).unwrap();
+    let cert_der = cert.der().clone();
+    let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(key_pair.serialize_der().into());
+
+    let mut server_config =
+        ServerConfig::builder_with_provider(SyncArc::new(ring_crypto::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert_der], key_der)
+            .unwrap();
+    server_config.alpn_protocols = vec![b"h2".to_vec()];
+    let acceptor = TlsAcceptor::from(SyncArc::new(server_config));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
+            };
+            let acceptor = acceptor.clone();
+            let router = router.clone();
+            tokio::spawn(async move {
+                let Ok(tls_stream) = acceptor.accept(stream).await else {
+                    return;
+                };
+                let svc = TowerToHyperService::new(router);
+                http2::Builder::new(TokioExecutor::new())
+                    .serve_connection(TokioIo::new(tls_stream), svc)
+                    .await
+                    .ok();
+            });
+        }
+    });
+
+    addr
+}
+
 /// Creates a client using a mock clock so `request.duration` records 0 elapsed
 /// (the mock clock is never advanced). This makes duration snapshot values
 /// deterministic across all test runs.
@@ -109,6 +187,28 @@ pub fn new_client(config: &HttpClientConfig) -> HttpClient {
 
 pub fn parse_config(yaml: &str) -> HttpClientConfig {
     apollo_configuration::parse_yaml(yaml, &Default::default()).expect("valid config")
+}
+
+/// Like [`parse_config`], but supplies values for `${env.…}` references in the
+/// YAML through an in-process variable map. Lets tests write configs that
+/// substitute runtime values (proxy addresses, port numbers, etc.) without
+/// embedding them in the YAML via `format!`, and exercises the same expansion
+/// path users hit when they template their configuration.
+pub fn parse_config_with_vars(yaml: &str, vars: &[(&str, &str)]) -> HttpClientConfig {
+    use std::collections::HashMap;
+
+    use apollo_configuration::ParseYamlOptions;
+    use apollo_configuration::expansion::MapVariables;
+
+    let variables: HashMap<String, String> = vars
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    apollo_configuration::parse_yaml(
+        yaml,
+        &ParseYamlOptions::default().variables(MapVariables(variables)),
+    )
+    .expect("valid config")
 }
 
 pub fn default_config() -> HttpClientConfig {

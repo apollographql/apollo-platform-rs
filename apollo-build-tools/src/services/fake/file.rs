@@ -37,6 +37,15 @@ impl FakeFileOps {
         fs
     }
 
+    /// Create a FakeFileOps with empty directories that exist
+    pub fn with_dirs(dirs: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        let fs = Self::new();
+        for dir in dirs {
+            fs.dirs.borrow_mut().insert(dir.into());
+        }
+        fs
+    }
+
     /// Get the current contents of a file (for test assertions)
     pub fn get(&self, path: &Path) -> Option<String> {
         self.files.borrow().get(path).cloned()
@@ -68,21 +77,6 @@ impl FileOps for FakeFileOps {
 
     fn exists(&self, path: &Path) -> bool {
         self.files.borrow().contains_key(path) || self.dirs.borrow().contains(path)
-    }
-
-    fn create_dir_all(&self, path: &Path) -> Result<()> {
-        // Add the directory and all parents
-        let mut current = path.to_path_buf();
-        loop {
-            self.dirs.borrow_mut().insert(current.clone());
-            match current.parent() {
-                Some(parent) if !parent.as_os_str().is_empty() => {
-                    current = parent.to_path_buf();
-                }
-                _ => break,
-            }
-        }
-        Ok(())
     }
 
     fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {

@@ -1,0 +1,13 @@
+[package]
+name = "apollo-healthcheck"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Health indicator primitives for the Apollo platform probe service"
+
+[dependencies]
+apollo-configuration = { workspace = true }
+quanta = { workspace = true }
+
+[dev-dependencies]
+indoc = "2"

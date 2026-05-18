@@ -82,7 +82,6 @@ pub trait FileOps {
     fn write(&self, path: &Path, content: &str) -> Result<()>;
     fn append(&self, path: &Path, content: &str) -> Result<()>;
     fn exists(&self, path: &Path) -> bool;
-    fn create_dir_all(&self, path: &Path) -> Result<()>;
     fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
     fn remove_file(&self, path: &Path) -> Result<()>;
 }

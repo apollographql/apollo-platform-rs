@@ -1,6 +1,5 @@
 //! Support utilities for apollo-build-tools
 
-pub(crate) mod ai;
 pub(crate) mod cargo;
 pub(crate) mod changeset;
 pub(crate) mod ci;

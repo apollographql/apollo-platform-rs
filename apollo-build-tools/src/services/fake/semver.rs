@@ -45,7 +45,6 @@ impl FakeSemverOps {
         Self {
             default_result: SemverCheckResult {
                 is_released: false,
-                latest_tag: None,
                 has_breaking_changes: false,
                 output: None,
             },
@@ -65,7 +64,6 @@ impl FakeSemverOps {
             crate_name,
             SemverCheckResult {
                 is_released: false,
-                latest_tag: None,
                 has_breaking_changes: false,
                 output: None,
             },
@@ -73,12 +71,11 @@ impl FakeSemverOps {
     }
 
     /// Configure a crate as released with no breaking changes
-    pub fn with_released(self, crate_name: impl Into<String>, tag: impl Into<String>) -> Self {
+    pub fn with_released(self, crate_name: impl Into<String>) -> Self {
         self.with_result(
             crate_name,
             SemverCheckResult {
                 is_released: true,
-                latest_tag: Some(tag.into()),
                 has_breaking_changes: false,
                 output: Some("No breaking changes detected".to_string()),
             },
@@ -86,12 +83,11 @@ impl FakeSemverOps {
     }
 
     /// Configure a crate as having breaking changes
-    pub fn with_breaking(self, crate_name: impl Into<String>, tag: impl Into<String>) -> Self {
+    pub fn with_breaking(self, crate_name: impl Into<String>) -> Self {
         self.with_result(
             crate_name,
             SemverCheckResult {
                 is_released: true,
-                latest_tag: Some(tag.into()),
                 has_breaking_changes: true,
                 output: Some("Breaking changes detected:\n- removed function foo".to_string()),
             },

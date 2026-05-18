@@ -1,8 +1,13 @@
+use apollo_configuration::ErrorCollector;
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
-use apollo_configuration::types::{Duration, HeaderName};
+use apollo_configuration::types::{Duration, HeaderName, Url};
+use apollo_redaction::Redacted;
+use apollo_redaction::strategy::UrlPasswordRedactor;
 use std::num::NonZeroUsize;
 use std::time::Duration as StdDuration;
+
+pub(crate) type ProxyUrl = Redacted<Url, UrlPasswordRedactor>;
 
 /// HTTP protocol version to use for connections.
 #[non_exhaustive]
@@ -54,6 +59,31 @@ pub(crate) struct Http2Config {
     /// Whether to send keep-alive pings when there are no active streams.
     #[config(default = true)]
     pub(crate) keep_alive_while_idle: bool,
+}
+
+/// TCP socket settings applied to every outbound connection.
+///
+/// These apply regardless of HTTP protocol version (HTTP/1.1, HTTP/2, or
+/// negotiated under `protocol: alpn`).
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct TcpConfig {
+    /// Whether to disable Nagle's algorithm (`TCP_NODELAY`).
+    ///
+    /// When `true` (default), small payloads are sent immediately, reducing
+    /// tail latency on small request/response bodies. Set to `false` to enable
+    /// Nagle's algorithm, in which the kernel may briefly buffer small writes
+    /// to coalesce them into fewer segments.
+    #[config(default = true)]
+    pub(crate) nodelay: bool,
+
+    /// Idle period before the OS starts sending TCP keep-alive probes.
+    ///
+    /// Defaults to 60 s. Probes detect dead connections before a new request
+    /// is dispatched on them and prevent intermediate proxies (load balancers,
+    /// NATs) from silently dropping long-lived idle connections.
+    #[config(default = Duration::from(StdDuration::from_secs(60)))]
+    pub(crate) keepalive: Duration,
 }
 
 /// HTTP/1.1 connection pool settings.
@@ -159,6 +189,95 @@ pub(crate) struct TelemetryConfig {
     pub(crate) spans: SpansConfig,
 }
 
+/// Proxy server configuration.
+///
+/// Routes all outbound HTTP and HTTPS requests through a proxy server.
+///
+/// ```yaml
+/// proxy:
+///   url: "http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128"
+/// ```
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct ProxyConfig {
+    /// Proxy server URL.
+    ///
+    /// Supports Basic authentication via embedded credentials:
+    /// `http://user:password@proxy.corp.example.com:3128`
+    ///
+    /// Use env-var expansion to avoid hardcoding addresses or credentials:
+    /// `url: "${EGRESS_PROXY_URL}"`
+    #[config(required, validate = validate_proxy_url)]
+    pub(crate) url: ProxyUrl,
+}
+
+fn validate_proxy_url(url: &ProxyUrl, mut errors: ErrorCollector<'_>) {
+    let url = url.unredact();
+    if url.host_str().is_none_or(str::is_empty) {
+        errors.report_simple("proxy URL must include a host");
+    }
+    match url.scheme() {
+        "http" | "https" => {}
+        other => errors.report_simple(format!(
+            "unsupported proxy URL scheme `{other}`; must be http or https"
+        )),
+    }
+}
+
+/// TLS settings for outbound connections.
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct TlsConfig {
+    /// PEM-encoded CA certificate bundle to trust. Multiple certificates may
+    /// be concatenated in a single PEM blob. When `use_native_certificate_store`
+    /// is also enabled (the default), these CAs are added to the OS native
+    /// store; set `use_native_certificate_store: false` to trust only the
+    /// supplied bundle.
+    ///
+    /// Typically loaded from disk with `${file:./certs/ca.pem}`.
+    pub(crate) certificate_authorities: Option<Redacted<String>>,
+
+    /// Whether the OS native certificate store is trusted. When `true` (the
+    /// default), any CAs supplied via `certificate_authorities` are layered
+    /// on top. Set to `false` to trust only the supplied bundle — useful in
+    /// air-gapped environments.
+    #[config(default = true)]
+    pub(crate) use_native_certificate_store: bool,
+
+    /// Client certificate and key to present during mutual TLS handshakes.
+    /// Omit to disable client authentication.
+    pub(crate) client_authentication: Option<ClientAuthentication>,
+
+    /// Skip TLS certificate verification. **Never use in production.** When
+    /// enabled, the client accepts any certificate regardless of issuer or
+    /// validity, making all outbound HTTPS connections vulnerable to
+    /// machine-in-the-middle interception.
+    pub(crate) danger_accept_invalid_certs: bool,
+}
+
+/// Client identity used for mutual TLS authentication.
+///
+/// The certificate is offered to servers during the TLS handshake; servers
+/// that do not require client authentication ignore it. Encrypted private
+/// keys are not supported.
+#[non_exhaustive]
+#[configuration]
+pub(crate) struct ClientAuthentication {
+    /// PEM-encoded client certificate followed by any intermediate
+    /// certificates needed to complete the chain to a CA the server trusts.
+    ///
+    /// Typically loaded from disk with `${file:./certs/client.pem}`.
+    #[config(required)]
+    pub(crate) certificate_chain: Redacted<String>,
+
+    /// PEM-encoded unencrypted private key matching the leaf certificate in
+    /// `certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.
+    ///
+    /// Typically loaded from disk with `${file:./certs/client.key}`.
+    #[config(required)]
+    pub(crate) key: Redacted<String>,
+}
+
 /// HTTP client configuration.
 ///
 /// Controls the protocol, connection pool, timeouts, and opt-in OTel telemetry.
@@ -178,9 +297,18 @@ pub struct HttpClientConfig {
     /// HTTP protocol version to use.
     pub(crate) protocol: Protocol,
 
+    /// TCP socket settings applied to every outbound connection.
+    pub(crate) tcp: TcpConfig,
+
     /// Telemetry opt-in settings.
     pub(crate) telemetry: TelemetryConfig,
 
-    /// Skip TLS certificate verification. Only use in development or testing.
-    pub(crate) danger_accept_invalid_certs: bool,
+    /// TLS settings for outbound connections.
+    pub(crate) tls: TlsConfig,
+
+    /// Proxy server configuration. When set, all outbound HTTP and HTTPS
+    /// requests are routed through the specified proxy.
+    ///
+    /// When absent (the default), connections are made directly to the target.
+    pub(crate) proxy: Option<ProxyConfig>,
 }

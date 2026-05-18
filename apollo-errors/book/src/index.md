@@ -11,7 +11,7 @@ Products need to return structured errors in multiple formats (GraphQL JSON, JSO
 Define errors once, render anywhere.
 
 ```rust
-use apollo_errors::Error;
+use apollo_errors::{Error, FormatConfig};
 use miette::Diagnostic;
 
 #[derive(Debug, Error, Diagnostic)]
@@ -30,11 +30,13 @@ let error = AuthError::Failed {
     username: "alice".to_string(),
 };
 
+let config = FormatConfig::default();
+
 // Renders in any format
-let json = error.to_json()?;        // {"error": "auth::failed", "username": "alice"}
-let graphql = error.to_graphql()?;  // {"message": "...", "extensions": {"code": "auth::failed", ...}}
-let html = error.to_html();         // <div class="error">...</div>
-let status = error.http_status();   // 401
+let json = error.to_json(&config)?;        // {"error": "auth::failed", "username": "alice"}
+let graphql = error.to_graphql(&config)?;  // {"message": "...", "extensions": {"code": "auth::failed", ...}}
+let html = error.to_html(&config);         // <div class="error">...</div>
+let status = error.http_status();          // 401
 ```
 
 Errors carry metadata (codes, status, fields) and render to multiple formats. Works seamlessly with Tower middleware for HTTP services.

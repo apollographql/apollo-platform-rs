@@ -1,6 +1,6 @@
 [package]
 name = "apollo-qos"
-version = "0.3.0"
+version = "0.3.1"
 edition.workspace = true
 license.workspace = true
 description = "Quality of Service layers for Apollo platform - timeout, retry, rate limiting"
@@ -9,8 +9,10 @@ description = "Quality of Service layers for Apollo platform - timeout, retry, r
 apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-opentelemetry = { workspace = true }
+bytes = { workspace = true }
 governor = "0.10.0"
 http = { workspace = true }
+http-body = { workspace = true }
 pin-project-lite = "0.2"
 opentelemetry = { workspace = true }
 tokio = { workspace = true }

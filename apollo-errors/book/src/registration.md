@@ -31,7 +31,7 @@ use apollo_errors::error_catalog;
 for entry in error_catalog() {
     println!("Error type: {}", entry.type_name);
     for variant in &entry.variants {
-        println!("  Code: {}", variant.code);
+        println!("  Code: {}", variant.code.default);
         println!("  Message: {}", variant.message);
     }
 }
@@ -41,6 +41,34 @@ This is useful for:
 - Generating error documentation
 - Building API specifications
 - Creating error code references
+
+## Code Variants
+
+`variant.code` is a `CodeMetadata` struct exposing all pre-computed case variants:
+
+```rust
+let code = &variant.code;
+
+code.default;         // "config::invalid_port"
+code.screaming_snake; // "CONFIG_INVALID_PORT"
+code.camel;           // "configInvalidPort"
+code.pascal;          // "ConfigInvalidPort"
+code.kebab;           // "config-invalid-port"
+```
+
+When the catalog is serialized to JSON, `code` is an object:
+
+```json
+{
+  "code": {
+    "default": "config::invalid_port",
+    "screamingSnake": "CONFIG_INVALID_PORT",
+    "camel": "configInvalidPort",
+    "pascal": "ConfigInvalidPort",
+    "kebab": "config-invalid-port"
+  }
+}
+```
 
 ## Related Documentation
 

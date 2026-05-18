@@ -19,10 +19,6 @@ pub struct FakeGithubOps {
     pr_states_by_head: RefCell<HashMap<String, PrState>>,
     /// Created PRs (base, head, title, body)
     created_prs: RefCell<Vec<(String, String, String, String)>>,
-    /// Created PRs with options (base, title, body, draft)
-    created_prs_with_options: RefCell<Vec<(String, String, String, bool)>>,
-    /// Edited PR titles (pr_number, new_title)
-    edited_pr_titles: RefCell<Vec<(u32, String)>>,
     /// Edited PR bodies (pr_number, new_body)
     edited_pr_bodies: RefCell<Vec<(u32, String)>>,
     /// Created releases (tag, title, notes)
@@ -128,29 +124,6 @@ impl GithubOps for FakeGithubOps {
 
     fn pr_list_by_head(&self, head: &str, _state: &str) -> Result<Option<PrState>> {
         Ok(self.pr_states_by_head.borrow().get(head).cloned())
-    }
-
-    fn pr_create_with_options(
-        &self,
-        base: &str,
-        title: &str,
-        body: &str,
-        draft: bool,
-    ) -> Result<String> {
-        self.created_prs_with_options.borrow_mut().push((
-            base.to_string(),
-            title.to_string(),
-            body.to_string(),
-            draft,
-        ));
-        Ok("https://github.com/test/repo/pull/1".to_string())
-    }
-
-    fn pr_edit_title(&self, pr_number: u32, title: &str) -> Result<()> {
-        self.edited_pr_titles
-            .borrow_mut()
-            .push((pr_number, title.to_string()));
-        Ok(())
     }
 
     fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()> {

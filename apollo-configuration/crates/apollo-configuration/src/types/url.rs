@@ -36,6 +36,12 @@ impl Serialize for Url {
     }
 }
 
+impl AsRef<str> for Url {
+    fn as_ref(&self) -> &str {
+        self.0.as_ref()
+    }
+}
+
 impl JsonSchema for Url {
     fn schema_name() -> Cow<'static, str> {
         Cow::Borrowed("Url")

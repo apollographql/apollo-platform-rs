@@ -1,12 +1,10 @@
 //! Changeset management commands
 
 mod list;
-mod new;
 mod preview;
 mod rollup;
 
 use list::ListCmd;
-use new::NewCmd;
 use preview::PreviewCmd;
 use rollup::RollupCmd;
 
@@ -16,8 +14,6 @@ use miette::Result;
 
 #[derive(Subcommand)]
 pub(crate) enum ChangesetCommands {
-    /// Create a new changeset file using AI
-    New(NewCmd),
     /// List pending changesets
     List(ListCmd),
     /// Preview what the changelog will look like after rollup
@@ -30,7 +26,6 @@ pub(crate) enum ChangesetCommands {
 impl ChangesetCommands {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         match self {
-            Self::New(cmd) => cmd.run(ctx),
             Self::List(cmd) => cmd.run(ctx),
             Self::Preview(cmd) => cmd.run(ctx),
             Self::Rollup(cmd) => cmd.run(ctx),

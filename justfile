@@ -66,14 +66,6 @@ dependents crate="":
 deps crate="":
     cargo run -p apollo-build-tools -- info deps {{ if crate != "" { crate } else { "" } }}
 
-# Create a PR with AI-generated conventional commit title
-pr base="main" crate="":
-    cargo run -p apollo-build-tools -- pr create --base {{base}} {{ if crate != "" { "--crate-path " + crate } else { "" } }}
-
-# Create a draft PR with AI-generated conventional commit title
-pr-draft base="main" crate="":
-    cargo run -p apollo-build-tools -- pr create --base {{base}} --draft {{ if crate != "" { "--crate-path " + crate } else { "" } }}
-
 # Validate PR (title, body, changesets)
 pr-check pr="" crate="":
     cargo run -p apollo-build-tools -- check pr {{ if pr != "" { pr } else { "" } }} {{ if crate != "" { "--crate-path " + crate } else { "" } }}

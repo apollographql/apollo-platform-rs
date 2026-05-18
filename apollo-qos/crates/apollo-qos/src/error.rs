@@ -6,6 +6,7 @@ use apollo_errors::miette;
 // response format will be hardcoded for now `.to_json()` but can be negotiated
 // in the future when apollo-errors adds support.
 #[derive(Debug, Error, miette::Diagnostic)]
+#[non_exhaustive]
 pub(crate) enum QosError {
     #[error("Your request was rate limited")]
     #[diagnostic(code(qos::rate_limited))]
@@ -24,4 +25,9 @@ pub(crate) enum QosError {
     #[diagnostic(code(qos::overloaded))]
     #[http_status(503)]
     Overloaded,
+
+    #[error("Request body too large")]
+    #[diagnostic(code(qos::body_too_large))]
+    #[http_status(413)]
+    BodyTooLarge,
 }

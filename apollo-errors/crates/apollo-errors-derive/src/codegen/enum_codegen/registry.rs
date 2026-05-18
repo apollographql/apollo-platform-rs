@@ -4,10 +4,12 @@ use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
 use crate::codegen::helpers::{
-    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata, quote_option_str,
+    DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata,
+    precompute_code_variants, quote_option_str,
 };
 use crate::ir::{
-    EnumDefinition, RegularVariantDefinition, TransparentVariantDefinition, VariantDefinition,
+    EnumDefinition, HttpStatusValue, RegularVariantDefinition, TransparentVariantDefinition,
+    VariantDefinition,
 };
 
 /// Generate variant metadata for a single variant
@@ -33,12 +35,19 @@ fn generate_regular_variant_metadata(
     let variant_name = variant.name.to_string();
     let message = &variant.error_message;
     let code = &variant.diagnostic_code;
-    let http_status = variant.http_status.unwrap_or(500);
+    let http_status_expr = match &variant.http_status {
+        Some(HttpStatusValue::Code(code)) => quote! { #code },
+        Some(HttpStatusValue::Path(path)) => quote! { #path.as_u16() },
+        None => quote! { 500u16 },
+    };
     let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
 
     let help = quote_option_str(&variant.help_text);
     let url = quote_option_str(&variant.url);
     let severity = quote_option_str(&variant.severity);
+
+    let (code_screaming_snake, code_camel, code_pascal, code_kebab) =
+        precompute_code_variants(code);
 
     // Generate field metadata
     let field_metadata: Vec<_> = variant.fields.iter().map(generate_field_metadata).collect();
@@ -61,7 +70,11 @@ fn generate_regular_variant_metadata(
                 name: #variant_name,
                 message: #message,
                 code: #code,
-                http_status: #http_status,
+                code_screaming_snake: #code_screaming_snake,
+                code_camel: #code_camel,
+                code_pascal: #code_pascal,
+                code_kebab: #code_kebab,
+                http_status: #http_status_expr,
                 jsonrpc_code: #jsonrpc_code,
                 help: #help,
                 url: #url,
@@ -132,7 +145,7 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         variant_metadata.push(variant_meta);
     }
 
-    // Create static for variants array
+    // Create static name for variants slice
     let variants_static_name = syn::Ident::new(&format!("{static_prefix}_VARIANTS"), name.span());
 
     // Create static for error metadata
@@ -141,10 +154,6 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     // Generate function names for render functions (to avoid closure lifetime issues)
     let render_json_fn = syn::Ident::new(
         &format!("{}_render_json", static_prefix.to_lowercase()),
-        name.span(),
-    );
-    let render_debug_fn = syn::Ident::new(
-        &format!("{}_render_debug", static_prefix.to_lowercase()),
         name.span(),
     );
     let render_html_fn = syn::Ident::new(
@@ -173,23 +182,21 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
     );
 
     // Generate downcast bodies for each render function
-    let json_body = generate_downcast_attempts(name, "to_json");
-    let debug_body = generate_downcast_attempts(name, "to_debug");
-    let html_body = generate_downcast_attempts(name, "to_html");
-    let graphql_body = generate_downcast_attempts(name, "to_graphql");
-    let text_body = generate_downcast_attempts(name, "to_text");
-    let http_status_body = generate_downcast_attempts(name, "http_status");
-    let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc");
-    let http_headers_body = generate_downcast_attempts(name, "http_headers");
+    let json_body = generate_downcast_attempts(name, "to_json", true);
+    let html_body = generate_downcast_attempts(name, "to_html", true);
+    let graphql_body = generate_downcast_attempts(name, "to_graphql", true);
+    let text_body = generate_downcast_attempts(name, "to_text", true);
+    let http_status_body = generate_downcast_attempts(name, "http_status", false);
+    let jsonrpc_body = generate_downcast_attempts(name, "to_jsonrpc", true);
+    let http_headers_body = generate_downcast_attempts(name, "http_headers", false);
 
     quote! {
         // Field metadata statics
         #(#field_statics)*
 
-        // Variants array
-        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] = &[
-            #(#variant_metadata),*
-        ];
+        // Variants
+        static #variants_static_name: &[::apollo_errors::private::VariantMetadata] =
+            &[#(#variant_metadata),*];
 
         // Error metadata
         static #metadata_static_name: ::apollo_errors::private::ErrorMetadata =
@@ -199,23 +206,19 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             };
 
         // Render functions (defined as module-level functions to avoid closure lifetime issues)
-        fn #render_json_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
+        fn #render_json_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #json_body
         }
 
-        fn #render_debug_fn(error: &(dyn std::error::Error + 'static)) -> Option<String> {
-            #debug_body
-        }
-
-        fn #render_html_fn(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        fn #render_html_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<String> {
             #html_body
         }
 
-        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
+        fn #render_graphql_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #graphql_body
         }
 
-        fn #render_text_fn(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        fn #render_text_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<String> {
             #text_body
         }
 
@@ -223,7 +226,7 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
             #http_status_body
         }
 
-        fn #render_jsonrpc_fn(error: &(dyn std::error::Error + 'static)) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
+        fn #render_jsonrpc_fn(error: &(dyn std::error::Error + 'static), config: ::apollo_errors::private::FormatConfig) -> Option<::std::result::Result<#serde_json_crate::Value, #serde_json_crate::Error>> {
             #jsonrpc_body
         }
 
@@ -240,7 +243,6 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
                 type_name: #name_str,
                 metadata: &#metadata_static_name,
                 render_json: #render_json_fn,
-                render_debug: #render_debug_fn,
                 render_html: #render_html_fn,
                 render_graphql: #render_graphql_fn,
                 render_text: #render_text_fn,

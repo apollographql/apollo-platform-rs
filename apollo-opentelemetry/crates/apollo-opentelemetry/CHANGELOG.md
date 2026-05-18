@@ -5,6 +5,25 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0]
+
+### 💥 Breaking Changes
+
+#### add `MakeSpan` trait and simplify `traced` generic signature ([#368](https://github.com/apollographql/apollo-platform-rs/pull/368)) by @BrynCooke
+
+`ServiceBuilderExt::traced` now accepts any `MakeSpan<Req>` implementation, not
+just closures. Use a named struct when you need to carry configuration into span
+creation or compose layers in a context where closures can't be named as types.
+
+Closures continue to work unchanged — the blanket impl covers all
+`Fn(&Req) -> SpanBuilder`.
+
+**Breaking change:** code that explicitly turbofish `::traced::<F, Req>(...)` must
+be updated to `::traced::<F>(...)`. Code that passes a closure without turbofishing
+is unaffected.
+
+
+
 ## [0.6.0]
 
 ### 💥 Breaking Changes

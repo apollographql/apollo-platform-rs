@@ -98,6 +98,30 @@ mod expansion {
         }
 
         #[test]
+        fn with_http_status_named_constant() {
+            let output = derive_error_enum(syn::parse_quote! {
+                enum ErrorWithNamedStatus {
+                    #[error("Resource not found")]
+                    #[diagnostic(code(resource::not_found))]
+                    #[http_status(::http::StatusCode::NOT_FOUND)]
+                    NotFound,
+
+                    #[error("Too many requests")]
+                    #[diagnostic(code(rate::limited))]
+                    #[http_status(::http::StatusCode::TOO_MANY_REQUESTS)]
+                    RateLimited,
+
+                    #[error("Internal server error")]
+                    #[diagnostic(code(server::internal))]
+                    InternalError,
+                }
+            })
+            .unwrap();
+
+            insta::assert_snapshot!(pretty_print(output));
+        }
+
+        #[test]
         fn with_severity() {
             let output = derive_error_enum(syn::parse_quote! {
                 enum ErrorWithSeverity {
@@ -267,6 +291,22 @@ mod expansion {
         }
 
         #[test]
+        fn struct_with_http_status_named_constant() {
+            let output = derive_error_struct(syn::parse_quote! {
+                #[error("Not found")]
+                #[diagnostic(code(http::not_found))]
+                #[http_status(::http::StatusCode::NOT_FOUND)]
+                struct NotFoundError {
+                    #[extension]
+                    resource: String,
+                }
+            })
+            .unwrap();
+
+            insta::assert_snapshot!(pretty_print(output));
+        }
+
+        #[test]
         fn struct_with_source() {
             let output = derive_error_struct(syn::parse_quote! {
                 #[error("Database error")]
@@ -404,5 +444,164 @@ mod errors {
             result.is_ok(),
             "non-optional field in message should be allowed"
         );
+    }
+
+    /// Status codes 0–99 are below the valid 100–999 range.
+    #[test]
+    fn http_status_below_range_rejected() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("Something went wrong")]
+                #[diagnostic(code(errors::test))]
+                #[http_status(99)]
+                Bad,
+            }
+        });
+
+        let Err(err) = result else {
+            panic!("status code 99 should be rejected");
+        };
+        assert!(
+            err.to_string().contains("invalid HTTP status code"),
+            "expected 'invalid HTTP status code', got: {err}"
+        );
+    }
+
+    /// Status codes ≥ 1000 are above the valid 100–999 range.
+    #[test]
+    fn http_status_above_range_rejected() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("Something went wrong")]
+                #[diagnostic(code(errors::test))]
+                #[http_status(1000)]
+                Bad,
+            }
+        });
+
+        let Err(err) = result else {
+            panic!("status code 1000 should be rejected");
+        };
+        assert!(
+            err.to_string().contains("invalid HTTP status code"),
+            "expected 'invalid HTTP status code', got: {err}"
+        );
+    }
+
+    #[test]
+    fn http_status_below_range_rejected_on_struct() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("Something went wrong")]
+            #[diagnostic(code(errors::test))]
+            #[http_status(99)]
+            struct BadError;
+        });
+
+        let Err(err) = result else {
+            panic!("status code 99 should be rejected on structs");
+        };
+        assert!(
+            err.to_string().contains("invalid HTTP status code"),
+            "expected 'invalid HTTP status code', got: {err}"
+        );
+    }
+
+    #[test]
+    fn http_status_above_range_rejected_on_struct() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("Something went wrong")]
+            #[diagnostic(code(errors::test))]
+            #[http_status(1000)]
+            struct BadError;
+        });
+
+        let Err(err) = result else {
+            panic!("status code 1000 should be rejected on structs");
+        };
+        assert!(
+            err.to_string().contains("invalid HTTP status code"),
+            "expected 'invalid HTTP status code', got: {err}"
+        );
+    }
+
+    #[test]
+    fn enum_empty_error_message() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("")]
+                #[diagnostic(code(errors::test))]
+                Bad,
+            }
+        });
+
+        let Err(err) = result else {
+            panic!("empty error message should return error");
+        };
+        assert!(
+            err.to_string().contains("must have #[error("),
+            "expected error about empty message, got: {err}"
+        );
+    }
+
+    #[test]
+    fn struct_empty_error_message() {
+        let result = derive_error_struct(syn::parse_quote! {
+            #[error("")]
+            #[diagnostic(code(errors::test))]
+            struct BadError;
+        });
+
+        let Err(err) = result else {
+            panic!("empty error message should return error");
+        };
+        assert!(
+            err.to_string().contains("must have #[error("),
+            "expected error about empty message, got: {err}"
+        );
+    }
+
+    #[test]
+    fn generic_enum_produces_compile_error() {
+        let output = derive_error_enum(syn::parse_quote! {
+            enum GenericError<T> {
+                #[error("Something went wrong")]
+                #[diagnostic(code(errors::test))]
+                Bad,
+            }
+        })
+        .unwrap();
+
+        assert!(
+            output.to_string().contains("compile_error"),
+            "generic enum should emit compile_error in output"
+        );
+    }
+
+    /// Status code 100 is the minimum valid value.
+    #[test]
+    fn http_status_minimum_boundary_accepted() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("Continue")]
+                #[diagnostic(code(errors::test))]
+                #[http_status(100)]
+                Continue,
+            }
+        });
+        assert!(result.is_ok(), "status code 100 should be accepted");
+    }
+
+    /// Status code 999 is the maximum valid value accepted by the http crate.
+    #[test]
+    fn http_status_maximum_boundary_accepted() {
+        let result = derive_error_enum(syn::parse_quote! {
+            enum MyError {
+                #[error("Custom")]
+                #[diagnostic(code(errors::test))]
+                #[http_status(999)]
+                Custom,
+            }
+        });
+        assert!(result.is_ok(), "status code 999 should be accepted");
     }
 }
