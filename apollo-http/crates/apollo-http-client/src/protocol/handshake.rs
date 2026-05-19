@@ -5,8 +5,7 @@
 //!
 //! Each adapter carries a base set of metric attributes shared by the
 //! `http.client.open_connections` and `http.client.connection.duration`
-//! instruments. The `http.connection.state` attribute is added by the
-//! connection types themselves, which own the active/idle transitions.
+//! instruments.
 
 use std::future::Future;
 use std::pin::Pin;
