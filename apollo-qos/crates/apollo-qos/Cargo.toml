@@ -3,6 +3,7 @@ name = "apollo-qos"
 version = "0.3.1"
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 description = "Quality of Service layers for Apollo platform - timeout, retry, rate limiting"
 
 [dependencies]
