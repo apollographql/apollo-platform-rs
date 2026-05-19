@@ -71,7 +71,7 @@ impl<'a> ChangelogCollector<'a> {
         }
 
         // Sort by date added
-        entries.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.added_at));
 
         Ok(entries)
     }

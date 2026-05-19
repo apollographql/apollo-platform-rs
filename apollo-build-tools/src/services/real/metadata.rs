@@ -41,7 +41,7 @@ impl MetadataOps for RealMetadataOps {
         }
 
         // Sort by path length descending for most-specific-first matching
-        paths.sort_by(|a, b| b.1.as_os_str().len().cmp(&a.1.as_os_str().len()));
+        paths.sort_by_key(|(_pkg, path)| std::cmp::Reverse(path.as_os_str().len()));
         Ok(paths)
     }
 
