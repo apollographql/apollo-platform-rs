@@ -207,9 +207,9 @@ impl Service<PoolKey> for H2Connector {
     }
 
     fn call(&mut self, key: PoolKey) -> Self::Future {
-        let attrs =
-            self.metrics
-                .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1, None);
+        let attrs = self
+            .metrics
+            .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let mut handshake = Http2Handshake {

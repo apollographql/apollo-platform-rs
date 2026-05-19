@@ -193,7 +193,7 @@ fn unix_attrs(metrics: &ConnectionMetrics, key: &PoolKey, version: http::Version
     // the same error, so the placeholder string is never observed in practice.
     let socket_path =
         authority_to_str(&key.1).unwrap_or_else(|_| String::from("<invalid socket path>"));
-    metrics.connection_attrs_unix(&socket_path, Some(version), None)
+    metrics.connection_attrs_unix(&socket_path, Some(version))
 }
 
 /// Rewrites the request URI authority to `localhost` so HTTP/1.1 `Host` headers

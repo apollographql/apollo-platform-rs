@@ -15,6 +15,7 @@ use http::uri::{Authority, Scheme};
 use http_body_util::Empty;
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
+use opentelemetry::KeyValue;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -161,8 +162,11 @@ impl Service<PoolKey> for ProxyConnector {
         Box::pin(async move {
             let addr = format!("{proxy_host}:{proxy_port}");
 
-            let attrs =
-                metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
+            let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
+            attrs.push(KeyValue::new(
+                "http.connection.state",
+                STATE_CUSTOM_CONNECTING,
+            ));
             let _connecting = metrics.counter().track(attrs);
 
             // The full proxy setup — TCP connect, CONNECT handshake, and tunnel TLS
@@ -318,10 +322,9 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 }
 
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs =
-        config
-            .conn_metrics
-            .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1, None);
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
@@ -353,10 +356,9 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 }
 
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs =
-        config
-            .conn_metrics
-            .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1, None);
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
     let handshake = Http2Handshake {
         inner: FixedKey {
             inner: ProxyConnector::from_config(config),

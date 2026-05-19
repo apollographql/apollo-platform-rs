@@ -10,6 +10,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use opentelemetry::KeyValue;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
@@ -71,8 +72,11 @@ impl Service<PoolKey> for TlsConnector {
         Box::pin(async move {
             // Track as connecting while TCP+TLS handshake runs.
             // Dropped when TLS completes and raw IO is returned to the caller.
-            let attrs =
-                metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
+            let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
+            attrs.push(KeyValue::new(
+                "http.connection.state",
+                STATE_CUSTOM_CONNECTING,
+            ));
             let _connecting = metrics.counter().track(attrs);
 
             super::connect_with_timeout(connector, scheme, authority, connect_timeout).await
@@ -171,7 +175,7 @@ where
             .fallback(tower::layer::layer_fn({
                 let metrics = metrics.clone();
                 let attrs =
-                    metrics.connection_attrs(Some(http::Version::HTTP_11), scheme, authority, None);
+                    metrics.connection_attrs(Some(http::Version::HTTP_11), scheme, authority);
                 move |inspector| {
                     pool::cache::builder().executor(TokioExecutor::new()).build(
                         Http1Handshake::new(inspector, metrics.clone(), attrs.clone()),
@@ -181,7 +185,7 @@ where
             .upgrade(tower::layer::layer_fn({
                 let metrics = metrics;
                 let attrs =
-                    metrics.connection_attrs(Some(http::Version::HTTP_2), scheme, authority, None);
+                    metrics.connection_attrs(Some(http::Version::HTTP_2), scheme, authority);
                 move |inspected| {
                     Singleton::new(Http2Handshake {
                         inner: inspected,
