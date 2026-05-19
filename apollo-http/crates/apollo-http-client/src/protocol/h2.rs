@@ -15,6 +15,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool::singleton::Singleton;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
@@ -41,7 +42,7 @@ struct ConnectionState {
 
 impl ConnectionState {
     fn new(counter: &UpDownCounter<i64>, mut base_attrs: Vec<KeyValue>) -> Self {
-        base_attrs.push(KeyValue::new("http.connection.state", STATE_IDLE));
+        base_attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_IDLE));
         Self {
             guard: Mutex::new(counter.track(base_attrs)),
             inflight: AtomicI32::new(0),
@@ -57,7 +58,7 @@ impl ConnectionState {
             self.guard
                 .lock()
                 .unwrap()
-                .set(KeyValue::new("http.connection.state", STATE_ACTIVE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_ACTIVE));
         }
     }
 
@@ -69,7 +70,7 @@ impl ConnectionState {
             self.guard
                 .lock()
                 .unwrap()
-                .set(KeyValue::new("http.connection.state", STATE_IDLE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_IDLE));
         }
     }
 

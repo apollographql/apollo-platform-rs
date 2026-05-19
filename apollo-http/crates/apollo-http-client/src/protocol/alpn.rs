@@ -11,6 +11,7 @@ use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use opentelemetry::KeyValue;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
@@ -74,7 +75,7 @@ impl Service<PoolKey> for TlsConnector {
             // Dropped when TLS completes and raw IO is returned to the caller.
             let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
             attrs.push(KeyValue::new(
-                "http.connection.state",
+                semconv::HTTP_CONNECTION_STATE,
                 STATE_CUSTOM_CONNECTING,
             ));
             let _connecting = metrics.counter().track(attrs);

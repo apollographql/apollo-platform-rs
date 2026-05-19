@@ -16,6 +16,7 @@ use http_body_util::Empty;
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use opentelemetry::KeyValue;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -164,7 +165,7 @@ impl Service<PoolKey> for ProxyConnector {
 
             let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
             attrs.push(KeyValue::new(
-                "http.connection.state",
+                semconv::HTTP_CONNECTION_STATE,
                 STATE_CUSTOM_CONNECTING,
             ));
             let _connecting = metrics.counter().track(attrs);

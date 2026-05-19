@@ -15,6 +15,7 @@ use hyper_util::client::pool;
 use hyper_util::rt::TokioExecutor;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
@@ -40,7 +41,7 @@ struct ConnectionState {
 
 impl ConnectionState {
     fn new(counter: &UpDownCounter<i64>, mut base_attrs: Vec<KeyValue>) -> Self {
-        base_attrs.push(KeyValue::new("http.connection.state", STATE_ACTIVE));
+        base_attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_ACTIVE));
         Self {
             guard: counter.track(base_attrs),
             idle_since: None,
@@ -54,7 +55,7 @@ impl ConnectionState {
     fn transition_to_idle(&mut self) {
         if self.is_active() {
             self.guard
-                .set(KeyValue::new("http.connection.state", STATE_IDLE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_IDLE));
             self.idle_since = Some(Instant::now());
         }
     }
@@ -62,7 +63,7 @@ impl ConnectionState {
     fn transition_to_active(&mut self) {
         if !self.is_active() {
             self.guard
-                .set(KeyValue::new("http.connection.state", STATE_ACTIVE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_ACTIVE));
             self.idle_since = None;
         }
     }
