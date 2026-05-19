@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use http::uri::Authority;
 use hyper_util::rt::TokioIo;
+use opentelemetry::KeyValue;
 use tokio::net::UnixStream;
 use tower::BoxError;
 use tower::Service;
 
-use super::handshake::{AttrsBuilder, FixedKey, Http1Handshake, Http2Handshake};
+use super::handshake::{FixedKey, Http1Handshake, Http2Handshake};
 use super::{HostSender, HttpBody, PoolKey};
 use crate::config::Protocol;
 use crate::error::HttpClientError;
@@ -170,11 +171,10 @@ fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
     let handshake = Http2Handshake {
         inner: FixedKey {
             inner: UnixIoConnector::new(config.connect_timeout),
-            key: key.clone(),
+            key,
         },
         metrics: config.conn_metrics.clone(),
         attrs,
-        key,
         keep_alive_interval: config.keep_alive_interval,
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,
@@ -187,15 +187,13 @@ fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
     )
 }
 
-/// Builds the metric attribute closure for a UDS pool key. Decoded once at sender
-/// construction: if the authority is malformed the IO connector rejects the
-/// connect attempt with the same error and the closure is never invoked, so a
-/// placeholder string is safe.
-fn unix_attrs(metrics: &ConnectionMetrics, key: &PoolKey, version: http::Version) -> AttrsBuilder {
-    let metrics = metrics.clone();
+/// Builds the base metric attributes for a UDS pool key.
+fn unix_attrs(metrics: &ConnectionMetrics, key: &PoolKey, version: http::Version) -> Vec<KeyValue> {
+    // If the authority is malformed the IO connector rejects the connect attempt with
+    // the same error, so the placeholder string is never observed in practice.
     let socket_path =
         authority_to_str(&key.1).unwrap_or_else(|_| String::from("<invalid socket path>"));
-    Arc::new(move |_key, state| metrics.connection_attrs_unix(&socket_path, Some(version), state))
+    metrics.connection_attrs_unix(&socket_path, Some(version), None)
 }
 
 /// Rewrites the request URI authority to `localhost` so HTTP/1.1 `Host` headers

@@ -24,7 +24,7 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{FixedKey, Http1Handshake, Http2Handshake, attrs_for};
+use crate::protocol::handshake::{FixedKey, Http1Handshake, Http2Handshake};
 use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -318,12 +318,10 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 }
 
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs = attrs_for(
-        config.conn_metrics.clone(),
-        http::Version::HTTP_11,
-        key.0.clone(),
-        key.1.clone(),
-    );
+    let attrs =
+        config
+            .conn_metrics
+            .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1, None);
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
@@ -355,20 +353,17 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 }
 
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs = attrs_for(
-        config.conn_metrics.clone(),
-        http::Version::HTTP_2,
-        key.0.clone(),
-        key.1.clone(),
-    );
+    let attrs =
+        config
+            .conn_metrics
+            .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1, None);
     let handshake = Http2Handshake {
         inner: FixedKey {
             inner: ProxyConnector::from_config(config),
-            key: key.clone(),
+            key,
         },
         metrics: config.conn_metrics.clone(),
         attrs,
-        key,
         keep_alive_interval: config.keep_alive_interval,
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,

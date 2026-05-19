@@ -16,7 +16,7 @@ use tower::ServiceExt as _;
 
 use super::h1::H1Connector;
 use super::h2::H2Connector;
-use super::handshake::{Http1Handshake, Http2Handshake, attrs_for};
+use super::handshake::{Http1Handshake, Http2Handshake};
 use super::{
     HostSender, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
@@ -164,48 +164,36 @@ where
     } = config;
     let (scheme, authority) = &key;
 
-    let mut negotiate = pool::negotiate::builder()
-        .connect(connector)
-        .inspect(inspect)
-        .fallback(tower::layer::layer_fn({
-            let metrics = metrics.clone();
-            let scheme = scheme.clone();
-            let authority = authority.clone();
-            move |inspector| {
-                let attrs = attrs_for(
-                    metrics.clone(),
-                    http::Version::HTTP_11,
-                    scheme.clone(),
-                    authority.clone(),
-                );
-                pool::cache::builder()
-                    .executor(TokioExecutor::new())
-                    .build(Http1Handshake::new(inspector, metrics.clone(), attrs))
-            }
-        }))
-        .upgrade(tower::layer::layer_fn({
-            let metrics = metrics;
-            let scheme = scheme.clone();
-            let authority = authority.clone();
-            move |inspected| {
-                let attrs = attrs_for(
-                    metrics.clone(),
-                    http::Version::HTTP_2,
-                    scheme.clone(),
-                    authority.clone(),
-                );
-                Singleton::new(Http2Handshake {
-                    inner: inspected,
-                    metrics: metrics.clone(),
-                    attrs,
-                    key: (scheme.clone(), authority.clone()),
-                    keep_alive_interval: h2_keep_alive_interval,
-                    keep_alive_timeout: h2_keep_alive_timeout,
-                    keep_alive_while_idle: h2_keep_alive_while_idle,
-                })
-            }
-        }))
-        .build::<PoolKey>();
+    let mut negotiate =
+        pool::negotiate::builder()
+            .connect(connector)
+            .inspect(inspect)
+            .fallback(tower::layer::layer_fn({
+                let metrics = metrics.clone();
+                let attrs =
+                    metrics.connection_attrs(Some(http::Version::HTTP_11), scheme, authority, None);
+                move |inspector| {
+                    pool::cache::builder().executor(TokioExecutor::new()).build(
+                        Http1Handshake::new(inspector, metrics.clone(), attrs.clone()),
+                    )
+                }
+            }))
+            .upgrade(tower::layer::layer_fn({
+                let metrics = metrics;
+                let attrs =
+                    metrics.connection_attrs(Some(http::Version::HTTP_2), scheme, authority, None);
+                move |inspected| {
+                    Singleton::new(Http2Handshake {
+                        inner: inspected,
+                        metrics: metrics.clone(),
+                        attrs: attrs.clone(),
+                        keep_alive_interval: h2_keep_alive_interval,
+                        keep_alive_timeout: h2_keep_alive_timeout,
+                        keep_alive_while_idle: h2_keep_alive_while_idle,
+                    })
+                }
+            }))
+            .build::<PoolKey>();
 
     // Clone pool services for eviction tasks. Clones share the same internal Arc
     // state as the services inside `negotiate`, so eviction affects the live pools.

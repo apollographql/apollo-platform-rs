@@ -3,14 +3,13 @@
 //! Both adapters take a `Service` that returns an established IO stream and
 //! produce an instrumented [`H1Connection`] or [`H2Connection`].
 //!
-//! Each adapter is generic over an attribute-builder closure that produces the
+//! Each adapter carries a base set of metric attributes shared by the
 //! `http.client.open_connections` and `http.client.connection.duration`
-//! attribute sets. TCP callers wire it to [`ConnectionMetrics::connection_attrs`];
-//! Unix-domain-socket callers wire it to [`ConnectionMetrics::connection_attrs_unix`].
+//! instruments. The `http.connection.state` attribute is added by the
+//! connection types themselves, which own the active/idle transitions.
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -26,31 +25,6 @@ use super::h1::H1Connection;
 use super::h2::H2Connection;
 use crate::error::HttpClientError;
 use crate::metrics::ConnectionMetrics;
-
-/// Builds the metric attribute set for a connection.
-///
-/// The first argument is the [`PoolKey`] of the in-flight call (ignored by
-/// fixed-key call sites built via [`attrs_for`]). The second is
-/// `http.connection.state` — `Some(state)` for the open-connections counter,
-/// `None` for the duration histogram.
-///
-/// TCP callers wrap [`ConnectionMetrics::connection_attrs`]; Unix-domain-socket
-/// callers wrap [`ConnectionMetrics::connection_attrs_unix`].
-pub(crate) type AttrsBuilder =
-    Arc<dyn Fn(&PoolKey, Option<&'static str>) -> Vec<KeyValue> + Send + Sync>;
-
-/// Returns an [`AttrsBuilder`] that records TCP connection metric attributes
-/// (`server.address`, `server.port`, `network.protocol.version`, and optionally
-/// `url.scheme`) for a fixed pool key and HTTP version. The call-time key is
-/// ignored.
-pub(crate) fn attrs_for(
-    metrics: ConnectionMetrics,
-    version: http::Version,
-    scheme: http::uri::Scheme,
-    authority: http::uri::Authority,
-) -> AttrsBuilder {
-    Arc::new(move |_key, state| metrics.connection_attrs(Some(version), &scheme, &authority, state))
-}
 
 /// Adapts a `Service<http::Uri>` (e.g. [`hyper_rustls::HttpsConnector`]) into
 /// a `Service<PoolKey>` that synthesises a URI from the pool key and dispatches
@@ -128,11 +102,11 @@ where
 pub(crate) struct Http1Handshake<S> {
     pub(crate) inner: S,
     pub(crate) metrics: ConnectionMetrics,
-    pub(crate) attrs: AttrsBuilder,
+    pub(crate) attrs: Vec<KeyValue>,
 }
 
 impl<S> Http1Handshake<S> {
-    pub(crate) fn new(inner: S, metrics: ConnectionMetrics, attrs: AttrsBuilder) -> Self {
+    pub(crate) fn new(inner: S, metrics: ConnectionMetrics, attrs: Vec<KeyValue>) -> Self {
         Self {
             inner,
             metrics,
@@ -156,7 +130,7 @@ where
     }
 
     fn call(&mut self, key: PoolKey) -> Self::Future {
-        let io_fut = self.inner.call(key.clone());
+        let io_fut = self.inner.call(key);
         let metrics = self.metrics.clone();
         let attrs = self.attrs.clone();
 
@@ -175,14 +149,7 @@ where
                     log::debug!(error:% = e; "HTTP/1 connection error");
                 }
             });
-            let counter_attrs = attrs(&key, Some(crate::metrics::STATE_ACTIVE));
-            let duration_attrs = attrs(&key, None);
-            Ok(H1Connection::new(
-                sender,
-                &metrics,
-                counter_attrs,
-                duration_attrs,
-            ))
+            Ok(H1Connection::new(sender, &metrics, attrs))
         })
     }
 }
@@ -191,14 +158,12 @@ where
 /// instrumented [`H2Connection`].
 ///
 /// The inner service is `Service<()>` because the call key is pre-bound by the
-/// caller (e.g. via a fixed-key adapter wrapping a `Service<PoolKey>`). The
-/// pool key is held on the handshake itself and passed to the attrs builder.
+/// caller (e.g. via a fixed-key adapter wrapping a `Service<PoolKey>`).
 #[derive(Clone)]
 pub(crate) struct Http2Handshake<S> {
     pub(crate) inner: S,
     pub(crate) metrics: ConnectionMetrics,
-    pub(crate) attrs: AttrsBuilder,
-    pub(crate) key: PoolKey,
+    pub(crate) attrs: Vec<KeyValue>,
     pub(crate) keep_alive_interval: Duration,
     pub(crate) keep_alive_timeout: Duration,
     pub(crate) keep_alive_while_idle: bool,
@@ -222,7 +187,6 @@ where
         let io_fut = self.inner.call(());
         let metrics = self.metrics.clone();
         let attrs = self.attrs.clone();
-        let key = self.key.clone();
         let keep_alive_interval = self.keep_alive_interval;
         let keep_alive_timeout = self.keep_alive_timeout;
         let keep_alive_while_idle = self.keep_alive_while_idle;
@@ -245,16 +209,7 @@ where
                     log::debug!(error:% = e; "HTTP/2 connection error");
                 }
             });
-            // H2 connections start idle because the connection is multiplexed: it's
-            // established and ready for requests before any request flows.
-            let counter_attrs = attrs(&key, Some(crate::metrics::STATE_IDLE));
-            let duration_attrs = attrs(&key, None);
-            Ok(H2Connection::new(
-                sender,
-                &metrics,
-                counter_attrs,
-                duration_attrs,
-            ))
+            Ok(H2Connection::new(sender, &metrics, attrs))
         })
     }
 }
