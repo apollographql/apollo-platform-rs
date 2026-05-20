@@ -10,6 +10,7 @@
 //! // Mark unhealthy on any 5xx response
 //! let _layer = HealthReporterLayer::new(signal.clone(), classifiers::http_server_errors());
 //!
+
 //! // Mark unhealthy only on tower Err results; all responses are healthy
 //! let _layer = HealthReporterLayer::new(signal, classifiers::errors_only());
 //! ```
@@ -23,6 +24,7 @@ use crate::reporter::{HealthClassification, HealthClassifier};
 /// Classifier that marks unhealthy on 5xx responses.
 ///
 /// Returned by [`http_server_errors`].
+
 #[derive(Clone, Copy, Debug)]
 pub struct HttpServerErrors {
     _private: (),
@@ -41,10 +43,12 @@ impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
     }
 }
 
+
 /// Classifier that always returns [`Healthy`](HealthClassification::Healthy),
 /// deferring all unhealthy transitions to the layer's built-in tower `Err` handling.
 ///
 /// Returned by [`errors_only`].
+
 #[derive(Clone, Copy, Debug)]
 pub struct ErrorsOnly {
     _private: (),
@@ -62,6 +66,7 @@ impl<Res> HealthClassifier<Res> for ErrorsOnly {
 /// for any 5xx response, with the reason formatted as `"HTTP {status} {reason_phrase}"`.
 /// All other responses produce [`Healthy`](HealthClassification::Healthy).
 pub fn http_server_errors() -> HttpServerErrors {
+
     HttpServerErrors { _private: () }
 }
 
@@ -69,6 +74,7 @@ pub fn http_server_errors() -> HttpServerErrors {
 /// for every response, regardless of status code. Unhealthy transitions occur only
 /// when the inner service returns a tower `Err`.
 pub fn errors_only() -> ErrorsOnly {
+
     ErrorsOnly { _private: () }
 }
 
@@ -82,6 +88,7 @@ fn format_reason(status: http::StatusCode) -> String {
 
 #[cfg(test)]
 mod tests {
+
     use http::Response;
 
     use super::*;
@@ -108,6 +115,7 @@ mod tests {
             panic!("expected Unhealthy for 503");
         };
         assert_eq!(reason, "HTTP 503 Service Unavailable");
+
 
         let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 500) else {
             panic!("expected Unhealthy for 500");
@@ -142,6 +150,7 @@ mod tests {
         ));
     }
 
+
     // --- errors_only ---
 
     #[test]
@@ -157,4 +166,5 @@ mod tests {
             );
         }
     }
+
 }

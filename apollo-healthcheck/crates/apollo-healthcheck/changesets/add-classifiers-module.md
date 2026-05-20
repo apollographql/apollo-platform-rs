@@ -3,6 +3,7 @@ type: feat
 description: add off-the-shelf classifiers for HealthReporterLayer
 ---
 
+
 Adds a `classifiers` module with two ready-made classifiers for `HealthReporterLayer`:
 
 - `classifiers::http_server_errors()` — marks unhealthy on any 5xx response; all other responses are healthy
