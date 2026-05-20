@@ -1,3 +1,5 @@
+// Not every helper is used in every test binary — suppress dead-code warnings
+// for this shared module.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
