@@ -26,7 +26,7 @@ use crate::reporter::{HealthClassification, HealthClassifier};
 /// Classifier that marks unhealthy on 5xx responses.
 ///
 /// Returned by [`http_server_errors`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct HttpServerErrors;
 
 impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
@@ -45,7 +45,7 @@ impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
 /// Classifier that marks unhealthy on non-2xx responses.
 ///
 /// Returned by [`http_errors`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct HttpErrors;
 
 impl<B> HealthClassifier<Response<B>> for HttpErrors {
@@ -65,7 +65,7 @@ impl<B> HealthClassifier<Response<B>> for HttpErrors {
 /// deferring all unhealthy transitions to the layer's built-in tower `Err` handling.
 ///
 /// Returned by [`errors_only`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ErrorsOnly;
 
 impl<Res> HealthClassifier<Res> for ErrorsOnly {
@@ -107,7 +107,7 @@ fn format_reason(status: http::StatusCode) -> String {
 
 #[cfg(test)]
 mod tests {
-    use http::{Response, StatusCode};
+    use http::Response;
 
     use super::*;
     use crate::reporter::HealthClassification;
@@ -133,11 +133,7 @@ mod tests {
             panic!("expected Unhealthy for 503");
         };
         assert_eq!(reason, "HTTP 503 Service Unavailable");
-    }
 
-    #[test]
-    fn http_server_errors_500_includes_reason_phrase() {
-        let c = http_server_errors();
         let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 500) else {
             panic!("expected Unhealthy for 500");
         };
@@ -243,29 +239,5 @@ mod tests {
         let _ = HealthReporterLayer::new(signal.clone(), http_server_errors());
         let _ = HealthReporterLayer::new(signal.clone(), http_errors());
         let _ = HealthReporterLayer::new(signal, errors_only());
-    }
-
-    // --- Clone ---
-
-    #[test]
-    fn classifiers_are_clone() {
-        let _ = http_server_errors().clone();
-        let _ = http_errors().clone();
-        let _ = errors_only().clone();
-    }
-
-    // --- reason formatting ---
-
-    #[test]
-    fn format_reason_uses_canonical_phrase() {
-        assert_eq!(
-            format_reason(StatusCode::SERVICE_UNAVAILABLE),
-            "HTTP 503 Service Unavailable"
-        );
-        assert_eq!(format_reason(StatusCode::NOT_FOUND), "HTTP 404 Not Found");
-        assert_eq!(
-            format_reason(StatusCode::INTERNAL_SERVER_ERROR),
-            "HTTP 500 Internal Server Error"
-        );
     }
 }
