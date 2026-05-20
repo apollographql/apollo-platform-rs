@@ -1,28 +1,12 @@
-use apollo_configuration::parse_yaml;
+mod common;
+
 use apollo_healthcheck::classifiers;
-use apollo_healthcheck::config::HealthServiceConfig;
 use apollo_healthcheck::{HealthReporterLayer, HealthService, ReadinessSignal};
-use axum::body;
-use axum::response::Response;
 use http::{Request, StatusCode};
-use serde_json::{Value, json};
+use serde_json::json;
 use tower::{ServiceBuilder, ServiceExt as _};
 
-fn default_config() -> HealthServiceConfig {
-    parse_yaml("{}", &Default::default()).unwrap()
-}
-
-fn req(uri: &str) -> Request<axum::body::Body> {
-    Request::builder()
-        .uri(uri)
-        .body(axum::body::Body::empty())
-        .unwrap()
-}
-
-async fn body_json(resp: Response) -> Value {
-    let bytes = body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    serde_json::from_slice(&bytes).expect("response body is valid JSON")
-}
+use common::{body_json, default_config, req};
 
 // --- http_server_errors ---
 

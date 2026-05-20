@@ -1,17 +1,13 @@
-use apollo_configuration::parse_yaml;
-use apollo_healthcheck::config::HealthEndpointsConfig;
+mod common;
+
 use apollo_healthcheck::{HealthEndpoints, LivenessSignal, ReadinessSignal, StartupLatch};
-use bytes::Bytes;
-use http::{Request, StatusCode};
-use http_body_util::{BodyExt as _, Empty, Full};
+use http::StatusCode;
 use tower::ServiceExt as _;
 
-fn default_config() -> HealthEndpointsConfig {
-    parse_yaml("{}", &Default::default()).unwrap()
-}
+use common::{body_json, default_config, req};
 
-fn custom_paths_config() -> HealthEndpointsConfig {
-    parse_yaml(
+fn custom_paths_config() -> apollo_healthcheck::config::HealthEndpointsConfig {
+    apollo_configuration::parse_yaml(
         indoc::indoc! {"
             paths:
               liveness: /custom/live
@@ -21,11 +17,6 @@ fn custom_paths_config() -> HealthEndpointsConfig {
         &Default::default(),
     )
     .unwrap()
-}
-
-/// Build a GET request to the given URI.
-fn req(uri: &str) -> Request<Empty<Bytes>> {
-    Request::builder().uri(uri).body(Empty::new()).unwrap()
 }
 
 // --- into_service ---
@@ -312,11 +303,6 @@ async fn path_accessors_return_configured_paths() {
 }
 
 // --- JSON response body ---
-
-async fn body_json(resp: http::Response<Full<Bytes>>) -> serde_json::Value {
-    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-    serde_json::from_slice(&bytes).unwrap()
-}
 
 #[tokio::test]
 async fn probe_response_content_type_is_application_json() {
