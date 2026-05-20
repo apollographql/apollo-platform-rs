@@ -171,3 +171,249 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fmt;
+    use std::time::Duration;
+
+    use http::{Request, Response, StatusCode};
+    use tower::{Service, ServiceBuilder, ServiceExt as _};
+
+    use super::*;
+    use crate::{IndicatorStatus, ReadinessSignal};
+
+    /// Classifier that maps 503 → `Unhealthy("overloaded")` and everything else → `Healthy`.
+    fn status_classifier(res: &Response<()>) -> HealthClassification<&'static str> {
+        if res.status() == StatusCode::SERVICE_UNAVAILABLE {
+            HealthClassification::Unhealthy("overloaded")
+        } else {
+            HealthClassification::Healthy
+        }
+    }
+
+    /// Call a service once with an empty request, returning its result.
+    async fn call_once<S>(svc: &mut S) -> Result<S::Response, S::Error>
+    where
+        S: Service<Request<()>>,
+        S::Error: fmt::Debug,
+    {
+        svc.ready().await.unwrap().call(Request::new(())).await
+    }
+
+    #[tokio::test]
+    async fn unhealthy_classification_calls_report_unhealthy() {
+        let (signal, indicator) = ReadinessSignal::pair("test");
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal, status_classifier))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::builder().status(503).body(()).unwrap())
+            }));
+
+        call_once(&mut svc).await.unwrap();
+
+        match indicator.status() {
+            IndicatorStatus::Unhealthy { reason, .. } => assert_eq!(reason, "overloaded"),
+            other => panic!("expected Unhealthy, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn healthy_classification_does_not_update_signal() {
+        let (signal, indicator) = ReadinessSignal::pair("test");
+        // Pre-mark unhealthy so we can confirm Healthy is a no-op, not a clear
+        signal.report_unhealthy("pre-existing");
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal, |_: &Response<()>| {
+                HealthClassification::<&str>::Healthy
+            }))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::new(()))
+            }));
+
+        call_once(&mut svc).await.unwrap();
+
+        assert!(
+            matches!(indicator.status(), IndicatorStatus::Unhealthy { .. }),
+            "Healthy classification must not clear a pre-existing unhealthy state"
+        );
+    }
+
+    #[tokio::test]
+    async fn signal_auto_recovers_to_healthy_after_ttl_elapses() {
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl("test", Duration::from_millis(1));
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal, status_classifier))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::builder().status(503).body(()).unwrap())
+            }));
+
+        call_once(&mut svc).await.unwrap();
+        assert!(matches!(
+            indicator.status(),
+            IndicatorStatus::Unhealthy { .. }
+        ));
+
+        tokio::time::sleep(Duration::from_millis(10)).await;
+
+        assert_eq!(indicator.status(), IndicatorStatus::Healthy);
+    }
+
+    #[tokio::test]
+    async fn inner_service_error_reports_unhealthy_with_error_display() {
+        let (signal, indicator) = ReadinessSignal::pair("test");
+
+        // Classifier always returns Healthy — the inner error overrides it
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal, |_: &Response<()>| {
+                HealthClassification::<&str>::Healthy
+            }))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Err::<Response<()>, _>(String::from("connection reset"))
+            }));
+
+        let result = call_once(&mut svc).await;
+        assert!(result.is_err());
+
+        match indicator.status() {
+            IndicatorStatus::Unhealthy { reason, .. } => assert_eq!(reason, "connection reset"),
+            other => panic!("expected Unhealthy, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn response_is_returned_unchanged() {
+        let (signal, _indicator) = ReadinessSignal::pair("test");
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal, |_: &Response<&str>| {
+                HealthClassification::<&str>::Healthy
+            }))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::builder().status(200).body("hello world").unwrap())
+            }));
+
+        let resp = call_once(&mut svc).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(*resp.body(), "hello world");
+    }
+
+    #[tokio::test]
+    async fn layer_clones_share_the_same_signal() {
+        let (signal, indicator) = ReadinessSignal::pair("test");
+        let layer = HealthReporterLayer::new(signal, status_classifier);
+
+        // Drive unhealthy via a service produced from a clone of the layer
+        let mut svc = ServiceBuilder::new()
+            .layer(layer.clone())
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::builder().status(503).body(()).unwrap())
+            }));
+        call_once(&mut svc).await.unwrap();
+
+        // The original layer's indicator is driven because all clones share the signal
+        assert!(matches!(
+            indicator.status(),
+            IndicatorStatus::Unhealthy { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn closure_with_custom_reason_enum_is_accepted() {
+        #[derive(Debug)]
+        enum Reason {
+            HighLatency(u64),
+        }
+
+        impl fmt::Display for Reason {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                match self {
+                    Self::HighLatency(ms) => write!(f, "latency threshold breached: {ms}ms"),
+                }
+            }
+        }
+
+        let (signal, indicator) = ReadinessSignal::pair("test");
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal, |_: &Response<()>| {
+                HealthClassification::Unhealthy(Reason::HighLatency(500))
+            }))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::new(()))
+            }));
+
+        call_once(&mut svc).await.unwrap();
+
+        match indicator.status() {
+            IndicatorStatus::Unhealthy { reason, .. } => {
+                assert_eq!(reason, "latency threshold breached: 500ms");
+            }
+            other => panic!("expected Unhealthy, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn signal_clear_recovers_immediately_without_waiting_for_ttl() {
+        let (signal, indicator) = ReadinessSignal::pair("test");
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal.clone(), status_classifier))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::builder().status(503).body(()).unwrap())
+            }));
+
+        call_once(&mut svc).await.unwrap();
+        assert!(matches!(
+            indicator.status(),
+            IndicatorStatus::Unhealthy { .. }
+        ));
+
+        signal.clear();
+
+        assert_eq!(indicator.status(), IndicatorStatus::Healthy);
+    }
+
+    #[tokio::test]
+    async fn composes_in_service_builder_generic_over_body_type() {
+        // HealthReporterLayer imposes no constraints on request or response body types.
+        // This test uses String request bodies and Vec<u8> response bodies to confirm the
+        // layer works end-to-end regardless of the body types used by the inner service.
+        let (signal, indicator) = ReadinessSignal::pair("test");
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(
+                signal,
+                |res: &Response<Vec<u8>>| {
+                    if res.status() == StatusCode::SERVICE_UNAVAILABLE {
+                        HealthClassification::Unhealthy("overloaded")
+                    } else {
+                        HealthClassification::Healthy
+                    }
+                },
+            ))
+            .service(tower::service_fn(|_req: Request<String>| async {
+                Ok::<_, String>(
+                    Response::builder()
+                        .status(503)
+                        .body(Vec::<u8>::new())
+                        .unwrap(),
+                )
+            }));
+
+        svc.ready()
+            .await
+            .unwrap()
+            .call(Request::new(String::from("payload")))
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            indicator.status(),
+            IndicatorStatus::Unhealthy { .. }
+        ));
+    }
+}
