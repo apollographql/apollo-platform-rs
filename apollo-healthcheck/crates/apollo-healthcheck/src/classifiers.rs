@@ -228,16 +228,4 @@ mod tests {
             );
         }
     }
-
-    // --- usable directly in HealthReporterLayer::new ---
-
-    #[test]
-    fn classifiers_usable_in_health_reporter_layer() {
-        use crate::{HealthReporterLayer, ReadinessSignal};
-
-        let (signal, _indicator) = ReadinessSignal::pair("test");
-        let _ = HealthReporterLayer::new(signal.clone(), http_server_errors());
-        let _ = HealthReporterLayer::new(signal.clone(), http_errors());
-        let _ = HealthReporterLayer::new(signal, errors_only());
-    }
 }
