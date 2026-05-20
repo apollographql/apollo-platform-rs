@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
 const REDIS_PORT: u16 = 6379;
 const REDIS_BUS_PORT: u16 = 16379;
-const CLUSTER_NETWORK: &str = "host"; // "redis-cluster-test";
+const CLUSTER_NETWORK: &str = "redis-cluster-test";
 
 const REDIS_SETUP_ERR: &str = r#"Could not start Redis container.
 This may be because Docker was not reachable.
@@ -102,6 +102,7 @@ async fn test_redis_cluster() {
         .filter(|port| port.checked_add(10_000).is_some())
         .take(6);
 
+    // Start 6 nodes: 3 masters + 3 replicas (minimum required by Redis Cluster)
     let nodes: Vec<ContainerAsync<ClusterNode>> =
         join_all(ports.map(|port| ClusterNode(port.to_string()).with_network(CLUSTER_NETWORK).start()))
             .await
@@ -109,6 +110,14 @@ async fn test_redis_cluster() {
             .map(|r| r.expect(REDIS_SETUP_ERR))
             .collect();
     println!("nodes set up");
+
+    // Form the cluster from inside the first container using bridge IPs (intra-Docker routing)
+    let internal_ips: Vec<IpAddr> = join_all(nodes.iter().map(|n| n.get_bridge_ip_address()))
+        .await
+        .into_iter()
+        .map(|r| r.unwrap())
+        .collect();
+    println!("internal_ips: {internal_ips:?}");
 
     let mut cluster_cmd = vec![
         "redis-cli".to_string(),
@@ -118,8 +127,8 @@ async fn test_redis_cluster() {
         1.to_string(),
         "--cluster-yes".to_string(),
     ];
-    for node in &nodes {
-        cluster_cmd.push(format!("127.0.0.1:{}", node.image().0));
+    for ip in internal_ips {
+        cluster_cmd.push(format!("{ip}:{REDIS_PORT}"));
     }
 
     let mut create_result = nodes[0]
@@ -142,21 +151,18 @@ async fn test_redis_cluster() {
 
     let mut urls = vec![];
     for node in &nodes {
-        // urls.push(configure_cluster_node_announce(node).await);
-        urls.push(format!("redis://127.0.0.1:{}", node.image().0));
+        urls.push(configure_cluster_node_announce(node).await);
     }
     println!("urls: {urls:?}");
 
-    // for _ in 0..5 {
-    //     redis_cluster_state(&nodes[0]).await;
-    //     tokio::time::sleep(Duration::from_millis(500)).await;
-    // }
+    for _ in 0..60 {
+        redis_cluster_state(&nodes[0]).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 
-    let json = serde_json::json!({
-        "cluster": { "urls": urls },
-    });
+    // Connect via the cluster client using host-mapped ports
     let config: RedisConfig = parse_yaml(
-        &serde_json::to_string_pretty(&json).unwrap(),
+        &format!("cluster:\n  urls: [{}]", urls.join(", ")),
         &ParseYamlOptions::default(),
     )
     .expect("config should parse");
