@@ -25,6 +25,7 @@ use crate::reporter::{HealthClassification, HealthClassifier};
 ///
 /// Returned by [`http_server_errors`].
 
+
 #[derive(Clone, Copy, Debug)]
 pub struct HttpServerErrors {
     _private: (),
@@ -44,10 +45,12 @@ impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
 }
 
 
+
 /// Classifier that always returns [`Healthy`](HealthClassification::Healthy),
 /// deferring all unhealthy transitions to the layer's built-in tower `Err` handling.
 ///
 /// Returned by [`errors_only`].
+
 
 #[derive(Clone, Copy, Debug)]
 pub struct ErrorsOnly {
@@ -89,6 +92,7 @@ fn format_reason(status: http::StatusCode) -> String {
 #[cfg(test)]
 mod tests {
 
+
     use http::Response;
 
     use super::*;
@@ -115,6 +119,7 @@ mod tests {
             panic!("expected Unhealthy for 503");
         };
         assert_eq!(reason, "HTTP 503 Service Unavailable");
+
 
 
         let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 500) else {
@@ -166,5 +171,6 @@ mod tests {
             );
         }
     }
+
 
 }
