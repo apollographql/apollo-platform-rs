@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 
 use apollo_configuration::{ConfigError, ParseYamlOptions, expansion::MapVariables, parse_yaml};
