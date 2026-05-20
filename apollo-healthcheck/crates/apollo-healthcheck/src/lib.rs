@@ -27,11 +27,13 @@
 pub mod config;
 
 mod indicator;
+mod reporter;
 mod response;
 mod service;
 mod signal;
 
 pub use indicator::IndicatorStatus;
+pub use reporter::{HealthClassification, HealthClassifier, HealthReporterLayer};
 pub use service::{HealthEndpoints, HealthEndpointsBuilder, HealthService};
 pub use signal::{
     LivenessIndicator, LivenessSignal, ReadinessIndicator, ReadinessSignal, StartupIndicator,

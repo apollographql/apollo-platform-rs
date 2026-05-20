@@ -10,6 +10,7 @@ apollo-configuration = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
 http-body-util = { workspace = true }
+pin-project-lite = { workspace = true }
 quanta = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
