@@ -1,31 +1,72 @@
 //! Observability-enabled Redis/Valkey client utilities for Apollo platform.
 //!
 //! Provides a connection pool in [`RedisClient`] that abstracts over regular and cluster
-//! deployments, and that adds observability.
+//! deployments, and emits telemetry according to OTel semantic conventions.
+//!
+//! # Getting Started
+//!
+//! Create a client from configuration using [`RedisClient::new`]. Then obtain a connection with
+//! [`RedisClient::get`]. You can interact with this connection using the command APIs from
+//! the [`redis`] crate, accessible through `apollo_redis_client::redis`.
+//!
+//! ```no_run
+//! use apollo_redis_client::RedisClient;
+//! use apollo_redis_client::config::RedisConfig;
+//! use apollo_redis_client::redis;
+//! use apollo_redis_client::redis::AsyncTypedCommands as _;
+//!
+//! # #[tokio::main]
+//! # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let config = RedisConfig::default();
+//! let client = RedisClient::new(config).expect("config is valid");
+//!
+//! // Obtain a connection
+//! let mut conn = client.get().await?;
+//!
+//! conn.rpush("list", "a").await?;
+//! conn.rpush("list", "b").await?;
+//! let value = conn.lrange("list", 0, -1).await?;
+//! assert_eq!(value[0], "a");
+//! # Ok(()) }
+//! ```
 //!
 //! # Telemetry
 //!
-//! The metrics and spans in this crate are based on the OTel semantic conventions for databases.
+//! The metrics and spans in this crate are based on the [OTel semantic conventions for
+//! databases][semconv].
 //!
 //! This crate provides pool metrics:
 //!
-//! - `db.client.connection.idle.min` - The minimum number of idle open connections allowed
-//! - `db.client.connection.idle.max` and `db.client.connection.max` - The maximum number of
+//! - [`db.client.connection.idle.min`][] - The minimum number of idle open connections allowed
+//! - [`db.client.connection.idle.max`][] and [`db.client.connection.max`][] - The maximum number of
 //!   open connections allowed (in this crate, these values are always the same).
-//! - `db.client.connection.count` - Current open connections by state (idle/used)
-//! - `db.client.connection.pending_requests` - Current pending requests for an open connection
-//! - `db.client.connection.timeouts` - The number of connection timeouts that have occurred trying
+//! - [`db.client.connection.count`][] - Current open connections by state (idle/used)
+//! - [`db.client.connection.pending_requests`][] - Current pending requests for an open connection
+//! - [`db.client.connection.timeouts`][] - The number of connection timeouts that have occurred trying
 //!   to obtain a connection from the pool
-//! - `db.client.connection.create_time` - The time it took to establish new connections
-//! - `db.client.connection.wait_time` - The time it took to borrow a connection from the pool
-//! - `db.client.connection.use_time` - The time between borrowing a connection and returning it
+//! - [`db.client.connection.create_time`][] - The time it took to establish new connections
+//! - [`db.client.connection.wait_time`][] - The time it took to borrow a connection from the pool
+//! - [`db.client.connection.use_time`][] - The time between borrowing a connection and returning it
 //!   to the pool
 //!
 //! And an operation metric:
-//! - `db.client.operation.duration` - Command duration from the application's point of view (eg.
+//! - [`db.client.operation.duration`][] - Command duration from the application's point of view (eg.
 //!   including retries).
 //!
-//! And an operation span, which is named for the Redis command being executed.
+//! And an [operation span][], which is named for the Redis command being executed.
+//!
+//! [semconv]: https://opentelemetry.io/docs/specs/semconv/db/redis/
+//! [operation span]: https://opentelemetry.io/docs/specs/semconv/db/redis/#spans
+//! [`db.client.operation.duration`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientoperationduration
+//! [`db.client.connection.idle.min`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectionidlemin
+//! [`db.client.connection.idle.max`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectionidlemax
+//! [`db.client.connection.max`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectionmax
+//! [`db.client.connection.count`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectioncount
+//! [`db.client.connection.pending_requests`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectionpending_requests
+//! [`db.client.connection.timeouts`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectiontimeouts
+//! [`db.client.connection.create_time`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectioncreate_time
+//! [`db.client.connection.wait_time`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectionwait_time
+//! [`db.client.connection.use_time`]: https://opentelemetry.io/docs/specs/semconv/db/database-metrics/#metric-dbclientconnectionuse_time
 //!
 //! ## Limitations
 //!
@@ -221,6 +262,10 @@ type InstrumentedRedisClient =
 pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClient>;
 
 /// A telemetry-enabled Redis client pool for any kind of Redis connection, including Cluster deployments.
+///
+/// Create a client from configuration using [`RedisClient::new`]. Then obtain a connection with
+/// [`RedisClient::get`]. You can interact with this connection using the command APIs from
+/// the [`redis`] crate, accessible through `apollo_redis_client::redis`.
 ///
 /// # Example
 ///
