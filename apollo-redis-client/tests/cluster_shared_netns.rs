@@ -109,8 +109,7 @@ async fn test_redis_cluster_shared_netns() {
     // Start the anchor node, which owns the network namespace and publishes
     // every node's client and bus ports to the host with identity mapping.
     let anchor_name = format!("redis-cluster-anchor-{}", unique_id());
-    let mut anchor_req =
-        ClusterNode::new(pairs[0].0, pairs[0].1).with_container_name(&anchor_name);
+    let mut anchor_req = ClusterNode::new(pairs[0].0, pairs[0].1).with_container_name(&anchor_name);
     for &(client, bus) in &pairs {
         anchor_req = anchor_req
             .with_mapped_port(client, ContainerPort::Tcp(client))

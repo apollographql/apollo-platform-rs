@@ -61,10 +61,14 @@ async fn configure_cluster_node_announce<I: Image>(node: &ContainerAsync<I>) -> 
 
     redis::cmd("CONFIG")
         .arg("SET")
-        .arg("cluster-announce-ip").arg("127.0.0.1")
-        .arg("cluster-announce-hostname").arg(&hostname)
-        .arg("cluster-announce-port").arg(host_port)
-        .arg("cluster-announce-bus-port").arg(host_bus_port)
+        .arg("cluster-announce-ip")
+        .arg("127.0.0.1")
+        .arg("cluster-announce-hostname")
+        .arg(&hostname)
+        .arg("cluster-announce-port")
+        .arg(host_port)
+        .arg("cluster-announce-bus-port")
+        .arg(host_bus_port)
         .exec_async(&mut conn)
         .await
         .unwrap();
@@ -103,12 +107,15 @@ async fn test_redis_cluster() {
         .take(6);
 
     // Start 6 nodes: 3 masters + 3 replicas (minimum required by Redis Cluster)
-    let nodes: Vec<ContainerAsync<ClusterNode>> =
-        join_all(ports.map(|port| ClusterNode(port.to_string()).with_network(CLUSTER_NETWORK).start()))
-            .await
-            .into_iter()
-            .map(|r| r.expect(REDIS_SETUP_ERR))
-            .collect();
+    let nodes: Vec<ContainerAsync<ClusterNode>> = join_all(ports.map(|port| {
+        ClusterNode(port.to_string())
+            .with_network(CLUSTER_NETWORK)
+            .start()
+    }))
+    .await
+    .into_iter()
+    .map(|r| r.expect(REDIS_SETUP_ERR))
+    .collect();
     println!("nodes set up");
 
     // Form the cluster from inside the first container using bridge IPs (intra-Docker routing)

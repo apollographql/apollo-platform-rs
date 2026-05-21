@@ -1,13 +1,17 @@
 use std::borrow::Cow;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use apollo_configuration::{ParseYamlOptions, parse_yaml};
-use apollo_testcontainers_toxiproxy::Toxiproxy;
 use apollo_redis_client::RedisClient;
 use apollo_redis_client::config::RedisConfig;
 use apollo_redis_client::redis::AsyncTypedCommands as _;
+use apollo_testcontainers_toxiproxy::{TOXIPROXY_MANAGEMENT_PORT, Toxiproxy};
 use futures::future::join_all;
+use redis::RedisResult;
+use testcontainers::core::logs::LogFrame;
+use testcontainers::core::logs::consumer::LogConsumer;
 use testcontainers::core::{ContainerPort, ExecCommand, WaitFor};
 use testcontainers::runners::AsyncRunner as _;
 use testcontainers::{ContainerAsync, Image, ImageExt as _};
@@ -91,25 +95,69 @@ fn unique_id() -> String {
     )
 }
 
+struct PrintlnConsumer;
+impl LogConsumer for PrintlnConsumer {
+    fn accept<'a>(&'a self, record: &'a LogFrame) -> futures::future::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            match record {
+                LogFrame::StdOut(bytes) => {
+                    println!("{}", String::from_utf8_lossy(bytes));
+                }
+                LogFrame::StdErr(bytes) => {
+                    eprintln!("{}", String::from_utf8_lossy(bytes));
+                }
+            }
+        })
+    }
+}
+
+async fn wait_for_cluster_node_state_ok(url: &str) {
+    let client = redis::Client::open(url).unwrap();
+    let mut conn = client.get_multiplexed_async_connection().await.unwrap();
+    loop {
+        let info: String = redis::cmd("CLUSTER")
+            .arg("INFO")
+            .query_async(&mut conn)
+            .await
+            .expect("CLUSTER INFO");
+        if info.contains("cluster_state:ok") {
+            return;
+        }
+    }
+}
+
+/// Poll every cluster node's `CLUSTER INFO` until they all report
+/// `cluster_state:ok`. Cluster-create returns when the bootstrap node sees
+/// agreement, but each node still needs to learn the slot map via gossip
+/// (which traverses the proxies here, so it's slower than direct contact).
+async fn wait_for_whole_cluster_state_ok(urls: Vec<String>) {
+    join_all(
+        urls.into_iter()
+            .map(async |url| wait_for_cluster_node_state_ok(&url).await),
+    )
+    .await;
+}
+
 /// Given a Redis container image, configure the server to announce its cluster address as the
 /// image's public IP and port.
 async fn configure_cluster_node_announce(
     redis_port: u16,
     [announce_port, announce_bus_port]: &[u16; 2],
-) -> String {
-    println!("connect to redis://127.0.0.1:{redis_port}");
-    let redis = redis::Client::open(format!("redis://127.0.0.1:{redis_port}")).unwrap();
-    let mut conn = redis.get_multiplexed_async_connection().await.unwrap();
+) -> RedisResult<String> {
+    eprintln!("connect to redis://127.0.0.1:{redis_port}");
+    let redis = redis::Client::open(format!("redis://127.0.0.1:{redis_port}"))?;
+    let mut conn = redis.get_multiplexed_async_connection().await?;
 
     redis::cmd("CONFIG")
         .arg("SET")
-        .arg("cluster-announce-port").arg(announce_port)
-        .arg("cluster-announce-bus-port").arg(announce_bus_port)
+        .arg("cluster-announce-port")
+        .arg(announce_port)
+        .arg("cluster-announce-bus-port")
+        .arg(announce_bus_port)
         .exec_async(&mut conn)
-        .await
-        .unwrap();
+        .await?;
 
-    format!("127.0.0.1:{announce_port}")
+    Ok(format!("127.0.0.1:{announce_port}"))
 }
 
 /// Run a Redis cluster inside a Docker network.
@@ -146,13 +194,15 @@ async fn test_redis_cluster_toxiproxy() {
             .with_mapped_port(client, ContainerPort::Tcp(client))
             .with_mapped_port(bus, ContainerPort::Tcp(bus));
     }
+    anchor_req = anchor_req.with_mapped_port(
+        TOXIPROXY_MANAGEMENT_PORT,
+        ContainerPort::Tcp(TOXIPROXY_MANAGEMENT_PORT),
+    );
     let anchor = anchor_req.start().await.expect(REDIS_SETUP_ERR);
     println!("anchor started: {anchor_name}");
 
-    let anchor_proxy = Toxiproxy::default().with_network(&netns);
-
     // Start the remaining nodes, each joining the anchor's network.
-    let joiners: Vec<ContainerAsync<ClusterNode>> = join_all(
+    let _joiners: Vec<ContainerAsync<ClusterNode>> = join_all(
         joiner_ports
             .iter()
             .map(|&[client, bus]| ClusterNode::new(client, bus).with_network(&netns).start()),
@@ -163,10 +213,69 @@ async fn test_redis_cluster_toxiproxy() {
     .collect();
     println!("joiners started");
 
+    // Start Toxiproxy in the shared netns. It listens on 127.0.0.1 alongside
+    // every redis node; the anchor publishes the proxy ports + mgmt port to
+    // the host.
+    let _toxi = Toxiproxy::default()
+        .with_log_consumer(PrintlnConsumer)
+        .with_network(&netns)
+        .with_container_name(format!("toxi-{}", unique_id()))
+        .start()
+        .await
+        .expect("could not start Toxiproxy container");
+    println!("toxiproxy started");
+
+    // Configure a Toxiproxy proxy for every redis port (client + bus). After
+    // this, redis ↔ redis bus traffic and host ↔ redis client traffic both
+    // traverse Toxiproxy, ready for fault injection in follow-up tests.
+    let mgmt_base = format!("http://127.0.0.1:{TOXIPROXY_MANAGEMENT_PORT}");
+    let http = reqwest::Client::new();
+    for (i, (&[redis_client, redis_bus], &[proxy_client, proxy_bus])) in
+        pairs.iter().zip(proxy_pairs.iter()).enumerate()
+    {
+        for (suffix, listen, upstream) in [
+            ("client", proxy_client, redis_client),
+            ("bus", proxy_bus, redis_bus),
+        ] {
+            http.post(format!("{mgmt_base}/proxies"))
+                .json(&serde_json::json!({
+                    "name":     format!("node{i}-{suffix}"),
+                    // Bind 0.0.0.0 so traffic from Docker's published-port
+                    // forward (which arrives on the netns's external
+                    // interface, not loopback) is accepted in addition to
+                    // intra-netns 127.0.0.1 traffic from peer redis nodes.
+                    "listen":   format!("0.0.0.0:{listen}"),
+                    "upstream": format!("127.0.0.1:{upstream}"),
+                    "enabled":  true,
+                }))
+                .send()
+                .await
+                .expect("create proxy: request failed")
+                .error_for_status()
+                .expect("create proxy: bad status");
+        }
+    }
+    println!("toxiproxy proxies registered");
+
+
     let mut cluster_addresses = vec![];
 
-    for (&[redis_port, _], proxy_ports) in pairs.iter().zip(proxy_pairs.iter()) {
-        cluster_addresses.push(configure_cluster_node_announce(redis_port, proxy_ports).await);
+    'outer: for (&[redis_port, _], proxy_ports) in pairs.iter().zip(proxy_pairs.iter()) {
+        let mut error = None;
+
+        for attempt in 0..3 {
+            match configure_cluster_node_announce(redis_port, proxy_ports).await {
+                Ok(url) => {
+                    cluster_addresses.push(url);
+                    continue 'outer;
+                }
+                Err(err) => error = Some(err),
+            }
+
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        panic!("{}", error.unwrap());
     }
 
     // Form the cluster from inside the anchor. Because every node shares the
@@ -196,8 +305,25 @@ async fn test_redis_cluster_toxiproxy() {
         .iter()
         .map(|&[client, _]| format!("redis://127.0.0.1:{client}"))
         .collect();
+
+    // cluster-create returns when the bootstrap node sees "all agree", but
+    // gossip across the proxies can still be lagging. Wait until every node
+    // individually reports cluster_state:ok before issuing client traffic —
+    // otherwise a MOVED redirect can land on a node that briefly thinks the
+    // cluster is down.
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        wait_for_whole_cluster_state_ok(urls.clone()),
+    )
+    .await
+    .expect("cluster did not stabilise within timeout");
+
     let config: RedisConfig = parse_yaml(
-        &serde_json::to_string_pretty(&serde_json::json!({ "cluster": { "urls": urls } })).unwrap(),
+        &serde_json::to_string_pretty(&serde_json::json!({
+            "cluster": { "urls": urls },
+            // "response_timeout": "2s",
+        }))
+        .unwrap(),
         &ParseYamlOptions::default(),
     )
     .expect("config should parse");

@@ -63,12 +63,15 @@ async fn test_redis_cluster() {
         .filter(|port| port.checked_add(10_000).is_some())
         .take(6);
 
-    let nodes: Vec<ContainerAsync<ClusterNode>> =
-        join_all(ports.map(|port| ClusterNode(port.to_string()).with_network(CLUSTER_NETWORK).start()))
-            .await
-            .into_iter()
-            .map(|r| r.expect(REDIS_SETUP_ERR))
-            .collect();
+    let nodes: Vec<ContainerAsync<ClusterNode>> = join_all(ports.map(|port| {
+        ClusterNode(port.to_string())
+            .with_network(CLUSTER_NETWORK)
+            .start()
+    }))
+    .await
+    .into_iter()
+    .map(|r| r.expect(REDIS_SETUP_ERR))
+    .collect();
     println!("nodes set up");
 
     let mut cluster_cmd = vec![
@@ -122,4 +125,3 @@ async fn test_redis_cluster() {
     let val: Option<String> = conn.get("key").await.expect("GET should succeed");
     assert_eq!(val.as_deref(), Some("hello"));
 }
-
