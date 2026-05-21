@@ -149,7 +149,7 @@ where
             state: ObserverState::Pending(observer),
             metric_guard: Some(self.counter.request_guard()),
         };
-        self.counter.instrument(response, SPAN_NAME, ATTR_NAME)
+        self.counter.instrument(response, SPAN_NAME, ATTR_NAME, [])
     }
 }
 

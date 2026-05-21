@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use apollo_opentelemetry::tower::TracedFuture;
+use opentelemetry::KeyValue;
 use tokio::sync::Semaphore;
 use tower::BoxError;
 use tower::Layer;
@@ -19,6 +20,8 @@ use crate::response::ResponseFuture;
 const SPAN_NAME: &str = "apollo.qos.concurrency_limit";
 /// `name` attribute on the per-request span.
 const ATTR_NAME: &str = "apollo.qos.concurrency_limit.name";
+/// Marks a rejection on the per-request span.
+const EXCEEDED_ATTR: &str = "apollo.qos.concurrency_limit.exceeded";
 
 /// A layer that applies a global concurrency limit, and blocks requests with [HTTP 503] when this many
 /// requests are already in flight.
@@ -26,9 +29,11 @@ const ATTR_NAME: &str = "apollo.qos.concurrency_limit.name";
 /// # Observability
 ///
 /// Every request opens an `apollo.qos.concurrency_limit` span carrying
-/// `apollo.qos.concurrency_limit.name = <name>`, and increments the shared
-/// `apollo.platform.qos.limits.requests` counter with `limit.kind = "concurrency"`,
-/// `limit.name = <name>`, and `limit.status = "accepted"` or `"rejected"`.
+/// `apollo.qos.concurrency_limit.name = <name>`. On rejection the span additionally
+/// records `apollo.qos.concurrency_limit.exceeded = true`. Every request also
+/// increments the shared `apollo.platform.qos.limits.requests` counter with
+/// `limit.kind = "concurrency"`, `limit.name = <name>`, and
+/// `limit.status = "accepted"` or `"rejected"`.
 ///
 /// # Layer placement
 /// Concurrency limiting is security-critical and should be placed towards the front of your layer stack.
@@ -151,13 +156,15 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let metric_guard = self.counter.request_guard();
-        let response = if std::mem::replace(&mut self.is_ready, false) {
-            ResponseFuture::inner(self.inner.call(req))
+        let (response, rejected) = if std::mem::replace(&mut self.is_ready, false) {
+            (ResponseFuture::inner(self.inner.call(req)), false)
         } else {
             metric_guard.reject();
-            ResponseFuture::error(QosError::Overloaded.into())
+            (ResponseFuture::error(QosError::Overloaded.into()), true)
         };
-        self.counter.instrument(response, SPAN_NAME, ATTR_NAME)
+        let exceeded = rejected.then(|| KeyValue::new(EXCEEDED_ATTR, true));
+        self.counter
+            .instrument(response, SPAN_NAME, ATTR_NAME, exceeded)
     }
 }
 
@@ -480,12 +487,13 @@ mod tests {
         drop(service);
         handle_task.await.unwrap();
 
-        // Both the in-flight (accepted) and the rejected request emit a span.
+        // Both requests emit a span; the rejected one additionally carries exceeded=true.
         apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
         - name: apollo.qos.concurrency_limit
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.concurrency_limit.exceeded: "true"
             apollo.qos.concurrency_limit.name: server
         - name: apollo.qos.concurrency_limit
           span_kind: Internal

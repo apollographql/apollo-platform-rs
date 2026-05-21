@@ -300,7 +300,7 @@ where
             Err(err) => ResponseFuture::error(err),
         };
 
-        self.counter.instrument(response, SPAN_NAME, ATTR_NAME)
+        self.counter.instrument(response, SPAN_NAME, ATTR_NAME, [])
     }
 }
 

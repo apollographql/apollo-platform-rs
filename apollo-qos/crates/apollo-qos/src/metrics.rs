@@ -45,15 +45,21 @@ impl LimitCounter {
     }
 
     /// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`
-    /// and tags it with the layer's name under `name_attr`.
-    pub(crate) fn instrument<F: Future>(
+    /// tagged with the layer's name under `name_attr`, plus any caller-supplied attributes.
+    pub(crate) fn instrument<F, I>(
         &self,
         response: F,
         span_name: &'static str,
         name_attr: &'static str,
-    ) -> TracedFuture<F> {
-        let span = SpanBuilder::from_name(span_name)
-            .with_attributes([KeyValue::new(name_attr, self.name.clone())]);
+        extra_attrs: I,
+    ) -> TracedFuture<F>
+    where
+        F: Future,
+        I: IntoIterator<Item = KeyValue>,
+    {
+        let span = SpanBuilder::from_name(span_name).with_attributes(
+            std::iter::once(KeyValue::new(name_attr, self.name.clone())).chain(extra_attrs),
+        );
         response.traced(default_instrumentation_scope!(), span)
     }
 }
