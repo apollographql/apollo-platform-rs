@@ -19,6 +19,7 @@ use governor::RateLimiter;
 use governor::clock::DefaultClock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
+use opentelemetry::KeyValue;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,6 +32,8 @@ pub mod key;
 const SPAN_NAME: &str = "apollo.qos.rate_limit";
 /// `name` attribute on the per-request span.
 const ATTR_NAME: &str = "apollo.qos.rate_limit.name";
+/// Marks a rejection on the per-request span.
+const EXCEEDED_ATTR: &str = "apollo.qos.rate_limit.exceeded";
 
 /// Configuration for rate limiting requests.
 ///
@@ -71,8 +74,9 @@ pub use key::RateLimitKey;
 /// # Observability
 ///
 /// Every request opens an `apollo.qos.rate_limit` span carrying
-/// `apollo.qos.rate_limit.name = <name>`. Non-exempt requests additionally increment the
-/// shared `apollo.platform.qos.limits.requests` counter with `limit.kind = "rate"`,
+/// `apollo.qos.rate_limit.name = <name>`. On rejection the span additionally records
+/// `apollo.qos.rate_limit.exceeded = true`. Non-exempt requests increment the shared
+/// `apollo.platform.qos.limits.requests` counter with `limit.kind = "rate"`,
 /// `limit.name = <name>`, and `limit.status = "accepted"` or `"rejected"`.
 ///
 /// # Purpose
@@ -268,6 +272,7 @@ where
     }
 
     fn call(&mut self, req: Req) -> Self::Future {
+        let mut rejected = false;
         let response = match self.extractor.extract(&req) {
             // Exempt requests skip rate limiting entirely and don't record metrics.
             Ok(RateLimitKey::Exempt) => ResponseFuture::inner(self.inner.call(req)),
@@ -277,6 +282,7 @@ where
                     Ok(_) => ResponseFuture::inner(self.inner.call(req)),
                     Err(not_until) => {
                         metric_guard.reject();
+                        rejected = true;
 
                         // With the default governor RateLimitingMiddleware, we only get a
                         // timestamp for when we can receive a request again. This is the most
@@ -300,7 +306,9 @@ where
             Err(err) => ResponseFuture::error(err),
         };
 
-        self.counter.instrument(response, SPAN_NAME, ATTR_NAME, [])
+        let exceeded = rejected.then(|| KeyValue::new(EXCEEDED_ATTR, true));
+        self.counter
+            .instrument(response, SPAN_NAME, ATTR_NAME, exceeded)
     }
 }
 
@@ -997,6 +1005,7 @@ mod tests {
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.rate_limit.exceeded: "true"
             apollo.qos.rate_limit.name: server
         "#);
     }
