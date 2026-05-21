@@ -274,7 +274,8 @@ where
     fn call(&mut self, req: Req) -> Self::Future {
         let mut rejected = false;
         let response = match self.extractor.extract(&req) {
-            // Exempt requests skip rate limiting entirely and don't record metrics.
+            // Exempt requests bypass the governor check and don't increment the counter.
+            // The layer's span still opens below — every request gets one.
             Ok(RateLimitKey::Exempt) => ResponseFuture::inner(self.inner.call(req)),
             Ok(key) => {
                 let metric_guard = self.counter.request_guard();
