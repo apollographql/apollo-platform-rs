@@ -954,6 +954,21 @@ mod tests {
           attributes:
             apollo.qos.rate_limit.name: server
         "#);
+        assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: accepted
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
     }
 
     #[tokio::test]
@@ -1007,6 +1022,26 @@ mod tests {
           attributes:
             apollo.qos.rate_limit.exceeded: "true"
             apollo.qos.rate_limit.name: server
+        "#);
+        assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: accepted
+                value: 1
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: rejected
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
         "#);
     }
 
