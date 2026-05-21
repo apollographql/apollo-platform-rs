@@ -266,6 +266,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn repeated_unhealthy_responses_reset_ttl() {
+        let (clock, mock) = Clock::mock();
+        let ttl = Duration::from_secs(30);
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl_and_clock("test", ttl, clock);
+
+        let mut svc = ServiceBuilder::new()
+            .layer(HealthReporterLayer::new(signal, status_classifier))
+            .service(tower::service_fn(|_: Request<()>| async {
+                Ok::<_, String>(Response::builder().status(503).body(()).unwrap())
+            }));
+
+        // First 503 — arms deadline at t+30s
+        call_once(&mut svc).await.unwrap();
+        // Advance halfway through the window
+        mock.increment(ttl / 2); // t = 15s
+        // Second 503 — resets deadline to t+30s = 45s
+        call_once(&mut svc).await.unwrap();
+        // Advance past the original deadline (30s) but not the reset one (45s)
+        mock.increment(ttl / 2 + Duration::from_secs(1)); // t = 31s
+
+        assert!(matches!(
+            indicator.status(),
+            IndicatorStatus::Unhealthy { .. }
+        ));
+    }
+
+    #[tokio::test]
     async fn inner_service_error_reports_unhealthy_with_error_display() {
         let (signal, indicator) = ReadinessSignal::pair("test");
 
