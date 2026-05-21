@@ -1046,6 +1046,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn exempt_request_emits_rate_limit_span_without_counter() {
+        let ctx = TelemetryContext::new();
+        let (mock_service, mut handle) = mock::pair();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 1
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req: &Request<()>| {
+                RateLimitKey::Exempt
+            }))
+            .layer(RateLimitLayer::new("server", config))
+            .service(mock_service);
+
+        let res = service
+            .oneshot(Request::get("/").body(()).unwrap())
+            .await
+            .expect("exempt request should succeed");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        handle_task.await.unwrap();
+
+        // Exempt requests still open the layer's span (with the name attribute, no exceeded).
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: apollo.qos.rate_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.rate_limit.name: server
+        "#);
+        // ...but do not increment the counter — exempt requests bypass rate limiting entirely.
+        assert_metrics_snapshot!(ctx, @r"[]");
+    }
+
+    #[tokio::test]
     async fn test_exempt_key_bypasses_rate_limit() {
         let ctx = TelemetryContext::new();
         let (mock_service, mut handle) = mock::pair();
