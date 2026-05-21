@@ -178,6 +178,7 @@ mod tests {
     use std::time::Duration;
 
     use http::{Request, Response, StatusCode};
+    use quanta::Clock;
     use tower::{Service, ServiceBuilder, ServiceExt as _};
 
     use super::*;
@@ -243,7 +244,9 @@ mod tests {
 
     #[tokio::test]
     async fn signal_auto_recovers_to_healthy_after_ttl_elapses() {
-        let (signal, indicator) = ReadinessSignal::pair_with_ttl("test", Duration::from_millis(1));
+        let (clock, mock) = Clock::mock();
+        let ttl = Duration::from_secs(30);
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl_and_clock("test", ttl, clock);
 
         let mut svc = ServiceBuilder::new()
             .layer(HealthReporterLayer::new(signal, status_classifier))
@@ -257,7 +260,7 @@ mod tests {
             IndicatorStatus::Unhealthy { .. }
         ));
 
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        mock.increment(ttl);
 
         assert_eq!(indicator.status(), IndicatorStatus::Healthy);
     }

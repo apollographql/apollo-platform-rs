@@ -68,6 +68,26 @@ impl ReadinessSignal {
         (ReadinessSignal { sender: tx }, indicator)
     }
 
+    /// Creates a paired write handle and indicator with a custom TTL and clock.
+    ///
+    /// Intended for tests that need deterministic time control via [`quanta::Mock`].
+    #[cfg(test)]
+    pub(crate) fn pair_with_ttl_and_clock(
+        name: impl Into<String>,
+        ttl: Duration,
+        clock: quanta::Clock,
+    ) -> (Self, ReadinessIndicator) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let indicator = ReadinessIndicator {
+            name: name.into(),
+            inner: Mutex::new(ReadinessIndicatorInner {
+                receiver: rx,
+                state: ReadinessState::with_clock(ttl, clock),
+            }),
+        };
+        (ReadinessSignal { sender: tx }, indicator)
+    }
+
     /// Marks the component unhealthy, recording `reason` and resetting the recovery TTL.
     pub fn report_unhealthy(&self, reason: impl Into<String>) {
         // Capture the timestamp at the call site so that even if signals pile up
