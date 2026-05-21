@@ -1,15 +1,15 @@
 ---
 type: feat
-description: expose TracedFuture::new constructor and FutureExt::traced combinator
+description: expose TracedFuture::new constructor and TracedFutureExt::traced combinator
 ---
 
 `TracedFuture` now has a public constructor, and any future can be wrapped
-directly via the new `FutureExt::traced` extension trait. Both forms create
-the span lazily on first poll, so a future that is dropped before being
-polled emits no span.
+directly via the new `TracedFutureExt::traced` extension trait. Both forms
+create the span lazily on first poll, so a future that is dropped before
+being polled emits no span.
 
 ```rust
-use apollo_opentelemetry::tower::FutureExt;
+use apollo_opentelemetry::tower::TracedFutureExt;
 use opentelemetry::trace::SpanBuilder;
 
 let result = some_future

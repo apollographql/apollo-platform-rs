@@ -244,16 +244,20 @@ impl<F: std::future::Future> std::future::Future for TracedFuture<F> {
     }
 }
 
-/// Extension trait providing the [`traced`](FutureExt::traced) combinator on any future.
+/// Extension trait providing the [`traced`](TracedFutureExt::traced) combinator on any future.
 ///
-/// This trait is sealed and cannot be implemented outside this crate.
-pub trait FutureExt: std::future::Future + Sized + private::Sealed {
+/// The trait is named `TracedFutureExt` (rather than `FutureExt`) to avoid colliding with
+/// [`futures::FutureExt`] when both are in scope. This trait is sealed and cannot be
+/// implemented outside this crate.
+///
+/// [`futures::FutureExt`]: https://docs.rs/futures/latest/futures/future/trait.FutureExt.html
+pub trait TracedFutureExt: std::future::Future + Sized + private::Sealed {
     /// Wrap `self` so that the first poll opens a span built from `builder` under `scope`.
     ///
     /// # Example
     ///
     /// ```
-    /// use apollo_opentelemetry::{default_instrumentation_scope, tower::FutureExt};
+    /// use apollo_opentelemetry::{default_instrumentation_scope, tower::TracedFutureExt};
     /// use opentelemetry::trace::SpanBuilder;
     ///
     /// # async fn example() {
@@ -272,7 +276,7 @@ pub trait FutureExt: std::future::Future + Sized + private::Sealed {
     }
 }
 
-impl<F: std::future::Future> FutureExt for F {}
+impl<F: std::future::Future> TracedFutureExt for F {}
 
 mod private {
     pub trait Sealed {}

@@ -1,6 +1,6 @@
 use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::tower::FutureExt as _;
 use apollo_opentelemetry::tower::TracedFuture;
+use apollo_opentelemetry::tower::TracedFutureExt as _;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 use opentelemetry::trace::SpanBuilder;
