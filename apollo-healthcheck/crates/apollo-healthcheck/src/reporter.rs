@@ -176,6 +176,7 @@ mod tests {
 
     use http::{Request, Response, StatusCode};
 
+
     use quanta::Clock;
     use tower::{Service, ServiceBuilder, ServiceExt as _};
 
@@ -243,6 +244,7 @@ mod tests {
     #[tokio::test]
     async fn signal_auto_recovers_to_healthy_after_ttl_elapses() {
 
+
         let (clock, mock) = Clock::mock();
         let ttl = Duration::from_secs(30);
         let (signal, indicator) = ReadinessSignal::pair_with_ttl_and_clock("test", ttl, clock);
@@ -258,6 +260,7 @@ mod tests {
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }
         ));
+
 
 
         mock.increment(ttl);
