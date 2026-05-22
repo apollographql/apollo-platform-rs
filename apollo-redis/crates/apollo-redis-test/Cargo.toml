@@ -1,0 +1,25 @@
+[package]
+name = "apollo-redis-test"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+description = "Redis Cluster + per-node Toxiproxy fixtures for integration tests"
+
+[dependencies]
+apollo-errors = { workspace = true }
+apollo-http-client = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+http-body-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tower = { workspace = true }
+url = { workspace = true }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }
+
+[dev-dependencies]
+apollo-configuration = { workspace = true }
+apollo-redis-client = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

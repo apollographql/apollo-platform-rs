@@ -648,6 +648,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-redis-test"
+version = "0.0.0"
+dependencies = [
+ "apollo-configuration",
+ "apollo-errors",
+ "apollo-http-client",
+ "apollo-redis-client",
+ "bytes",
+ "http 1.4.0",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "url",
+]
+
+[[package]]
 name = "apollo-saphyr"
 version = "0.0.7-apollo.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
