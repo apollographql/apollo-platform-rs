@@ -15,6 +15,8 @@ use http::uri::{Authority, Scheme};
 use http_body_util::Empty;
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
+use opentelemetry::KeyValue;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -24,7 +26,7 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{FixedKey, Http1Handshake, Http2Handshake, attrs_for};
+use crate::protocol::handshake::{FixedKey, Http1Handshake, Http2Handshake};
 use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -161,8 +163,11 @@ impl Service<PoolKey> for ProxyConnector {
         Box::pin(async move {
             let addr = format!("{proxy_host}:{proxy_port}");
 
-            let attrs =
-                metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
+            let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
+            attrs.push(KeyValue::new(
+                semconv::HTTP_CONNECTION_STATE,
+                STATE_CUSTOM_CONNECTING,
+            ));
             let _connecting = metrics.counter().track(attrs);
 
             // The full proxy setup — TCP connect, CONNECT handshake, and tunnel TLS
@@ -318,12 +323,9 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 }
 
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs = attrs_for(
-        config.conn_metrics.clone(),
-        http::Version::HTTP_11,
-        key.0.clone(),
-        key.1.clone(),
-    );
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
@@ -355,20 +357,16 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 }
 
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs = attrs_for(
-        config.conn_metrics.clone(),
-        http::Version::HTTP_2,
-        key.0.clone(),
-        key.1.clone(),
-    );
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
     let handshake = Http2Handshake {
         inner: FixedKey {
             inner: ProxyConnector::from_config(config),
-            key: key.clone(),
+            key,
         },
         metrics: config.conn_metrics.clone(),
         attrs,
-        key,
         keep_alive_interval: config.keep_alive_interval,
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,
