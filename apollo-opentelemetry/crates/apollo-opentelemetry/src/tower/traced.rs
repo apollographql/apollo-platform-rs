@@ -189,7 +189,7 @@ pin_project! {
     /// The span is started lazily on first poll. A future that is dropped before being
     /// polled emits no span.
     ///
-    /// Use [`FutureExt::traced`] for the ergonomic call site, or [`TracedFuture::new`]
+    /// Use [`TracedFutureExt::traced`] for the ergonomic call site, or [`TracedFuture::new`]
     /// when wrapping by name.
     pub struct TracedFuture<F> {
         #[pin]
@@ -246,11 +246,7 @@ impl<F: std::future::Future> std::future::Future for TracedFuture<F> {
 
 /// Extension trait providing the [`traced`](TracedFutureExt::traced) combinator on any future.
 ///
-/// The trait is named `TracedFutureExt` (rather than `FutureExt`) to avoid colliding with
-/// [`futures::FutureExt`] when both are in scope. This trait is sealed and cannot be
-/// implemented outside this crate.
-///
-/// [`futures::FutureExt`]: https://docs.rs/futures/latest/futures/future/trait.FutureExt.html
+/// This trait is sealed and cannot be implemented outside this crate.
 pub trait TracedFutureExt: std::future::Future + Sized + private::Sealed {
     /// Wrap `self` so that the first poll opens a span built from `builder` under `scope`.
     ///
