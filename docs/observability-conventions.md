@@ -124,15 +124,19 @@ for spans.
 
 Pick the depth by treating an attribute as `{object}.{property}` — the
 namespace identifies the most specific *thing* the attribute is a property
-of. The spec uses `file.owner.name` over `file.owner`, and
-`system.network.packet.dropped` over `system.network.dropped`.
+of. The spec uses `file.owner.name` over `file.owner`,
+`system.network.packet.dropped` over `system.network.dropped`, and
+`db.client.connection.pool.name` over `db.name`.
 
-- **Subsystem-level** (`apollo.<subsystem>.<attr>`) when the attribute is
-  broadly applicable across the subsystem. `apollo.blocking.name` identifies
-  the named pool across every apollo-blocking signal.
-- **Signal-specific** (`apollo.<subsystem>.<noun>.<attr>`) when the attribute
-  only makes sense for one specific metric or span. `apollo.qos.rate_limit.reason`
-  is specific to the rate-limit counter.
+Apollo attributes follow the same shape:
+
+- **Object-level** (`apollo.<subsystem>.<object>.<attr>`) — the common case.
+  Name the object the attribute is a property of: `apollo.blocking.pool.name`
+  (a pool's name), `apollo.qos.rate_limit.reason` (the rate limiter's
+  rejection reason).
+- **Subsystem-level** (`apollo.<subsystem>.<attr>`) — reserved for the rare
+  case where an attribute genuinely belongs to the subsystem itself, not
+  to any object inside it.
 
 When in doubt, use the most specific namespace you can.
 
@@ -142,10 +146,12 @@ Other rules:
   collections** — `host.name` (single) vs `process.command_args` (array).
 - **`name` discriminator pattern.** When one metric is shared across multiple
   configured instances of the same component (rate limiters, blocking pools),
-  use `apollo.<subsystem>.name` to distinguish them. Supplied at construction
-  time, bounded by what operators configure — never derived from a request
-  value (paths, customer IDs, query hashes — that's a cardinality blow-up).
-  Make it a required constructor argument, not an `Option`.
+  use `apollo.<subsystem>.<object>.name` to distinguish them — matching
+  semconv's `db.client.connection.pool.name` precedent. Supplied at
+  construction time, bounded by what operators configure — never derived
+  from a request value (paths, customer IDs, query hashes — that's a
+  cardinality blow-up). Make it a required constructor argument, not an
+  `Option`.
 ### Units
 
 UCUM codes:
@@ -242,25 +248,25 @@ response per the perspective rule):
 // Rate limiting.
 meter.u64_counter("apollo.qos.rate_limit.requests").with_unit("{request}").build();
 counter.add(1, &[
-    KeyValue::new("apollo.qos.name",              name),
-    KeyValue::new("apollo.qos.status",            status),
+    KeyValue::new("apollo.qos.rate_limit.name",   name),
+    KeyValue::new("apollo.qos.rate_limit.status", status),
     KeyValue::new("apollo.qos.rate_limit.reason", reason),  // "token_bucket_exhausted", …
 ]);
 
 // Concurrency limiting (no `reason` — only one cause of rejection).
 meter.u64_counter("apollo.qos.concurrency_limit.requests").with_unit("{request}").build();
 counter.add(1, &[
-    KeyValue::new("apollo.qos.name",   name),
-    KeyValue::new("apollo.qos.status", status),
+    KeyValue::new("apollo.qos.concurrency_limit.name",   name),
+    KeyValue::new("apollo.qos.concurrency_limit.status", status),
 ]);
 
 // Body-size limiting on request bodies (response side gets its own counter
 // at apollo.qos.body_size_limit.response.requests).
 meter.u64_counter("apollo.qos.body_size_limit.request.requests").with_unit("{request}").build();
 counter.add(1, &[
-    KeyValue::new("apollo.qos.name",                          name),
-    KeyValue::new("apollo.qos.status",                        status),
-    KeyValue::new("apollo.qos.body_size_limit.request.bytes", bytes),
+    KeyValue::new("apollo.qos.body_size_limit.request.name",   name),
+    KeyValue::new("apollo.qos.body_size_limit.request.status", status),
+    KeyValue::new("apollo.qos.body_size_limit.request.bytes",  bytes),
 ]);
 ```
 
@@ -281,8 +287,8 @@ split" (request and response as namespace elements, not a discriminator).
       attribute is specific to one signal.
 - [ ] **Split-vs-share follows the decision flow**: new metric only when
       perspective, observable, or attribute schema differs.
-- [ ] **`apollo.<subsystem>.name` discriminator** is construction-time and
-      bounded (not request-derived), required not optional.
+- [ ] **`apollo.<subsystem>.<object>.name` discriminator** is construction-time
+      and bounded (not request-derived), required not optional.
 - [ ] **No graffiti on signals you don't own** — no custom attributes on
       semconv or third-party spans/metrics; emit your own instead.
 - [ ] **Events vs logs**: per-request signals emit as events inside a span;
