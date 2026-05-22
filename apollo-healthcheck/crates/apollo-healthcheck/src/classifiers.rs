@@ -10,9 +10,6 @@
 //! // Mark unhealthy on any 5xx response
 //! let _layer = HealthReporterLayer::new(signal.clone(), classifiers::http_server_errors());
 //!
-//! // Mark unhealthy on any non-2xx response
-//! let _layer = HealthReporterLayer::new(signal.clone(), classifiers::http_errors());
-//!
 //! // Mark unhealthy only on tower Err results; all responses are healthy
 //! let _layer = HealthReporterLayer::new(signal, classifiers::errors_only());
 //! ```
@@ -42,25 +39,6 @@ impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
     }
 }
 
-/// Classifier that marks unhealthy on non-2xx responses.
-///
-/// Returned by [`http_errors`].
-#[derive(Clone, Copy, Debug)]
-pub struct HttpErrors;
-
-impl<B> HealthClassifier<Response<B>> for HttpErrors {
-    type Reason = String;
-
-    fn classify(&self, response: &Response<B>) -> HealthClassification<String> {
-        let status = response.status();
-        if !status.is_success() {
-            HealthClassification::Unhealthy(format_reason(status))
-        } else {
-            HealthClassification::Healthy
-        }
-    }
-}
-
 /// Classifier that always returns [`Healthy`](HealthClassification::Healthy),
 /// deferring all unhealthy transitions to the layer's built-in tower `Err` handling.
 ///
@@ -81,13 +59,6 @@ impl<Res> HealthClassifier<Res> for ErrorsOnly {
 /// All other responses produce [`Healthy`](HealthClassification::Healthy).
 pub fn http_server_errors() -> HttpServerErrors {
     HttpServerErrors
-}
-
-/// Returns a classifier that produces [`Unhealthy`](HealthClassification::Unhealthy)
-/// for any non-2xx response, with the reason formatted as `"HTTP {status} {reason_phrase}"`.
-/// All 2xx responses produce [`Healthy`](HealthClassification::Healthy).
-pub fn http_errors() -> HttpErrors {
-    HttpErrors
 }
 
 /// Returns a classifier that produces [`Healthy`](HealthClassification::Healthy)
@@ -163,52 +134,6 @@ mod tests {
         let c = http_server_errors();
         assert!(matches!(
             classify_status::<_, ()>(&c, 301),
-            HealthClassification::Healthy
-        ));
-    }
-
-    // --- http_errors ---
-
-    #[test]
-    fn http_errors_marks_5xx_unhealthy() {
-        let c = http_errors();
-        let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 503) else {
-            panic!("expected Unhealthy for 503");
-        };
-        assert_eq!(reason, "HTTP 503 Service Unavailable");
-    }
-
-    #[test]
-    fn http_errors_marks_4xx_unhealthy() {
-        let c = http_errors();
-        let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 404) else {
-            panic!("expected Unhealthy for 404");
-        };
-        assert_eq!(reason, "HTTP 404 Not Found");
-    }
-
-    #[test]
-    fn http_errors_marks_3xx_unhealthy() {
-        let c = http_errors();
-        let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 301) else {
-            panic!("expected Unhealthy for 301");
-        };
-        assert_eq!(reason, "HTTP 301 Moved Permanently");
-    }
-
-    #[test]
-    fn http_errors_2xx_is_healthy() {
-        let c = http_errors();
-        assert!(matches!(
-            classify_status::<_, ()>(&c, 200),
-            HealthClassification::Healthy
-        ));
-        assert!(matches!(
-            classify_status::<_, ()>(&c, 201),
-            HealthClassification::Healthy
-        ));
-        assert!(matches!(
-            classify_status::<_, ()>(&c, 204),
             HealthClassification::Healthy
         ));
     }
