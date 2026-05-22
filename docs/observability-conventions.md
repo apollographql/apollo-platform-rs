@@ -13,7 +13,7 @@ flowchart TD
     Semconv -->|Yes| UseSemconv[Tier 1: use semconv exactly:<br/>names, attributes, units]
     Semconv -->|No| Existing{Existing<br/>apollo.subsystem.* metric<br/>measures the same thing?}
     Existing -->|No| NewMetric[Tier 2: define a new metric<br/>under apollo.subsystem.*]
-    Existing -->|Yes| Shape{Same attribute schema,<br/>same perspective,<br/>same lifecycle event?}
+    Existing -->|Yes| Shape{Same attribute schema,<br/>same perspective,<br/>same physical observable?}
     Shape -->|No| NewMetric
     Shape -->|Yes| Share[Share the existing metric;<br/>add a discriminator attribute]
 ```
