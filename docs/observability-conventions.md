@@ -169,16 +169,31 @@ qualifiers ("currently", "for now").
 
 ### Logs and events
 
-Log records — and OTel events, which are log records with an `event.name` —
-follow the same Tier 1 / Tier 2 split as spans and metrics.
+OTel models logs and events as one signal, but they serve different
+purposes:
 
-- **Event names.** When a log carries a name (`event.name`), use
+- **Events** are log records emitted inside a span context. They carry the
+  trace ID and are sampled with the trace. Use events for per-request
+  signals you want to debug alongside a trace: "rate limit hit", "circuit
+  breaker opened", "task cancelled".
+- **Logs** are log records emitted outside a span context. They aren't
+  subject to trace sampling, so operators see them every time. Use logs
+  for low-frequency, request-independent information: lifecycle ("server
+  started on :4000"), config reloads, shutdown messages.
+
+Pick the right one before naming — a per-request signal emitted outside a
+trace context gets lost in the noise; a startup message tied to a trace
+gets dropped when the trace samples out.
+
+**Naming and shape** (apply to both):
+
+- **Event names.** When a record carries a name (`event.name`), use
   `apollo.<subsystem>.<event>` (Tier 2) or the semconv-defined name like
   `exception` (Tier 1). Same shape as span and metric names — lowercase,
   dot-separated, snake_case within components, singular by default.
 - **Attributes.** Same rules as for spans and metrics. Namespace under
   `apollo.<subsystem>.*` or use semconv attributes. Don't add `trace_id` /
-  `span_id` — the SDK correlates log records emitted inside a span
+  `span_id` — the SDK correlates events emitted inside a span
   automatically.
 - **Body.** Operator-facing sentence, present tense; same tone as a metric
   description. Put high-cardinality or dynamic values in attributes, not
@@ -270,9 +285,10 @@ split" (request and response as namespace elements, not a discriminator).
       bounded (not request-derived), required not optional.
 - [ ] **No graffiti on signals you don't own** — no custom attributes on
       semconv or third-party spans/metrics; emit your own instead.
-- [ ] **Log records**: `event.name` (when set) follows the same `apollo.*` or
-      semconv shape; high-cardinality values are in attributes, not the body;
-      severity is mapped accurately.
+- [ ] **Events vs logs**: per-request signals emit as events inside a span;
+      lifecycle / admin signals emit as logs outside. `event.name` (when set)
+      follows the same `apollo.*` or semconv shape; high-cardinality values
+      are in attributes, not the body; severity is mapped accurately.
 - [ ] **Plumbing**: `default_instrumentation_scope!()` for the scope; one
       recording site per metric; descriptions operator-facing.
 
