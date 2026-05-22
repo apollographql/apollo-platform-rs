@@ -1,7 +1,7 @@
 # Observability Conventions
 
 This document defines the OpenTelemetry naming convention used by every
-`apollo-*` crate that emits spans, metrics, or events. The goal is that
+`apollo-*` crate that emits spans, metrics, or logs. The goal is that
 operators, dashboards, and reviewers don't have to translate between bespoke
 names across crates.
 
@@ -59,7 +59,7 @@ Practices:
 ## Tier 2 — `apollo.*`
 
 When no semconv exists, use the `apollo.<subsystem>.*` namespace. **A component
-uses one namespace for all its signals** — spans, metrics, and events share
+uses one namespace for all its signals** — spans, metrics, and logs share
 the prefix, so a query for `apollo.blocking` returns everything emitted by
 apollo-blocking.
 
@@ -167,6 +167,26 @@ qualifiers ("currently", "for now").
 .with_description("Wall-clock duration of blocking tasks dispatched")
 ```
 
+### Logs and events
+
+Log records — and OTel events, which are log records with an `event.name` —
+follow the same Tier 1 / Tier 2 split as spans and metrics.
+
+- **Event names.** When a log carries a name (`event.name`), use
+  `apollo.<subsystem>.<event>` (Tier 2) or the semconv-defined name like
+  `exception` (Tier 1). Same shape as span and metric names — lowercase,
+  dot-separated, snake_case within components, singular by default.
+- **Attributes.** Same rules as for spans and metrics. Namespace under
+  `apollo.<subsystem>.*` or use semconv attributes. Don't add `trace_id` /
+  `span_id` — the SDK correlates log records emitted inside a span
+  automatically.
+- **Body.** Operator-facing sentence, present tense; same tone as a metric
+  description. Put high-cardinality or dynamic values in attributes, not
+  the body, so operators can query and aggregate them.
+- **Severity.** Standard OTel levels (TRACE/DEBUG/INFO/WARN/ERROR/FATAL).
+  Reserve ERROR for conditions an operator should investigate; reserve
+  FATAL for crash-equivalent conditions.
+
 ### Code organisation
 
 - **Instrumentation scope per crate.** Don't make up your own instrumentation
@@ -250,6 +270,9 @@ split" (request and response as namespace elements, not a discriminator).
       bounded (not request-derived), required not optional.
 - [ ] **No graffiti on signals you don't own** — no custom attributes on
       semconv or third-party spans/metrics; emit your own instead.
+- [ ] **Log records**: `event.name` (when set) follows the same `apollo.*` or
+      semconv shape; high-cardinality values are in attributes, not the body;
+      severity is mapped accurately.
 - [ ] **Plumbing**: `default_instrumentation_scope!()` for the scope; one
       recording site per metric; descriptions operator-facing.
 
