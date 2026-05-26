@@ -23,7 +23,6 @@ use axum::Router;
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use indoc::indoc;
-use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
 use opentelemetry_sdk::metrics::{Aggregation, Instrument, StreamBuilder};
 
 /// Returns a [`TelemetryContext`] that drops `http.client.connection.duration`.
@@ -274,41 +273,6 @@ pub fn config_with_body_size() -> HttpClientConfig {
             response_body_size: true
             url_scheme: true
     "})
-}
-
-/// Asserts that the named metric exists in `ctx` and that no data point on it
-/// carries an attribute called `attr`. Companion to `assert_metric!`, which only
-/// asserts presence.
-pub fn assert_metric_attr_absent(ctx: &TelemetryContext, metric_name: &str, attr: &str) {
-    fn data_has_attr<T>(data: &MetricData<T>, attr: &str) -> bool {
-        let mut iter: Box<dyn Iterator<Item = &opentelemetry::KeyValue>> = match data {
-            MetricData::Sum(s) => Box::new(s.data_points().flat_map(|dp| dp.attributes())),
-            MetricData::Gauge(g) => Box::new(g.data_points().flat_map(|dp| dp.attributes())),
-            MetricData::Histogram(h) => Box::new(h.data_points().flat_map(|dp| dp.attributes())),
-            MetricData::ExponentialHistogram(_) => Box::new(std::iter::empty()),
-        };
-        iter.any(|kv| kv.key.as_str() == attr)
-    }
-
-    let metrics = ctx.metrics();
-    let mut found_metric = false;
-    for rm in metrics.iter() {
-        for sm in rm.scope_metrics() {
-            for m in sm.metrics().filter(|m| m.name() == metric_name) {
-                found_metric = true;
-                let has = match m.data() {
-                    AggregatedMetrics::F64(d) => data_has_attr(d, attr),
-                    AggregatedMetrics::U64(d) => data_has_attr(d, attr),
-                    AggregatedMetrics::I64(d) => data_has_attr(d, attr),
-                };
-                assert!(
-                    !has,
-                    "metric {metric_name:?} has attribute {attr:?} on at least one data point",
-                );
-            }
-        }
-    }
-    assert!(found_metric, "expected metric {metric_name:?} not found");
 }
 
 pub fn empty_body() -> HttpBody {

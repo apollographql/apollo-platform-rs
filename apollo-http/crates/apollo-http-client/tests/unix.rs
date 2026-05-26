@@ -53,9 +53,9 @@ mod unix_tests {
         assert_metric!(
             ctx,
             "http.client.request.duration",
-            "server.address" = server.path()
+            "server.address" = server.path(),
+            !"server.port",
         );
-        assert_metric_attr_absent(&ctx, "http.client.request.duration", "server.port");
     }
 
     /// One `HttpClient` instance routes `http://` and `unix://` requests to separate
@@ -127,9 +127,9 @@ mod unix_tests {
             ctx,
             "http.client.request.duration",
             "network.protocol.version" = "2",
-            "server.address" = server.path()
+            "server.address" = server.path(),
+            !"server.port",
         );
-        assert_metric_attr_absent(&ctx, "http.client.request.duration", "server.port");
     }
 
     /// `protocol: alpn` falls back to HTTP/1.1 for `unix://` because there's no TLS on
@@ -161,9 +161,9 @@ mod unix_tests {
             ctx,
             "http.client.request.duration",
             "network.protocol.version" = "1.1",
-            "server.address" = server.path()
+            "server.address" = server.path(),
+            !"server.port",
         );
-        assert_metric_attr_absent(&ctx, "http.client.request.duration", "server.port");
     }
 
     /// A `unix://` URI whose authority isn't valid hex fails dispatch with the
