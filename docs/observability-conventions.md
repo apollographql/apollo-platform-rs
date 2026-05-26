@@ -204,8 +204,22 @@ purposes. Pick the right one before naming:
   description. Put high-cardinality or dynamic values in attributes, not
   the body, so operators can query and aggregate them.
 - **Severity.** Standard OTel levels (TRACE/DEBUG/INFO/WARN/ERROR/FATAL).
-  Reserve ERROR for conditions an operator should investigate; reserve
-  FATAL for crash-equivalent conditions.
+  Map to operational intent:
+  - **TRACE** — wire-level or per-step detail. Off in production;
+    reserve for reproducing a specific bug.
+  - **DEBUG** — per-request decision points (cache miss, retry, fallback
+    chosen). Off in production by default.
+  - **INFO** — one-shot lifecycle and state-transition markers a curious
+    operator might glance at (server started, config loaded). On in
+    production. Don't use for per-request signals — emit events.
+  - **WARN** — degraded behaviour the system handles cleanly (retry,
+    fallback, request rejected by policy, partial failure). Not
+    actionable in isolation; useful when its rate climbs.
+  - **ERROR** — an operation didn't complete or completed wrong; an
+    operator should investigate. Should drive alerting at scale. Don't
+    use for conditions the system handles cleanly — that's WARN.
+  - **FATAL** — cannot recover; the process will exit or correctness is
+    compromised. Should be rare; drives paging.
 
 ### Code organisation
 
