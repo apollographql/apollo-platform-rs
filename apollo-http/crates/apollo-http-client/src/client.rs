@@ -425,21 +425,20 @@ impl HttpClient {
         // connector; everything else goes through the TCP/TLS path built above.
         // Unix sockets are a separate transport — proxy configuration does not
         // apply to them.
-        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> =
-            Box::new(move |key| {
-                if key.0.as_str() == "unix" {
-                    #[cfg(unix)]
-                    {
-                        crate::protocol::unix::new_sender(&unix_config, key)
-                    }
-                    #[cfg(not(unix))]
-                    {
-                        unsupported_scheme_sender()
-                    }
-                } else {
-                    tcp_make_sender(key)
+        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> = Box::new(move |key| {
+            if key.0.as_str() == "unix" {
+                #[cfg(unix)]
+                {
+                    crate::protocol::unix::new_sender(&unix_config, key)
                 }
-            });
+                #[cfg(not(unix))]
+                {
+                    unsupported_scheme_sender()
+                }
+            } else {
+                tcp_make_sender(key)
+            }
+        });
 
         let spans = HttpSpans::new(config.telemetry.spans.clone());
         let dispatch = HttpClientDispatch {

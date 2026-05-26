@@ -237,8 +237,7 @@ mod unix_tests {
     #[tokio::test]
     async fn unix_and_tcp_pools_are_independent() {
         let ctx = integration_context();
-        let unix_server =
-            spawn_unix_server(Router::new().route("/", get(|| async { "u" }))).await;
+        let unix_server = spawn_unix_server(Router::new().route("/", get(|| async { "u" }))).await;
         let tcp_addr = spawn_server(Router::new().route("/", get(|| async { "t" }))).await;
 
         let client = new_client(&default_config());
