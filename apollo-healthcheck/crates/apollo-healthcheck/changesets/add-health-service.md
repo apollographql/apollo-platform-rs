@@ -1,6 +1,17 @@
 ---
 type: feat
-description: add HealthEndpoints builder and axum probe router
+description: add HealthEndpoints builder and tower probe service
 ---
 
-Introduces `HealthEndpoints` and `HealthEndpointsBuilder`, the public mounting API for the health probe service. Build with `HealthEndpoints::builder(config)`, register indicators, then mount with `into_router()` to get an `axum::Router` with all three probe endpoints pre-wired.
+Introduces `HealthEndpoints`, `HealthEndpointsBuilder`, and `HealthService`.
+
+Build with `HealthEndpoints::builder(config)`, register indicators with `.liveness()`, `.readiness()`, and `.startup()`, then call `.into_service()` to get a `tower::Service` that handles the three probe endpoints:
+
+```rust
+let service = HealthEndpoints::builder(config)
+    .readiness(bp_indicator)
+    .liveness(lv_indicator)
+    .startup(st_indicator)
+    .build()
+    .into_service();
+```
