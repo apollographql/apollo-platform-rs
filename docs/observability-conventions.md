@@ -35,9 +35,10 @@ before inventing a name.
 
 ## Tier 1 — semconv
 
-Take every name from `opentelemetry_semantic_conventions::{metric, attribute}`
-so a typo is a compile error. Use the spec's units (`s`, `By`) and
-requirement levels (required / conditionally required / opt-in).
+Use semconv names verbatim. Source them from the published registry so a
+typo is caught at build time, not as a wrong-named series in a dashboard
+weeks later. Use spec units (`s`, `By`) and requirement levels (required /
+conditionally required / opt-in).
 
 Practices:
 
@@ -51,8 +52,8 @@ Practices:
   is wrong — a future semconv revision could collide. Put custom attributes
   under `apollo.<subsystem>.*` (Tier 2).
 - **No non-standard attributes on signals you don't own.** Don't decorate the
-  semconv-defined http server span, a hyper trace, or a third-party metric
-  with your own attributes — emit your own span or metric instead. Generic
+  semconv-defined http server span or any third-party span or metric with
+  your own attributes — emit your own span or metric instead. Generic
   semconv attributes (`error.type`, etc.) are cross-component by design and
   exempt.
 
@@ -166,10 +167,8 @@ descriptions. Skip implementation detail ("counter incremented in the drop
 guard"), internal references (ticket keys, PR numbers), and editorial
 qualifiers ("currently", "for now").
 
-```rust
-.with_description("Number of HTTP requests in flight")
-.with_description("Wall-clock duration of blocking tasks dispatched")
-```
+- "Number of HTTP requests in flight"
+- "Wall-clock duration of blocking tasks dispatched"
 
 ### Logs and events
 
@@ -208,76 +207,75 @@ gets dropped when the trace samples out.
 
 ### Code organisation
 
-- **Instrumentation scope per crate.** Don't make up your own instrumentation
-  scopes, but use `default_instrumentation_scope!()` from
-  `apollo-opentelemetry`. It uses the crate name and version as the scope.
-  Pass the returned scope to `meter_with_scope` / `tracer_with_scope`.
-- **One recording site per metric instrument.** Each instrument's `.add()` /
-  `.record()` / `.observe()` appears once in the codebase, routed through a
-  typed guard or helper (`LimitCounter::request_guard`,
-  `HistogramExt::record_duration_on_drop`). Scattered call sites fragment
-  attribute schemas and hide skip-/double-counting bugs.
+- **One instrumentation scope per crate.** Every signal a crate emits
+  carries the same `scope.name` / `scope.version`. Route through the
+  platform's shared scope helper rather than minting ad-hoc scopes.
+- **One recording site per instrument.** Each metric is updated in one
+  place — a typed guard or helper — not scattered across call sites.
+  Scattered sites fragment attribute schemas and hide skip- and
+  double-counting bugs.
 
-## Worked example — `apollo-qos` rename
+## Worked example — limit counters
 
-Before — single shared counter with a wrong-shaped namespace, half-qualified
-attribute prefix, and three limit kinds with diverging schemas collapsed onto
-a `kind` discriminator:
+**Bad** — one counter, three rules broken at once:
 
-```rust
-// ❌
-meter.u64_counter("apollo.platform.qos.limits.requests")
-    .with_unit("{request}")
-    .build();
-
-counter.add(1, &[
-    KeyValue::new("limit.kind",   kind),    // "rate" | "concurrency"
-    KeyValue::new("limit.name",   name),    // user-supplied label
-    KeyValue::new("limit.status", status),  // "accepted" | "rejected"
-]);
+```
+metric:      apollo.platform.qos.limits.requests
+instrument:  counter
+unit:        {request}
+attributes:  limit.kind     # "rate" | "concurrency"
+             limit.name     # user-supplied label
+             limit.status   # "accepted" | "rejected"
 ```
 
-After — each limit kind gets its own metric so it can carry kind-specific
-attributes (rate limiting has a rejection reason; concurrency limiting has
-nothing comparable; body-size limiting splits one more level by request /
-response per the perspective rule):
+1. `apollo.platform.qos.*` adds a `.platform.` infix no other crate uses;
+   Tier 2 is `apollo.<subsystem>.<noun>`.
+2. `limit.*` attribute keys are short-prefixed instead of being namespaced
+   under the metric they belong to.
+3. Rate, concurrency, and body-size limiting share one counter via a `kind`
+   discriminator even though each has a different attribute schema.
 
-```rust
-// Rate limiting.
-meter.u64_counter("apollo.qos.rate_limit.requests").with_unit("{request}").build();
-counter.add(1, &[
-    KeyValue::new("apollo.qos.rate_limit.name",   name),
-    KeyValue::new("apollo.qos.rate_limit.status", status),
-    KeyValue::new("apollo.qos.rate_limit.reason", reason),  // "token_bucket_exhausted", …
-]);
+**Good** — one metric per mechanism, attributes namespaced to the metric:
 
-// Concurrency limiting (no `reason` — only one cause of rejection).
-meter.u64_counter("apollo.qos.concurrency_limit.requests").with_unit("{request}").build();
-counter.add(1, &[
-    KeyValue::new("apollo.qos.concurrency_limit.name",   name),
-    KeyValue::new("apollo.qos.concurrency_limit.status", status),
-]);
-
-// Body-size limiting on request bodies (response side gets its own counter
-// at apollo.qos.body_size_limit.response.requests).
-meter.u64_counter("apollo.qos.body_size_limit.request.requests").with_unit("{request}").build();
-counter.add(1, &[
-    KeyValue::new("apollo.qos.body_size_limit.request.name",   name),
-    KeyValue::new("apollo.qos.body_size_limit.request.status", status),
-    KeyValue::new("apollo.qos.body_size_limit.request.bytes",  bytes),
-]);
+```
+metric:      apollo.qos.rate_limit.requests
+instrument:  counter
+unit:        {request}
+attributes:  apollo.qos.rate_limit.name
+             apollo.qos.rate_limit.status
+             apollo.qos.rate_limit.reason   # "token_bucket_exhausted", …
 ```
 
-The per-mechanism split is "different attribute schema → split". The
-per-direction split inside body-size limiting is "different perspective →
-split" (request and response as namespace elements, not a discriminator).
+Rate-limit carries `reason`; the others don't. **Different attribute
+schema → split.**
+
+```
+metric:      apollo.qos.concurrency_limit.requests
+instrument:  counter
+unit:        {request}
+attributes:  apollo.qos.concurrency_limit.name
+             apollo.qos.concurrency_limit.status
+```
+
+```
+metric:      apollo.qos.body_size_limit.request.requests
+instrument:  counter
+unit:        {request}
+attributes:  apollo.qos.body_size_limit.request.name
+             apollo.qos.body_size_limit.request.status
+             apollo.qos.body_size_limit.request.bytes
+```
+
+Response side has its own counter at
+`apollo.qos.body_size_limit.response.requests` — request and response are
+namespace elements, not a `direction` discriminator value. **Different
+perspective → split.**
 
 ## Reviewer checklist
 
-- [ ] **Tier 1**: every semconv name comes from
-      `opentelemetry_semantic_conventions::{metric, attribute}` (or the spec
-      string if a constant is missing). No custom attributes under semconv
-      namespaces.
+- [ ] **Tier 1**: every semconv name is sourced from the published registry
+      (typed binding when one exists, otherwise the spec string), not
+      hand-typed. No custom attributes under semconv namespaces.
 - [ ] **Tier 2 name shape**: `apollo.<subsystem>.<noun>` — lowercase,
       snake_case within components, no `_total`, singular unless the unit is
       a count-noun, no name reuse.
@@ -293,8 +291,8 @@ split" (request and response as namespace elements, not a discriminator).
       lifecycle / admin signals emit as logs outside. `event.name` (when set)
       follows the same `apollo.*` or semconv shape; high-cardinality values
       are in attributes, not the body; severity is mapped accurately.
-- [ ] **Plumbing**: `default_instrumentation_scope!()` for the scope; one
-      recording site per metric; descriptions operator-facing.
+- [ ] **Plumbing**: one instrumentation scope per crate (via the shared
+      helper); one recording site per metric; descriptions operator-facing.
 
 ## References
 
