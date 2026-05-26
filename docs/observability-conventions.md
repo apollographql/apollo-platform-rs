@@ -102,7 +102,9 @@ or shares an existing one with a discriminator attribute.
 
 - **Attribute schema** — if you can name one attribute that belongs on one
   operation and not the other, split. Strongest signal; usually settles
-  edge cases on its own.
+  edge cases on its own. apollo-qos splits rate-limit from concurrency on
+  this basis: rate-limit carries a `reason` attribute, concurrency doesn't
+  (worked example below).
 - **Perspective** — server vs client, request vs response. Per OTel, request
   and response are *namespace elements* (`http.server.request.body.size` vs
   `http.server.response.body.size`), not a `direction` discriminator value.
