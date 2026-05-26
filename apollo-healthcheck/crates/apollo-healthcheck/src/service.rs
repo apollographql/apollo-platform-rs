@@ -1,8 +1,12 @@
+use std::convert::Infallible;
+use std::future::{Ready, ready};
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
-use axum::Router;
-use axum::http::StatusCode;
-use axum::routing::get;
+use bytes::Bytes;
+use http::{Request, Response, StatusCode};
+use http_body_util::Full;
+use tower::Service;
 
 use crate::config::HealthEndpointsConfig;
 use crate::indicator::IndicatorStatus;
@@ -65,9 +69,9 @@ impl HealthEndpointsBuilder {
     }
 }
 
-/// Health probe service for liveness, readiness, and startup endpoints.
+/// Health probe endpoints for liveness, readiness, and startup probes.
 ///
-/// Build with [`HealthEndpoints::builder`], then mount with [`into_router`](Self::into_router).
+/// Build with [`HealthEndpoints::builder`], then mount with [`into_service`](Self::into_service).
 /// See the [crate-level documentation](crate) for a complete example.
 pub struct HealthEndpoints {
     config: HealthEndpointsConfig,
@@ -97,39 +101,57 @@ impl HealthEndpoints {
         &self.config.paths.startup
     }
 
-    fn liveness_handler(&self) -> impl axum::handler::Handler<((),), ()> {
-        let indicators = Arc::clone(&self.liveness);
-        move || {
-            let indicators = Arc::clone(&indicators);
-            async move { liveness_status(&indicators) }
+    /// Returns a [`HealthService`] that handles requests at the liveness, readiness, and startup probe paths.
+    pub fn into_service(self) -> HealthService {
+        HealthService {
+            liveness_path: self.config.paths.liveness,
+            readiness_path: self.config.paths.readiness,
+            startup_path: self.config.paths.startup,
+            liveness: self.liveness,
+            readiness: self.readiness,
+            startup: self.startup,
         }
     }
+}
 
-    fn readiness_handler(&self) -> impl axum::handler::Handler<((),), ()> {
-        let indicators = Arc::clone(&self.readiness);
-        move || {
-            let indicators = Arc::clone(&indicators);
-            async move { readiness_status(&indicators) }
-        }
+/// Tower [`Service`] that serves liveness, readiness, and startup probe endpoints.
+///
+/// Obtain via [`HealthEndpoints::into_service`].
+#[derive(Clone)]
+pub struct HealthService {
+    liveness_path: String,
+    readiness_path: String,
+    startup_path: String,
+    liveness: Arc<[LivenessIndicator]>,
+    readiness: Arc<[ReadinessIndicator]>,
+    startup: Option<StartupIndicator>,
+}
+
+impl<B> Service<Request<B>> for HealthService {
+    type Response = Response<Full<Bytes>>;
+    type Error = Infallible;
+    type Future = Ready<Result<Response<Full<Bytes>>, Infallible>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
     }
 
-    fn startup_handler(&self) -> impl axum::handler::Handler<((),), ()> {
-        let indicator = self.startup.clone();
-        move || {
-            let indicator = indicator.clone();
-            async move { startup_status(indicator.as_ref()) }
-        }
-    }
+    fn call(&mut self, req: Request<B>) -> Self::Future {
+        let path = req.uri().path();
+        let status = if path == self.liveness_path {
+            liveness_status(&self.liveness)
+        } else if path == self.readiness_path {
+            readiness_status(&self.readiness)
+        } else if path == self.startup_path {
+            startup_status(self.startup.as_ref())
+        } else {
+            StatusCode::NOT_FOUND
+        };
 
-    /// Returns an [`axum::Router`] with all three probe endpoints registered.
-    ///
-    /// This is the primary mounting API. Pass the returned router to your HTTP
-    /// server's admin listener.
-    pub fn into_router(self) -> Router {
-        Router::new()
-            .route(&self.config.paths.liveness, get(self.liveness_handler()))
-            .route(&self.config.paths.readiness, get(self.readiness_handler()))
-            .route(&self.config.paths.startup, get(self.startup_handler()))
+        ready(Ok(Response::builder()
+            .status(status)
+            .body(Full::new(Bytes::new()))
+            .unwrap()))
     }
 }
 

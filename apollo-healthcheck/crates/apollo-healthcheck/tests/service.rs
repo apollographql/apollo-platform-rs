@@ -1,9 +1,7 @@
 use apollo_configuration::parse_yaml;
 use apollo_healthcheck::config::HealthEndpointsConfig;
 use apollo_healthcheck::{HealthEndpoints, LivenessSignal, ReadinessSignal, StartupLatch};
-use axum::Router;
 use axum::body::Body;
-use axum::routing::get;
 use http::{Request, StatusCode};
 use tower::ServiceExt as _;
 

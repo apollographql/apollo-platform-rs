@@ -7,12 +7,14 @@ description = "Health probe service for the Apollo platform (liveness, readiness
 
 [dependencies]
 apollo-configuration = { workspace = true }
-axum = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+http-body-util = { workspace = true }
 quanta = { workspace = true }
 tokio = { workspace = true }
+tower = { workspace = true }
 
 [dev-dependencies]
-http = { workspace = true }
+axum = { workspace = true }
 indoc = "2"
 tokio = { workspace = true }
-tower = { workspace = true }
