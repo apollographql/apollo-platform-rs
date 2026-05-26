@@ -251,6 +251,7 @@ mod non_unix_tests {
 
         // Build a `unix://` URI by hand — `unix_uri` is `#[cfg(unix)]` so it isn't
         // exported here. The hex-encoded authority round-trips through `http::Uri`.
+        // Hex below decodes to "/tmp/test.sock".
         let uri = http::Uri::builder()
             .scheme("unix")
             .authority("2f746d702f746573742e736f636b")
