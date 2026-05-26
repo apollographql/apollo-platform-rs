@@ -102,7 +102,7 @@ existing one with a discriminator attribute?
   this basis: rate-limit carries a `reason` attribute, concurrency doesn't
   (worked example below).
 - **Perspective** — server vs client, request vs response. OTel treats
-  request and response as *namespace elements* (`http.server.request.body.size`
+  request and response as namespace elements (`http.server.request.body.size`
   vs `http.server.response.body.size`), not as a `direction` discriminator.
 - **Physical observable** — body size vs duration; in-flight count vs
   duration histogram; connection-create time vs operation duration.
@@ -123,7 +123,7 @@ key on the metric and the span for a single signal — different depths
 fragment queries.
 
 Treat each attribute as `{object}.{property}` — the namespace names the
-most specific *thing* the attribute is a property of. The spec prefers
+most specific thing the attribute is a property of. The spec prefers
 `file.owner.name` over `file.owner`, `system.network.packet.dropped` over
 `system.network.dropped`, and `db.client.connection.pool.name` over
 `db.name`.
@@ -226,7 +226,7 @@ event.name:  apollo.blocking.task.cancelled
 
 The event has no body or attributes — the parent `apollo.blocking.task`
 span already carries `apollo.blocking.name` and `apollo.blocking.result`,
-so the event only needs to identify *what happened*. A standalone log
+so the event only needs to identify what happened. A standalone log
 record outside a span context would need to carry its own body
 ("Configuration reloaded") and any operator-relevant attributes.
 
