@@ -37,7 +37,7 @@ pub use propagation::{
     HttpServerPropagatorLayer,
 };
 pub use record_result::{RecordResultFuture, RecordResultLayer, RecordResultService};
-pub use traced::{MakeSpan, TracedFuture, TracedLayer, TracedService};
+pub use traced::{MakeSpan, TracedFuture, TracedFutureExt, TracedLayer, TracedService};
 
 use opentelemetry::InstrumentationScope;
 use tower::ServiceBuilder;

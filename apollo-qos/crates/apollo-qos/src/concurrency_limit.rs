@@ -3,6 +3,9 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::task::Poll;
+
+use apollo_opentelemetry::tower::TracedFuture;
+use opentelemetry::KeyValue;
 use tokio::sync::Semaphore;
 use tower::BoxError;
 use tower::Layer;
@@ -13,8 +16,24 @@ use crate::error::QosError;
 use crate::metrics::LimitCounter;
 use crate::response::ResponseFuture;
 
+/// Name of the span opened per request by [`ConcurrencyLimit`].
+const SPAN_NAME: &str = "apollo.qos.concurrency_limit";
+/// `name` attribute on the per-request span.
+const ATTR_NAME: &str = "apollo.qos.concurrency_limit.name";
+/// Marks a rejection on the per-request span.
+const EXCEEDED_ATTR: &str = "apollo.qos.concurrency_limit.exceeded";
+
 /// A layer that applies a global concurrency limit, and blocks requests with [HTTP 503] when this many
 /// requests are already in flight.
+///
+/// # Observability
+///
+/// Every request opens an `apollo.qos.concurrency_limit` span carrying
+/// `apollo.qos.concurrency_limit.name = <name>`. On rejection the span additionally
+/// records `apollo.qos.concurrency_limit.exceeded = true`. Every request also
+/// increments the shared `apollo.platform.qos.limits.requests` counter with
+/// `limit.kind = "concurrency"`, `limit.name = <name>`, and
+/// `limit.status = "accepted"` or `"rejected"`.
 ///
 /// # Layer placement
 /// Concurrency limiting is security-critical and should be placed towards the front of your layer stack.
@@ -122,7 +141,7 @@ where
 {
     type Response = S::Response;
     type Error = BoxError;
-    type Future = ResponseFuture<S::Future>;
+    type Future = TracedFuture<ResponseFuture<S::Future>>;
 
     fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> Poll<Result<(), Self::Error>> {
         // The inner service will be unready if the concurrency limit is reached. We store that so
@@ -137,12 +156,15 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let metric_guard = self.counter.request_guard();
-        if std::mem::replace(&mut self.is_ready, false) {
-            ResponseFuture::inner(self.inner.call(req))
+        let (response, rejected) = if std::mem::replace(&mut self.is_ready, false) {
+            (ResponseFuture::inner(self.inner.call(req)), false)
         } else {
             metric_guard.reject();
-            ResponseFuture::error(QosError::Overloaded.into())
-        }
+            (ResponseFuture::error(QosError::Overloaded.into()), true)
+        };
+        let exceeded = rejected.then(|| KeyValue::new(EXCEEDED_ATTR, true));
+        self.counter
+            .instrument(response, SPAN_NAME, ATTR_NAME, exceeded)
     }
 }
 
@@ -401,6 +423,119 @@ mod tests {
         drop(service_b);
 
         handle_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn accepted_request_emits_concurrency_limit_span() {
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service =
+            tower::service_fn(async |_req: Request<()>| Ok::<_, tower::BoxError>(ok_response()));
+        let service =
+            ConcurrencyLimitLayer::new("server", NonZeroUsize::new(1).unwrap()).layer(service);
+
+        let res = service
+            .oneshot(Request::get("/").body(()).unwrap())
+            .await
+            .expect("under-limit request should succeed");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: apollo.qos.concurrency_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.concurrency_limit.name: server
+        "#);
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: concurrency
+                  limit.name: server
+                  limit.status: accepted
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    #[tokio::test]
+    async fn rejected_request_emits_concurrency_limit_span() {
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<&'static str>>();
+        let notify = Arc::new(Notify::new());
+        let waiter = notify.clone();
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            waiter.notified().await;
+            send_response.send_response(
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .body("ok")
+                    .unwrap(),
+            );
+        });
+
+        let service =
+            ConcurrencyLimitLayer::new("server", NonZeroUsize::new(1).unwrap()).layer(mock_service);
+
+        // Hold the single permit on a long-running call so the second is rejected.
+        let mut readied = service.clone().ready_oneshot().await.unwrap();
+        let in_flight = readied.call(Request::get("/").body(()).unwrap());
+
+        let err = service
+            .clone()
+            .oneshot(Request::get("/").body(()).unwrap())
+            .await
+            .expect_err("second request should be rejected");
+        assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        notify.notify_one();
+        in_flight.await.unwrap();
+        drop(service);
+        handle_task.await.unwrap();
+
+        // Both requests emit a span; the rejected one additionally carries exceeded=true.
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: apollo.qos.concurrency_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.concurrency_limit.exceeded: "true"
+            apollo.qos.concurrency_limit.name: server
+        - name: apollo.qos.concurrency_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.concurrency_limit.name: server
+        "#);
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: concurrency
+                  limit.name: server
+                  limit.status: accepted
+                value: 1
+              - attributes:
+                  limit.kind: concurrency
+                  limit.name: server
+                  limit.status: rejected
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
     }
 
     #[tokio::test]

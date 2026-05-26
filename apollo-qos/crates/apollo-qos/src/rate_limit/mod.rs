@@ -13,11 +13,13 @@ use crate::rate_limit::key::KeyFromFn;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
+use apollo_opentelemetry::tower::TracedFuture;
 use governor::Quota;
 use governor::RateLimiter;
 use governor::clock::DefaultClock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
+use opentelemetry::KeyValue;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,6 +27,13 @@ use tower::BoxError;
 use tower::Service;
 
 pub mod key;
+
+/// Name of the span opened per request by [`RateLimitService`].
+const SPAN_NAME: &str = "apollo.qos.rate_limit";
+/// `name` attribute on the per-request span.
+const ATTR_NAME: &str = "apollo.qos.rate_limit.name";
+/// Marks a rejection on the per-request span.
+const EXCEEDED_ATTR: &str = "apollo.qos.rate_limit.exceeded";
 
 /// Configuration for rate limiting requests.
 ///
@@ -61,6 +70,14 @@ type Governor<K, C> = Arc<
 pub use key::RateLimitKey;
 
 /// A layer that temporarily blocks requests with [HTTP 429] once a quota is exceeded.
+///
+/// # Observability
+///
+/// Every request opens an `apollo.qos.rate_limit` span carrying
+/// `apollo.qos.rate_limit.name = <name>`. On rejection the span additionally records
+/// `apollo.qos.rate_limit.exceeded = true`. Non-exempt requests increment the shared
+/// `apollo.platform.qos.limits.requests` counter with `limit.kind = "rate"`,
+/// `limit.name = <name>`, and `limit.status = "accepted"` or `"rejected"`.
 ///
 /// # Purpose
 /// Rate limit quota applies per "key", which can be anything derived from the request--client IPs,
@@ -243,7 +260,7 @@ where
 {
     type Response = S::Response;
     type Error = BoxError;
-    type Future = ResponseFuture<S::Future>;
+    type Future = TracedFuture<ResponseFuture<S::Future>>;
 
     fn poll_ready(
         &mut self,
@@ -255,36 +272,44 @@ where
     }
 
     fn call(&mut self, req: Req) -> Self::Future {
-        let key = match self.extractor.extract(&req) {
-            // Exempt requests skip rate limiting entirely and don't record metrics.
-            Ok(RateLimitKey::Exempt) => return ResponseFuture::inner(self.inner.call(req)),
-            Ok(key) => key,
+        let mut rejected = false;
+        let response = match self.extractor.extract(&req) {
+            // Exempt requests bypass the governor check and don't increment the counter.
+            // The layer's span still opens below — every request gets one.
+            Ok(RateLimitKey::Exempt) => ResponseFuture::inner(self.inner.call(req)),
+            Ok(key) => {
+                let metric_guard = self.counter.request_guard();
+                match self.governor.check_key(&key) {
+                    Ok(_) => ResponseFuture::inner(self.inner.call(req)),
+                    Err(not_until) => {
+                        metric_guard.reject();
+                        rejected = true;
+
+                        // With the default governor RateLimitingMiddleware, we only get a
+                        // timestamp for when we can receive a request again. This is the most
+                        // important for clients, but we could consider writing our own middleware
+                        // in future to eg. send in a header how many requests are still left in
+                        // your bucket.
+                        let now = self.governor.clock().now();
+                        let instant = not_until.earliest_possible();
+                        let retry_after = Duration::from(instant.duration_since(now));
+
+                        let error = QosError::RateLimited {
+                            retry_after: retry_after.as_secs(),
+                        };
+
+                        ResponseFuture::error(error.into())
+                    }
+                }
+            }
             // If key extraction fails, we do not check the rate limit, so we return early without
             // recording the metric for it.
-            Err(err) => return ResponseFuture::error(err),
+            Err(err) => ResponseFuture::error(err),
         };
 
-        let metric_guard = self.counter.request_guard();
-        match self.governor.check_key(&key) {
-            Ok(_) => ResponseFuture::inner(self.inner.call(req)),
-            Err(not_until) => {
-                metric_guard.reject();
-
-                // With the default governor RateLimitingMiddleware, we only get a timestamp for
-                // when we can receive a request again. This is the most important for clients, but
-                // we could consider writing our own middleware in future to eg. send in a header
-                // how many requests are still left in your bucket.
-                let now = self.governor.clock().now();
-                let instant = not_until.earliest_possible();
-                let retry_after = Duration::from(instant.duration_since(now));
-
-                let error = QosError::RateLimited {
-                    retry_after: retry_after.as_secs(),
-                };
-
-                ResponseFuture::error(error.into())
-            }
-        }
+        let exceeded = rejected.then(|| KeyValue::new(EXCEEDED_ATTR, true));
+        self.counter
+            .instrument(response, SPAN_NAME, ATTR_NAME, exceeded)
     }
 }
 
@@ -887,6 +912,186 @@ mod tests {
             is_monotonic: true
             temporality: Cumulative
         "#);
+    }
+
+    #[tokio::test]
+    async fn accepted_request_emits_rate_limit_span() {
+        let ctx = TelemetryContext::new();
+        let (mock_service, mut handle) = mock::pair();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 10
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
+            .layer(RateLimitLayer::new("server", config))
+            .service(mock_service);
+
+        let res = service
+            .oneshot(Request::get("/").body(()).unwrap())
+            .await
+            .expect("under-limit request should succeed");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        handle_task.await.unwrap();
+
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: apollo.qos.rate_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.rate_limit.name: server
+        "#);
+        assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: accepted
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    #[tokio::test]
+    async fn rejected_request_emits_rate_limit_span() {
+        let ctx = TelemetryContext::new();
+        let (mock_service, mut handle) = mock::pair();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1h
+            limit: 1
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
+            .layer(RateLimitLayer::new("server", config))
+            .service(mock_service);
+
+        // Consume the one available token.
+        let res = service
+            .clone()
+            .oneshot(Request::get("/").body(()).unwrap())
+            .await
+            .expect("first request should succeed");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        // Second request is rate-limited.
+        expect_rate_limit_err(service.oneshot(Request::get("/").body(()).unwrap()).await);
+
+        handle_task.await.unwrap();
+
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: apollo.qos.rate_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.rate_limit.name: server
+        - name: apollo.qos.rate_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.rate_limit.exceeded: "true"
+            apollo.qos.rate_limit.name: server
+        "#);
+        assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.platform.qos.limits.requests
+          description: The number of requests processed by rate limiting layer
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: accepted
+                value: 1
+              - attributes:
+                  limit.kind: rate
+                  limit.name: server
+                  limit.status: rejected
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    #[tokio::test]
+    async fn exempt_request_emits_rate_limit_span_without_counter() {
+        let ctx = TelemetryContext::new();
+        let (mock_service, mut handle) = mock::pair();
+
+        let handle_task = tokio::spawn(async move {
+            let (_request, send_response) =
+                handle.next_request().await.expect("service not called");
+            send_response.send_response(ok_response());
+            assert!(handle.next_request().await.is_none());
+        });
+
+        let config = apollo_configuration::parse_yaml(
+            r#"
+            period: 1min
+            limit: 1
+        "#,
+            &ParseYamlOptions::default(),
+        )
+        .expect("valid config");
+
+        let service = ServiceBuilder::new()
+            .layer(RateLimitKey::provide(|_req: &Request<()>| {
+                RateLimitKey::Exempt
+            }))
+            .layer(RateLimitLayer::new("server", config))
+            .service(mock_service);
+
+        let res = service
+            .oneshot(Request::get("/").body(()).unwrap())
+            .await
+            .expect("exempt request should succeed");
+        assert_eq!(res.status(), StatusCode::OK);
+
+        handle_task.await.unwrap();
+
+        // Exempt requests still open the layer's span (with the name attribute, no exceeded).
+        apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
+        - name: apollo.qos.rate_limit
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            apollo.qos.rate_limit.name: server
+        "#);
+        // ...but do not increment the counter — exempt requests bypass rate limiting entirely.
+        assert_metrics_snapshot!(ctx, @r"[]");
     }
 
     #[tokio::test]
