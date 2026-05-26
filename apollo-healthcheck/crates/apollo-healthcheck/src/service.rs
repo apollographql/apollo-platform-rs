@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use http::{Request, Response, StatusCode};
+use http::{Request, Response, StatusCode, header};
 use http_body_util::Full;
 use tower::Service;
 
 use crate::config::HealthEndpointsConfig;
 use crate::indicator::IndicatorStatus;
+use crate::response::ProbeResponse;
 use crate::signal::{LivenessIndicator, ReadinessIndicator, StartupIndicator};
 
 /// Builder for [`HealthEndpoints`].
@@ -150,46 +151,38 @@ where
 
         Box::pin(async move {
             let path = req.uri().path();
-            let status = if path == liveness_path {
-                liveness_status(&liveness)
+            let response = if path == liveness_path {
+                probe_response(liveness.iter().map(|i| (i.name().to_string(), i.status())))
             } else if path == readiness_path {
-                readiness_status(&readiness)
+                probe_response(readiness.iter().map(|i| (i.name().to_string(), i.status())))
             } else if path == startup_path {
-                startup_status(startup.as_ref())
+                probe_response(startup.iter().map(|i| (i.name().to_string(), i.status())))
             } else {
-                StatusCode::NOT_FOUND
+                Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Full::new(Bytes::new()))
+                    .unwrap()
             };
 
-            Ok(Response::builder()
-                .status(status)
-                .body(Full::new(Bytes::new()))
-                .unwrap())
+            Ok(response)
         })
     }
 }
 
-fn liveness_status(indicators: &[LivenessIndicator]) -> StatusCode {
-    check_status(indicators, LivenessIndicator::status)
-}
-
-fn readiness_status(indicators: &[ReadinessIndicator]) -> StatusCode {
-    check_status(indicators, ReadinessIndicator::status)
-}
-
-fn startup_status(indicator: Option<&StartupIndicator>) -> StatusCode {
-    check_status(
-        indicator.map_or(&[], std::slice::from_ref),
-        StartupIndicator::status,
-    )
-}
-
-fn check_status<I>(indicators: &[I], status: impl Fn(&I) -> IndicatorStatus) -> StatusCode {
-    if indicators
-        .iter()
-        .all(|indicator| status(indicator) == IndicatorStatus::Healthy)
-    {
+fn probe_response<I>(indicators: I) -> Response<Full<Bytes>>
+where
+    I: IntoIterator<Item = (String, IndicatorStatus)>,
+{
+    let probe = ProbeResponse::new(indicators);
+    let status = if probe.is_healthy() {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
-    }
+    };
+    let body = serde_json::to_vec(&probe).expect("ProbeResponse serializes infallibly");
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Full::new(Bytes::from(body)))
+        .unwrap()
 }
