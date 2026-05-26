@@ -152,14 +152,16 @@ Other rules:
 - **`name` discriminator pattern.** When one metric is shared across multiple
   configured instances of the same component (rate limiters, blocking pools),
   use `apollo.<subsystem>.<object>.name` to distinguish them.
-  - Components must be supplied the discriminator at construction time. 
-  - Discriminators must not be user configurable via yaml or env vars.
-  
+  - Components must be supplied the discriminator at construction time.
+  - Discriminators must not be user-configurable via YAML or environment
+    variables.
+
 ### Units
 
 UCUM codes:
 
-- `s` for durations — record `f64` seconds; never `ms` / `ns` / ticks.
+- `s` for durations — fractional seconds, never milliseconds, nanoseconds,
+  or ticks.
 - `By` for bytes.
 - Annotation units in braces for unitless counters: `{request}`,
   `{connection}`, `{task}` — singular noun matching the thing counted.
@@ -167,9 +169,8 @@ UCUM codes:
 ### Descriptions
 
 One sentence, present tense, operator-facing. Match the tone of OTel semconv
-descriptions. Skip implementation detail ("counter incremented in the drop
-guard"), internal references (ticket keys, PR numbers), and editorial
-qualifiers ("currently", "for now").
+descriptions. Skip implementation detail, internal references (ticket keys,
+PR numbers), and editorial qualifiers ("currently", "for now").
 
 - "Number of HTTP requests in flight"
 - "Wall-clock duration of blocking tasks dispatched"
@@ -312,8 +313,9 @@ perspective → split.**
       attribute is specific to one signal.
 - [ ] **Split-vs-share follows the decision flow**: new metric only when
       perspective, observable, or attribute schema differs.
-- [ ] **`apollo.<subsystem>.<object>.name` discriminator** is construction-time
-      and bounded (not request-derived), required not optional.
+- [ ] **`apollo.<subsystem>.<object>.name` discriminator** is supplied at
+      construction and not user-configurable (no YAML or environment
+      variables).
 - [ ] **No graffiti on signals you don't own** — no custom attributes on
       semconv or third-party spans/metrics; emit your own instead.
 - [ ] **Events vs logs**: per-request signals emit as events inside a span;
