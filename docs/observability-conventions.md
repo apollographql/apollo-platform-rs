@@ -221,6 +221,19 @@ purposes. Pick the right one before naming:
   - **FATAL** — cannot recover; the process will exit or correctness is
     compromised. Should be rare; drives paging.
 
+apollo-blocking emits an `apollo.blocking.task.cancelled` span event when
+a blocking task is dropped before it completes:
+
+```
+event.name:  apollo.blocking.task.cancelled
+```
+
+The event has no body or attributes — the parent `apollo.blocking.task`
+span already carries `apollo.blocking.name` and `apollo.blocking.result`,
+so the event only needs to identify *what happened*. A standalone log
+record outside a span context would need to carry its own body
+("Configuration reloaded") and any operator-relevant attributes.
+
 ### Code organisation
 
 - **One instrumentation scope per crate.** Every signal a crate emits
