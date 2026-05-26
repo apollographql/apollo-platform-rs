@@ -181,6 +181,7 @@ mod providers;
 mod ser;
 
 pub use context::{OutputBuffer, TelemetryContext, TelemetryContextBuilder};
+pub use macros::Absent;
 
 /// Re-export insta for use in snapshot macros.
 pub use insta;
@@ -192,8 +193,8 @@ pub use stdext;
 #[doc(hidden)]
 pub mod private {
     pub use crate::macros::{
-        AttributeMatcher, ExpectedAttr, MatchMetricValue, MessageMatch, assert_log_with_attrs,
-        assert_metric, assert_span_with_attrs, level_to_severity,
+        Absent, AttributeMatcher, ExpectedAttr, MatchMetricValue, MessageMatch,
+        assert_log_with_attrs, assert_metric, assert_span_with_attrs, level_to_severity,
     };
     pub use crate::ser::metrics::Metric;
     pub use crate::ser::{Log, ResourceMetrics, Span};

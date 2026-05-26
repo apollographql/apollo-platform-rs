@@ -13,7 +13,7 @@ pub use metrics::assert_metric;
 pub use traces::assert_span_with_attrs;
 
 // Re-export types for macros
-pub use value_match::{AttributeMatcher, MatchMetricValue};
+pub use value_match::{Absent, AttributeMatcher, MatchMetricValue};
 
 /// An expected attribute key-value pair for assertions.
 pub struct ExpectedAttr<'a> {

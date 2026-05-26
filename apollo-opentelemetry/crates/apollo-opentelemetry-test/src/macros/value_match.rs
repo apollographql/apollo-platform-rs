@@ -19,6 +19,55 @@ pub trait AttributeMatcher: Debug {
 
     /// Returns a description of the expected type for error messages.
     fn expected_type(&self) -> &'static str;
+
+    /// Returns `true` if this matcher asserts the named attribute is absent
+    /// from the data point, span, or log record. Default `false` — existing
+    /// matchers all assert presence.
+    fn requires_absent(&self) -> bool {
+        false
+    }
+}
+
+/// Asserts the named attribute is absent from the matched data point, span, or log record.
+///
+/// Pass through the assertion macros in place of a value:
+///
+/// ```
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_metric, Absent};
+/// use opentelemetry::metrics::MeterProvider;
+///
+/// let ctx = TelemetryContext::new();
+/// let counter = opentelemetry::global::meter_provider()
+///     .meter("test")
+///     .u64_counter("requests")
+///     .build();
+/// counter.add(1, &[]);
+///
+/// // Match by absence using the `!"key"` shorthand:
+/// assert_metric!(ctx, "requests", !"server.port");
+///
+/// // Or by passing `Absent` explicitly (works in any assertion macro):
+/// assert_metric!(ctx, "requests", "server.port" = Absent);
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct Absent;
+
+impl AttributeMatcher for Absent {
+    fn matches_value(&self, _: &Value) -> bool {
+        false
+    }
+
+    fn matches_any_value(&self, _: &AnyValue) -> bool {
+        false
+    }
+
+    fn expected_type(&self) -> &'static str {
+        "absent"
+    }
+
+    fn requires_absent(&self) -> bool {
+        true
+    }
 }
 
 /// Returns a human-readable description of a `Value`'s type and content.

@@ -16,9 +16,15 @@ fn named_spans<'a>(spans: &'a [SpanData], name: &str) -> impl Iterator<Item = &'
 /// Checks if a span's attributes match all expected attributes.
 pub fn span_attrs_match(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> bool {
     attrs.iter().all(|expected| {
-        span.attributes
-            .iter()
-            .any(|kv| kv.key.as_str() == expected.key && expected.value.matches_value(&kv.value))
+        if expected.value.requires_absent() {
+            span.attributes
+                .iter()
+                .all(|kv| kv.key.as_str() != expected.key)
+        } else {
+            span.attributes.iter().any(|kv| {
+                kv.key.as_str() == expected.key && expected.value.matches_value(&kv.value)
+            })
+        }
     })
 }
 
@@ -26,11 +32,19 @@ pub fn span_attrs_match(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> bool {
 fn collect_span_attr_mismatches(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
     let mut mismatches = Vec::new();
     for expected in attrs {
-        if let Some(kv) = span
+        let actual = span
             .attributes
             .iter()
-            .find(|kv| kv.key.as_str() == expected.key)
-        {
+            .find(|kv| kv.key.as_str() == expected.key);
+        if expected.value.requires_absent() {
+            if let Some(kv) = actual {
+                mismatches.push(format!(
+                    "  {}: expected absent, got {}",
+                    expected.key,
+                    describe_value(&kv.value),
+                ));
+            }
+        } else if let Some(kv) = actual {
             if !expected.value.matches_value(&kv.value) {
                 mismatches.push(format_type_mismatch(
                     expected.key,

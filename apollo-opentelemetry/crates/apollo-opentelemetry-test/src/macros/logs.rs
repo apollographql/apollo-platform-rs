@@ -76,9 +76,15 @@ pub fn find_log<'a>(
 /// Checks if a log's attributes match all expected attributes.
 pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> bool {
     attrs.iter().all(|expected| {
-        log.record
-            .attributes_iter()
-            .any(|(k, v)| k.as_str() == expected.key && expected.value.matches_any_value(v))
+        if expected.value.requires_absent() {
+            log.record
+                .attributes_iter()
+                .all(|(k, _)| k.as_str() != expected.key)
+        } else {
+            log.record
+                .attributes_iter()
+                .any(|(k, v)| k.as_str() == expected.key && expected.value.matches_any_value(v))
+        }
     })
 }
 
@@ -89,11 +95,19 @@ fn collect_log_attr_mismatches(
 ) -> Vec<String> {
     let mut mismatches = Vec::new();
     for expected in attrs {
-        if let Some((_, v)) = log
+        let actual = log
             .record
             .attributes_iter()
-            .find(|(k, _)| k.as_str() == expected.key)
-        {
+            .find(|(k, _)| k.as_str() == expected.key);
+        if expected.value.requires_absent() {
+            if let Some((_, v)) = actual {
+                mismatches.push(format!(
+                    "  {}: expected absent, got {}",
+                    expected.key,
+                    describe_any_value(v),
+                ));
+            }
+        } else if let Some((_, v)) = actual {
             if !expected.value.matches_any_value(v) {
                 mismatches.push(format_type_mismatch(
                     expected.key,
