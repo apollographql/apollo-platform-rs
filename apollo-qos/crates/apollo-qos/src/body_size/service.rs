@@ -25,31 +25,34 @@ const SPAN_NAME: &str = "apollo.qos.body_size_limit";
 /// `name` attribute on the per-request span.
 const ATTR_NAME: &str = "apollo.qos.body_size_limit.name";
 
-/// A layer that wraps incoming request bodies in a [`LimitedBody`] and short-circuits with
-/// [`HTTP 413`] the moment the cumulative request body byte count exceeds the configured limit.
+/// A layer that rejects requests whose body exceeds a configured byte limit with [`HTTP 413`].
 ///
-/// Unlike `tower-http`'s `RequestBodyLimitLayer`, this layer does **not** require the inner
-/// service or any downstream reader to observe and propagate a body-size error. As soon as the
-/// wrapper records the threshold crossing, the layer's response future resolves to `413` and the
-/// inner service's result is discarded.
+/// The wrapped service receives requests as `Request<LimitedBody<B>>` and reads the body
+/// like any other [`http_body::Body`]. Once the cumulative data byte count crosses the
+/// limit, the response future resolves with an error and the inner service's result is
+/// discarded.
+///
+/// # Errors
+///
+/// Exceeding the limit yields a `QosError::BodyTooLarge`, which the apollo-errors
+/// [ErrorLayer] formats as a `413 Payload Too Large` response.
 ///
 /// # Layer placement
 ///
-/// `BodySizeLimitLayer` returns an error when the body exceeds the limit and must be placed
-/// **after** the apollo-errors [ErrorLayer] so the error is formatted into a response. If you
-/// have web browser clients, the layer and the [ErrorLayer] should be placed **after** the
-/// [CorsLayer] so browser clients can read the error response.
+/// Place this layer **after** the apollo-errors [ErrorLayer] so the rejection is rendered
+/// into a response. If you serve web browser clients, place both layers **after** the
+/// [CorsLayer] so the browser can read the rejection.
 ///
-/// The layer must also be placed before any layer or service that reads the request body, since
-/// the byte count is recorded as the wrapped body is polled.
+/// Place the layer before anything that reads the request body, since the byte count is
+/// recorded as the wrapped body is polled.
 ///
 /// # Observability
 ///
-/// Every request increments the shared `apollo.platform.qos.limits.requests` counter with
-/// `limit.kind = "body_size"`, `limit.name = <name>`, and `limit.status = "accepted"` or
-/// `"rejected"`. Every request also opens an `apollo.qos.body_size_limit` span carrying
-/// `apollo.qos.body_size_limit.name = <name>`; on rejection the span additionally records
-/// `apollo.qos.body_size_limit.exceeded = true`.
+/// Every request opens an `apollo.qos.body_size_limit` span carrying
+/// `apollo.qos.body_size_limit.name = <name>` and increments the shared
+/// `apollo.platform.qos.limits.requests` counter with `limit.kind = "body_size"`,
+/// `limit.name = <name>`, and `limit.status = "accepted"` or `"rejected"`. Rejections
+/// additionally set `apollo.qos.body_size_limit.exceeded = true` on the span.
 ///
 /// # Example
 ///
