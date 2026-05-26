@@ -14,7 +14,7 @@ use common::*;
 #[cfg(unix)]
 mod unix_tests {
     use apollo_http_client::unix_uri;
-    use apollo_opentelemetry_test::assert_metric;
+    use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
     use axum::Router;
     use axum::routing::get;
 
@@ -176,6 +176,75 @@ mod unix_tests {
             "server.address" = path.as_str()
         );
         assert_metric_attr_absent(&ctx, "http.client.request.duration", "server.port");
+    }
+
+    /// A `unix://` URI whose authority isn't valid hex fails dispatch with the
+    /// typed `InvalidUnixSocketPath` variant, and the metric placeholder
+    /// `<invalid socket path>` is recorded instead of the raw authority.
+    #[tokio::test]
+    async fn unix_invalid_hex_authority_returns_invalid_unix_socket_path() {
+        let ctx = TelemetryContext::new();
+
+        // `http::Uri` accepts this as a reg-name authority, but `hex::decode`
+        // rejects the non-hex characters.
+        let uri = http::Uri::builder()
+            .scheme("unix")
+            .authority("not-hex-zz")
+            .path_and_query("/")
+            .build()
+            .expect("uri builds");
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri(uri)
+            .body(empty_body())
+            .unwrap();
+
+        let err = new_client(&default_config())
+            .oneshot(req)
+            .await
+            .expect_err("should fail");
+        assert!(
+            matches!(&err, HttpClientError::InvalidUnixSocketPath { .. }),
+            "expected InvalidUnixSocketPath, got {err:?}",
+        );
+
+        assert_metric!(
+            ctx,
+            "http.client.request.duration",
+            "server.address" = "<invalid socket path>"
+        );
+    }
+
+    /// Proxy configuration only governs TCP/TLS dispatch — `unix://` requests
+    /// reach the socket directly. Configure an `HttpClient` with a proxy URL
+    /// pointing at a port that would refuse a real connect; the request still
+    /// succeeds because it never touches the proxy path.
+    #[tokio::test]
+    async fn unix_request_bypasses_proxy_configuration() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = spawn_unix_server(
+            tmp.path(),
+            Router::new().route("/", get(|| async { "no proxy here" })),
+        )
+        .await;
+
+        let config = parse_config("proxy:\n  url: http://127.0.0.1:1\n");
+
+        let uri = unix_uri(&path)
+            .unwrap()
+            .path_and_query("/")
+            .build()
+            .unwrap();
+        let req = http::Request::builder()
+            .method(http::Method::GET)
+            .uri(uri)
+            .body(empty_body())
+            .unwrap();
+
+        let resp = new_client(&config).oneshot(req).await.expect("request ok");
+        assert_eq!(resp.status(), http::StatusCode::OK);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], b"no proxy here");
     }
 
     /// The TCP and Unix connection pools on a single `HttpClient` are independent.
