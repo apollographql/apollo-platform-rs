@@ -177,20 +177,18 @@ qualifiers ("currently", "for now").
 ### Logs and events
 
 OTel models logs and events as one signal, but they serve different
-purposes:
+purposes. Pick the right one before naming:
 
 - **Events** are log records emitted inside a span context. They carry the
   trace ID and are sampled with the trace. Use events for per-request
-  signals you want to debug alongside a trace: "rate limit hit", "circuit
-  breaker opened", "task cancelled".
+  signals you want to debug alongside a trace — "rate limit hit", "circuit
+  breaker opened", "task cancelled". The same signal emitted outside a
+  trace context gets lost in the noise.
 - **Logs** are log records emitted outside a span context. They aren't
   subject to trace sampling, so operators see them every time. Use logs
   for low-frequency, request-independent information: lifecycle ("server
-  started on :4000"), config reloads, shutdown messages.
-
-Pick the right one before naming — a per-request signal emitted outside a
-trace context gets lost in the noise; a startup message tied to a trace
-gets dropped when the trace samples out.
+  started on :4000"), config reloads, shutdown messages. A startup
+  message tied to a trace would be dropped when the trace samples out.
 
 **Naming and shape** (apply to both):
 
