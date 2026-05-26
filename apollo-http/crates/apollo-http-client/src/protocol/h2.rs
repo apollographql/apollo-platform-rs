@@ -224,7 +224,7 @@ impl Service<PoolKey> for H2Connector {
             keep_alive_timeout: self.keep_alive_timeout,
             keep_alive_while_idle: self.keep_alive_while_idle,
         };
-        Box::pin(async move { handshake.call(()).await })
+        handshake.call(())
     }
 }
 
