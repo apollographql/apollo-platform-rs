@@ -74,15 +74,13 @@ struct ResolvedTarget {
 
 /// Returns a [`HostSender`] that fails every dispatched request with
 /// [`HttpClientError::UnsupportedScheme`]. Wired as the unix-scheme sender
-/// in non-Unix builds.
+/// in non-Unix builds. The scheme is taken from the incoming request URI
+/// so the error reflects what the caller actually sent.
 #[cfg(not(unix))]
 fn unsupported_scheme_sender() -> HostSender {
-    Arc::new(|_, _| {
-        Box::pin(async {
-            Err(HttpClientError::UnsupportedScheme {
-                scheme: "unix".to_owned(),
-            })
-        })
+    Arc::new(|req, _| {
+        let scheme = req.uri().scheme_str().unwrap_or("").to_owned();
+        Box::pin(async move { Err(HttpClientError::UnsupportedScheme { scheme }) })
     })
 }
 
