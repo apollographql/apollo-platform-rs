@@ -27,6 +27,7 @@
 pub mod config;
 
 mod indicator;
+mod response;
 mod service;
 mod signal;
 
