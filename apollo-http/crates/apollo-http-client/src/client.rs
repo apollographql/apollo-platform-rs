@@ -87,14 +87,14 @@ fn unsupported_scheme_sender() -> HostSender {
 fn resolve_target(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> ResolvedTarget {
     if scheme.as_str() == "unix" {
         // Unix domain sockets carry the socket path hex-encoded in the authority.
-        // Decode it for observability; if decoding fails the IO connector rejects
-        // the request with `InvalidUnixSocketPath` / `NonUtf8UnixSocketPath` and
-        // metrics fall back to a placeholder rather than leaking the hex string.
+        // Decode it for observability; if decoding fails — or the build has no
+        // Unix decoder — fall back to a placeholder rather than letting the raw
+        // hex authority appear in metric attributes.
         #[cfg(unix)]
         let address = crate::protocol::unix::authority_to_str(authority)
             .unwrap_or_else(|_| String::from("<invalid socket path>"));
         #[cfg(not(unix))]
-        let address = authority.as_str().to_owned();
+        let address = String::from("<invalid socket path>");
         return ResolvedTarget {
             address,
             metric_port: None,
