@@ -59,13 +59,16 @@ fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
 
 /// Server-attribute values passed into the metric and span helpers for a single
 /// HTTP request.
-///
-/// `metric_port` follows the OTel HTTP client metric spec (default ports included).
-/// `span_port` follows the OTel HTTP span semconv (default ports suppressed).
-/// Both are `None` for transports without a port (Unix domain sockets).
 struct ResolvedTarget {
+    /// Value for the `server.address` attribute. For TCP this is the URI host;
+    /// for UDS it is the decoded socket path.
     address: String,
+    /// Port to report in metric attributes. `None` for transports without a port
+    /// (e.g. UDS); otherwise the URI port or the scheme's default.
     metric_port: Option<i64>,
+    /// Port to report in span attributes. `None` for transports without a port
+    /// or when the port equals the scheme's default — the OTel span semconv
+    /// suppresses default ports.
     span_port: Option<i64>,
 }
 
