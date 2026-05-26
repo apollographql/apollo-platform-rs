@@ -66,8 +66,10 @@ apollo-blocking.
 
 ### Names
 
-- **Format.** `apollo.<subsystem>.<noun>` (or
-  `apollo.<subsystem>.<noun>.<noun>` for nested concepts). Lowercase,
+- **Format.** `apollo.<subsystem>.<noun>` for a flat concept;
+  `apollo.<subsystem>.<noun>.<noun>` (and deeper) when the concept is
+  nested. Examples: `apollo.blocking.task.duration` (Tier 2),
+  `http.server.request.duration` (semconv, nested four deep). Lowercase,
   dot-separated. Span names use the same pattern.
 - **Snake_case inside each dot-delimited component** (`apollo.qos.rate_limit.requests`,
   not `rate-limit` or `ratelimit`). Use underscore for a single concept;
