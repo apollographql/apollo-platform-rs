@@ -26,14 +26,10 @@ mod unix_tests {
     #[tokio::test]
     async fn unix_request_routes_through_unix_connector() {
         let ctx = integration_context();
-        let tmp = tempfile::tempdir().unwrap();
-        let path = spawn_unix_server(
-            tmp.path(),
-            Router::new().route("/", get(|| async { "hello unix" })),
-        )
-        .await;
+        let server =
+            spawn_unix_server(Router::new().route("/", get(|| async { "hello unix" }))).await;
 
-        let uri = unix_uri(&path)
+        let uri = unix_uri(server.path())
             .unwrap()
             .path_and_query("/")
             .build()
@@ -57,7 +53,7 @@ mod unix_tests {
         assert_metric!(
             ctx,
             "http.client.request.duration",
-            "server.address" = path.as_str()
+            "server.address" = server.path()
         );
         assert_metric_attr_absent(&ctx, "http.client.request.duration", "server.port");
     }
@@ -66,17 +62,13 @@ mod unix_tests {
     /// transports; both responses are returned correctly.
     #[tokio::test]
     async fn http_and_unix_coexist_on_one_client() {
-        let tmp = tempfile::tempdir().unwrap();
-        let unix_path = spawn_unix_server(
-            tmp.path(),
-            Router::new().route("/", get(|| async { "from unix" })),
-        )
-        .await;
+        let unix_server =
+            spawn_unix_server(Router::new().route("/", get(|| async { "from unix" }))).await;
         let tcp_addr = spawn_server(Router::new().route("/", get(|| async { "from tcp" }))).await;
 
         let client = new_client(&default_config());
 
-        let unix_request_uri = unix_uri(&unix_path)
+        let unix_request_uri = unix_uri(unix_server.path())
             .unwrap()
             .path_and_query("/")
             .build()
@@ -112,12 +104,10 @@ mod unix_tests {
     #[tokio::test]
     async fn http2_unix_request_negotiates_h2() {
         let ctx = integration_context();
-        let tmp = tempfile::tempdir().unwrap();
-        let path =
-            spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "h2" }))).await;
+        let server = spawn_unix_server(Router::new().route("/", get(|| async { "h2" }))).await;
 
         let client = new_client(&parse_config("protocol: http2"));
-        let uri = unix_uri(&path)
+        let uri = unix_uri(server.path())
             .unwrap()
             .path_and_query("/")
             .build()
@@ -137,7 +127,7 @@ mod unix_tests {
             ctx,
             "http.client.request.duration",
             "network.protocol.version" = "2",
-            "server.address" = path.as_str()
+            "server.address" = server.path()
         );
         assert_metric_attr_absent(&ctx, "http.client.request.duration", "server.port");
     }
@@ -148,12 +138,10 @@ mod unix_tests {
     #[tokio::test]
     async fn alpn_unix_falls_back_to_http1() {
         let ctx = integration_context();
-        let tmp = tempfile::tempdir().unwrap();
-        let path =
-            spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "h1" }))).await;
+        let server = spawn_unix_server(Router::new().route("/", get(|| async { "h1" }))).await;
 
         let client = new_client(&parse_config("protocol: alpn"));
-        let uri = unix_uri(&path)
+        let uri = unix_uri(server.path())
             .unwrap()
             .path_and_query("/")
             .build()
@@ -173,7 +161,7 @@ mod unix_tests {
             ctx,
             "http.client.request.duration",
             "network.protocol.version" = "1.1",
-            "server.address" = path.as_str()
+            "server.address" = server.path()
         );
         assert_metric_attr_absent(&ctx, "http.client.request.duration", "server.port");
     }
@@ -221,16 +209,12 @@ mod unix_tests {
     /// succeeds because it never touches the proxy path.
     #[tokio::test]
     async fn unix_request_bypasses_proxy_configuration() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = spawn_unix_server(
-            tmp.path(),
-            Router::new().route("/", get(|| async { "no proxy here" })),
-        )
-        .await;
+        let server =
+            spawn_unix_server(Router::new().route("/", get(|| async { "no proxy here" }))).await;
 
         let config = parse_config("proxy:\n  url: http://127.0.0.1:1\n");
 
-        let uri = unix_uri(&path)
+        let uri = unix_uri(server.path())
             .unwrap()
             .path_and_query("/")
             .build()
@@ -253,13 +237,12 @@ mod unix_tests {
     #[tokio::test]
     async fn unix_and_tcp_pools_are_independent() {
         let ctx = integration_context();
-        let tmp = tempfile::tempdir().unwrap();
-        let unix_path =
-            spawn_unix_server(tmp.path(), Router::new().route("/", get(|| async { "u" }))).await;
+        let unix_server =
+            spawn_unix_server(Router::new().route("/", get(|| async { "u" }))).await;
         let tcp_addr = spawn_server(Router::new().route("/", get(|| async { "t" }))).await;
 
         let client = new_client(&default_config());
-        let unix_request_uri = unix_uri(&unix_path)
+        let unix_request_uri = unix_uri(unix_server.path())
             .unwrap()
             .path_and_query("/")
             .build()
@@ -298,7 +281,7 @@ mod unix_tests {
             ctx,
             "http.client.open_connections",
             value: 1,
-            "server.address" = unix_path.as_str(),
+            "server.address" = unix_server.path(),
             "http.connection.state" = "idle"
         );
         assert_metric!(

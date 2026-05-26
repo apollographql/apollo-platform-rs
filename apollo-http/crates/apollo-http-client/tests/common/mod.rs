@@ -88,20 +88,54 @@ pub async fn spawn_server(router: Router) -> SocketAddr {
     addr
 }
 
-/// Spawns an axum server bound to a Unix socket inside `tmp_dir` and returns the
-/// socket path. Each test owns its own `tempfile::tempdir`, so the filename is fixed.
+/// Guard for a unix-socket axum server bound to a private temporary directory.
+///
+/// Bundles the socket path, the [`tempfile::TempDir`], and the [`tokio::task::JoinHandle`]
+/// driving the server so they share a single lifetime. Dropping the guard aborts the
+/// task and removes the temporary directory.
 #[cfg(unix)]
-pub async fn spawn_unix_server(tmp_dir: &std::path::Path, router: Router) -> String {
-    let socket_path = tmp_dir
+pub struct UnixTestServer {
+    socket_path: String,
+    _tmp: tempfile::TempDir,
+    task: tokio::task::JoinHandle<()>,
+}
+
+#[cfg(unix)]
+impl UnixTestServer {
+    /// Returns the socket path. The borrow is valid for as long as the guard is held.
+    pub fn path(&self) -> &str {
+        &self.socket_path
+    }
+}
+
+#[cfg(unix)]
+impl Drop for UnixTestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Spawns an axum server bound to a Unix socket in a private temporary directory.
+/// Returns a [`UnixTestServer`] guard whose drop removes the directory and aborts
+/// the background task.
+#[cfg(unix)]
+pub async fn spawn_unix_server(router: Router) -> UnixTestServer {
+    let tmp = tempfile::tempdir().unwrap();
+    let socket_path = tmp
+        .path()
         .join("test.sock")
         .into_os_string()
         .into_string()
         .expect("tempdir path is UTF-8");
     let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
     });
-    socket_path
+    UnixTestServer {
+        socket_path,
+        _tmp: tmp,
+        task,
+    }
 }
 
 /// Spawns a raw TCP listener that immediately closes each accepted connection.
