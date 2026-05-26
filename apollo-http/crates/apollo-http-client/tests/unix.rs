@@ -305,11 +305,10 @@ mod non_unix_tests {
         let client = new_client(&default_config());
 
         // Build a `unix://` URI by hand — `unix_uri` is `#[cfg(unix)]` so it isn't
-        // exported here. The hex-encoded authority round-trips through `http::Uri`.
-        // Hex below decodes to "/tmp/test.sock".
+        // exported here. The authority is the hex-encoded socket path.
         let uri = http::Uri::builder()
             .scheme("unix")
-            .authority("2f746d702f746573742e736f636b")
+            .authority(hex::encode("/tmp/test.sock"))
             .path_and_query("/")
             .build()
             .expect("uri builds");
