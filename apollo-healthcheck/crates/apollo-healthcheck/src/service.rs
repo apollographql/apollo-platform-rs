@@ -97,10 +97,7 @@ impl HealthEndpoints {
         &self.config.paths.startup
     }
 
-    /// Returns an axum handler for the liveness probe.
-    ///
-    /// Pass to [`axum::routing::get`] when mounting individually.
-    pub fn liveness_handler(&self) -> impl axum::handler::Handler<((),), ()> {
+    fn liveness_handler(&self) -> impl axum::handler::Handler<((),), ()> {
         let indicators = Arc::clone(&self.liveness);
         move || {
             let indicators = Arc::clone(&indicators);
@@ -108,10 +105,7 @@ impl HealthEndpoints {
         }
     }
 
-    /// Returns an axum handler for the readiness probe.
-    ///
-    /// Pass to [`axum::routing::get`] when mounting individually.
-    pub fn readiness_handler(&self) -> impl axum::handler::Handler<((),), ()> {
+    fn readiness_handler(&self) -> impl axum::handler::Handler<((),), ()> {
         let indicators = Arc::clone(&self.readiness);
         move || {
             let indicators = Arc::clone(&indicators);
@@ -119,10 +113,7 @@ impl HealthEndpoints {
         }
     }
 
-    /// Returns an axum handler for the startup probe.
-    ///
-    /// Pass to [`axum::routing::get`] when mounting individually.
-    pub fn startup_handler(&self) -> impl axum::handler::Handler<((),), ()> {
+    fn startup_handler(&self) -> impl axum::handler::Handler<((),), ()> {
         let indicator = self.startup.clone();
         move || {
             let indicator = indicator.clone();
