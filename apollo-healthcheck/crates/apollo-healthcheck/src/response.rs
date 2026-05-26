@@ -42,11 +42,15 @@ impl From<IndicatorStatus> for IndicatorReport {
 /// JSON body returned by every probe endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct ProbeResponse {
-    pub(crate) status: ProbeStatus,
-    pub(crate) indicators: BTreeMap<String, IndicatorReport>,
+    status: ProbeStatus,
+    indicators: BTreeMap<String, IndicatorReport>,
 }
 
 impl ProbeResponse {
+    pub(crate) fn is_healthy(&self) -> bool {
+        matches!(self.status, ProbeStatus::Healthy)
+    }
+
     /// Builds a response from a sequence of named indicator snapshots.
     ///
     /// The top-level [`ProbeStatus`] is `Unhealthy` if any indicator is `Unhealthy` or
