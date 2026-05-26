@@ -1,9 +1,8 @@
 # Observability Conventions
 
-This document defines the OpenTelemetry naming convention used by every
-`apollo-*` crate that emits spans, metrics, or logs. The goal is that
-operators, dashboards, and reviewers don't have to translate between bespoke
-names across crates.
+OpenTelemetry naming for `apollo-*` crates — spans, metrics, and logs.
+Operators, dashboards, and reviewers shouldn't have to translate between
+bespoke names across crates.
 
 ## Decision flow
 
@@ -37,10 +36,8 @@ before inventing a name.
 
 Use semconv names verbatim. Source them from the published registry so a
 typo is caught at build time, not as a wrong-named series in a dashboard
-weeks later. Use spec units (`s`, `By`) and requirement levels (required /
-conditionally required / opt-in).
-
-Practices:
+weeks later. Take units (`s`, `By`) and requirement levels (required /
+conditionally required / opt-in) from the spec too.
 
 - **Check related semconv namespaces for design help.** When semconv doesn't
   cover the exact thing you're emitting, scan the nearest related spec first
@@ -76,15 +73,14 @@ apollo-blocking.
   use dot for namespace hierarchy — `rate_limit` is one thing, `rate.limit`
   would imply a `limit` property of a `rate` namespace.
 - **Plural when the name *is* the thing being counted, singular when it
-  names a property.** `apollo.qos.rate_limit.requests` (a count of
-  requests) is plural; `apollo.blocking.task.duration` (a property of each
-  task) is singular. The same distinction explains why semconv has both
-  `http.server.active_requests` (UpDownCounter, plural) and
-  `db.client.connection.count` (UpDownCounter, singular) — instrument
-  type doesn't decide it, what the name refers to does. Unit annotations
-  in braces stay singular regardless (`{request}`, `{connection}`).
-- **No `_total` suffix on counters** — confuses delta backends; the
-  Prometheus exporter adds it for that backend when needed.
+  names a property.** `apollo.qos.rate_limit.requests` is plural (a count);
+  `apollo.blocking.task.duration` is singular (a property). Semconv splits
+  this way too — `http.server.active_requests` and `db.client.connection.count`
+  are both UpDownCounters, but one *is* the count and the other names a
+  count property. Unit annotations in braces stay singular (`{request}`,
+  `{connection}`).
+- **No `_total` suffix on counters.** Delta backends get confused; the
+  Prometheus exporter appends `_total` automatically when it needs to.
 - **No name reuse.** Two metrics, two spans, or two events MUST NOT share a
   name.
 - **Span events use the span's prefix** (`apollo.blocking.task.cancelled`).
@@ -95,8 +91,8 @@ apollo-blocking.
 
 ### When to split a metric
 
-The non-obvious choice is whether a new measurement deserves its own metric
-or shares an existing one with a discriminator attribute.
+The hard call: does a new measurement get its own metric, or share an
+existing one with a discriminator attribute?
 
 **Split** when *any* of these differ from an existing metric:
 
@@ -105,9 +101,9 @@ or shares an existing one with a discriminator attribute.
   edge cases on its own. apollo-qos splits rate-limit from concurrency on
   this basis: rate-limit carries a `reason` attribute, concurrency doesn't
   (worked example below).
-- **Perspective** — server vs client, request vs response. Per OTel, request
-  and response are *namespace elements* (`http.server.request.body.size` vs
-  `http.server.response.body.size`), not a `direction` discriminator value.
+- **Perspective** — server vs client, request vs response. OTel treats
+  request and response as *namespace elements* (`http.server.request.body.size`
+  vs `http.server.response.body.size`), not as a `direction` discriminator.
 - **Physical observable** — body size vs duration; in-flight count vs
   duration histogram; connection-create time vs operation duration.
 
@@ -119,19 +115,18 @@ discriminated by `messaging.operation.type`).
 
 ### Attributes
 
-Every attribute on an `apollo.*` signal SHOULD be namespaced. The OTel
+Every attribute on an `apollo.*` signal is namespaced. OTel's
 [naming spec](https://opentelemetry.io/docs/specs/semconv/general/naming/)
-says: *"Use namespacing. Delimit the namespaces using a dot character"* and
-recommends application developers prefix custom attribute names with their
-application or company name. The same key applies to both metrics and spans
-on the same signal — don't pick one depth for metrics and a different one
-for spans.
+calls for dot-delimited namespaces and recommends prefixing custom
+attributes with the application or company name. Use the same attribute
+key on the metric and the span for a single signal — different depths
+fragment queries.
 
-Pick the depth by treating an attribute as `{object}.{property}` — the
-namespace identifies the most specific *thing* the attribute is a property
-of. The spec uses `file.owner.name` over `file.owner`,
-`system.network.packet.dropped` over `system.network.dropped`, and
-`db.client.connection.pool.name` over `db.name`.
+Treat each attribute as `{object}.{property}` — the namespace names the
+most specific *thing* the attribute is a property of. The spec prefers
+`file.owner.name` over `file.owner`, `system.network.packet.dropped` over
+`system.network.dropped`, and `db.client.connection.pool.name` over
+`db.name`.
 
 Apollo attributes follow the same shape:
 
@@ -209,16 +204,16 @@ purposes. Pick the right one before naming:
   - **TRACE** — wire-level or per-step detail. Off in production;
     reserve for reproducing a specific bug.
   - **DEBUG** — per-request decision points (cache miss, retry, fallback
-    chosen). Off in production by default.
-  - **INFO** — one-shot lifecycle and state-transition markers a curious
-    operator might glance at (server started, config loaded). On in
-    production. Don't use for per-request signals — emit events.
+    chosen). Off in production.
+  - **INFO** — one-shot lifecycle and state-transition markers an operator
+    might glance at (server started, config loaded). On in production.
+    Don't use for per-request signals — emit events.
   - **WARN** — degraded behaviour the system handles cleanly (retry,
     fallback, request rejected by policy, partial failure). Not
     actionable in isolation; useful when its rate climbs.
   - **ERROR** — an operation didn't complete or completed wrong; an
-    operator should investigate. Should drive alerting at scale. Don't
-    use for conditions the system handles cleanly — that's WARN.
+    operator should investigate. At scale, ERROR rates drive alerting.
+    Don't use for conditions the system handles cleanly — that's WARN.
   - **FATAL** — cannot recover; the process will exit or correctness is
     compromised. Should be rare; drives paging.
 
@@ -296,7 +291,7 @@ attributes:  apollo.qos.body_size_limit.request.name
              apollo.qos.body_size_limit.request.bytes
 ```
 
-Response side has its own counter at
+Response bodies have their own counter at
 `apollo.qos.body_size_limit.response.requests` — request and response are
 namespace elements, not a `direction` discriminator value. **Different
 perspective → split.**
