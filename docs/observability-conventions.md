@@ -104,6 +104,9 @@ existing one with a discriminator attribute?
 - **Perspective** — server vs client, request vs response. OTel treats
   request and response as namespace elements (`http.server.request.body.size`
   vs `http.server.response.body.size`), not as a `direction` discriminator.
+  The leaf is a measurement noun (`.duration`, `.size`, `.bytes`); a count
+  noun that repeats the perspective (`.request.requests`) reads as
+  duplication.
 - **Physical observable** — body size vs duration; in-flight count vs
   duration histogram; connection-create time vs operation duration.
 
@@ -283,16 +286,15 @@ attributes:  apollo.qos.concurrency_limit.name
 ```
 
 ```
-metric:      apollo.qos.body_size_limit.request.requests
-instrument:  counter
-unit:        {request}
+metric:      apollo.qos.body_size_limit.request.size
+instrument:  histogram
+unit:        By
 attributes:  apollo.qos.body_size_limit.request.name
-             apollo.qos.body_size_limit.request.status
-             apollo.qos.body_size_limit.request.bytes
+             apollo.qos.body_size_limit.request.status   # "accepted" | "rejected"
 ```
 
-Response bodies have their own counter at
-`apollo.qos.body_size_limit.response.requests` — request and response are
+Response bodies have their own histogram at
+`apollo.qos.body_size_limit.response.size` — request and response are
 namespace elements, not a `direction` discriminator value. **Different
 perspective → split.**
 
