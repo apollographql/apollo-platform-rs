@@ -146,12 +146,10 @@ Other rules:
   collections** — `host.name` (single) vs `process.command_args` (array).
 - **`name` discriminator pattern.** When one metric is shared across multiple
   configured instances of the same component (rate limiters, blocking pools),
-  use `apollo.<subsystem>.<object>.name` to distinguish them — matching
-  semconv's `db.client.connection.pool.name` precedent. Supplied at
-  construction time, bounded by what operators configure — never derived
-  from a request value (paths, customer IDs, query hashes — that's a
-  cardinality blow-up). Make it a required constructor argument, not an
-  `Option`.
+  use `apollo.<subsystem>.<object>.name` to distinguish them.
+  - Components must be supplied the discriminator at construction time. 
+  - Discriminators must not be user configurable via yaml or env vars.
+  
 ### Units
 
 UCUM codes:
