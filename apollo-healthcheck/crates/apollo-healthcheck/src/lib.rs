@@ -1,7 +1,7 @@
 //! Health probe service exposing liveness, readiness, and startup endpoints.
 //!
-//! Register indicators with [`HealthEndpoints::builder`], then mount with
-//! [`into_router`](HealthEndpoints::into_router) on your server's admin listener.
+//! Register indicators with [`HealthEndpoints::builder`], then call
+//! [`into_service`](HealthEndpoints::into_service) to get a tower-compatible service.
 //!
 //! # Example
 //!
@@ -14,16 +14,13 @@
 //! let (_process, lv_indicator)      = LivenessSignal::pair("process");
 //! let (_init, st_indicator)         = StartupLatch::pair("init");
 //!
-//! let router = HealthEndpoints::builder(HealthEndpointsConfig::default())
+//! let service = HealthEndpoints::builder(HealthEndpointsConfig::default())
 //!     .readiness(bp_indicator)
 //!     .liveness(lv_indicator)
 //!     .startup(st_indicator)
 //!     .build()
-//!     .into_router();
+//!     .into_service();
 //!
-//! // mount `router` on your server's admin listener
-//! let listener = tokio::net::TcpListener::bind("0.0.0.0:8081").await.unwrap();
-//! axum::serve(listener, router).await.unwrap();
 //! # }
 //! ```
 
@@ -34,7 +31,7 @@ mod service;
 mod signal;
 
 pub use indicator::IndicatorStatus;
-pub use service::{HealthEndpoints, HealthEndpointsBuilder};
+pub use service::{HealthEndpoints, HealthEndpointsBuilder, HealthService};
 pub use signal::{
     LivenessIndicator, LivenessSignal, ReadinessIndicator, ReadinessSignal, StartupIndicator,
     StartupLatch,
