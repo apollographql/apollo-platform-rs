@@ -97,6 +97,9 @@ where
 /// Builds a synthetic URI from `(scheme, authority)` and dispatches it through
 /// `connector` under a connect timeout.
 ///
+/// Calls `connector.call` directly; the caller is responsible for driving
+/// `poll_ready` if the inner connector requires it.
+///
 /// Maps timeouts to [`HttpClientError::ConnectionTimeout`] and any underlying
 /// connector error to [`HttpClientError::Transport`]. The "/" path is required
 /// to build a syntactically valid URI; the connector only uses scheme + authority.
