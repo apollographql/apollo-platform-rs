@@ -110,6 +110,7 @@ tempfile = "3"
 governor = "0.10"
 
 # Time
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
 quanta = "0.12.6"
 
 # URL
