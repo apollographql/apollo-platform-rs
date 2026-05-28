@@ -1,15 +1,20 @@
-use std::sync::Mutex;
+use std::mem;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-
-use tokio::sync::mpsc;
 
 use crate::indicator::{IndicatorStatus, ReadinessState};
 
 /// Default TTL applied when using [`ReadinessSignal::pair`].
 const DEFAULT_READINESS_TTL: Duration = Duration::from_secs(30);
 
+#[derive(Default)]
 enum Cmd {
-    SetUnhealthy { reason: String, since: SystemTime },
+    #[default]
+    None,
+    SetUnhealthy {
+        reason: String,
+        since: SystemTime,
+    },
     Clear,
 }
 
@@ -32,7 +37,7 @@ enum Cmd {
 /// ```
 #[derive(Clone)]
 pub struct ReadinessSignal {
-    sender: mpsc::UnboundedSender<Cmd>,
+    pending: Arc<Mutex<Cmd>>,
 }
 
 /// Read-side indicator produced by [`ReadinessSignal::pair`].
@@ -41,12 +46,8 @@ pub struct ReadinessSignal {
 /// read the current health state.
 pub struct ReadinessIndicator {
     name: String,
-    inner: Mutex<ReadinessIndicatorInner>,
-}
-
-struct ReadinessIndicatorInner {
-    receiver: mpsc::UnboundedReceiver<Cmd>,
-    state: ReadinessState,
+    pending: Arc<Mutex<Cmd>>,
+    state: Mutex<ReadinessState>,
 }
 
 impl ReadinessSignal {
@@ -57,15 +58,13 @@ impl ReadinessSignal {
 
     /// Creates a paired write handle and indicator with a custom recovery TTL.
     pub fn pair_with_ttl(name: impl Into<String>, ttl: Duration) -> (Self, ReadinessIndicator) {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let pending = Arc::new(Mutex::new(Cmd::default()));
         let indicator = ReadinessIndicator {
             name: name.into(),
-            inner: Mutex::new(ReadinessIndicatorInner {
-                receiver: rx,
-                state: ReadinessState::new(ttl),
-            }),
+            pending: Arc::clone(&pending),
+            state: Mutex::new(ReadinessState::new(ttl)),
         };
-        (ReadinessSignal { sender: tx }, indicator)
+        (ReadinessSignal { pending }, indicator)
     }
 
     /// Creates a paired write handle and indicator with a custom TTL and clock.
@@ -77,33 +76,26 @@ impl ReadinessSignal {
         ttl: Duration,
         clock: quanta::Clock,
     ) -> (Self, ReadinessIndicator) {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let pending = Arc::new(Mutex::new(Cmd::default()));
         let indicator = ReadinessIndicator {
             name: name.into(),
-            inner: Mutex::new(ReadinessIndicatorInner {
-                receiver: rx,
-                state: ReadinessState::with_clock(ttl, clock),
-            }),
+            pending: Arc::clone(&pending),
+            state: Mutex::new(ReadinessState::with_clock(ttl, clock)),
         };
-        (ReadinessSignal { sender: tx }, indicator)
+        (ReadinessSignal { pending }, indicator)
     }
 
     /// Marks the component unhealthy, recording `reason` and resetting the recovery TTL.
     pub fn report_unhealthy(&self, reason: impl Into<String>) {
-        // Capture the timestamp at the call site so that even if signals pile up
-        // before the next status() drain, `since` reflects the actual failure time.
-        let since = SystemTime::now();
-        // Ignore error: receiver dropped means the indicator was disposed.
-        let _ = self.sender.send(Cmd::SetUnhealthy {
+        *self.pending.lock().expect("readiness signal lock poisoned") = Cmd::SetUnhealthy {
             reason: reason.into(),
-            since,
-        });
+            since: SystemTime::now(),
+        };
     }
 
     /// Clears the unhealthy state, transitioning the indicator to healthy immediately.
     pub fn clear(&self) {
-        // Ignore error: receiver dropped means the indicator was disposed.
-        let _ = self.sender.send(Cmd::Clear);
+        *self.pending.lock().expect("readiness signal lock poisoned") = Cmd::Clear;
     }
 }
 
@@ -113,21 +105,16 @@ impl ReadinessIndicator {
         &self.name
     }
 
-    /// Returns the current health state, processing any pending signals first.
+    /// Returns the current health state, applying any pending signal first.
     pub fn status(&self) -> IndicatorStatus {
-        let mut inner = self
-            .inner
-            .lock()
-            .expect("readiness indicator lock poisoned");
-        // Drain all pending commands before computing status so every
-        // report_unhealthy call is observed (important for TTL-reset semantics).
-        while let Ok(cmd) = inner.receiver.try_recv() {
-            match cmd {
-                Cmd::SetUnhealthy { reason, since } => inner.state.set_unhealthy(reason, since),
-                Cmd::Clear => inner.state.clear(),
-            }
+        let cmd = mem::take(&mut *self.pending.lock().expect("readiness signal lock poisoned"));
+        let mut state = self.state.lock().expect("readiness state lock poisoned");
+        match cmd {
+            Cmd::SetUnhealthy { reason, since } => state.set_unhealthy(reason, since),
+            Cmd::Clear => state.clear(),
+            Cmd::None => {}
         }
-        inner.state.status()
+        state.status()
     }
 }
 

@@ -12,11 +12,11 @@ use crate::ReadinessSignal;
 
 /// Result of classifying a response.
 ///
-/// Returned by a [`HealthClassifier`] to indicate whether a response should
-/// cause the associated [`ReadinessSignal`] to be marked unhealthy.
+/// Returned by a [`HealthClassifier`] to indicate how a response should
+/// affect the associated [`ReadinessSignal`].
 pub enum HealthClassification<R> {
     /// The response indicates an unhealthy condition. The signal is marked
-    /// unhealthy using `R`'s [`Display`](fmt::Display) representation as the reason.
+    /// unhealthy with the provided reason.
     Unhealthy(R),
     /// The response indicates normal operation. The signal is left unchanged;
     /// TTL-based auto-recovery handles the eventual transition back to healthy.
@@ -26,14 +26,11 @@ pub enum HealthClassification<R> {
 
 /// Classifies a response as [`Healthy`](HealthClassification::Healthy) or
 /// [`Unhealthy`](HealthClassification::Unhealthy).
-///
-/// Any closure of the form `Fn(&Res) -> HealthClassification<R>` where `R: Display`
-/// implements this trait automatically — no explicit struct required.
 pub trait HealthClassifier<Res> {
     /// The reason type attached to an unhealthy classification.
     type Reason: fmt::Display;
 
-    /// Classify `response`, returning whether it represents an unhealthy condition.
+    /// Returns the health classification for `response`.
     fn classify(&self, response: &Res) -> HealthClassification<Self::Reason>;
 }
 
@@ -409,7 +406,6 @@ mod tests {
 
     #[tokio::test]
     async fn composes_in_service_builder_generic_over_body_type() {
-        // HealthReporterLayer imposes no constraints on request or response body types.
         // This test uses String request bodies and Vec<u8> response bodies to confirm the
         // layer works end-to-end regardless of the body types used by the inner service.
         let (signal, indicator) = ReadinessSignal::pair("test");
