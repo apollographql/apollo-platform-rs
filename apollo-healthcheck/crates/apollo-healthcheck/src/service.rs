@@ -1,0 +1,195 @@
+use std::convert::Infallible;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+
+use bytes::Bytes;
+use http::{Request, Response, StatusCode};
+use http_body_util::Full;
+use tower::Service;
+
+use crate::config::HealthEndpointsConfig;
+use crate::indicator::IndicatorStatus;
+use crate::signal::{LivenessIndicator, ReadinessIndicator, StartupIndicator};
+
+/// Builder for [`HealthEndpoints`].
+///
+/// Obtain via [`HealthEndpoints::builder`].
+pub struct HealthEndpointsBuilder {
+    config: HealthEndpointsConfig,
+    liveness: Vec<LivenessIndicator>,
+    readiness: Vec<ReadinessIndicator>,
+    startup: Option<StartupIndicator>,
+}
+
+impl HealthEndpointsBuilder {
+    pub(crate) fn new(config: HealthEndpointsConfig) -> Self {
+        Self {
+            config,
+            liveness: Vec::new(),
+            readiness: Vec::new(),
+            startup: None,
+        }
+    }
+
+    /// Registers a liveness indicator with this service.
+    ///
+    /// May be called more than once; all registered indicators must be healthy
+    /// for the liveness probe to return 200.
+    pub fn liveness(mut self, indicator: LivenessIndicator) -> Self {
+        self.liveness.push(indicator);
+        self
+    }
+
+    /// Registers a readiness indicator with this service.
+    ///
+    /// May be called more than once; all registered indicators must be healthy
+    /// for the readiness probe to return 200.
+    pub fn readiness(mut self, indicator: ReadinessIndicator) -> Self {
+        self.readiness.push(indicator);
+        self
+    }
+
+    /// Sets the startup indicator for this service.
+    ///
+    /// If called more than once the last indicator wins.
+    pub fn startup(mut self, indicator: StartupIndicator) -> Self {
+        self.startup = Some(indicator);
+        self
+    }
+
+    /// Builds the [`HealthEndpoints`].
+    pub fn build(self) -> HealthEndpoints {
+        HealthEndpoints {
+            config: self.config,
+            liveness: Arc::from(self.liveness),
+            readiness: Arc::from(self.readiness),
+            startup: self.startup,
+        }
+    }
+}
+
+/// Health probe endpoints for liveness, readiness, and startup probes.
+///
+/// Build with [`HealthEndpoints::builder`], then mount with [`into_service`](Self::into_service).
+/// See the [crate-level documentation](crate) for a complete example.
+pub struct HealthEndpoints {
+    config: HealthEndpointsConfig,
+    liveness: Arc<[LivenessIndicator]>,
+    readiness: Arc<[ReadinessIndicator]>,
+    startup: Option<StartupIndicator>,
+}
+
+impl HealthEndpoints {
+    /// Returns a builder for constructing a `HealthEndpoints` from the given config.
+    pub fn builder(config: HealthEndpointsConfig) -> HealthEndpointsBuilder {
+        HealthEndpointsBuilder::new(config)
+    }
+
+    /// Path at which the liveness probe is registered.
+    pub fn liveness_path(&self) -> &str {
+        &self.config.paths.liveness
+    }
+
+    /// Path at which the readiness probe is registered.
+    pub fn readiness_path(&self) -> &str {
+        &self.config.paths.readiness
+    }
+
+    /// Path at which the startup probe is registered.
+    pub fn startup_path(&self) -> &str {
+        &self.config.paths.startup
+    }
+
+    /// Returns a [`HealthService`] that handles requests at the liveness, readiness, and startup probe paths.
+    pub fn into_service(self) -> HealthService {
+        HealthService {
+            liveness_path: self.config.paths.liveness,
+            readiness_path: self.config.paths.readiness,
+            startup_path: self.config.paths.startup,
+            liveness: self.liveness,
+            readiness: self.readiness,
+            startup: self.startup,
+        }
+    }
+}
+
+/// Tower [`Service`] that serves liveness, readiness, and startup probe endpoints.
+///
+/// Obtain via [`HealthEndpoints::into_service`].
+#[derive(Clone)]
+pub struct HealthService {
+    liveness_path: String,
+    readiness_path: String,
+    startup_path: String,
+    liveness: Arc<[LivenessIndicator]>,
+    readiness: Arc<[ReadinessIndicator]>,
+    startup: Option<StartupIndicator>,
+}
+
+impl<B> Service<Request<B>> for HealthService
+where
+    B: Send + 'static,
+{
+    type Response = Response<Full<Bytes>>;
+    type Error = Infallible;
+    type Future = Pin<Box<dyn Future<Output = Result<Response<Full<Bytes>>, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: Request<B>) -> Self::Future {
+        let liveness = Arc::clone(&self.liveness);
+        let readiness = Arc::clone(&self.readiness);
+        let startup = self.startup.clone();
+        let liveness_path = self.liveness_path.clone();
+        let readiness_path = self.readiness_path.clone();
+        let startup_path = self.startup_path.clone();
+
+        Box::pin(async move {
+            let path = req.uri().path();
+            let status = if path == liveness_path {
+                liveness_status(&liveness)
+            } else if path == readiness_path {
+                readiness_status(&readiness)
+            } else if path == startup_path {
+                startup_status(startup.as_ref())
+            } else {
+                StatusCode::NOT_FOUND
+            };
+
+            Ok(Response::builder()
+                .status(status)
+                .body(Full::new(Bytes::new()))
+                .unwrap())
+        })
+    }
+}
+
+fn liveness_status(indicators: &[LivenessIndicator]) -> StatusCode {
+    check_status(indicators, LivenessIndicator::status)
+}
+
+fn readiness_status(indicators: &[ReadinessIndicator]) -> StatusCode {
+    check_status(indicators, ReadinessIndicator::status)
+}
+
+fn startup_status(indicator: Option<&StartupIndicator>) -> StatusCode {
+    check_status(
+        indicator.map_or(&[], std::slice::from_ref),
+        StartupIndicator::status,
+    )
+}
+
+fn check_status<I>(indicators: &[I], status: impl Fn(&I) -> IndicatorStatus) -> StatusCode {
+    if indicators
+        .iter()
+        .all(|indicator| status(indicator) == IndicatorStatus::Healthy)
+    {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}

@@ -3,12 +3,17 @@ name = "apollo-healthcheck"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Health indicator primitives for the Apollo platform probe service"
+description = "Health probe service for the Apollo platform (liveness, readiness, and startup endpoints)"
 
 [dependencies]
 apollo-configuration = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+http-body-util = { workspace = true }
 quanta = { workspace = true }
 tokio = { workspace = true }
+tower = { workspace = true }
 
 [dev-dependencies]
 indoc = "2"
+tokio = { workspace = true }

@@ -1,26 +1,37 @@
-//! Write handles and indicators for the Apollo platform health probe service.
+//! Health probe service exposing liveness, readiness, and startup endpoints.
 //!
-//! Each indicator is created as a pair: the caller retains the write handle,
-//! the probe service builder receives the read-side indicator.
+//! Register indicators with [`HealthEndpoints::builder`], then call
+//! [`into_service`](HealthEndpoints::into_service) to get a tower-compatible service.
 //!
-//! ```rust
-//! use apollo_healthcheck::{ReadinessSignal, LivenessSignal, StartupLatch};
+//! # Example
 //!
-//! let (backpressure, bp_indicator) = ReadinessSignal::pair("backpressure");
-//! let (process, lv_indicator)      = LivenessSignal::pair("process");
-//! let (init, st_indicator)         = StartupLatch::pair("init");
+//! ```no_run
+//! use apollo_healthcheck::{HealthEndpoints, ReadinessSignal, LivenessSignal, StartupLatch};
+//! use apollo_healthcheck::config::HealthEndpointsConfig;
+//! # #[tokio::main] async fn main() {
 //!
-//! backpressure.report_unhealthy("queue depth exceeded");
-//! process.set_unhealthy("deadlock detected");
-//! init.mark_started();
+//! let (_backpressure, bp_indicator) = ReadinessSignal::pair("backpressure");
+//! let (_process, lv_indicator)      = LivenessSignal::pair("process");
+//! let (_init, st_indicator)         = StartupLatch::pair("init");
+//!
+//! let service = HealthEndpoints::builder(HealthEndpointsConfig::default())
+//!     .readiness(bp_indicator)
+//!     .liveness(lv_indicator)
+//!     .startup(st_indicator)
+//!     .build()
+//!     .into_service();
+//!
+//! # }
 //! ```
 
 pub mod config;
 
 mod indicator;
+mod service;
 mod signal;
 
 pub use indicator::IndicatorStatus;
+pub use service::{HealthEndpoints, HealthEndpointsBuilder, HealthService};
 pub use signal::{
     LivenessIndicator, LivenessSignal, ReadinessIndicator, ReadinessSignal, StartupIndicator,
     StartupLatch,
