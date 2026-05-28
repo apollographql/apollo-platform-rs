@@ -1,5 +1,6 @@
 use std::convert::Infallible;
-use std::future::{Ready, ready};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
@@ -127,31 +128,43 @@ pub struct HealthService {
     startup: Option<StartupIndicator>,
 }
 
-impl<B> Service<Request<B>> for HealthService {
+impl<B> Service<Request<B>> for HealthService
+where
+    B: Send + 'static,
+{
     type Response = Response<Full<Bytes>>;
     type Error = Infallible;
-    type Future = Ready<Result<Response<Full<Bytes>>, Infallible>>;
+    type Future = Pin<Box<dyn Future<Output = Result<Response<Full<Bytes>>, Infallible>> + Send>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
         Poll::Ready(Ok(()))
     }
 
     fn call(&mut self, req: Request<B>) -> Self::Future {
-        let path = req.uri().path();
-        let status = if path == self.liveness_path {
-            liveness_status(&self.liveness)
-        } else if path == self.readiness_path {
-            readiness_status(&self.readiness)
-        } else if path == self.startup_path {
-            startup_status(self.startup.as_ref())
-        } else {
-            StatusCode::NOT_FOUND
-        };
+        let liveness = Arc::clone(&self.liveness);
+        let readiness = Arc::clone(&self.readiness);
+        let startup = self.startup.clone();
+        let liveness_path = self.liveness_path.clone();
+        let readiness_path = self.readiness_path.clone();
+        let startup_path = self.startup_path.clone();
 
-        ready(Ok(Response::builder()
-            .status(status)
-            .body(Full::new(Bytes::new()))
-            .unwrap()))
+        Box::pin(async move {
+            let path = req.uri().path();
+            let status = if path == liveness_path {
+                liveness_status(&liveness)
+            } else if path == readiness_path {
+                readiness_status(&readiness)
+            } else if path == startup_path {
+                startup_status(startup.as_ref())
+            } else {
+                StatusCode::NOT_FOUND
+            };
+
+            Ok(Response::builder()
+                .status(status)
+                .body(Full::new(Bytes::new()))
+                .unwrap())
+        })
     }
 }
 
