@@ -65,6 +65,7 @@ impl ReadinessSignal {
             state: Mutex::new(ReadinessState::new(ttl)),
         };
         (ReadinessSignal { pending }, indicator)
+
     }
 
     /// Creates a paired write handle and indicator with a custom TTL and clock.
@@ -94,15 +95,13 @@ impl ReadinessSignal {
         ttl: Duration,
         clock: quanta::Clock,
     ) -> (Self, ReadinessIndicator) {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let pending = Arc::new(Mutex::new(Cmd::default()));
         let indicator = ReadinessIndicator {
             name: name.into(),
-            inner: Mutex::new(ReadinessIndicatorInner {
-                receiver: rx,
-                state: ReadinessState::with_clock(ttl, clock),
-            }),
+            pending: Arc::clone(&pending),
+            state: Mutex::new(ReadinessState::with_clock(ttl, clock)),
         };
-        (ReadinessSignal { sender: tx }, indicator)
+        (ReadinessSignal { pending }, indicator)
     }
 
     /// Marks the component unhealthy, recording `reason` and resetting the recovery TTL.

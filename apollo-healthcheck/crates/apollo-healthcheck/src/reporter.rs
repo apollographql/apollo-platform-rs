@@ -415,6 +415,7 @@ mod tests {
     #[tokio::test]
     async fn composes_in_service_builder_generic_over_body_type() {
 
+
         // This test uses String request bodies and Vec<u8> response bodies to confirm the
         // layer works end-to-end regardless of the body types used by the inner service.
         let (signal, indicator) = ReadinessSignal::pair("test");
