@@ -1,7 +1,7 @@
 mod common;
 
 use apollo_healthcheck::classifiers;
-use apollo_healthcheck::{HealthReporterLayer, HealthService, ReadinessSignal};
+use apollo_healthcheck::{HealthEndpoints, HealthReporterLayer, ReadinessSignal};
 use http::{Request, StatusCode};
 use serde_json::json;
 use tower::{ServiceBuilder, ServiceExt as _};
@@ -13,10 +13,10 @@ use common::{body_json, default_config, req};
 #[tokio::test]
 async fn http_server_errors_5xx_drives_readiness_probe_unhealthy() {
     let (signal, indicator) = ReadinessSignal::pair("upstream");
-    let health_router = HealthService::builder(default_config())
+    let health_router = HealthEndpoints::builder(default_config())
         .readiness(indicator)
         .build()
-        .into_router();
+        .into_service();
 
     // Starts healthy
     let resp = health_router
@@ -57,10 +57,10 @@ async fn http_server_errors_5xx_drives_readiness_probe_unhealthy() {
 #[tokio::test]
 async fn http_server_errors_non_5xx_leaves_readiness_healthy() {
     let (signal, indicator) = ReadinessSignal::pair("upstream");
-    let health_router = HealthService::builder(default_config())
+    let health_router = HealthEndpoints::builder(default_config())
         .readiness(indicator)
         .build()
-        .into_router();
+        .into_service();
 
     // Send a 404 through the layer — http_server_errors only fires on 5xx
     ServiceBuilder::new()
@@ -87,10 +87,10 @@ async fn http_server_errors_non_5xx_leaves_readiness_healthy() {
 #[tokio::test]
 async fn errors_only_5xx_response_leaves_readiness_healthy() {
     let (signal, indicator) = ReadinessSignal::pair("upstream");
-    let health_router = HealthService::builder(default_config())
+    let health_router = HealthEndpoints::builder(default_config())
         .readiness(indicator)
         .build()
-        .into_router();
+        .into_service();
 
     // Send a 503 through the layer — errors_only ignores response status
     ServiceBuilder::new()
@@ -112,10 +112,10 @@ async fn errors_only_5xx_response_leaves_readiness_healthy() {
 #[tokio::test]
 async fn errors_only_tower_error_drives_readiness_probe_unhealthy() {
     let (signal, indicator) = ReadinessSignal::pair("upstream");
-    let health_router = HealthService::builder(default_config())
+    let health_router = HealthEndpoints::builder(default_config())
         .readiness(indicator)
         .build()
-        .into_router();
+        .into_service();
 
     // Starts healthy
     let resp = health_router
