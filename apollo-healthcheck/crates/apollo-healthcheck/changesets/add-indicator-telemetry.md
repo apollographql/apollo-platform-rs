@@ -9,9 +9,8 @@ Counters added:
 - `apollo.health.indicator.transitions` — incremented on every state change, with `apollo.health.indicator.name`, `apollo.health.indicator.type`, `apollo.health.indicator.state.from`, and `apollo.health.indicator.state.to` attributes
 - `apollo.health.probe.requests` — incremented per probe request with attributes `apollo.health.probe.type` and `http.response.status_code`
 
-Gauges added:
-- `apollo.health.indicator.unhealthy`
-- `apollo.health.indicator.pending`
+Gauge added:
+- `apollo.health.indicator.states` — `1` while an indicator is in the named state, `0` otherwise; the `apollo.health.indicator.state` attribute carries the state name (`unhealthy`, `pending`)
 
 
 Logs added:

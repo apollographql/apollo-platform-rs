@@ -8,12 +8,12 @@ pub(crate) const READINESS_PROBE_TYPE: &str = "readiness";
 pub(crate) const STARTUP_PROBE_TYPE: &str = "startup";
 
 const INDICATOR_TRANSITIONS: &str = "apollo.health.indicator.transitions";
-const INDICATOR_UNHEALTHY: &str = "apollo.health.indicator.unhealthy";
-const INDICATOR_PENDING: &str = "apollo.health.indicator.pending";
+const INDICATOR_STATES: &str = "apollo.health.indicator.states";
 const PROBE_REQUESTS: &str = "apollo.health.probe.requests";
 
 const ATTR_INDICATOR_NAME: &str = "apollo.health.indicator.name";
 const ATTR_INDICATOR_TYPE: &str = "apollo.health.indicator.type";
+const ATTR_INDICATOR_STATE: &str = "apollo.health.indicator.state";
 const ATTR_FROM_STATE: &str = "apollo.health.indicator.state.from";
 const ATTR_TO_STATE: &str = "apollo.health.indicator.state.to";
 const ATTR_PROBE_TYPE: &str = "apollo.health.probe.type";
@@ -26,8 +26,7 @@ const ATTR_HTTP_RESPONSE_STATUS_CODE: &str = "http.response.status_code";
 #[derive(Clone)]
 pub(crate) struct IndicatorMetrics {
     transitions: Counter<u64>,
-    unhealthy: UpDownCounter<i64>,
-    pending: UpDownCounter<i64>,
+    states: UpDownCounter<i64>,
 }
 
 impl IndicatorMetrics {
@@ -39,13 +38,9 @@ impl IndicatorMetrics {
                 .with_description("Number of health indicator state transitions.")
                 .with_unit("{transition}")
                 .build(),
-            unhealthy: meter
-                .i64_up_down_counter(INDICATOR_UNHEALTHY)
-                .with_description("1 when the indicator is unhealthy, 0 when healthy.")
-                .build(),
-            pending: meter
-                .i64_up_down_counter(INDICATOR_PENDING)
-                .with_description("1 while a startup latch is pending, 0 once started.")
+            states: meter
+                .i64_up_down_counter(INDICATOR_STATES)
+                .with_description("1 while an indicator is in the named state, 0 otherwise.")
                 .build(),
         }
     }
@@ -69,25 +64,27 @@ impl IndicatorMetrics {
         );
     }
 
-    /// Increments `apollo.health.indicator.unhealthy` and returns a guard that
-    /// decrements it when dropped.
+    /// Increments `apollo.health.indicator.states` for `state="unhealthy"` and returns a guard
+    /// that decrements it when dropped.
     pub(crate) fn track_unhealthy(
         &self,
         indicator_name: &str,
         indicator_type: &'static str,
     ) -> TrackGuard<i64> {
-        self.unhealthy.track([
+        self.states.track([
             KeyValue::new(ATTR_INDICATOR_NAME, indicator_name.to_owned()),
             KeyValue::new(ATTR_INDICATOR_TYPE, indicator_type),
+            KeyValue::new(ATTR_INDICATOR_STATE, "unhealthy"),
         ])
     }
 
-    /// Increments `apollo.health.indicator.pending` and returns a guard that
-    /// decrements it when dropped.
+    /// Increments `apollo.health.indicator.states` for `state="pending"` and returns a guard
+    /// that decrements it when dropped.
     pub(crate) fn track_pending(&self, indicator_name: &str) -> TrackGuard<i64> {
-        self.pending.track([
+        self.states.track([
             KeyValue::new(ATTR_INDICATOR_NAME, indicator_name.to_owned()),
             KeyValue::new(ATTR_INDICATOR_TYPE, STARTUP_PROBE_TYPE),
+            KeyValue::new(ATTR_INDICATOR_STATE, "pending"),
         ])
     }
 }

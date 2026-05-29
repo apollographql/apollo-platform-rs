@@ -70,10 +70,11 @@ fn readiness_unhealthy_transition_sets_unhealthy_gauge() {
 
     assert_metric!(
         ctx,
-        "apollo.health.indicator.unhealthy",
+        "apollo.health.indicator.states",
         value: 1_i64,
         "apollo.health.indicator.name" = "backpressure",
         "apollo.health.indicator.type" = "readiness",
+        "apollo.health.indicator.state" = "unhealthy",
     );
 }
 
@@ -89,10 +90,11 @@ fn readiness_unhealthy_gauge_cleared_on_recovery() {
 
     assert_metric!(
         ctx,
-        "apollo.health.indicator.unhealthy",
+        "apollo.health.indicator.states",
         value: 0_i64,
         "apollo.health.indicator.name" = "backpressure",
         "apollo.health.indicator.type" = "readiness",
+        "apollo.health.indicator.state" = "unhealthy",
     );
 }
 
@@ -231,10 +233,11 @@ fn liveness_unhealthy_transition_sets_unhealthy_gauge() {
 
     assert_metric!(
         ctx,
-        "apollo.health.indicator.unhealthy",
+        "apollo.health.indicator.states",
         value: 1_i64,
         "apollo.health.indicator.name" = "process",
         "apollo.health.indicator.type" = "liveness",
+        "apollo.health.indicator.state" = "unhealthy",
     );
 }
 
@@ -250,10 +253,11 @@ fn liveness_unhealthy_gauge_cleared_on_recovery() {
 
     assert_metric!(
         ctx,
-        "apollo.health.indicator.unhealthy",
+        "apollo.health.indicator.states",
         value: 0_i64,
         "apollo.health.indicator.name" = "process",
         "apollo.health.indicator.type" = "liveness",
+        "apollo.health.indicator.state" = "unhealthy",
     );
 }
 
@@ -373,10 +377,11 @@ fn startup_pending_gauge_set_on_pair() {
 
     assert_metric!(
         ctx,
-        "apollo.health.indicator.pending",
+        "apollo.health.indicator.states",
         value: 1_i64,
         "apollo.health.indicator.name" = "init",
         "apollo.health.indicator.type" = "startup",
+        "apollo.health.indicator.state" = "pending",
     );
 }
 
@@ -390,10 +395,11 @@ fn startup_pending_gauge_cleared_on_latch_fire() {
 
     assert_metric!(
         ctx,
-        "apollo.health.indicator.pending",
+        "apollo.health.indicator.states",
         value: 0_i64,
         "apollo.health.indicator.name" = "init",
         "apollo.health.indicator.type" = "startup",
+        "apollo.health.indicator.state" = "pending",
     );
 }
 
@@ -453,10 +459,11 @@ fn startup_repeated_started_status_deduplicates_completion_telemetry() {
     );
     assert_metric!(
         ctx,
-        "apollo.health.indicator.pending",
+        "apollo.health.indicator.states",
         value: 0_i64,
         "apollo.health.indicator.name" = "init",
         "apollo.health.indicator.type" = "startup",
+        "apollo.health.indicator.state" = "pending",
     );
     assert_eq!(
         count_logs(&ctx, "startup latch fired", "init", "startup"),
@@ -485,10 +492,11 @@ fn cloned_startup_indicator_observes_latch_fire_once() {
     );
     assert_metric!(
         ctx,
-        "apollo.health.indicator.pending",
+        "apollo.health.indicator.states",
         value: 0_i64,
         "apollo.health.indicator.name" = "init",
         "apollo.health.indicator.type" = "startup",
+        "apollo.health.indicator.state" = "pending",
     );
     assert_eq!(
         count_logs(&ctx, "startup latch fired", "init", "startup"),
