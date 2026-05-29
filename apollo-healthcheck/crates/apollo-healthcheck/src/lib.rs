@@ -48,8 +48,7 @@
 //! }
 //! ```
 //!
-//! **Startup latch before `mark_started`** — Kubernetes withholds traffic until the
-//! latch fires:
+//! **Startup latch before `mark_started`** — probe returns `503` until the latch fires:
 //! ```json
 //! { "status": "unhealthy", "indicators": { "init": { "status": "pending" } } }
 //! ```

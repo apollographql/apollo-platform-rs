@@ -1,0 +1,15 @@
+[book]
+title = "apollo-healthcheck"
+authors = ["Apollo Platform Team"]
+language = "en"
+
+[build]
+build-dir = "build"
+
+[output.html]
+default-theme = "rust"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/apollographql/apollo-platform-rs"
+
+[output.html.fold]
+enable = true
