@@ -53,6 +53,7 @@ mod reporter;
 mod response;
 mod service;
 mod signal;
+mod telemetry;
 
 pub use indicator::IndicatorStatus;
 pub use reporter::{

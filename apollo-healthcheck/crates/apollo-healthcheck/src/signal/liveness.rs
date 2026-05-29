@@ -1,9 +1,11 @@
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use tokio::sync::watch;
 
 use crate::indicator::IndicatorStatus;
+use crate::telemetry::{GaugeGuard, IndicatorMetrics, LIVENESS_PROBE_TYPE};
 
 #[derive(Clone)]
 enum LivenessState {
@@ -41,6 +43,12 @@ pub struct LivenessSignal {
 pub struct LivenessIndicator {
     name: String,
     receiver: watch::Receiver<LivenessState>,
+    /// Deduplicates transition metrics and logs across cloned indicators.
+    previously_observed_unhealthy: Arc<AtomicBool>,
+    metrics: IndicatorMetrics,
+    /// Holds the +1 on `apollo.health.indicator.unhealthy`; shared across clones
+    /// so the gauge is decremented exactly once when all clones are done.
+    unhealthy_guard: Arc<Mutex<Option<GaugeGuard>>>,
 }
 
 impl LivenessSignal {
@@ -54,6 +62,9 @@ impl LivenessSignal {
             LivenessIndicator {
                 name: name.into(),
                 receiver: rx,
+                previously_observed_unhealthy: Arc::new(AtomicBool::new(false)),
+                metrics: IndicatorMetrics::new(),
+                unhealthy_guard: Arc::new(Mutex::new(None)),
             },
         )
     }
@@ -81,13 +92,69 @@ impl LivenessIndicator {
     }
 
     /// Returns the current health state.
+    ///
+    /// Emits `apollo.health.indicator.transitions`, `apollo.health.indicator.unhealthy`,
+    /// and a structured log whenever the state changes.
     pub fn status(&self) -> IndicatorStatus {
-        match &*self.receiver.borrow() {
-            LivenessState::Healthy => IndicatorStatus::Healthy,
-            LivenessState::Unhealthy { reason, since } => IndicatorStatus::Unhealthy {
-                reason: reason.clone(),
-                since: *since,
-            },
+        let (is_now_unhealthy, reason) = {
+            let borrowed = self.receiver.borrow();
+            match &*borrowed {
+                LivenessState::Healthy => (false, None),
+                LivenessState::Unhealthy { reason, since } => {
+                    (true, Some((reason.clone(), *since)))
+                }
+            }
+        };
+
+        let previously_observed_unhealthy =
+            self.previously_observed_unhealthy.load(Ordering::Acquire);
+        if is_now_unhealthy != previously_observed_unhealthy
+            && self
+                .previously_observed_unhealthy
+                .compare_exchange(
+                    previously_observed_unhealthy,
+                    is_now_unhealthy,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_ok()
+        {
+            let name = self.name.as_str();
+            if is_now_unhealthy {
+                let reason = reason.as_ref().map(|(r, _)| r.as_str()).unwrap_or_default();
+                self.metrics
+                    .record_transition(name, LIVENESS_PROBE_TYPE, "healthy", "unhealthy");
+                *self
+                    .unhealthy_guard
+                    .lock()
+                    .expect("liveness unhealthy guard lock poisoned") =
+                    Some(self.metrics.track_unhealthy(name, LIVENESS_PROBE_TYPE));
+                log::warn!(
+                    "apollo.health.indicator.name" = name,
+                    "apollo.health.indicator.type" = LIVENESS_PROBE_TYPE,
+                    "reason" = reason;
+                    "indicator unhealthy"
+                );
+            } else {
+                // Liveness has no TTL; recovery is always an explicit set_healthy() call.
+                self.metrics
+                    .record_transition(name, LIVENESS_PROBE_TYPE, "unhealthy", "healthy");
+                *self
+                    .unhealthy_guard
+                    .lock()
+                    .expect("liveness unhealthy guard lock poisoned") = None;
+                log::info!(
+                    "apollo.health.indicator.name" = name,
+                    "apollo.health.indicator.type" = LIVENESS_PROBE_TYPE,
+                    "recovery.method" = "explicit";
+                    "indicator recovered"
+                );
+            }
+        }
+
+        match reason {
+            None => IndicatorStatus::Healthy,
+            Some((reason, since)) => IndicatorStatus::Unhealthy { reason, since },
         }
     }
 }

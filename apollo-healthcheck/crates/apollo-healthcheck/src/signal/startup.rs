@@ -1,8 +1,10 @@
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
 
 use crate::indicator::IndicatorStatus;
+use crate::telemetry::{GaugeGuard, IndicatorMetrics, STARTUP_PROBE_TYPE};
 
 /// Write handle for a startup indicator.
 ///
@@ -36,19 +38,33 @@ pub struct StartupLatch {
 pub struct StartupIndicator {
     name: String,
     receiver: watch::Receiver<bool>,
+    /// Deduplicates startup completion metrics and logs across cloned indicators.
+    startup_recorded: Arc<AtomicBool>,
+    metrics: IndicatorMetrics,
+    /// Holds the +1 on `apollo.health.indicator.pending`; shared across clones
+    /// and cleared when the latch fires or all indicators are dropped.
+    pending_guard: Arc<Mutex<Option<GaugeGuard>>>,
 }
 
 impl StartupLatch {
     /// Creates a paired write handle and indicator, both starting in `Pending`.
+    ///
+    /// Emits the initial `apollo.health.indicator.pending = 1` gauge on creation.
     pub fn pair(name: impl Into<String>) -> (Self, StartupIndicator) {
         let (tx, rx) = watch::channel(false);
+        let name = name.into();
+        let metrics = IndicatorMetrics::new();
+        let pending_guard = Arc::new(Mutex::new(Some(metrics.track_pending(&name))));
         (
             StartupLatch {
                 sender: Arc::new(tx),
             },
             StartupIndicator {
-                name: name.into(),
+                name,
                 receiver: rx,
+                startup_recorded: Arc::new(AtomicBool::new(false)),
+                metrics,
+                pending_guard,
             },
         )
     }
@@ -69,8 +85,36 @@ impl StartupIndicator {
     }
 
     /// Returns [`IndicatorStatus::Healthy`] once started, [`IndicatorStatus::Pending`] before.
+    ///
+    /// Emits `apollo.health.indicator.transitions`, `apollo.health.indicator.pending`,
+    /// and a structured log when the latch fires.
     pub fn status(&self) -> IndicatorStatus {
-        if *self.receiver.borrow() {
+        let is_now_started = *self.receiver.borrow();
+
+        let was_started = self.startup_recorded.load(Ordering::Acquire);
+        if is_now_started
+            && !was_started
+            && self
+                .startup_recorded
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            let name = self.name.as_str();
+            self.metrics
+                .record_transition(name, STARTUP_PROBE_TYPE, "pending", "started");
+            *self
+                .pending_guard
+                .lock()
+                .expect("startup pending guard lock poisoned") = None;
+            log::info!(
+                "apollo.health.indicator.name" = name,
+                "apollo.health.indicator.type" = STARTUP_PROBE_TYPE,
+                "recovery.method" = "explicit";
+                "startup latch fired"
+            );
+        }
+
+        if is_now_started {
             IndicatorStatus::Healthy
         } else {
             IndicatorStatus::Pending

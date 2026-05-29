@@ -339,10 +339,14 @@ name = "apollo-healthcheck"
 version = "0.1.0"
 dependencies = [
  "apollo-configuration",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
  "bytes",
  "http 1.4.0",
  "http-body-util",
  "indoc",
+ "log",
+ "opentelemetry",
  "pin-project-lite",
  "quanta",
  "serde",

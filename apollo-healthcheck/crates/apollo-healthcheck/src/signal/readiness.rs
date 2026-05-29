@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use crate::indicator::{IndicatorStatus, ReadinessState};
+use crate::telemetry::{GaugeGuard, IndicatorMetrics, READINESS_PROBE_TYPE};
 
 /// Default TTL applied when using [`ReadinessSignal::pair`].
 const DEFAULT_READINESS_TTL: Duration = Duration::from_secs(30);
@@ -48,6 +49,15 @@ pub struct ReadinessIndicator {
     name: String,
     pending: Arc<Mutex<Cmd>>,
     state: Mutex<ReadinessState>,
+    metrics: IndicatorMetrics,
+    /// Guards unhealthy gauge and tracks last observed state for transition detection.
+    telemetry: Mutex<ReadinessTelemetry>,
+}
+
+struct ReadinessTelemetry {
+    previously_observed_unhealthy: bool,
+    /// Holds the +1 on `apollo.health.indicator.unhealthy`; cleared on recovery.
+    unhealthy_guard: Option<GaugeGuard>,
 }
 
 impl ReadinessSignal {
@@ -63,6 +73,11 @@ impl ReadinessSignal {
             name: name.into(),
             pending: Arc::clone(&pending),
             state: Mutex::new(ReadinessState::new(ttl)),
+            metrics: IndicatorMetrics::new(),
+            telemetry: Mutex::new(ReadinessTelemetry {
+                previously_observed_unhealthy: false,
+                unhealthy_guard: None,
+            }),
         };
         (ReadinessSignal { pending }, indicator)
 
@@ -100,6 +115,11 @@ impl ReadinessSignal {
             name: name.into(),
             pending: Arc::clone(&pending),
             state: Mutex::new(ReadinessState::with_clock(ttl, clock)),
+            metrics: IndicatorMetrics::new(),
+            telemetry: Mutex::new(ReadinessTelemetry {
+                previously_observed_unhealthy: false,
+                unhealthy_guard: None,
+            }),
         };
         (ReadinessSignal { pending }, indicator)
     }
@@ -124,16 +144,62 @@ impl ReadinessIndicator {
         &self.name
     }
 
-    /// Returns the current health state, applying any pending signal first.
+    /// Returns the current health state.
+    ///
+    /// Emits `apollo.health.indicator.transitions`, `apollo.health.indicator.unhealthy`,
+    /// and a structured log whenever the state changes.
     pub fn status(&self) -> IndicatorStatus {
         let cmd = mem::take(&mut *self.pending.lock().expect("readiness signal lock poisoned"));
+        let was_cleared = matches!(cmd, Cmd::Clear);
         let mut state = self.state.lock().expect("readiness state lock poisoned");
         match cmd {
             Cmd::SetUnhealthy { reason, since } => state.set_unhealthy(reason, since),
             Cmd::Clear => state.clear(),
             Cmd::None => {}
         }
-        state.status()
+        let status = state.status();
+        drop(state);
+
+        let is_now_unhealthy = matches!(status, IndicatorStatus::Unhealthy { .. });
+        let name = self.name.as_str();
+        let mut tel = self
+            .telemetry
+            .lock()
+            .expect("readiness telemetry lock poisoned");
+
+        if tel.previously_observed_unhealthy != is_now_unhealthy {
+            if is_now_unhealthy {
+                let reason = match &status {
+                    IndicatorStatus::Unhealthy { reason, .. } => reason.clone(),
+                    _ => String::new(),
+                };
+                self.metrics
+                    .record_transition(name, READINESS_PROBE_TYPE, "healthy", "unhealthy");
+                tel.unhealthy_guard =
+                    Some(self.metrics.track_unhealthy(name, READINESS_PROBE_TYPE));
+                log::warn!(
+                    "apollo.health.indicator.name" = name,
+                    "apollo.health.indicator.type" = READINESS_PROBE_TYPE,
+                    "reason" = reason.as_str();
+                    "indicator unhealthy"
+                );
+            } else {
+                // Recovery method: a Clear command in this cycle = explicit; otherwise TTL.
+                let recovery = if was_cleared { "explicit" } else { "ttl" };
+                self.metrics
+                    .record_transition(name, READINESS_PROBE_TYPE, "unhealthy", "healthy");
+                tel.unhealthy_guard = None;
+                log::info!(
+                    "apollo.health.indicator.name" = name,
+                    "apollo.health.indicator.type" = READINESS_PROBE_TYPE,
+                    "recovery.method" = recovery;
+                    "indicator recovered"
+                );
+            }
+            tel.previously_observed_unhealthy = is_now_unhealthy;
+        }
+
+        status
     }
 }
 
