@@ -22,6 +22,12 @@ struct LivenessInner {
 /// Call [`LivenessSignal::pair`] to create a paired write handle and indicator.
 /// All clones of this handle drive the same underlying indicator.
 ///
+/// Liveness tracks whether a process is alive and capable of making progress.
+/// [`set_unhealthy`](Self::set_unhealthy) marks the indicator unhealthy. It stays unhealthy
+/// until [`set_healthy`](Self::set_healthy) is called explicitly.
+/// Use this for faults that require a process restart to recover from — deadlocks,
+/// unrecoverable panics, and similar conditions where auto-recovery would mask a real problem.
+///
 /// # Example
 ///
 /// ```rust

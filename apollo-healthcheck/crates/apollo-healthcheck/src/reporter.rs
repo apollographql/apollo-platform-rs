@@ -57,13 +57,12 @@ where
 ///
 /// # Example
 ///
+/// Using a closure:
 /// ```rust
 /// use apollo_healthcheck::{ReadinessSignal, HealthReporterLayer, HealthClassification};
-/// use tower::ServiceBuilder;
 ///
 /// let (signal, _indicator) = ReadinessSignal::pair("backpressure");
-///
-/// let layer = HealthReporterLayer::new(
+/// let _layer = HealthReporterLayer::new(
 ///     signal,
 ///     |res: &http::Response<()>| {
 ///         if res.status() == 503 {
@@ -73,6 +72,14 @@ where
 ///         }
 ///     },
 /// );
+/// ```
+///
+/// Using an off-the-shelf classifier from [`classifiers`](crate::classifiers):
+/// ```rust
+/// use apollo_healthcheck::{ReadinessSignal, HealthReporterLayer, classifiers};
+///
+/// let (signal, _indicator) = ReadinessSignal::pair("backpressure");
+/// let _layer = HealthReporterLayer::new(signal, classifiers::http_server_errors());
 /// ```
 #[derive(Clone)]
 pub struct HealthReporterLayer<C> {
