@@ -24,7 +24,9 @@ use crate::reporter::{HealthClassification, HealthClassifier};
 ///
 /// Returned by [`http_server_errors`].
 #[derive(Clone, Copy, Debug)]
-pub struct HttpServerErrors;
+pub struct HttpServerErrors {
+    _private: (),
+}
 
 impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
     type Reason = String;
@@ -44,7 +46,9 @@ impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
 ///
 /// Returned by [`errors_only`].
 #[derive(Clone, Copy, Debug)]
-pub struct ErrorsOnly;
+pub struct ErrorsOnly {
+    _private: (),
+}
 
 impl<Res> HealthClassifier<Res> for ErrorsOnly {
     type Reason = Infallible;
@@ -58,14 +62,14 @@ impl<Res> HealthClassifier<Res> for ErrorsOnly {
 /// for any 5xx response, with the reason formatted as `"HTTP {status} {reason_phrase}"`.
 /// All other responses produce [`Healthy`](HealthClassification::Healthy).
 pub fn http_server_errors() -> HttpServerErrors {
-    HttpServerErrors
+    HttpServerErrors { _private: () }
 }
 
 /// Returns a classifier that produces [`Healthy`](HealthClassification::Healthy)
 /// for every response, regardless of status code. Unhealthy transitions occur only
 /// when the inner service returns a tower `Err`.
 pub fn errors_only() -> ErrorsOnly {
-    ErrorsOnly
+    ErrorsOnly { _private: () }
 }
 
 fn format_reason(status: http::StatusCode) -> String {
