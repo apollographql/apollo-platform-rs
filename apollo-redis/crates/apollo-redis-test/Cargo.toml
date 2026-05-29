@@ -9,10 +9,14 @@ description = "Redis Cluster + per-node Toxiproxy fixtures for integration tests
 apollo-errors = { workspace = true }
 apollo-http-client = { workspace = true }
 bytes = { workspace = true }
+futures.workspace = true
 http = { workspace = true }
 http-body-util = { workspace = true }
+redis = { workspace = true, features = ["cluster-async"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+testcontainers = "0.27"
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tower = { workspace = true }
 url = { workspace = true }
 
@@ -22,4 +26,5 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }
 [dev-dependencies]
 apollo-configuration = { workspace = true }
 apollo-redis-client = { workspace = true }
+indoc = "2"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

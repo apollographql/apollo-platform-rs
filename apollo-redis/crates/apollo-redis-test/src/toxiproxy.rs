@@ -148,13 +148,11 @@ pub enum ToxicDirection {
 }
 
 /// HTTP client wrapping the Toxiproxy management API.
-#[allow(dead_code)] // Consumed by NodeHandle in the cluster module.
 pub(crate) struct ToxiproxyClient {
     http: HttpClient,
     base_url: url::Url,
 }
 
-#[allow(dead_code)] // Consumed by NodeHandle in the cluster module.
 impl ToxiproxyClient {
     pub(crate) fn new(http: HttpClient, base_url: url::Url) -> Self {
         Self { http, base_url }
