@@ -1,4 +1,5 @@
 use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
 use opentelemetry::metrics::{Counter, UpDownCounter};
 use opentelemetry::{KeyValue, global};
 
@@ -17,23 +18,6 @@ const ATTR_FROM_STATE: &str = "apollo.health.indicator.state.from";
 const ATTR_TO_STATE: &str = "apollo.health.indicator.state.to";
 const ATTR_PROBE_TYPE: &str = "apollo.health.probe.type";
 const ATTR_HTTP_RESPONSE_STATUS_CODE: &str = "http.response.status_code";
-
-const INDICATOR_TYPE_STARTUP: &str = "startup";
-
-/// Holds a +1 delta on an [`UpDownCounter`] and emits the matching -1 when dropped.
-///
-/// Obtain via [`IndicatorMetrics::track_unhealthy`] or [`IndicatorMetrics::track_pending`].
-/// Drop (or set the holding `Option` to `None`) to clear the gauge.
-pub(crate) struct GaugeGuard {
-    counter: UpDownCounter<i64>,
-    attrs: Vec<KeyValue>,
-}
-
-impl Drop for GaugeGuard {
-    fn drop(&mut self) {
-        self.counter.add(-1, &self.attrs);
-    }
-}
 
 /// Metric instruments shared by a single health indicator.
 ///
@@ -91,30 +75,20 @@ impl IndicatorMetrics {
         &self,
         indicator_name: &str,
         indicator_type: &'static str,
-    ) -> GaugeGuard {
-        let attrs = vec![
+    ) -> TrackGuard<i64> {
+        self.unhealthy.track([
             KeyValue::new(ATTR_INDICATOR_NAME, indicator_name.to_owned()),
             KeyValue::new(ATTR_INDICATOR_TYPE, indicator_type),
-        ];
-        self.unhealthy.add(1, &attrs);
-        GaugeGuard {
-            counter: self.unhealthy.clone(),
-            attrs,
-        }
+        ])
     }
 
     /// Increments `apollo.health.indicator.pending` and returns a guard that
     /// decrements it when dropped.
-    pub(crate) fn track_pending(&self, indicator_name: &str) -> GaugeGuard {
-        let attrs = vec![
+    pub(crate) fn track_pending(&self, indicator_name: &str) -> TrackGuard<i64> {
+        self.pending.track([
             KeyValue::new(ATTR_INDICATOR_NAME, indicator_name.to_owned()),
-            KeyValue::new(ATTR_INDICATOR_TYPE, INDICATOR_TYPE_STARTUP),
-        ];
-        self.pending.add(1, &attrs);
-        GaugeGuard {
-            counter: self.pending.clone(),
-            attrs,
-        }
+            KeyValue::new(ATTR_INDICATOR_TYPE, STARTUP_PROBE_TYPE),
+        ])
     }
 }
 

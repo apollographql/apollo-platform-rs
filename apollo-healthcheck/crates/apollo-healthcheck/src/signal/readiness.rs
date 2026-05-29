@@ -3,7 +3,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use crate::indicator::{IndicatorStatus, ReadinessState};
-use crate::telemetry::{GaugeGuard, IndicatorMetrics, READINESS_PROBE_TYPE};
+use apollo_opentelemetry::metrics::TrackGuard;
+
+use crate::telemetry::{IndicatorMetrics, READINESS_PROBE_TYPE};
 
 /// Default TTL applied when using [`ReadinessSignal::pair`].
 const DEFAULT_READINESS_TTL: Duration = Duration::from_secs(30);
@@ -56,8 +58,7 @@ pub struct ReadinessIndicator {
 
 struct ReadinessTelemetry {
     previously_observed_unhealthy: bool,
-    /// Holds the +1 on `apollo.health.indicator.unhealthy`; cleared on recovery.
-    unhealthy_guard: Option<GaugeGuard>,
+    unhealthy_guard: Option<TrackGuard<i64>>,
 }
 
 impl ReadinessSignal {

@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 use crate::indicator::IndicatorStatus;
-use crate::telemetry::{GaugeGuard, IndicatorMetrics, STARTUP_PROBE_TYPE};
+use apollo_opentelemetry::metrics::TrackGuard;
+
+use crate::telemetry::{IndicatorMetrics, STARTUP_PROBE_TYPE};
 
 /// Write handle for a startup indicator.
 ///
@@ -41,9 +43,7 @@ pub struct StartupIndicator {
     /// Deduplicates startup completion metrics and logs across cloned indicators.
     startup_recorded: Arc<AtomicBool>,
     metrics: IndicatorMetrics,
-    /// Holds the +1 on `apollo.health.indicator.pending`; shared across clones
-    /// and cleared when the latch fires or all indicators are dropped.
-    pending_guard: Arc<Mutex<Option<GaugeGuard>>>,
+    pending_guard: Arc<Mutex<Option<TrackGuard<i64>>>>,
 }
 
 impl StartupLatch {

@@ -5,7 +5,9 @@ use std::time::SystemTime;
 use tokio::sync::watch;
 
 use crate::indicator::IndicatorStatus;
-use crate::telemetry::{GaugeGuard, IndicatorMetrics, LIVENESS_PROBE_TYPE};
+use apollo_opentelemetry::metrics::TrackGuard;
+
+use crate::telemetry::{IndicatorMetrics, LIVENESS_PROBE_TYPE};
 
 #[derive(Clone)]
 enum LivenessState {
@@ -46,9 +48,7 @@ pub struct LivenessIndicator {
     /// Deduplicates transition metrics and logs across cloned indicators.
     previously_observed_unhealthy: Arc<AtomicBool>,
     metrics: IndicatorMetrics,
-    /// Holds the +1 on `apollo.health.indicator.unhealthy`; shared across clones
-    /// so the gauge is decremented exactly once when all clones are done.
-    unhealthy_guard: Arc<Mutex<Option<GaugeGuard>>>,
+    unhealthy_guard: Arc<Mutex<Option<TrackGuard<i64>>>>,
 }
 
 impl LivenessSignal {
