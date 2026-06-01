@@ -3,14 +3,12 @@
 //! Both adapters take a `Service` that returns an established IO stream and
 //! produce an instrumented [`H1Connection`] or [`H2Connection`].
 //!
-//! Each adapter is generic over an attribute-builder closure that produces the
+//! Each adapter carries a base set of metric attributes shared by the
 //! `http.client.open_connections` and `http.client.connection.duration`
-//! attribute sets. TCP callers wire it to [`ConnectionMetrics::connection_attrs`];
-//! Unix-domain-socket callers wire it to [`ConnectionMetrics::connection_attrs_unix`].
+//! instruments.
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -26,14 +24,6 @@ use super::h1::H1Connection;
 use super::h2::H2Connection;
 use crate::error::HttpClientError;
 use crate::metrics::ConnectionMetrics;
-
-/// Builds the metric attribute set for a connection, parameterized by
-/// `http.connection.state` (`Some(state)` for the open-connections counter,
-/// `None` for the duration histogram).
-///
-/// TCP callers wrap [`ConnectionMetrics::connection_attrs`]; Unix-domain-socket
-/// callers wrap [`ConnectionMetrics::connection_attrs_unix`].
-pub(crate) type AttrsBuilder = Arc<dyn Fn(Option<&'static str>) -> Vec<KeyValue> + Send + Sync>;
 
 /// Adapts a `Service<http::Uri>` (e.g. [`hyper_rustls::HttpsConnector`]) into
 /// a `Service<PoolKey>` that synthesises a URI from the pool key and dispatches
@@ -111,11 +101,11 @@ where
 pub(crate) struct Http1Handshake<S> {
     pub(crate) inner: S,
     pub(crate) metrics: ConnectionMetrics,
-    pub(crate) attrs: AttrsBuilder,
+    pub(crate) attrs: Vec<KeyValue>,
 }
 
 impl<S> Http1Handshake<S> {
-    pub(crate) fn new(inner: S, metrics: ConnectionMetrics, attrs: AttrsBuilder) -> Self {
+    pub(crate) fn new(inner: S, metrics: ConnectionMetrics, attrs: Vec<KeyValue>) -> Self {
         Self {
             inner,
             metrics,
@@ -158,14 +148,7 @@ where
                     log::debug!(error:% = e; "HTTP/1 connection error");
                 }
             });
-            let counter_attrs = attrs(Some(crate::metrics::STATE_ACTIVE));
-            let duration_attrs = attrs(None);
-            Ok(H1Connection::new(
-                sender,
-                &metrics,
-                counter_attrs,
-                duration_attrs,
-            ))
+            Ok(H1Connection::new(sender, &metrics, attrs))
         })
     }
 }
@@ -176,7 +159,7 @@ where
 pub(crate) struct Http2Handshake<S> {
     pub(crate) inner: S,
     pub(crate) metrics: ConnectionMetrics,
-    pub(crate) attrs: AttrsBuilder,
+    pub(crate) attrs: Vec<KeyValue>,
     pub(crate) keep_alive_interval: Duration,
     pub(crate) keep_alive_timeout: Duration,
     pub(crate) keep_alive_while_idle: bool,
@@ -222,16 +205,7 @@ where
                     log::debug!(error:% = e; "HTTP/2 connection error");
                 }
             });
-            // H2 connections start idle because the connection is multiplexed: it's
-            // established and ready for requests before any request flows.
-            let counter_attrs = attrs(Some(crate::metrics::STATE_IDLE));
-            let duration_attrs = attrs(None);
-            Ok(H2Connection::new(
-                sender,
-                &metrics,
-                counter_attrs,
-                duration_attrs,
-            ))
+            Ok(H2Connection::new(sender, &metrics, attrs))
         })
     }
 }

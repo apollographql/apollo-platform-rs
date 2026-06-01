@@ -15,11 +15,12 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool::singleton::Singleton;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
-use super::handshake::{AttrsBuilder, FixedKey, Http2Handshake, TcpConnect};
+use super::handshake::{FixedKey, Http2Handshake, TcpConnect};
 use super::{
     HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
@@ -40,7 +41,8 @@ struct ConnectionState {
 }
 
 impl ConnectionState {
-    fn new(counter: &UpDownCounter<i64>, base_attrs: Vec<KeyValue>) -> Self {
+    fn new(counter: &UpDownCounter<i64>, mut base_attrs: Vec<KeyValue>) -> Self {
+        base_attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_IDLE));
         Self {
             guard: Mutex::new(counter.track(base_attrs)),
             inflight: AtomicI32::new(0),
@@ -56,7 +58,7 @@ impl ConnectionState {
             self.guard
                 .lock()
                 .unwrap()
-                .set(KeyValue::new("http.connection.state", STATE_ACTIVE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_ACTIVE));
         }
     }
 
@@ -68,7 +70,7 @@ impl ConnectionState {
             self.guard
                 .lock()
                 .unwrap()
-                .set(KeyValue::new("http.connection.state", STATE_IDLE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_IDLE));
         }
     }
 
@@ -119,16 +121,15 @@ impl H2Connection {
     pub(crate) fn new(
         sender: http2::SendRequest<HttpBody>,
         metrics: &ConnectionMetrics,
-        counter_attrs: Vec<KeyValue>,
-        duration_attrs: Vec<KeyValue>,
+        base_attrs: Vec<KeyValue>,
     ) -> Self {
         Self {
             sender,
             inner: Arc::new(H2ConnectionInner {
-                state: ConnectionState::new(metrics.counter(), counter_attrs),
+                state: ConnectionState::new(metrics.counter(), base_attrs.clone()),
                 _connection_duration: metrics
                     .duration_histogram()
-                    .record_duration_on_drop(duration_attrs),
+                    .record_duration_on_drop(base_attrs),
             }),
         }
     }
@@ -207,13 +208,9 @@ impl Service<PoolKey> for H2Connector {
     }
 
     fn call(&mut self, key: PoolKey) -> Self::Future {
-        let attrs: AttrsBuilder = {
-            let metrics = self.metrics.clone();
-            let (scheme, authority) = (key.0.clone(), key.1.clone());
-            Arc::new(move |state| {
-                metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, state)
-            })
-        };
+        let attrs = self
+            .metrics
+            .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let mut handshake = Http2Handshake {
@@ -304,8 +301,6 @@ mod tests {
     use opentelemetry::KeyValue;
     use opentelemetry::global;
 
-    use crate::metrics::STATE_IDLE;
-
     use super::ConnectionState;
 
     fn make_counter() -> opentelemetry::metrics::UpDownCounter<i64> {
@@ -316,10 +311,7 @@ mod tests {
     }
 
     fn base_attrs() -> Vec<KeyValue> {
-        vec![
-            KeyValue::new("server.address", "test-host"),
-            KeyValue::new("http.connection.state", STATE_IDLE),
-        ]
+        vec![KeyValue::new("server.address", "test-host")]
     }
 
     /// A new connection immediately increments the idle counter.

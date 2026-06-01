@@ -255,13 +255,13 @@ impl ConnectionMetrics {
 
     /// Builds the OTel attribute set for a connection.
     ///
-    /// Pass `Some(state)` to include `http.connection.state`; pass `None` to omit it.
+    /// This returns static attributes only. Dynamic attributes like
+    /// `http.connection.state` must be assigned by callers.
     pub(crate) fn connection_attrs(
         &self,
         protocol_version: Option<http::Version>,
         scheme: &Scheme,
         authority: &Authority,
-        state: Option<&'static str>,
     ) -> Vec<KeyValue> {
         let server_address = authority.host();
         let server_port = default_port(scheme, authority);
@@ -278,9 +278,6 @@ impl ConnectionMetrics {
         }
         if self.record_url_scheme {
             attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
-        }
-        if let Some(s) = state {
-            attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, s));
         }
         if let Some(peer) = &self.peer {
             attrs.push(KeyValue::new(
@@ -305,7 +302,6 @@ impl ConnectionMetrics {
         &self,
         server_address: &str,
         protocol_version: Option<http::Version>,
-        state: Option<&'static str>,
     ) -> Vec<KeyValue> {
         let mut attrs = vec![KeyValue::new(
             semconv::SERVER_ADDRESS,
@@ -319,9 +315,6 @@ impl ConnectionMetrics {
         }
         if self.record_url_scheme {
             attrs.push(KeyValue::new(semconv::URL_SCHEME, "unix"));
-        }
-        if let Some(s) = state {
-            attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, s));
         }
         attrs
     }
@@ -382,10 +375,6 @@ mod tests {
     use http::uri::{Authority, Scheme};
     use opentelemetry::{KeyValue, Value};
 
-    use super::STATE_ACTIVE;
-    use super::STATE_CUSTOM_CONNECTING;
-    use super::STATE_IDLE;
-
     /// Creates a `ConnectionMetrics` with the given `record_url_scheme` flag.
     /// Must be called after `TelemetryContext::new()` is live in the test scope.
     fn make_conn_metrics(record_url_scheme: bool) -> super::ConnectionMetrics {
@@ -409,7 +398,6 @@ mod tests {
             Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:8080"),
-            None,
         );
         assert_eq!(
             find(&attrs, "network.protocol.version"),
@@ -431,7 +419,6 @@ mod tests {
             Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
-            None,
         );
         assert!(find(&attrs, "url.scheme").is_none());
     }
@@ -445,54 +432,8 @@ mod tests {
             Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
-            None,
         );
         assert_eq!(find(&attrs, "url.scheme"), Some(&Value::from("http")));
-    }
-
-    /// `http.connection.state` is absent when `state` is `None`.
-    #[test]
-    fn state_absent_when_none() {
-        let _ctx = TelemetryContext::new();
-        let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs(
-            Some(http::Version::HTTP_2),
-            &Scheme::HTTPS,
-            &Authority::from_static("example.com:443"),
-            None,
-        );
-        assert!(find(&attrs, "http.connection.state").is_none());
-    }
-
-    /// `http.connection.state` is present for each valid state value.
-    #[test]
-    fn state_present_when_provided() {
-        let _ctx = TelemetryContext::new();
-        let metrics = make_conn_metrics(false);
-        for state in [STATE_ACTIVE, STATE_IDLE, STATE_CUSTOM_CONNECTING] {
-            let attrs = metrics.connection_attrs(
-                Some(http::Version::HTTP_11),
-                &Scheme::HTTP,
-                &Authority::from_static("example.com:80"),
-                Some(state),
-            );
-            assert_eq!(
-                find(&attrs, "http.connection.state"),
-                Some(&Value::from(state)),
-                "state={state}",
-            );
-        }
-    }
-
-    /// `http.connection.state` is absent when no state is provided — matches the
-    /// duration-histogram attribute shape.
-    #[cfg(unix)]
-    #[test]
-    fn unix_state_absent_when_none() {
-        let _ctx = TelemetryContext::new();
-        let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix("/sock", Some(http::Version::HTTP_11), None);
-        assert!(find(&attrs, "http.connection.state").is_none());
     }
 
     /// Unix attributes: `server.address` is the literal path, `server.port` is omitted,
@@ -502,11 +443,8 @@ mod tests {
     fn unix_attrs_set_address_and_omit_port() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix(
-            "/var/run/app.sock",
-            Some(http::Version::HTTP_11),
-            Some(STATE_ACTIVE),
-        );
+        let attrs =
+            metrics.connection_attrs_unix("/var/run/app.sock", Some(http::Version::HTTP_11));
         assert_eq!(
             find(&attrs, "server.address"),
             Some(&Value::from("/var/run/app.sock"))
@@ -516,10 +454,6 @@ mod tests {
             find(&attrs, "network.protocol.version"),
             Some(&Value::from("1.1"))
         );
-        assert_eq!(
-            find(&attrs, "http.connection.state"),
-            Some(&Value::from(STATE_ACTIVE))
-        );
     }
 
     /// HTTP/2 is recorded as the protocol version when supplied.
@@ -528,7 +462,7 @@ mod tests {
     fn unix_attrs_record_http2_version() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix("/sock", Some(http::Version::HTTP_2), None);
+        let attrs = metrics.connection_attrs_unix("/sock", Some(http::Version::HTTP_2));
         assert_eq!(
             find(&attrs, "network.protocol.version"),
             Some(&Value::from("2"))
@@ -543,7 +477,7 @@ mod tests {
     fn unix_attrs_omit_version_when_none() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix("/sock", None, None);
+        let attrs = metrics.connection_attrs_unix("/sock", None);
         assert!(find(&attrs, "network.protocol.version").is_none());
     }
 
@@ -552,10 +486,10 @@ mod tests {
     #[test]
     fn unix_url_scheme_respects_flag() {
         let _ctx = TelemetryContext::new();
-        let off = make_conn_metrics(false).connection_attrs_unix("/sock", None, None);
+        let off = make_conn_metrics(false).connection_attrs_unix("/sock", None);
         assert!(find(&off, "url.scheme").is_none());
 
-        let on = make_conn_metrics(true).connection_attrs_unix("/sock", None, None);
+        let on = make_conn_metrics(true).connection_attrs_unix("/sock", None);
         assert_eq!(find(&on, "url.scheme"), Some(&Value::from("unix")));
     }
 
@@ -569,7 +503,6 @@ mod tests {
             Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
-            None,
         );
         assert!(find(&attrs, "network.peer.address").is_none());
         assert!(find(&attrs, "network.peer.port").is_none());
@@ -585,7 +518,6 @@ mod tests {
             Some(http::Version::HTTP_11),
             &Scheme::HTTP,
             &Authority::from_static("example.com:80"),
-            None,
         );
         assert_eq!(
             find(&attrs, "network.peer.address"),
