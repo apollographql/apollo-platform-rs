@@ -19,6 +19,7 @@ use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
+use super::handshake::{AttrsBuilder, Http1Handshake, TcpConnect};
 use super::{
     HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
@@ -198,53 +199,29 @@ impl H1Connector {
 
 impl Service<PoolKey> for H1Connector {
     type Response = H1Connection;
-    type Error = HttpClientError;
+    type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner
-            .poll_ready(cx)
-            .map_err(|source| HttpClientError::Transport { source })
+        self.inner.poll_ready(cx).map_err(BoxError::from)
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
-        let connector = self.inner.clone();
-        let connector = std::mem::replace(&mut self.inner, connector);
-        let metrics = self.metrics.clone();
-        let connect_timeout = self.connect_timeout;
-
-        Box::pin(async move {
-            let io = super::connect_with_timeout(
-                connector,
-                scheme.clone(),
-                authority.clone(),
-                connect_timeout,
-            )
-            .await?;
-
-            let (sender, conn) = http1::handshake(io)
-                .await
-                .map_err(|source| HttpClientError::Handshake { source })?;
-
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
-
-            let counter_attrs = metrics.connection_attrs(
-                Some(http::Version::HTTP_11),
-                &scheme,
-                &authority,
-                Some(STATE_ACTIVE),
-            );
-            let duration_attrs =
-                metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, None);
-            Ok(H1Connection::new(
-                sender,
-                &metrics,
-                counter_attrs,
-                duration_attrs,
-            ))
-        })
+    fn call(&mut self, key: PoolKey) -> Self::Future {
+        let attrs: AttrsBuilder = {
+            let metrics = self.metrics.clone();
+            let (scheme, authority) = (key.0.clone(), key.1.clone());
+            Arc::new(move |state| {
+                metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, state)
+            })
+        };
+        let clone = self.inner.clone();
+        let inner = std::mem::replace(&mut self.inner, clone);
+        let mut handshake = Http1Handshake::new(
+            TcpConnect::new(inner, self.connect_timeout),
+            self.metrics.clone(),
+            attrs,
+        );
+        Box::pin(async move { handshake.call(key).await })
     }
 }
 

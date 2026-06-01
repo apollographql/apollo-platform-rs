@@ -24,7 +24,7 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
+use crate::protocol::handshake::{AttrsBuilder, FixedKey, Http1Handshake, Http2Handshake};
 use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -189,31 +189,6 @@ impl Service<PoolKey> for ProxyConnector {
                 Err(_) => Err(HttpClientError::ConnectionTimeout.into()),
             }
         })
-    }
-}
-
-// ---- FixedKeyConnector -------------------------------------------------------
-
-/// Adapts [`ProxyConnector`] from `Service<PoolKey>` to `Service<()>` by binding
-/// a fixed pool key at construction time. Required by [`Http2Handshake`], which
-/// operates on a singleton connection rather than a per-request key.
-#[derive(Clone)]
-struct FixedKeyConnector {
-    inner: ProxyConnector,
-    key: PoolKey,
-}
-
-impl Service<()> for FixedKeyConnector {
-    type Response = ProxyStream;
-    type Error = BoxError;
-    type Future = <ProxyConnector as Service<PoolKey>>::Future;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, (): ()) -> Self::Future {
-        self.inner.call(self.key.clone())
     }
 }
 
@@ -389,7 +364,7 @@ fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
         }
     });
     let handshake = Http2Handshake {
-        inner: FixedKeyConnector {
+        inner: FixedKey {
             inner: ProxyConnector::from_config(config),
             key,
         },

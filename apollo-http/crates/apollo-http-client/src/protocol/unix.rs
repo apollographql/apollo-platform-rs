@@ -15,7 +15,7 @@ use tokio::net::UnixStream;
 use tower::BoxError;
 use tower::Service;
 
-use super::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
+use super::handshake::{AttrsBuilder, FixedKey, Http1Handshake, Http2Handshake};
 use super::{HostSender, HttpBody, PoolKey};
 use crate::config::Protocol;
 use crate::error::HttpClientError;
@@ -125,29 +125,6 @@ impl Service<PoolKey> for UnixIoConnector {
     }
 }
 
-/// Adapts [`UnixIoConnector`] from `Service<PoolKey>` to `Service<()>` by binding
-/// a fixed pool key at construction time. Required by [`Http2Handshake`], which
-/// operates on a singleton connection rather than a per-request key.
-#[derive(Clone)]
-struct FixedKeyConnector {
-    inner: UnixIoConnector,
-    key: PoolKey,
-}
-
-impl Service<()> for FixedKeyConnector {
-    type Response = TokioIo<UnixStream>;
-    type Error = BoxError;
-    type Future = <UnixIoConnector as Service<PoolKey>>::Future;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, (): ()) -> Self::Future {
-        self.inner.call(self.key.clone())
-    }
-}
-
 // ---- Senders ----------------------------------------------------------------
 
 /// All Unix-socket-related configuration extracted from
@@ -196,7 +173,7 @@ fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
 fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
     let attrs = unix_attrs(&config.conn_metrics, &key, http::Version::HTTP_2);
     let handshake = Http2Handshake {
-        inner: FixedKeyConnector {
+        inner: FixedKey {
             inner: UnixIoConnector::new(config.connect_timeout),
             key,
         },
