@@ -15,6 +15,8 @@ use http::uri::{Authority, Scheme};
 use http_body_util::Empty;
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
+use opentelemetry::KeyValue;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -24,7 +26,7 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
+use crate::protocol::handshake::{FixedKey, Http1Handshake, Http2Handshake};
 use crate::protocol::{HostSender, PoolKey};
 
 // ---- ProxySenderConfig -------------------------------------------------------
@@ -161,8 +163,11 @@ impl Service<PoolKey> for ProxyConnector {
         Box::pin(async move {
             let addr = format!("{proxy_host}:{proxy_port}");
 
-            let attrs =
-                metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
+            let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
+            attrs.push(KeyValue::new(
+                semconv::HTTP_CONNECTION_STATE,
+                STATE_CUSTOM_CONNECTING,
+            ));
             let _connecting = metrics.counter().track(attrs);
 
             // The full proxy setup — TCP connect, CONNECT handshake, and tunnel TLS
@@ -189,31 +194,6 @@ impl Service<PoolKey> for ProxyConnector {
                 Err(_) => Err(HttpClientError::ConnectionTimeout.into()),
             }
         })
-    }
-}
-
-// ---- FixedKeyConnector -------------------------------------------------------
-
-/// Adapts [`ProxyConnector`] from `Service<PoolKey>` to `Service<()>` by binding
-/// a fixed pool key at construction time. Required by [`Http2Handshake`], which
-/// operates on a singleton connection rather than a per-request key.
-#[derive(Clone)]
-struct FixedKeyConnector {
-    inner: ProxyConnector,
-    key: PoolKey,
-}
-
-impl Service<()> for FixedKeyConnector {
-    type Response = ProxyStream;
-    type Error = BoxError;
-    type Future = <ProxyConnector as Service<PoolKey>>::Future;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, (): ()) -> Self::Future {
-        self.inner.call(self.key.clone())
     }
 }
 
@@ -343,13 +323,9 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 }
 
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs: AttrsBuilder = Arc::new({
-        let metrics = config.conn_metrics.clone();
-        let (scheme, authority) = key.clone();
-        move |state| {
-            metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, state)
-        }
-    });
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
@@ -381,15 +357,11 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 }
 
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs: AttrsBuilder = Arc::new({
-        let metrics = config.conn_metrics.clone();
-        let (scheme, authority) = key.clone();
-        move |state| {
-            metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, state)
-        }
-    });
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
     let handshake = Http2Handshake {
-        inner: FixedKeyConnector {
+        inner: FixedKey {
             inner: ProxyConnector::from_config(config),
             key,
         },

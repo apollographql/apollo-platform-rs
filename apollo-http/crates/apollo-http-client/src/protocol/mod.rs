@@ -92,6 +92,36 @@ where
     cancel.drop_guard()
 }
 
+// ---- TCP connect helper -----------------------------------------------------
+
+/// Builds a synthetic URI from `(scheme, authority)` and dispatches it through
+/// `connector` under a connect timeout.
+///
+/// Maps timeouts to [`HttpClientError::ConnectionTimeout`] and any underlying
+/// connector error to [`HttpClientError::Transport`]. The "/" path is required
+/// to build a syntactically valid URI; the connector only uses scheme + authority.
+pub(crate) async fn connect_with_timeout<S, IO>(
+    mut connector: S,
+    scheme: http::uri::Scheme,
+    authority: http::uri::Authority,
+    timeout: std::time::Duration,
+) -> Result<IO, HttpClientError>
+where
+    S: tower::Service<http::Uri, Response = IO>,
+    S::Error: Into<BoxError>,
+{
+    let uri = http::Uri::builder()
+        .scheme(scheme)
+        .authority(authority)
+        .path_and_query("/")
+        .build()
+        .map_err(|source| HttpClientError::InvalidUri { source })?;
+    tokio::time::timeout(timeout, connector.call(uri))
+        .await
+        .map_err(|_| HttpClientError::ConnectionTimeout)?
+        .map_err(|e| HttpClientError::Transport { source: e.into() })
+}
+
 // ---- Error helper -----------------------------------------------------------
 
 /// Maps a [`BoxError`] emerging from a pool connector into [`HttpClientError`],

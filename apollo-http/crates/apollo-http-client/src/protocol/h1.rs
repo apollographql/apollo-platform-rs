@@ -15,10 +15,12 @@ use hyper_util::client::pool;
 use hyper_util::rt::TokioExecutor;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
+use super::handshake::{Http1Handshake, TcpConnect};
 use super::{
     HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
@@ -38,7 +40,8 @@ struct ConnectionState {
 }
 
 impl ConnectionState {
-    fn new(counter: &UpDownCounter<i64>, base_attrs: Vec<KeyValue>) -> Self {
+    fn new(counter: &UpDownCounter<i64>, mut base_attrs: Vec<KeyValue>) -> Self {
+        base_attrs.push(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_ACTIVE));
         Self {
             guard: counter.track(base_attrs),
             idle_since: None,
@@ -52,7 +55,7 @@ impl ConnectionState {
     fn transition_to_idle(&mut self) {
         if self.is_active() {
             self.guard
-                .set(KeyValue::new("http.connection.state", STATE_IDLE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_IDLE));
             self.idle_since = Some(Instant::now());
         }
     }
@@ -60,7 +63,7 @@ impl ConnectionState {
     fn transition_to_active(&mut self) {
         if !self.is_active() {
             self.guard
-                .set(KeyValue::new("http.connection.state", STATE_ACTIVE));
+                .set(KeyValue::new(semconv::HTTP_CONNECTION_STATE, STATE_ACTIVE));
             self.idle_since = None;
         }
     }
@@ -102,18 +105,17 @@ impl H1Connection {
     pub(crate) fn new(
         sender: http1::SendRequest<HttpBody>,
         metrics: &ConnectionMetrics,
-        counter_attrs: Vec<KeyValue>,
-        duration_attrs: Vec<KeyValue>,
+        base_attrs: Vec<KeyValue>,
     ) -> Self {
         Self {
             inner: sender,
             state: Arc::new(Mutex::new(ConnectionState::new(
                 metrics.counter(),
-                counter_attrs,
+                base_attrs.clone(),
             ))),
             _connection_duration: metrics
                 .duration_histogram()
-                .record_duration_on_drop(duration_attrs),
+                .record_duration_on_drop(base_attrs),
         }
     }
 
@@ -198,59 +200,25 @@ impl H1Connector {
 
 impl Service<PoolKey> for H1Connector {
     type Response = H1Connection;
-    type Error = HttpClientError;
+    type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner
-            .poll_ready(cx)
-            .map_err(|source| HttpClientError::Transport { source })
+        self.inner.poll_ready(cx).map_err(BoxError::from)
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
-        let connector = self.inner.clone();
-        let mut connector = std::mem::replace(&mut self.inner, connector);
-        let metrics = self.metrics.clone();
-        let connect_timeout = self.connect_timeout;
-
-        Box::pin(async move {
-            // The connector uses only scheme + authority to establish the TCP/TLS
-            // connection; a path is required to build a syntactically valid URI.
-            let uri = http::Uri::builder()
-                .scheme(scheme.clone())
-                .authority(authority.clone())
-                .path_and_query("/")
-                .build()
-                .map_err(|source| HttpClientError::InvalidUri { source })?;
-
-            let io = tokio::time::timeout(connect_timeout, connector.call(uri))
-                .await
-                .map_err(|_| HttpClientError::ConnectionTimeout)?
-                .map_err(|source| HttpClientError::Transport { source })?;
-
-            let (sender, conn) = http1::handshake(io)
-                .await
-                .map_err(|source| HttpClientError::Handshake { source })?;
-
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
-
-            let counter_attrs = metrics.connection_attrs(
-                Some(http::Version::HTTP_11),
-                &scheme,
-                &authority,
-                Some(STATE_ACTIVE),
-            );
-            let duration_attrs =
-                metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, None);
-            Ok(H1Connection::new(
-                sender,
-                &metrics,
-                counter_attrs,
-                duration_attrs,
-            ))
-        })
+    fn call(&mut self, key: PoolKey) -> Self::Future {
+        let attrs = self
+            .metrics
+            .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
+        let clone = self.inner.clone();
+        let inner = std::mem::replace(&mut self.inner, clone);
+        let mut handshake = Http1Handshake::new(
+            TcpConnect::new(inner, self.connect_timeout),
+            self.metrics.clone(),
+            attrs,
+        );
+        handshake.call(key)
     }
 }
 
@@ -343,8 +311,6 @@ mod tests {
     use opentelemetry::KeyValue;
     use opentelemetry::global;
 
-    use crate::metrics::STATE_ACTIVE;
-
     use super::{ConnectionState, RequestGuard};
 
     fn make_counter() -> opentelemetry::metrics::UpDownCounter<i64> {
@@ -355,10 +321,7 @@ mod tests {
     }
 
     fn base_attrs() -> Vec<KeyValue> {
-        vec![
-            KeyValue::new("server.address", "test-host"),
-            KeyValue::new("http.connection.state", STATE_ACTIVE),
-        ]
+        vec![KeyValue::new("server.address", "test-host")]
     }
 
     /// A new H1 connection immediately increments the active counter (connections
