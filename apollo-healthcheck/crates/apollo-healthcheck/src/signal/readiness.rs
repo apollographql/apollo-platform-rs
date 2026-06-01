@@ -186,4 +186,27 @@ mod tests {
         let (_signal, indicator) = ReadinessSignal::pair("backpressure");
         assert_eq!(indicator.name(), "backpressure");
     }
+
+    #[test]
+    fn successive_report_unhealthy_keeps_only_the_latest_reason() {
+        let (signal, indicator) = ReadinessSignal::pair("test");
+        signal.report_unhealthy("first");
+        signal.report_unhealthy("second");
+        signal.report_unhealthy("third");
+        match indicator.status() {
+            IndicatorStatus::Unhealthy { reason, .. } => assert_eq!(reason, "third"),
+            other => panic!("expected Unhealthy, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn report_unhealthy_after_clear_without_polling_wins() {
+        let (signal, indicator) = ReadinessSignal::pair("test");
+        signal.clear();
+        signal.report_unhealthy("late");
+        assert!(matches!(
+            indicator.status(),
+            IndicatorStatus::Unhealthy { .. }
+        ));
+    }
 }
