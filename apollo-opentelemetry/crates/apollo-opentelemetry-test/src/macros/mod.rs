@@ -15,10 +15,51 @@ pub use traces::assert_span_with_attrs;
 // Re-export types for macros
 pub use value_match::{AttributeMatcher, MatchMetricValue};
 
-/// An expected attribute key-value pair for assertions.
+/// An expected attribute for assertions.
+///
+/// `value` is `Some(matcher)` to require the attribute be present and match, or
+/// `None` to require it be absent.
 pub struct ExpectedAttr<'a> {
     pub key: &'a str,
-    pub value: &'a dyn AttributeMatcher,
+    pub value: Option<&'a dyn AttributeMatcher>,
+}
+
+/// Builds an `[ExpectedAttr; N]` array from a mixed sequence of `"key" = value`
+/// presence matchers and `!"key"` absence matchers. Shared by every assertion
+/// macro so the two spellings parse identically everywhere.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __build_attrs {
+    // Terminal: emit the accumulated array literal, absorbing trailing commas
+    // (the span muncher can leave a dangling one).
+    (@acc [$($acc:tt)*] $(,)*) => { [$($acc)*] };
+
+    // Absence: `!"key"`
+    (@acc [$($acc:tt)*] !$key:literal $(, $($rest:tt)*)?) => {
+        $crate::__build_attrs!(@acc [
+            $($acc)*
+            $crate::private::ExpectedAttr {
+                key: $key,
+                value: None,
+            },
+        ] $($($rest)*)?)
+    };
+
+    // Presence: `"key" = value`
+    (@acc [$($acc:tt)*] $key:literal = $value:expr $(, $($rest:tt)*)?) => {
+        $crate::__build_attrs!(@acc [
+            $($acc)*
+            $crate::private::ExpectedAttr {
+                key: $key,
+                value: Some(&$value as &dyn $crate::private::AttributeMatcher),
+            },
+        ] $($($rest)*)?)
+    };
+
+    // Entry point.
+    ($($attrs:tt)+) => {
+        $crate::__build_attrs!(@acc [] $($attrs)+)
+    };
 }
 
 /// Formats an attribute type mismatch error message.
