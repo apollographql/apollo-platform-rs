@@ -279,9 +279,12 @@ template; do not accept a body the agent generated from the diff alone.
 
 #### What to include
 
+- **What changed.** The user-visible behaviour and how a caller uses it.
+  Lead with this. Repeating what the changeset says is fine; the changeset
+  speaks to users at release time, the body to the reviewer.
 - **The *why*.** What problem does this solve, what constraint forced this
-  approach, what alternative was rejected and why? Skip if the title plus a
-  one-line link to the related issue is enough.
+  approach, what alternative was rejected and why? Add it sparingly — skip
+  it when the title plus a one-line link to the related issue is enough.
 - **Breaking changes.** Migration notes for callers, with before/after
   examples. Must match the `!` in the title and the changeset frontmatter.
 - **Non-obvious impact.** Performance characteristics, locking behaviour,
