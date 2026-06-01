@@ -218,7 +218,7 @@ impl Service<PoolKey> for H1Connector {
             self.metrics.clone(),
             attrs,
         );
-        Box::pin(async move { handshake.call(key).await })
+        handshake.call(key)
     }
 }
 
