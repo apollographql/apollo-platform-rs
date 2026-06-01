@@ -190,7 +190,9 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 
 /// A Tower [`Service`] that sends HTTP requests to upstream services.
 ///
-/// The protocol is selected via [`HttpClientConfig`].
+/// The transport is picked from the request URI: `http://` and `https://` go
+/// through TCP, `unix://` through a Unix domain socket (Unix targets only).
+/// The HTTP version inside that transport is configured via [`HttpClientConfig`].
 ///
 /// `HttpClient` is cheap to clone — all clones share the same underlying connections
 /// and configuration.
