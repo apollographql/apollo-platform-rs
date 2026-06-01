@@ -3,8 +3,8 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
 
-use super::value_match::{AggregatedValue, MatchMetricValue, describe_value};
-use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
+use super::ExpectedAttr;
+use super::value_match::{AggregatedValue, MatchMetricValue};
 
 /// Iterate over all the metrics that were recorded.
 fn all_metrics(metrics: &[ResourceMetrics]) -> impl Iterator<Item = &Metric> {
@@ -56,11 +56,12 @@ where
 {
     let check_dp_attrs = |dp_attrs: &mut dyn Iterator<Item = &KeyValue>| {
         let dp_attrs: Vec<_> = dp_attrs.collect();
-        attrs.iter().all(|expected| match expected.value {
-            None => dp_attrs.iter().all(|kv| kv.key.as_str() != expected.key),
-            Some(matcher) => dp_attrs
+        attrs.iter().all(|expected| {
+            let found = dp_attrs
                 .iter()
-                .any(|kv| kv.key.as_str() == expected.key && matcher.matches_value(&kv.value)),
+                .find(|kv| kv.key.as_str() == expected.key)
+                .map(|kv| &kv.value);
+            expected.check_value(found).is_ok()
         })
     };
 
@@ -106,33 +107,12 @@ fn collect_metric_attr_mismatches(
         };
 
         for expected in attrs {
-            let actual = metric_attrs
+            let found = metric_attrs
                 .iter()
-                .find(|kv| kv.key.as_str() == expected.key);
-            match expected.value {
-                None => {
-                    if let Some(kv) = actual {
-                        mismatches.push(format!(
-                            "  {}: expected absent, got {}",
-                            expected.key,
-                            describe_value(&kv.value),
-                        ));
-                    }
-                }
-                Some(matcher) => {
-                    if let Some(kv) = actual {
-                        if !matcher.matches_value(&kv.value) {
-                            mismatches.push(format_type_mismatch(
-                                expected.key,
-                                matcher.expected_type(),
-                                &matcher,
-                                &describe_value(&kv.value),
-                            ));
-                        }
-                    } else {
-                        mismatches.push(format_attr_not_found(expected.key));
-                    }
-                }
+                .find(|kv| kv.key.as_str() == expected.key)
+                .map(|kv| &kv.value);
+            if let Err(message) = expected.check_value(found) {
+                mismatches.push(message);
             }
         }
     }

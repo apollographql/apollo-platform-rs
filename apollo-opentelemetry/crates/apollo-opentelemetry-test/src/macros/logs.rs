@@ -5,8 +5,8 @@ use std::fmt::Debug;
 use opentelemetry::logs::Severity;
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 
-use super::value_match::{describe_any_value, expect_string_body};
-use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
+use super::ExpectedAttr;
+use super::value_match::expect_string_body;
 
 /// Converts a `log::Level` to an OpenTelemetry `Severity`.
 pub fn level_to_severity(level: log::Level) -> opentelemetry::logs::Severity {
@@ -73,58 +73,24 @@ pub fn find_log<'a>(
     })
 }
 
-/// Checks if a log's attributes match all expected attributes.
-pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> bool {
-    attrs.iter().all(|expected| match expected.value {
-        None => log
-            .record
-            .attributes_iter()
-            .all(|(k, _)| k.as_str() != expected.key),
-        Some(matcher) => log
-            .record
-            .attributes_iter()
-            .any(|(k, v)| k.as_str() == expected.key && matcher.matches_any_value(v)),
-    })
+/// Looks up the value of `key` on a log record, returning `None` when the attribute is absent.
+fn log_attr<'a>(
+    log: &'a LogDataWithResource,
+    key: &str,
+) -> Option<&'a opentelemetry::logs::AnyValue> {
+    log.record
+        .attributes_iter()
+        .find(|(k, _)| k.as_str() == key)
+        .map(|(_, v)| v)
 }
 
-/// Collects attribute mismatches for error reporting.
-fn collect_log_attr_mismatches(
-    log: &LogDataWithResource,
-    attrs: &[ExpectedAttr<'_>],
-) -> Vec<String> {
-    let mut mismatches = Vec::new();
-    for expected in attrs {
-        let actual = log
-            .record
-            .attributes_iter()
-            .find(|(k, _)| k.as_str() == expected.key);
-        match expected.value {
-            None => {
-                if let Some((_, v)) = actual {
-                    mismatches.push(format!(
-                        "  {}: expected absent, got {}",
-                        expected.key,
-                        describe_any_value(v),
-                    ));
-                }
-            }
-            Some(matcher) => {
-                if let Some((_, v)) = actual {
-                    if !matcher.matches_any_value(v) {
-                        mismatches.push(format_type_mismatch(
-                            expected.key,
-                            matcher.expected_type(),
-                            &matcher,
-                            &describe_any_value(v),
-                        ));
-                    }
-                } else {
-                    mismatches.push(format_attr_not_found(expected.key));
-                }
-            }
-        }
-    }
-    mismatches
+/// Collects the messages for every expectation a log record fails to satisfy. An
+/// empty result means the record matched all attributes.
+fn log_attr_mismatches(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
+    attrs
+        .iter()
+        .filter_map(|expected| expected.check_any_value(log_attr(log, expected.key)).err())
+        .collect()
 }
 
 /// Asserts a log exists matching the pattern, optional severity, and attributes.
@@ -137,7 +103,8 @@ pub fn assert_log_with_attrs(
     level_for_error: Option<&dyn Debug>,
     attrs: &[ExpectedAttr<'_>],
 ) {
-    let matching = find_log(logs, msg, severity).filter(|log| log_attrs_match(log, attrs));
+    let matching =
+        find_log(logs, msg, severity).filter(|log| log_attr_mismatches(log, attrs).is_empty());
 
     if matching.is_some() {
         return;
@@ -145,7 +112,7 @@ pub fn assert_log_with_attrs(
 
     // Not found - provide detailed error
     if let Some(log) = find_log(logs, msg, severity) {
-        let mismatches = collect_log_attr_mismatches(log, attrs);
+        let mismatches = log_attr_mismatches(log, attrs);
         if !mismatches.is_empty() {
             match level_for_error {
                 Some(level) => panic!(

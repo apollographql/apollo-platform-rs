@@ -7,6 +7,9 @@ mod value_match;
 
 use std::fmt::Debug;
 
+use opentelemetry::Value;
+use opentelemetry::logs::AnyValue;
+
 // Re-export assertion functions
 pub use logs::{MessageMatch, assert_log_with_attrs, level_to_severity};
 pub use metrics::assert_metric;
@@ -14,6 +17,7 @@ pub use traces::assert_span_with_attrs;
 
 // Re-export types for macros
 pub use value_match::{AttributeMatcher, MatchMetricValue};
+use value_match::{describe_any_value, describe_value};
 
 /// An expected attribute for assertions.
 ///
@@ -22,6 +26,56 @@ pub use value_match::{AttributeMatcher, MatchMetricValue};
 pub struct ExpectedAttr<'a> {
     pub key: &'a str,
     pub value: Option<&'a dyn AttributeMatcher>,
+}
+
+impl ExpectedAttr<'_> {
+    /// Checks this expectation against the span/metric `Value` found for its key,
+    /// or `None` when the key is absent from the data point.
+    ///
+    /// Returns `Err(message)` describing the mismatch, ready to surface in an
+    /// assertion failure.
+    pub(crate) fn check_value(&self, actual: Option<&Value>) -> Result<(), String> {
+        match (self.value, actual) {
+            (None, None) => Ok(()),
+            (None, Some(found)) => Err(format!(
+                "  {}: expected absent, got {}",
+                self.key,
+                describe_value(found),
+            )),
+            (Some(matcher), Some(found)) if matcher.matches_value(found) => Ok(()),
+            (Some(matcher), Some(found)) => Err(format_type_mismatch(
+                self.key,
+                matcher.expected_type(),
+                &matcher,
+                &describe_value(found),
+            )),
+            (Some(_), None) => Err(format_attr_not_found(self.key)),
+        }
+    }
+
+    /// Checks this expectation against the log `AnyValue` found for its key, or
+    /// `None` when the key is absent from the record.
+    ///
+    /// Returns `Err(message)` describing the mismatch, ready to surface in an
+    /// assertion failure.
+    pub(crate) fn check_any_value(&self, actual: Option<&AnyValue>) -> Result<(), String> {
+        match (self.value, actual) {
+            (None, None) => Ok(()),
+            (None, Some(found)) => Err(format!(
+                "  {}: expected absent, got {}",
+                self.key,
+                describe_any_value(found),
+            )),
+            (Some(matcher), Some(found)) if matcher.matches_any_value(found) => Ok(()),
+            (Some(matcher), Some(found)) => Err(format_type_mismatch(
+                self.key,
+                matcher.expected_type(),
+                &matcher,
+                &describe_any_value(found),
+            )),
+            (Some(_), None) => Err(format_attr_not_found(self.key)),
+        }
+    }
 }
 
 /// Builds an `[ExpectedAttr; N]` array from a mixed sequence of `"key" = value`

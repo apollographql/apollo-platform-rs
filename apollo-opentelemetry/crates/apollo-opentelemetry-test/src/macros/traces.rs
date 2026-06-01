@@ -5,63 +5,28 @@ use std::panic::RefUnwindSafe;
 
 use opentelemetry_sdk::trace::SpanData;
 
-use super::value_match::describe_value;
-use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
+use super::ExpectedAttr;
 
 /// Iterate over spans matching the name.
 fn named_spans<'a>(spans: &'a [SpanData], name: &str) -> impl Iterator<Item = &'a SpanData> {
     spans.iter().filter(move |s| s.name == name)
 }
 
-/// Checks if a span's attributes match all expected attributes.
-pub fn span_attrs_match(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> bool {
-    attrs.iter().all(|expected| match expected.value {
-        None => span
-            .attributes
-            .iter()
-            .all(|kv| kv.key.as_str() != expected.key),
-        Some(matcher) => span
-            .attributes
-            .iter()
-            .any(|kv| kv.key.as_str() == expected.key && matcher.matches_value(&kv.value)),
-    })
+/// Looks up the value of `key` on a span, returning `None` when the attribute is absent.
+fn span_attr<'a>(span: &'a SpanData, key: &str) -> Option<&'a opentelemetry::Value> {
+    span.attributes
+        .iter()
+        .find(|kv| kv.key.as_str() == key)
+        .map(|kv| &kv.value)
 }
 
-/// Collects attribute mismatches for error reporting.
-fn collect_span_attr_mismatches(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
-    let mut mismatches = Vec::new();
-    for expected in attrs {
-        let actual = span
-            .attributes
-            .iter()
-            .find(|kv| kv.key.as_str() == expected.key);
-        match expected.value {
-            None => {
-                if let Some(kv) = actual {
-                    mismatches.push(format!(
-                        "  {}: expected absent, got {}",
-                        expected.key,
-                        describe_value(&kv.value),
-                    ));
-                }
-            }
-            Some(matcher) => {
-                if let Some(kv) = actual {
-                    if !matcher.matches_value(&kv.value) {
-                        mismatches.push(format_type_mismatch(
-                            expected.key,
-                            matcher.expected_type(),
-                            &matcher,
-                            &describe_value(&kv.value),
-                        ));
-                    }
-                } else {
-                    mismatches.push(format_attr_not_found(expected.key));
-                }
-            }
-        }
-    }
-    mismatches
+/// Collects the messages for every expectation a span fails to satisfy. An empty
+/// result means the span matched all attributes.
+fn span_attr_mismatches(span: &SpanData, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
+    attrs
+        .iter()
+        .filter_map(|expected| expected.check_value(span_attr(span, expected.key)).err())
+        .collect()
 }
 
 /// Asserts a span exists with the given name, optional kind, and attributes.
@@ -71,7 +36,8 @@ pub fn assert_span_with_attrs(
     attrs: &[ExpectedAttr<'_>],
     assert: Option<&(dyn Fn(&SpanData) + RefUnwindSafe)>,
 ) {
-    let mut matching = named_spans(spans, name).filter(|span| span_attrs_match(span, attrs));
+    let mut matching =
+        named_spans(spans, name).filter(|span| span_attr_mismatches(span, attrs).is_empty());
 
     if let Some(assert) = assert {
         let mut first_panic = None;
@@ -95,7 +61,7 @@ pub fn assert_span_with_attrs(
 
     // Can't find span with name/attrs
     if let Some(span) = named_spans(spans, name).next() {
-        let mismatches = collect_span_attr_mismatches(span, attrs);
+        let mismatches = span_attr_mismatches(span, attrs);
         if !mismatches.is_empty() {
             let mismatches = mismatches.join("\n");
             panic!("span {name:?} found but attribute mismatch:\n{mismatches}");
