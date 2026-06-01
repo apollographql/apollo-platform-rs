@@ -107,19 +107,19 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         },
         {
           "const": "http2",
-          "description": "HTTP/2 only.\n\nOver HTTPS, ALPN is configured automatically — the server selects HTTP/2 during\nthe TLS handshake if it supports it. Over plain HTTP, h2c (HTTP/2 cleartext) is\nused with prior knowledge: the client speaks HTTP/2 directly without an Upgrade\nround trip. Use this only when you know the server supports h2c.",
+          "description": "HTTP/2 only.\n\nOver HTTPS, ALPN is configured automatically — the server selects HTTP/2 during\nthe TLS handshake if it supports it. Over plain HTTP and `unix://`, prior-knowledge\nHTTP/2 is used: the client speaks HTTP/2 directly without an Upgrade round trip.\nUse this only when you know the server supports HTTP/2 on that transport.",
           "type": "string"
         },
         {
           "const": "alpn",
-          "description": "Negotiate HTTP/1.1 or HTTP/2 automatically.\n\nOver HTTPS, ALPN is used: the server selects a protocol during the TLS handshake\nat no extra cost. Over plain HTTP, ALPN is unavailable and the connection always\nfalls back to HTTP/1.1 — use `http2` explicitly if the server supports h2c.",
+          "description": "Negotiate HTTP/1.1 or HTTP/2 automatically.\n\nOver HTTPS, ALPN is used: the server selects a protocol during the TLS handshake\nat no extra cost. Over plain HTTP and `unix://`, ALPN has no TLS to negotiate\nthrough and the connection always falls back to HTTP/1.1 — use `http2` explicitly\nfor prior-knowledge HTTP/2 on those transports.",
           "type": "string"
         }
       ]
     },
     "ProxyConfig": {
       "additionalProperties": false,
-      "description": "Proxy server configuration.\n\nRoutes all outbound HTTP and HTTPS requests through a proxy server.\n\n```yaml\nproxy:\n  url: \"http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
+      "description": "Proxy server configuration.\n\nRoutes outbound `http://` and `https://` requests through a proxy server.\n`unix://` requests bypass the proxy and reach the socket directly.\n\n```yaml\nproxy:\n  url: \"http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
       "properties": {
         "url": {
           "$ref": "#/$defs/Url",
@@ -300,7 +300,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
           "type": "null"
         }
       ],
-      "description": "Proxy server configuration. When set, all outbound HTTP and HTTPS\nrequests are routed through the specified proxy.\n\nWhen absent (the default), connections are made directly to the target."
+      "description": "Proxy server configuration. When set, outbound `http://` and `https://`\nrequests are routed through the specified proxy; `unix://` requests\nalways reach the socket directly.\n\nWhen absent (the default), TCP connections are made directly to the target."
     },
     "tcp": {
       "$ref": "#/$defs/TcpConfig",
