@@ -13,7 +13,6 @@ let uri = unix_uri("/var/run/app.sock")?
     .path_and_query("/health")
     .build()?;
 // Send `uri` through `HttpClient` like any other request URI.
-# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 On non-Unix, sending a `unix://` request returns
