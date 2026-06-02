@@ -9,15 +9,6 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 use crate::config::SpansConfig;
 use crate::protocol::{HttpBody, normalize_method};
 
-/// Returns the port for span attributes, or `None` if it is the default for the scheme.
-///
-/// Per OTel semconv, `server.port` on spans is conditionally required: only when not the
-/// default port (443 for HTTPS, 80 for HTTP).
-fn span_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> Option<i64> {
-    apollo_http_shared::port::suppress_default_port(authority.port_u16(), scheme.as_str())
-        .map(i64::from)
-}
-
 /// Manages OTel span creation and attribute recording for HTTP client requests.
 #[derive(Clone)]
 pub(crate) struct HttpSpans {
@@ -37,7 +28,7 @@ impl HttpSpans {
         self.spans_config.response_body_size
     }
 
-    /// Sets response attributes on the current span after a successful HTTP exchange.
+    /// Records response attributes on the current span after a successful HTTP exchange.
     pub(crate) fn on_response(
         &self,
         protocol_version: http::Version,
@@ -47,15 +38,13 @@ impl HttpSpans {
         resp_headers: &http::HeaderMap,
     ) {
         let status_code = i64::from(status.as_u16());
-        let server_address = authority.host();
-        let server_port = span_port(scheme, authority);
 
         let cx = opentelemetry::Context::current();
         cx.span().set_attribute(KeyValue::new(
             semconv::SERVER_ADDRESS,
-            server_address.to_owned(),
+            crate::target::address(scheme, authority),
         ));
-        if let Some(port) = server_port {
+        if let Some(port) = crate::target::port(scheme, authority) {
             cx.span()
                 .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
         }
@@ -82,16 +71,14 @@ impl HttpSpans {
         }
     }
 
-    /// Sets error attributes on the current span after a transport-level failure.
+    /// Records error attributes on the current span after a transport-level failure.
     pub(crate) fn on_error(&self, scheme: &Scheme, authority: &Authority, error: &str) {
-        let server_address = authority.host();
-        let server_port = span_port(scheme, authority);
         let cx = opentelemetry::Context::current();
         cx.span().set_attribute(KeyValue::new(
             semconv::SERVER_ADDRESS,
-            server_address.to_owned(),
+            crate::target::address(scheme, authority),
         ));
-        if let Some(port) = server_port {
+        if let Some(port) = crate::target::port(scheme, authority) {
             cx.span()
                 .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
         }

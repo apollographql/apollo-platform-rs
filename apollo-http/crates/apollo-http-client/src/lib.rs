@@ -119,6 +119,7 @@ mod metrics;
 mod protocol;
 mod proxy;
 mod spans;
+mod target;
 mod tls;
 
 pub use apollo_configuration::types::HeaderName;

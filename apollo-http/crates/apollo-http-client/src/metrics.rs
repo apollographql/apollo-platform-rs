@@ -15,18 +15,6 @@ use apollo_http_shared::method::normalize_method;
 
 use crate::protocol::{ProtocolVersionCell, version_str};
 
-/// Returns the effective port for a connection for use in the OTel `server.port` metric attribute,
-/// defaulting to 443 for HTTPS and 80 for HTTP.
-fn default_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> i64 {
-    authority.port_u16().map(i64::from).unwrap_or_else(|| {
-        if *scheme == http::uri::Scheme::HTTPS {
-            443
-        } else {
-            80
-        }
-    })
-}
-
 // Suggested histogram boundaries from OTel HTTP semantic conventions.
 const REQUEST_DURATION_BOUNDARIES: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0,
@@ -143,8 +131,8 @@ impl HttpMetrics {
         version: ProtocolVersionCell,
     ) -> (RequestMetrics, BodySizeGuard) {
         let method = normalize_method(method);
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
+        let server_address = crate::target::address(scheme, authority);
+        let server_port = crate::target::port(scheme, authority);
 
         // `base` is the common starting attribute set for both the duration timer and the
         // request body size guard. `active_requests` uses a separate set without `network.protocol.version` —
@@ -155,14 +143,16 @@ impl HttpMetrics {
                 semconv::NETWORK_PROTOCOL_VERSION,
                 version_str(version.get()),
             ),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.clone()),
         ];
         let mut active_attrs = vec![
             KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address),
         ];
+        if let Some(port) = server_port {
+            base.push(KeyValue::new(semconv::SERVER_PORT, port));
+            active_attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+        }
         if self.record_url_scheme {
             base.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
             active_attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
@@ -191,8 +181,6 @@ impl HttpMetrics {
         status_code: StatusCode,
     ) -> BodySizeGuard {
         let method = normalize_method(method);
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
 
         if self.record_response_body_size {
             let mut attrs = vec![
@@ -201,9 +189,14 @@ impl HttpMetrics {
                     semconv::HTTP_RESPONSE_STATUS_CODE,
                     i64::from(status_code.as_u16()),
                 ),
-                KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-                KeyValue::new(semconv::SERVER_PORT, server_port),
+                KeyValue::new(
+                    semconv::SERVER_ADDRESS,
+                    crate::target::address(scheme, authority),
+                ),
             ];
+            if let Some(port) = crate::target::port(scheme, authority) {
+                attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+            }
             if self.record_url_scheme {
                 attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
             }
@@ -263,13 +256,13 @@ impl ConnectionMetrics {
         scheme: &Scheme,
         authority: &Authority,
     ) -> Vec<KeyValue> {
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
-
-        let mut attrs = vec![
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
-        ];
+        let mut attrs = vec![KeyValue::new(
+            semconv::SERVER_ADDRESS,
+            crate::target::address(scheme, authority),
+        )];
+        if let Some(port) = crate::target::port(scheme, authority) {
+            attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+        }
         if let Some(protocol_version) = protocol_version {
             attrs.push(KeyValue::new(
                 semconv::NETWORK_PROTOCOL_VERSION,
