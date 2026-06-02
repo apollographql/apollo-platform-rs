@@ -42,7 +42,9 @@ apollo-opentelemetry = { workspace = true }
 apollo-opentelemetry-test = { workspace = true }
 axum = { workspace = true }
 bytes = { workspace = true }
+futures = { workspace = true }
 http = { workspace = true }
+http-body = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["server"] }
 hyper-util = { workspace = true }
