@@ -27,9 +27,9 @@ pub enum Protocol {
     /// Negotiate HTTP/1.1 or HTTP/2 automatically.
     ///
     /// Over HTTPS, ALPN is used: the server selects HTTP/1.1 or HTTP/2 during the TLS
-    /// handshake. Over plain HTTP and `unix://`, ALPN has no TLS to negotiate through
-    /// and the connection always falls back to HTTP/1.1 — use `http2` explicitly for
-    /// prior-knowledge HTTP/2 on those transports.
+    /// handshake. Over plain HTTP and `unix://`, there is no TLS handshake, so ALPN
+    /// cannot negotiate a protocol and the connection always falls back to HTTP/1.1 —
+    /// use `http2` explicitly for prior-knowledge HTTP/2 on those transports.
     Alpn,
 }
 
