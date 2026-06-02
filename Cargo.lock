@@ -343,6 +343,7 @@ dependencies = [
  "http 1.4.0",
  "http-body-util",
  "indoc",
+ "pin-project-lite",
  "quanta",
  "serde",
  "serde_json",

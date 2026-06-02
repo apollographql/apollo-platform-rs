@@ -33,7 +33,7 @@ impl ReadinessState {
     }
 
     #[cfg(test)]
-    fn with_clock(ttl: Duration, clock: Clock) -> Self {
+    pub(crate) fn with_clock(ttl: Duration, clock: Clock) -> Self {
         Self {
             state: State::Healthy,
             ttl,
