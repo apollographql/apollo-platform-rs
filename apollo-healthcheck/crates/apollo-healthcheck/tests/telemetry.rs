@@ -61,7 +61,7 @@ fn readiness_unhealthy_transition_increments_transitions_counter() {
 }
 
 #[test]
-fn readiness_unhealthy_transition_sets_unhealthy_gauge() {
+fn readiness_unhealthy_transition_sets_unhealthy_counter() {
     let ctx = TelemetryContext::new();
     let (signal, indicator) = ReadinessSignal::pair("backpressure");
 
@@ -79,7 +79,7 @@ fn readiness_unhealthy_transition_sets_unhealthy_gauge() {
 }
 
 #[test]
-fn readiness_unhealthy_gauge_cleared_on_recovery() {
+fn readiness_unhealthy_counter_cleared_on_recovery() {
     let ctx = TelemetryContext::new();
     let (signal, indicator) = ReadinessSignal::pair("backpressure");
 
@@ -224,7 +224,7 @@ fn liveness_unhealthy_transition_increments_transitions_counter() {
 }
 
 #[test]
-fn liveness_unhealthy_transition_sets_unhealthy_gauge() {
+fn liveness_unhealthy_transition_sets_unhealthy_counter() {
     let ctx = TelemetryContext::new();
     let (signal, indicator) = LivenessSignal::pair("process");
 
@@ -242,7 +242,7 @@ fn liveness_unhealthy_transition_sets_unhealthy_gauge() {
 }
 
 #[test]
-fn liveness_unhealthy_gauge_cleared_on_recovery() {
+fn liveness_unhealthy_counter_cleared_on_recovery() {
     let ctx = TelemetryContext::new();
     let (signal, indicator) = LivenessSignal::pair("process");
 
@@ -371,7 +371,7 @@ fn liveness_info_log_on_recovery() {
 // --- Startup indicator ---
 
 #[test]
-fn startup_pending_gauge_set_on_pair() {
+fn startup_pending_counter_set_on_pair() {
     let ctx = TelemetryContext::new();
     let (_latch, _indicator) = StartupLatch::pair("init");
 
@@ -386,7 +386,7 @@ fn startup_pending_gauge_set_on_pair() {
 }
 
 #[test]
-fn startup_pending_gauge_cleared_on_latch_fire() {
+fn startup_pending_counter_cleared_on_latch_fire() {
     let ctx = TelemetryContext::new();
     let (latch, indicator) = StartupLatch::pair("init");
 

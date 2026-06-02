@@ -49,7 +49,7 @@ pub struct StartupIndicator {
 impl StartupLatch {
     /// Creates a paired write handle and indicator, both starting in `Pending`.
     ///
-    /// Emits the initial `apollo.health.indicator.states = 1` gauge on creation.
+    /// Emits the initial `apollo.health.indicator.states = 1` on creation.
     pub fn pair(name: impl Into<String>) -> (Self, StartupIndicator) {
         let (tx, rx) = watch::channel(false);
         let name = name.into();

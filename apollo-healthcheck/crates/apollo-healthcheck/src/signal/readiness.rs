@@ -52,7 +52,6 @@ pub struct ReadinessIndicator {
     pending: Arc<Mutex<Cmd>>,
     state: Mutex<ReadinessState>,
     metrics: IndicatorMetrics,
-    /// Guards unhealthy gauge and tracks last observed state for transition detection.
     telemetry: Mutex<ReadinessTelemetry>,
 }
 
