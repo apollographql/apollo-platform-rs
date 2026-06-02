@@ -176,7 +176,6 @@ mod tests {
 
     use http::{Request, Response, StatusCode};
 
-
     use quanta::Clock;
     use tower::{Service, ServiceBuilder, ServiceExt as _};
 
@@ -243,8 +242,6 @@ mod tests {
 
     #[tokio::test]
     async fn signal_auto_recovers_to_healthy_after_ttl_elapses() {
-
-
         let (clock, mock) = Clock::mock();
         let ttl = Duration::from_secs(30);
         let (signal, indicator) = ReadinessSignal::pair_with_ttl_and_clock("test", ttl, clock);
@@ -261,15 +258,12 @@ mod tests {
             IndicatorStatus::Unhealthy { .. }
         ));
 
-
-
         mock.increment(ttl);
 
         assert_eq!(indicator.status(), IndicatorStatus::Healthy);
     }
 
     #[tokio::test]
-
 
     async fn repeated_unhealthy_responses_reset_ttl() {
         let (clock, mock) = Clock::mock();
@@ -414,8 +408,6 @@ mod tests {
 
     #[tokio::test]
     async fn composes_in_service_builder_generic_over_body_type() {
-
-
         // This test uses String request bodies and Vec<u8> response bodies to confirm the
         // layer works end-to-end regardless of the body types used by the inner service.
         let (signal, indicator) = ReadinessSignal::pair("test");

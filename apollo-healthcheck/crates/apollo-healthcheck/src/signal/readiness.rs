@@ -80,25 +80,6 @@ impl ReadinessSignal {
             }),
         };
         (ReadinessSignal { pending }, indicator)
-
-    }
-
-    /// Creates a paired write handle and indicator with a custom TTL and clock.
-    ///
-    /// Intended for tests that need deterministic time control via [`quanta::Mock`].
-    #[cfg(test)]
-    pub(crate) fn pair_with_ttl_and_clock(
-        name: impl Into<String>,
-        ttl: Duration,
-        clock: quanta::Clock,
-    ) -> (Self, ReadinessIndicator) {
-        let pending = Arc::new(Mutex::new(Cmd::default()));
-        let indicator = ReadinessIndicator {
-            name: name.into(),
-            pending: Arc::clone(&pending),
-            state: Mutex::new(ReadinessState::with_clock(ttl, clock)),
-        };
-        (ReadinessSignal { pending }, indicator)
     }
 
     /// Creates a paired write handle and indicator with a custom TTL and clock.

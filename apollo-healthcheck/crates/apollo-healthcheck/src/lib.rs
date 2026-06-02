@@ -24,7 +24,6 @@
 //! #     Ok::<_, String>(http::Response::new(()))
 //! # });
 
-
 //!
 //! let _service = ServiceBuilder::new()
 //!     .layer(HealthReporterLayer::new(backpressure, |res: &http::Response<()>| {
