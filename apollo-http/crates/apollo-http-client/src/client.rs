@@ -418,7 +418,7 @@ impl Service<http::Request<HttpBody>> for HttpClient {
         self.inner.poll_ready(cx)
     }
 
-    /// Dispatches the request to the URI it carries.
+    /// Sends an HTTP request to the URI specified in the request.
     ///
     /// The URI must be absolute, including scheme and host. `http://`, `https://`, and (on Unix
     /// targets) `unix://` route to the matching transport. A path-only URI like
