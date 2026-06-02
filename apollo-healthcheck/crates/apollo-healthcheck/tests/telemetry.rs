@@ -112,7 +112,7 @@ fn readiness_warn_log_on_unhealthy() {
         level = log::Level::Warn,
         "apollo.health.indicator.name" = "backpressure",
         "apollo.health.indicator.type" = "readiness",
-        "reason" = "HTTP 503 Service Unavailable",
+        "apollo.health.indicator.reason" = "HTTP 503 Service Unavailable",
     );
 }
 
@@ -176,7 +176,7 @@ fn readiness_info_log_on_explicit_recovery() {
         level = log::Level::Info,
         "apollo.health.indicator.name" = "backpressure",
         "apollo.health.indicator.type" = "readiness",
-        "recovery.method" = "explicit",
+        "apollo.health.indicator.recovery_method" = "explicit",
     );
 }
 
@@ -199,7 +199,7 @@ fn readiness_info_log_on_ttl_recovery() {
         level = log::Level::Info,
         "apollo.health.indicator.name" = "backpressure",
         "apollo.health.indicator.type" = "readiness",
-        "recovery.method" = "ttl",
+        "apollo.health.indicator.recovery_method" = "ttl",
     );
 }
 
@@ -275,7 +275,7 @@ fn liveness_warn_log_on_unhealthy() {
         level = log::Level::Warn,
         "apollo.health.indicator.name" = "process",
         "apollo.health.indicator.type" = "liveness",
-        "reason" = "deadlock detected",
+        "apollo.health.indicator.reason" = "deadlock detected",
     );
 }
 
@@ -364,7 +364,7 @@ fn liveness_info_log_on_recovery() {
         level = log::Level::Info,
         "apollo.health.indicator.name" = "process",
         "apollo.health.indicator.type" = "liveness",
-        "recovery.method" = "explicit",
+        "apollo.health.indicator.recovery_method" = "explicit",
     );
 }
 
@@ -435,7 +435,7 @@ fn startup_info_log_on_latch_fire() {
         level = log::Level::Info,
         "apollo.health.indicator.name" = "init",
         "apollo.health.indicator.type" = "startup",
-        "recovery.method" = "explicit",
+        "apollo.health.indicator.recovery_method" = "explicit",
     );
 }
 

@@ -93,8 +93,7 @@ impl LivenessIndicator {
 
     /// Returns the current health state.
     ///
-    /// Emits `apollo.health.indicator.transitions`, `apollo.health.indicator.unhealthy`,
-    /// and a structured log whenever the state changes.
+    /// Emits `apollo.health.indicator.states` and a structured log when the state changes.
     pub fn status(&self) -> IndicatorStatus {
         let (is_now_unhealthy, reason) = {
             let borrowed = self.receiver.borrow();
@@ -129,12 +128,8 @@ impl LivenessIndicator {
                     .lock()
                     .expect("liveness unhealthy guard lock poisoned") =
                     Some(self.metrics.track_unhealthy(name, LIVENESS_PROBE_TYPE));
-                log::warn!(
-                    "apollo.health.indicator.name" = name,
-                    "apollo.health.indicator.type" = LIVENESS_PROBE_TYPE,
-                    "reason" = reason;
-                    "indicator unhealthy"
-                );
+                self.metrics
+                    .log_unhealthy(name, LIVENESS_PROBE_TYPE, reason);
             } else {
                 // Liveness has no TTL; recovery is always an explicit set_healthy() call.
                 self.metrics
@@ -143,12 +138,8 @@ impl LivenessIndicator {
                     .unhealthy_guard
                     .lock()
                     .expect("liveness unhealthy guard lock poisoned") = None;
-                log::info!(
-                    "apollo.health.indicator.name" = name,
-                    "apollo.health.indicator.type" = LIVENESS_PROBE_TYPE,
-                    "recovery.method" = "explicit";
-                    "indicator recovered"
-                );
+                self.metrics
+                    .log_recovered(name, LIVENESS_PROBE_TYPE, "explicit");
             }
         }
 

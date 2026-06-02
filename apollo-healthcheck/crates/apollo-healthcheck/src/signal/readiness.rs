@@ -147,8 +147,7 @@ impl ReadinessIndicator {
 
     /// Returns the current health state.
     ///
-    /// Emits `apollo.health.indicator.transitions`, `apollo.health.indicator.unhealthy`,
-    /// and a structured log whenever the state changes.
+    /// Emits `apollo.health.indicator.states` and a structured log when the state changes.
     pub fn status(&self) -> IndicatorStatus {
         let cmd = mem::take(&mut *self.pending.lock().expect("readiness signal lock poisoned"));
         let was_cleared = matches!(cmd, Cmd::Clear);
@@ -178,24 +177,16 @@ impl ReadinessIndicator {
                     .record_transition(name, READINESS_PROBE_TYPE, "healthy", "unhealthy");
                 tel.unhealthy_guard =
                     Some(self.metrics.track_unhealthy(name, READINESS_PROBE_TYPE));
-                log::warn!(
-                    "apollo.health.indicator.name" = name,
-                    "apollo.health.indicator.type" = READINESS_PROBE_TYPE,
-                    "reason" = reason.as_str();
-                    "indicator unhealthy"
-                );
+                self.metrics
+                    .log_unhealthy(name, READINESS_PROBE_TYPE, reason.as_str());
             } else {
                 // Recovery method: a Clear command in this cycle = explicit; otherwise TTL.
                 let recovery = if was_cleared { "explicit" } else { "ttl" };
                 self.metrics
                     .record_transition(name, READINESS_PROBE_TYPE, "unhealthy", "healthy");
                 tel.unhealthy_guard = None;
-                log::info!(
-                    "apollo.health.indicator.name" = name,
-                    "apollo.health.indicator.type" = READINESS_PROBE_TYPE,
-                    "recovery.method" = recovery;
-                    "indicator recovered"
-                );
+                self.metrics
+                    .log_recovered(name, READINESS_PROBE_TYPE, recovery);
             }
             tel.previously_observed_unhealthy = is_now_unhealthy;
         }

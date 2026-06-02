@@ -49,7 +49,7 @@ pub struct StartupIndicator {
 impl StartupLatch {
     /// Creates a paired write handle and indicator, both starting in `Pending`.
     ///
-    /// Emits the initial `apollo.health.indicator.pending = 1` gauge on creation.
+    /// Emits the initial `apollo.health.indicator.states = 1` gauge on creation.
     pub fn pair(name: impl Into<String>) -> (Self, StartupIndicator) {
         let (tx, rx) = watch::channel(false);
         let name = name.into();
@@ -86,8 +86,7 @@ impl StartupIndicator {
 
     /// Returns [`IndicatorStatus::Healthy`] once started, [`IndicatorStatus::Pending`] before.
     ///
-    /// Emits `apollo.health.indicator.transitions`, `apollo.health.indicator.pending`,
-    /// and a structured log when the latch fires.
+    /// Emits `apollo.health.indicator.states` and a structured log when the latch fires.
     pub fn status(&self) -> IndicatorStatus {
         let is_now_started = *self.receiver.borrow();
 
@@ -106,12 +105,7 @@ impl StartupIndicator {
                 .pending_guard
                 .lock()
                 .expect("startup pending guard lock poisoned") = None;
-            log::info!(
-                "apollo.health.indicator.name" = name,
-                "apollo.health.indicator.type" = STARTUP_PROBE_TYPE,
-                "recovery.method" = "explicit";
-                "startup latch fired"
-            );
+            self.metrics.log_startup_fired(name);
         }
 
         if is_now_started {

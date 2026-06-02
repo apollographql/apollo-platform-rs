@@ -87,6 +87,46 @@ impl IndicatorMetrics {
             KeyValue::new(ATTR_INDICATOR_STATE, "pending"),
         ])
     }
+
+    /// Emits a `WARN` log when an indicator transitions to unhealthy.
+    pub(crate) fn log_unhealthy(
+        &self,
+        indicator_name: &str,
+        indicator_type: &'static str,
+        reason: &str,
+    ) {
+        log::warn!(
+            "apollo.health.indicator.name" = indicator_name,
+            "apollo.health.indicator.type" = indicator_type,
+            "apollo.health.indicator.reason" = reason;
+            "indicator unhealthy"
+        );
+    }
+
+    /// Emits an `INFO` log when a readiness or liveness indicator recovers.
+    pub(crate) fn log_recovered(
+        &self,
+        indicator_name: &str,
+        indicator_type: &'static str,
+        recovery_method: &'static str,
+    ) {
+        log::info!(
+            "apollo.health.indicator.name" = indicator_name,
+            "apollo.health.indicator.type" = indicator_type,
+            "apollo.health.indicator.recovery_method" = recovery_method;
+            "indicator recovered"
+        );
+    }
+
+    /// Emits an `INFO` log when a startup latch fires.
+    pub(crate) fn log_startup_fired(&self, indicator_name: &str) {
+        log::info!(
+            "apollo.health.indicator.name" = indicator_name,
+            "apollo.health.indicator.type" = STARTUP_PROBE_TYPE,
+            "apollo.health.indicator.recovery_method" = "explicit";
+            "startup latch fired"
+        );
+    }
 }
 
 /// Metrics shared by the health probe HTTP handlers.
