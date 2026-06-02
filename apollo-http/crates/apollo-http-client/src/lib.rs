@@ -32,10 +32,15 @@
 //! Follows the [OTel HTTP client span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
 //!
 //! **Always recorded:**
-//! `http.request.method`, `url.full`, `server.address`, `server.port` (absent for
-//! `unix://`), `http.response.status_code`, `network.protocol.version`,
-//! `error.type` (4xx/5xx/transport).
-//! Non-standard methods use `_OTHER` and set `http.request.method_original`.
+//!
+//! - `http.request.method` — `_OTHER` for non-standard methods, with the original verb
+//!   preserved in `http.request.method_original`
+//! - `url.full`
+//! - `server.address`
+//! - `server.port` — absent for `unix://`
+//! - `http.response.status_code`
+//! - `network.protocol.version`
+//! - `error.type` — 4xx/5xx/transport
 //!
 //! **Opt-in** (disabled by default, configure under `telemetry.spans`):
 //!
