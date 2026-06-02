@@ -19,3 +19,8 @@ On non-Unix, sending a `unix://` request returns
 `HttpClientError::UnsupportedScheme`.
 
 `unix://` metrics and spans record the socket path as `server.address`.
+
+Client spans now record `server.port` on every TCP request, including when the
+port matches the scheme default (`80` for HTTP, `443` for HTTPS). Previous
+releases omitted the attribute on default ports; the OTel HTTP client span
+semconv marks it Required.
