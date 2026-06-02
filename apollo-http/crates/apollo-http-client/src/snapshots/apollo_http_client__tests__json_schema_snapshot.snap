@@ -112,7 +112,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         },
         {
           "const": "alpn",
-          "description": "Negotiate HTTP/1.1 or HTTP/2 automatically.\n\nOver HTTPS, ALPN is used: the server selects a protocol during the TLS handshake\nat no extra cost. Over plain HTTP and `unix://`, ALPN has no TLS to negotiate\nthrough and the connection always falls back to HTTP/1.1 — use `http2` explicitly\nfor prior-knowledge HTTP/2 on those transports.",
+          "description": "Negotiate HTTP/1.1 or HTTP/2 automatically.\n\nOver HTTPS, ALPN is used: the server selects HTTP/1.1 or HTTP/2 during the TLS\nhandshake. Over plain HTTP and `unix://`, ALPN has no TLS to negotiate through\nand the connection always falls back to HTTP/1.1 — use `http2` explicitly for\nprior-knowledge HTTP/2 on those transports.",
           "type": "string"
         }
       ]
