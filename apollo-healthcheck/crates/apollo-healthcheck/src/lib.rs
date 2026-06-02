@@ -43,6 +43,7 @@
 //! # }
 //! ```
 
+pub mod classifiers;
 pub mod config;
 
 mod indicator;
