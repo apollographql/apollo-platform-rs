@@ -1,18 +1,20 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use tokio::sync::watch;
-
-use crate::indicator::IndicatorStatus;
 use apollo_opentelemetry::metrics::TrackGuard;
 
+use crate::indicator::IndicatorStatus;
 use crate::telemetry::{IndicatorMetrics, LIVENESS_PROBE_TYPE};
 
 #[derive(Clone)]
 enum LivenessState {
     Healthy,
     Unhealthy { reason: String, since: SystemTime },
+}
+
+struct LivenessInner {
+    state: LivenessState,
+    guard: Option<TrackGuard<i64>>, // Some while unhealthy, dropping clears it
 }
 
 /// Write handle for a liveness indicator.
@@ -34,7 +36,9 @@ enum LivenessState {
 /// ```
 #[derive(Clone)]
 pub struct LivenessSignal {
-    sender: Arc<watch::Sender<LivenessState>>,
+    name: String,
+    inner: Arc<Mutex<LivenessInner>>,
+    metrics: IndicatorMetrics,
 }
 
 /// Read-side indicator produced by [`LivenessSignal::pair`].
@@ -44,44 +48,61 @@ pub struct LivenessSignal {
 #[derive(Clone)]
 pub struct LivenessIndicator {
     name: String,
-    receiver: watch::Receiver<LivenessState>,
-    /// Deduplicates transition metrics and logs across cloned indicators.
-    previously_observed_unhealthy: Arc<AtomicBool>,
-    metrics: IndicatorMetrics,
-    unhealthy_guard: Arc<Mutex<Option<TrackGuard<i64>>>>,
+    inner: Arc<Mutex<LivenessInner>>,
 }
 
 impl LivenessSignal {
     /// Creates a paired write handle and indicator, both starting healthy.
     pub fn pair(name: impl Into<String>) -> (Self, LivenessIndicator) {
-        let (tx, rx) = watch::channel(LivenessState::Healthy);
+        let name = name.into();
+        let inner = Arc::new(Mutex::new(LivenessInner {
+            state: LivenessState::Healthy,
+            guard: None,
+        }));
         (
             LivenessSignal {
-                sender: Arc::new(tx),
-            },
-            LivenessIndicator {
-                name: name.into(),
-                receiver: rx,
-                previously_observed_unhealthy: Arc::new(AtomicBool::new(false)),
+                name: name.clone(),
+                inner: Arc::clone(&inner),
                 metrics: IndicatorMetrics::new(),
-                unhealthy_guard: Arc::new(Mutex::new(None)),
             },
+            LivenessIndicator { name, inner },
         )
     }
 
     /// Marks the component unhealthy, recording `reason`.
+    ///
+    /// Emits a transition metric and `WARN` log on the first unhealthy call; subsequent calls
+    /// with a different reason update the reason without re-emitting.
     pub fn set_unhealthy(&self, reason: impl Into<String>) {
-        // Ignore error: all receivers dropped means the indicator was disposed.
-        let _ = self.sender.send(LivenessState::Unhealthy {
-            reason: reason.into(),
+        let reason = reason.into();
+        let mut inner = self.inner.lock().expect("liveness lock poisoned");
+        if !matches!(inner.state, LivenessState::Unhealthy { .. }) {
+            self.metrics
+                .record_transition(&self.name, LIVENESS_PROBE_TYPE, "healthy", "unhealthy");
+            inner.guard = Some(
+                self.metrics
+                    .track_unhealthy(&self.name, LIVENESS_PROBE_TYPE),
+            );
+            self.metrics
+                .log_unhealthy(&self.name, LIVENESS_PROBE_TYPE, &reason);
+        }
+        inner.state = LivenessState::Unhealthy {
+            reason,
             since: SystemTime::now(),
-        });
+        };
     }
 
     /// Marks the component healthy.
     pub fn set_healthy(&self) {
-        // Ignore error: all receivers dropped means the indicator was disposed.
-        let _ = self.sender.send(LivenessState::Healthy);
+        let mut inner = self.inner.lock().expect("liveness lock poisoned");
+        if matches!(inner.state, LivenessState::Unhealthy { .. }) {
+            self.metrics
+                .record_transition(&self.name, LIVENESS_PROBE_TYPE, "unhealthy", "healthy");
+            inner.guard = None;
+            self.metrics
+                .log_recovered(&self.name, LIVENESS_PROBE_TYPE, "explicit");
+        }
+        inner.state = LivenessState::Healthy;
     }
 }
 
@@ -92,60 +113,14 @@ impl LivenessIndicator {
     }
 
     /// Returns the current health state.
-    ///
-    /// Emits `apollo.health.indicator.states` and a structured log when the state changes.
     pub fn status(&self) -> IndicatorStatus {
-        let (is_now_unhealthy, reason) = {
-            let borrowed = self.receiver.borrow();
-            match &*borrowed {
-                LivenessState::Healthy => (false, None),
-                LivenessState::Unhealthy { reason, since } => {
-                    (true, Some((reason.clone(), *since)))
-                }
-            }
-        };
-
-        let previously_observed_unhealthy =
-            self.previously_observed_unhealthy.load(Ordering::Acquire);
-        if is_now_unhealthy != previously_observed_unhealthy
-            && self
-                .previously_observed_unhealthy
-                .compare_exchange(
-                    previously_observed_unhealthy,
-                    is_now_unhealthy,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                )
-                .is_ok()
-        {
-            let name = self.name.as_str();
-            if is_now_unhealthy {
-                let reason = reason.as_ref().map(|(r, _)| r.as_str()).unwrap_or_default();
-                self.metrics
-                    .record_transition(name, LIVENESS_PROBE_TYPE, "healthy", "unhealthy");
-                *self
-                    .unhealthy_guard
-                    .lock()
-                    .expect("liveness unhealthy guard lock poisoned") =
-                    Some(self.metrics.track_unhealthy(name, LIVENESS_PROBE_TYPE));
-                self.metrics
-                    .log_unhealthy(name, LIVENESS_PROBE_TYPE, reason);
-            } else {
-                // Liveness has no TTL; recovery is always an explicit set_healthy() call.
-                self.metrics
-                    .record_transition(name, LIVENESS_PROBE_TYPE, "unhealthy", "healthy");
-                *self
-                    .unhealthy_guard
-                    .lock()
-                    .expect("liveness unhealthy guard lock poisoned") = None;
-                self.metrics
-                    .log_recovered(name, LIVENESS_PROBE_TYPE, "explicit");
-            }
-        }
-
-        match reason {
-            None => IndicatorStatus::Healthy,
-            Some((reason, since)) => IndicatorStatus::Unhealthy { reason, since },
+        let inner = self.inner.lock().expect("liveness lock poisoned");
+        match &inner.state {
+            LivenessState::Healthy => IndicatorStatus::Healthy,
+            LivenessState::Unhealthy { reason, since } => IndicatorStatus::Unhealthy {
+                reason: reason.clone(),
+                since: *since,
+            },
         }
     }
 }

@@ -1,12 +1,15 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::watch;
-
-use crate::indicator::IndicatorStatus;
 use apollo_opentelemetry::metrics::TrackGuard;
 
+use crate::indicator::IndicatorStatus;
 use crate::telemetry::{IndicatorMetrics, STARTUP_PROBE_TYPE};
+
+struct StartupInner {
+    started: bool,
+    // Some while pending — dropping clears the gauge.
+    pending_guard: Option<TrackGuard<i64>>,
+}
 
 /// Write handle for a startup indicator.
 ///
@@ -29,7 +32,9 @@ use crate::telemetry::{IndicatorMetrics, STARTUP_PROBE_TYPE};
 /// ```
 #[derive(Clone)]
 pub struct StartupLatch {
-    sender: Arc<watch::Sender<bool>>,
+    name: String,
+    inner: Arc<Mutex<StartupInner>>,
+    metrics: IndicatorMetrics,
 }
 
 /// Read-side indicator produced by [`StartupLatch::pair`].
@@ -39,33 +44,26 @@ pub struct StartupLatch {
 #[derive(Clone)]
 pub struct StartupIndicator {
     name: String,
-    receiver: watch::Receiver<bool>,
-    /// Deduplicates startup completion metrics and logs across cloned indicators.
-    startup_recorded: Arc<AtomicBool>,
-    metrics: IndicatorMetrics,
-    pending_guard: Arc<Mutex<Option<TrackGuard<i64>>>>,
+    inner: Arc<Mutex<StartupInner>>,
 }
 
 impl StartupLatch {
     /// Creates a paired write handle and indicator, both starting in `Pending`.
-    ///
-    /// Emits the initial `apollo.health.indicator.states = 1` on creation.
     pub fn pair(name: impl Into<String>) -> (Self, StartupIndicator) {
-        let (tx, rx) = watch::channel(false);
         let name = name.into();
         let metrics = IndicatorMetrics::new();
-        let pending_guard = Arc::new(Mutex::new(Some(metrics.track_pending(&name))));
+        let pending_guard = Some(metrics.track_pending(&name));
+        let inner = Arc::new(Mutex::new(StartupInner {
+            started: false,
+            pending_guard,
+        }));
         (
             StartupLatch {
-                sender: Arc::new(tx),
-            },
-            StartupIndicator {
-                name,
-                receiver: rx,
-                startup_recorded: Arc::new(AtomicBool::new(false)),
+                name: name.clone(),
+                inner: Arc::clone(&inner),
                 metrics,
-                pending_guard,
             },
+            StartupIndicator { name, inner },
         )
     }
 
@@ -73,8 +71,14 @@ impl StartupLatch {
     ///
     /// Calling this more than once has no effect.
     pub fn mark_started(&self) {
-        // Ignore error: all receivers dropped means the indicator was disposed.
-        let _ = self.sender.send(true);
+        let mut inner = self.inner.lock().expect("startup lock poisoned");
+        if !inner.started {
+            self.metrics
+                .record_transition(&self.name, STARTUP_PROBE_TYPE, "pending", "started");
+            inner.pending_guard = None;
+            self.metrics.log_startup_fired(&self.name);
+            inner.started = true;
+        }
     }
 }
 
@@ -85,30 +89,9 @@ impl StartupIndicator {
     }
 
     /// Returns [`IndicatorStatus::Healthy`] once started, [`IndicatorStatus::Pending`] before.
-    ///
-    /// Emits `apollo.health.indicator.states` and a structured log when the latch fires.
     pub fn status(&self) -> IndicatorStatus {
-        let is_now_started = *self.receiver.borrow();
-
-        let was_started = self.startup_recorded.load(Ordering::Acquire);
-        if is_now_started
-            && !was_started
-            && self
-                .startup_recorded
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-        {
-            let name = self.name.as_str();
-            self.metrics
-                .record_transition(name, STARTUP_PROBE_TYPE, "pending", "started");
-            *self
-                .pending_guard
-                .lock()
-                .expect("startup pending guard lock poisoned") = None;
-            self.metrics.log_startup_fired(name);
-        }
-
-        if is_now_started {
+        let inner = self.inner.lock().expect("startup lock poisoned");
+        if inner.started {
             IndicatorStatus::Healthy
         } else {
             IndicatorStatus::Pending
