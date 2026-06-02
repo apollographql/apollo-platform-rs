@@ -1,24 +1,19 @@
 //! Integration tests for `unix://` URI routing through [`apollo_http_client::HttpClient`].
-#![allow(unused_imports)]
 
 #[macro_use]
 mod common;
 
-use apollo_http_client::HttpClientError;
-use bytes::Bytes;
-use http_body_util::BodyExt as _;
-use tower::ServiceExt as _;
-
-use common::*;
-
 #[cfg(unix)]
 mod unix_tests {
-    use apollo_http_client::unix_uri;
+    use apollo_http_client::{HttpClientError, unix_uri};
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
     use axum::Router;
     use axum::routing::get;
+    use bytes::Bytes;
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
 
-    use super::*;
+    use super::common::*;
 
     /// A `unix://` request through `HttpClient` reaches the socket and records
     /// `http.client.request.duration` with `server.address` set to the decoded
@@ -330,9 +325,12 @@ mod unix_tests {
 
 #[cfg(not(unix))]
 mod non_unix_tests {
+    use apollo_http_client::HttpClientError;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
 
-    use super::*;
+    use super::common::*;
 
     /// On non-Unix, `HttpClient::new` builds normally; a subsequent `unix://`
     /// request fails at dispatch with `UnsupportedScheme`. The metric records
