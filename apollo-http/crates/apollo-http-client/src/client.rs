@@ -199,8 +199,8 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 ///
 /// # Example
 /// ```rust,no_run
-/// use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
-/// use http_body_util::{BodyExt, Empty};
+/// use apollo_http_client::{HttpClient, HttpClientConfig};
+/// use http_body_util::Empty;
 /// use bytes::Bytes;
 /// use tower::ServiceExt;
 ///
@@ -209,13 +209,10 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 /// let config = HttpClientConfig::default();
 /// let client = HttpClient::new(&config).expect("valid config");
 ///
-/// let body: HttpBody = Empty::<Bytes>::new()
-///     .map_err(|e: std::convert::Infallible| match e {})
-///     .boxed();
 /// let req = http::Request::builder()
 ///     .method("GET")
 ///     .uri("https://api.example.com/")
-///     .body(body)
+///     .body(Empty::<Bytes>::new())
 ///     .unwrap();
 ///
 /// let _resp = client.oneshot(req).await.expect("request ok");

@@ -98,8 +98,8 @@
 //! # #[cfg(unix)]
 //! # #[tokio::main]
 //! # async fn main() {
-//! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody, unix_uri};
-//! use http_body_util::{BodyExt, Empty};
+//! use apollo_http_client::{HttpClient, HttpClientConfig, unix_uri};
+//! use http_body_util::Empty;
 //! use bytes::Bytes;
 //! use tower::ServiceExt;
 //!
@@ -111,10 +111,7 @@
 //!     .build()
 //!     .expect("uri builds");
 //!
-//! let body: HttpBody = Empty::<Bytes>::new()
-//!     .map_err(|e: std::convert::Infallible| match e {})
-//!     .boxed();
-//! let req = http::Request::builder().uri(uri).body(body).unwrap();
+//! let req = http::Request::builder().uri(uri).body(Empty::<Bytes>::new()).unwrap();
 //!
 //! let _resp = client.oneshot(req).await.expect("request ok");
 //! # }
@@ -129,9 +126,9 @@
 //!
 //! # Example
 //! ```rust,no_run
-//! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
+//! use apollo_http_client::{HttpClient, HttpClientConfig};
 //! use apollo_configuration::parse_yaml;
-//! use http_body_util::{BodyExt, Empty};
+//! use http_body_util::Full;
 //! use bytes::Bytes;
 //! use tower::ServiceExt;
 //!
@@ -143,13 +140,10 @@
 //! ).expect("valid config");
 //! let client = HttpClient::new(&config).expect("valid config");
 //!
-//! let body: HttpBody = Empty::<Bytes>::new()
-//!     .map_err(|e: std::convert::Infallible| match e {})
-//!     .boxed();
 //! let req = http::Request::builder()
-//!     .method("GET")
+//!     .method("POST")
 //!     .uri("https://api.example.com/")
-//!     .body(body)
+//!     .body(Full::new(Bytes::from_static(b"payload")))
 //!     .unwrap();
 //!
 //! let _resp = client.oneshot(req).await.expect("request ok");
