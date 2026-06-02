@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(find(&attrs, "url.scheme"), Some(&Value::from("http")));
     }
 
-    /// Unix attributes: `server.address` is the decoded path, `server.port` is
+    /// Unix attributes: `server.address` is the socket path, `server.port` is
     /// omitted, and the supplied protocol version is recorded.
     #[cfg(unix)]
     #[test]

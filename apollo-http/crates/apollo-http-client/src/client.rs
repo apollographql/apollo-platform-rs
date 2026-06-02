@@ -420,7 +420,7 @@ impl Service<http::Request<HttpBody>> for HttpClient {
 
     /// Dispatches the request to the URI it carries.
     ///
-    /// The URI must be absolute: scheme and host. `http://`, `https://`, and (on Unix
+    /// The URI must be absolute, including scheme and host. `http://`, `https://`, and (on Unix
     /// targets) `unix://` route to the matching transport. A path-only URI like
     /// `"/v1/data"` returns [`HttpClientError::Request`](crate::HttpClientError::Request).
     ///

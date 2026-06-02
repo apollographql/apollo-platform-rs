@@ -17,7 +17,7 @@
 //! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
 //! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
 //!
-//! For `unix://` requests `server.address` carries the decoded socket path and
+//! For `unix://` requests `server.address` carries the socket path and
 //! `server.port` is omitted from every metric.
 //!
 //! Connection-state metrics (`http.client.open_connections`,

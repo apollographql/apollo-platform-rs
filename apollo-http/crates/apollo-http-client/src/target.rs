@@ -1,17 +1,13 @@
 //! Server-attribute helpers for HTTP client telemetry.
-//!
-//! Resolve `server.address` and `server.port` from a request's
-//! `(scheme, authority)`. Both metric and span helpers record the same values
-//! (`server.port` is Required on HTTP client metrics and spans).
 
 use http::uri::{Authority, Scheme};
 
 use crate::protocol::INVALID_SOCKET_PATH;
 
-/// `server.address` for the request: URI host for TCP, decoded socket path
-/// for UDS. Falls back to a placeholder when a `unix://` authority cannot be
-/// decoded (or the build has no Unix decoder), so the raw hex authority
-/// cannot reach metric attributes.
+/// `server.address` for the request: URI host for TCP, socket path for UDS.
+/// Falls back to a placeholder when a `unix://` authority cannot be
+/// decoded (so the encoded form does not leak into metrics) or if we're
+/// not on Unix.
 pub(crate) fn address(scheme: &Scheme, authority: &Authority) -> String {
     if scheme.as_str() == "unix" {
         #[cfg(unix)]
