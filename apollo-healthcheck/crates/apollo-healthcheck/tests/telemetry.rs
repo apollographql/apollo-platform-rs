@@ -280,13 +280,12 @@ fn liveness_warn_log_on_unhealthy() {
 }
 
 #[test]
-fn liveness_repeated_unhealthy_status_deduplicates_transition_telemetry() {
+fn liveness_repeated_set_unhealthy_emits_one_transition() {
     let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
+    let (signal, _indicator) = LivenessSignal::pair("process");
 
     signal.set_unhealthy("deadlock detected");
-    indicator.status();
-    indicator.status();
+    signal.set_unhealthy("still deadlocked");
 
     assert_metric!(
         ctx,

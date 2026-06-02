@@ -190,7 +190,6 @@ mod tests {
         let (signal, indicator) = LivenessSignal::pair("test");
         signal.set_unhealthy("last message");
         drop(signal);
-        // Indicator must return last known state without panicking.
         assert!(matches!(
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }

@@ -20,9 +20,6 @@ const ATTR_PROBE_TYPE: &str = "apollo.health.probe.type";
 const ATTR_HTTP_RESPONSE_STATUS_CODE: &str = "http.response.status_code";
 
 /// Metric instruments shared by a single health indicator.
-///
-/// The indicator owns one instance and calls these methods when its observed
-/// state changes.
 #[derive(Clone)]
 pub(crate) struct IndicatorMetrics {
     transitions: Counter<u64>,

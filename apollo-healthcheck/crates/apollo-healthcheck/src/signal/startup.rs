@@ -129,7 +129,6 @@ mod tests {
         let (latch, indicator) = StartupLatch::pair("test");
         latch.mark_started();
         drop(latch);
-        // Indicator must return last known state without panicking.
         assert_eq!(indicator.status(), IndicatorStatus::Healthy);
     }
 

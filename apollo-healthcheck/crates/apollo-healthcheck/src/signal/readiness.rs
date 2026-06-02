@@ -145,8 +145,6 @@ impl ReadinessIndicator {
     }
 
     /// Returns the current health state.
-    ///
-    /// Emits `apollo.health.indicator.states` and a structured log when the state changes.
     pub fn status(&self) -> IndicatorStatus {
         let cmd = mem::take(&mut *self.pending.lock().expect("readiness signal lock poisoned"));
         let was_cleared = matches!(cmd, Cmd::Clear);
@@ -245,12 +243,10 @@ mod tests {
         let (signal, indicator) = ReadinessSignal::pair("test");
         signal.report_unhealthy("last message");
         drop(signal);
-        // Indicator must return last known state without panicking.
         assert!(matches!(
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }
         ));
-        // Subsequent calls also stable.
         assert!(matches!(
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }
