@@ -58,8 +58,7 @@ fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
 }
 
 /// Non-Unix stub for the `unix://` slot in [`HttpClientState::make_sender`].
-/// Every dispatched request fails with [`HttpClientError::UnsupportedScheme`]
-/// naming the scheme from the request URI.
+/// Every dispatched request fails with [`HttpClientError::UnsupportedScheme`].
 #[cfg(not(unix))]
 fn unsupported_scheme_sender() -> HostSender {
     Arc::new(|req, _| {
