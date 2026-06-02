@@ -110,10 +110,10 @@ impl Service<PoolKey> for UnixIoConnector {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, (_scheme, authority): PoolKey) -> Self::Future {
+    fn call(&mut self, key: PoolKey) -> Self::Future {
         let connect_timeout = self.connect_timeout;
         Box::pin(async move {
-            let socket_path = authority_to_str(&authority)?;
+            let socket_path = authority_to_str(&key.authority)?;
             let stream = tokio::time::timeout(connect_timeout, UnixStream::connect(&socket_path))
                 .await
                 .map_err(|_| HttpClientError::ConnectionTimeout)?
@@ -157,7 +157,7 @@ pub(crate) fn new_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSe
 fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
     let attrs = config
         .conn_metrics
-        .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
+        .connection_attrs(Some(http::Version::HTTP_11), &key);
     let handshake = Http1Handshake::new(
         UnixIoConnector::new(config.connect_timeout),
         config.conn_metrics.clone(),
@@ -175,7 +175,7 @@ fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
 fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
     let attrs = config
         .conn_metrics
-        .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
+        .connection_attrs(Some(http::Version::HTTP_2), &key);
     let handshake = Http2Handshake {
         inner: FixedKey {
             inner: UnixIoConnector::new(config.connect_timeout),
@@ -417,7 +417,10 @@ mod tests {
         let config = make_config(protocol, record_url_scheme);
         new_sender(
             &config,
-            (Scheme::try_from("unix").unwrap(), authority.clone()),
+            PoolKey {
+                scheme: Scheme::try_from("unix").unwrap(),
+                authority: authority.clone(),
+            },
         )
     }
 

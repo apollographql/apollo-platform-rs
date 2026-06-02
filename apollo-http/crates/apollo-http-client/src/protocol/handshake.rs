@@ -55,12 +55,12 @@ where
         self.inner.poll_ready(cx).map_err(Into::into)
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
+    fn call(&mut self, key: PoolKey) -> Self::Future {
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let timeout = self.timeout;
         Box::pin(async move {
-            connect_with_timeout(inner, scheme, authority, timeout)
+            connect_with_timeout(inner, key, timeout)
                 .await
                 .map_err(BoxError::from)
         })

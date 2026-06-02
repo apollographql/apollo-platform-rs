@@ -46,7 +46,7 @@ impl HttpClientState {
 
 fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
     match (uri.scheme().cloned(), uri.authority().cloned()) {
-        (Some(scheme), Some(authority)) => Ok((scheme, authority)),
+        (Some(scheme), Some(authority)) => Ok(PoolKey { scheme, authority }),
         _ => {
             // Produce an http::Error by parsing an invalid (empty) URI — the
             // error type is opaque and has no public constructor, so this is
@@ -110,15 +110,12 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
             // attaches it before polling this block. OtelContext::current() returns the span,
             // and inject_current_context propagates it into the outgoing request headers.
             let span_cx = OtelContext::current();
-            let (scheme, authority) = extract_pool_key(req.uri())?;
-            let per_host = state
-                .lock()
-                .unwrap()
-                .get_or_create((scheme.clone(), authority.clone()));
+            let key = extract_pool_key(req.uri())?;
+            let per_host = state.lock().unwrap().get_or_create(key.clone());
             let method = req.method().clone();
 
             let (mut req_metrics, req_body_size) =
-                metrics.begin_request(&method, &scheme, &authority, protocol_version.clone());
+                metrics.begin_request(&method, &key, protocol_version.clone());
 
             let req_span_attr = spans.request_body_size().then(|| {
                 let attr = BodySpanAttr::new(semconv::HTTP_REQUEST_BODY_SIZE);
@@ -144,16 +141,9 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                         semconv::HTTP_RESPONSE_STATUS_CODE,
                         i64::from(status.as_u16()),
                     ));
-                    spans.on_response(
-                        protocol_version.get(),
-                        &scheme,
-                        &authority,
-                        status,
-                        resp.headers(),
-                    );
+                    spans.on_response(protocol_version.get(), &key, status, resp.headers());
 
-                    let resp_body_size =
-                        metrics.begin_response(&method, &scheme, &authority, status);
+                    let resp_body_size = metrics.begin_response(&method, &key, status);
 
                     let resp_span_attr = spans.response_body_size().then(|| {
                         let attr = BodySpanAttr::new(semconv::HTTP_RESPONSE_BODY_SIZE);
@@ -179,7 +169,7 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
                 Err(e) => {
                     req_metrics.on_error();
                     req_body_size.set(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
-                    spans.on_error(&scheme, &authority, &e.to_string());
+                    spans.on_error(&key, &e.to_string());
                     Err(e)
                 }
             }
@@ -371,7 +361,7 @@ impl HttpClient {
         // goes through the TCP/TLS path built above. Proxy configuration applies
         // only to the TCP path.
         let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> = Box::new(move |key| {
-            if key.0.as_str() == "unix" {
+            if key.scheme.as_str() == "unix" {
                 #[cfg(unix)]
                 {
                     crate::protocol::unix::new_sender(&unix_config, key)
@@ -449,7 +439,7 @@ mod tests {
     #[test]
     fn extract_pool_key_valid_uri() {
         let uri: http::Uri = "https://example.com/path".parse().unwrap();
-        let (scheme, authority) = extract_pool_key(&uri).unwrap();
+        let PoolKey { scheme, authority } = extract_pool_key(&uri).unwrap();
         assert_eq!(scheme, http::uri::Scheme::HTTPS);
         assert_eq!(authority.host(), "example.com");
     }

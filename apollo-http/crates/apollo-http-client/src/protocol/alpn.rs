@@ -64,7 +64,7 @@ impl Service<PoolKey> for TlsConnector {
             .map_err(|source| HttpClientError::Transport { source })
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
+    fn call(&mut self, key: PoolKey) -> Self::Future {
         let connector = self.inner.clone();
         let connector = std::mem::replace(&mut self.inner, connector);
         let metrics = self.metrics.clone();
@@ -73,14 +73,14 @@ impl Service<PoolKey> for TlsConnector {
         Box::pin(async move {
             // Track as connecting while TCP+TLS handshake runs.
             // Dropped when TLS completes and raw IO is returned to the caller.
-            let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
+            let mut attrs = metrics.connection_attrs(None, &key);
             attrs.push(KeyValue::new(
                 semconv::HTTP_CONNECTION_STATE,
                 STATE_CUSTOM_CONNECTING,
             ));
             let _connecting = metrics.counter().track(attrs);
 
-            super::connect_with_timeout(connector, scheme, authority, connect_timeout).await
+            super::connect_with_timeout(connector, key, connect_timeout).await
         })
     }
 }
@@ -167,7 +167,6 @@ where
         h2_keep_alive_while_idle,
         h2_idle_timeout,
     } = config;
-    let (scheme, authority) = &key;
 
     let mut negotiate =
         pool::negotiate::builder()
@@ -175,8 +174,7 @@ where
             .inspect(inspect)
             .fallback(tower::layer::layer_fn({
                 let metrics = metrics.clone();
-                let attrs =
-                    metrics.connection_attrs(Some(http::Version::HTTP_11), scheme, authority);
+                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_11), &key);
                 move |inspector| {
                     pool::cache::builder().executor(TokioExecutor::new()).build(
                         Http1Handshake::new(inspector, metrics.clone(), attrs.clone()),
@@ -185,8 +183,7 @@ where
             }))
             .upgrade(tower::layer::layer_fn({
                 let metrics = metrics;
-                let attrs =
-                    metrics.connection_attrs(Some(http::Version::HTTP_2), scheme, authority);
+                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_2), &key);
                 move |inspected| {
                     Singleton::new(Http2Handshake {
                         inner: inspected,

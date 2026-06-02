@@ -152,7 +152,7 @@ impl Service<PoolKey> for ProxyConnector {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
+    fn call(&mut self, key: PoolKey) -> Self::Future {
         let proxy_host = self.proxy_host.clone();
         let proxy_port = self.proxy_port;
         let proxy_auth = self.proxy_auth.clone();
@@ -163,7 +163,7 @@ impl Service<PoolKey> for ProxyConnector {
         Box::pin(async move {
             let addr = format!("{proxy_host}:{proxy_port}");
 
-            let mut attrs = metrics.connection_attrs(None, &scheme, &authority);
+            let mut attrs = metrics.connection_attrs(None, &key);
             attrs.push(KeyValue::new(
                 semconv::HTTP_CONNECTION_STATE,
                 STATE_CUSTOM_CONNECTING,
@@ -180,9 +180,9 @@ impl Service<PoolKey> for ProxyConnector {
                         source: source.into(),
                     }
                 })?;
-                if scheme == Scheme::HTTPS {
-                    let tls =
-                        connect_tunnel(tcp, &authority, proxy_auth.as_ref(), tls_config).await?;
+                if key.scheme == Scheme::HTTPS {
+                    let tls = connect_tunnel(tcp, &key.authority, proxy_auth.as_ref(), tls_config)
+                        .await?;
                     Ok::<_, BoxError>(ProxyStream::Tunnel(Box::new(TokioIo::new(tls))))
                 } else {
                     Ok(ProxyStream::Plain(TokioIo::new(tcp)))
@@ -315,7 +315,7 @@ pub(crate) fn proxy_authorization(url: &url::Url) -> Option<HeaderValue> {
 /// - Everything else (HTTP targets, or HTTP/1.1): uses an H1 connection pool
 ///   with absolute-form request forwarding.
 pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    match (config.protocol, key.0.as_str()) {
+    match (config.protocol, key.scheme.as_str()) {
         (Protocol::Alpn, "https") => new_alpn_https_sender(config, key),
         (Protocol::Http2, "https") => new_h2_sender(config, key),
         _ => new_h1_sender(config, key),
@@ -325,7 +325,7 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
 fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     let attrs = config
         .conn_metrics
-        .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
+        .connection_attrs(Some(http::Version::HTTP_11), &key);
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
@@ -336,7 +336,7 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     // header is sent once during tunnel setup and must not appear in the
     // application request (which is encrypted and goes directly to the backend,
     // never seen by the proxy).
-    let proxy_auth = if key.0 == Scheme::HTTPS {
+    let proxy_auth = if key.scheme == Scheme::HTTPS {
         None
     } else {
         config.proxy_auth.clone()
@@ -359,7 +359,7 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
 fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     let attrs = config
         .conn_metrics
-        .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
+        .connection_attrs(Some(http::Version::HTTP_2), &key);
     let handshake = Http2Handshake {
         inner: FixedKey {
             inner: ProxyConnector::from_config(config),

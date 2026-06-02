@@ -22,7 +22,12 @@ pub(crate) mod handshake;
 #[cfg(unix)]
 pub(crate) mod unix;
 
-pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
+/// Identifies a connection pool by the destination it serves.
+#[derive(Clone, Debug, Hash, Eq, PartialEq)]
+pub(crate) struct PoolKey {
+    pub(crate) scheme: http::uri::Scheme,
+    pub(crate) authority: http::uri::Authority,
+}
 
 /// Placeholder recorded as `server.address` when a `unix://` socket path cannot
 /// be decoded from the URI authority — either because the hex is malformed or
@@ -99,16 +104,15 @@ where
 
 // ---- TCP connect helper -----------------------------------------------------
 
-/// Builds a synthetic URI from `(scheme, authority)` and dispatches it through
-/// `connector` under a connect timeout.
+/// Builds a synthetic URI from `key` and dispatches it through `connector`
+/// under a connect timeout.
 ///
 /// Maps timeouts to [`HttpClientError::ConnectionTimeout`] and any underlying
 /// connector error to [`HttpClientError::Transport`]. The "/" path is required
 /// to build a syntactically valid URI; the connector only uses scheme + authority.
 pub(crate) async fn connect_with_timeout<S, IO>(
     mut connector: S,
-    scheme: http::uri::Scheme,
-    authority: http::uri::Authority,
+    key: PoolKey,
     timeout: std::time::Duration,
 ) -> Result<IO, HttpClientError>
 where
@@ -116,8 +120,8 @@ where
     S::Error: Into<BoxError>,
 {
     let uri = http::Uri::builder()
-        .scheme(scheme)
-        .authority(authority)
+        .scheme(key.scheme)
+        .authority(key.authority)
         .path_and_query("/")
         .build()
         .map_err(|source| HttpClientError::InvalidUri { source })?;

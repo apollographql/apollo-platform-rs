@@ -1,13 +1,12 @@
 use apollo_http_shared::header::header_attr;
 use apollo_http_shared::protocol::version_str;
 use apollo_opentelemetry::tower::MakeSpan;
-use http::uri::{Authority, Scheme};
 use opentelemetry::KeyValue;
 use opentelemetry::trace::{SpanBuilder, SpanKind, Status, TraceContextExt};
 use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::config::SpansConfig;
-use crate::protocol::{HttpBody, normalize_method};
+use crate::protocol::{HttpBody, PoolKey, normalize_method};
 
 /// Manages OTel span creation and attribute recording for HTTP client requests.
 #[derive(Clone)]
@@ -32,8 +31,7 @@ impl HttpSpans {
     pub(crate) fn on_response(
         &self,
         protocol_version: http::Version,
-        scheme: &Scheme,
-        authority: &Authority,
+        key: &PoolKey,
         status: http::StatusCode,
         resp_headers: &http::HeaderMap,
     ) {
@@ -42,9 +40,9 @@ impl HttpSpans {
         let cx = opentelemetry::Context::current();
         cx.span().set_attribute(KeyValue::new(
             semconv::SERVER_ADDRESS,
-            crate::target::address(scheme, authority),
+            crate::target::address(key),
         ));
-        if let Some(port) = crate::target::port(scheme, authority) {
+        if let Some(port) = crate::target::port(key) {
             cx.span()
                 .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
         }
@@ -72,13 +70,13 @@ impl HttpSpans {
     }
 
     /// Records error attributes on the current span after a transport-level failure.
-    pub(crate) fn on_error(&self, scheme: &Scheme, authority: &Authority, error: &str) {
+    pub(crate) fn on_error(&self, key: &PoolKey, error: &str) {
         let cx = opentelemetry::Context::current();
         cx.span().set_attribute(KeyValue::new(
             semconv::SERVER_ADDRESS,
-            crate::target::address(scheme, authority),
+            crate::target::address(key),
         ));
-        if let Some(port) = crate::target::port(scheme, authority) {
+        if let Some(port) = crate::target::port(key) {
             cx.span()
                 .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
         }
