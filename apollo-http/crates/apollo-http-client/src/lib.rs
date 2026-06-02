@@ -1,8 +1,8 @@
 //! HTTP client for Apollo platform services.
 //!
-//! Provides an [`HttpClient`] configured via [`HttpClientConfig`] and usable as a
-//! Tower [`Service`]. Supports HTTP/1.1, HTTP/2, and automatic protocol negotiation
-//! via ALPN ([`Protocol::Alpn`]).
+//! [`HttpClient`] is a Tower [`Service`]: HTTP/1.1 and HTTP/2 over TCP and Unix
+//! domain sockets, with ALPN version negotiation on TCP. Configure via
+//! [`HttpClientConfig`].
 //!
 //! # Metrics
 //!

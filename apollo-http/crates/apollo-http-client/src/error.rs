@@ -177,4 +177,12 @@ pub enum HttpClientError {
         #[source]
         source: std::string::FromUtf8Error,
     },
+
+    /// The request URI's scheme is not supported on this platform.
+    #[error("unsupported URI scheme: {scheme:?}")]
+    #[diagnostic(code(http_client::unsupported_scheme))]
+    UnsupportedScheme {
+        /// The scheme from the request URI.
+        scheme: String,
+    },
 }

@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use http::uri::Authority;
 use hyper_util::rt::TokioIo;
-use opentelemetry::KeyValue;
 use tokio::net::UnixStream;
 use tower::BoxError;
 use tower::Service;
@@ -156,7 +155,9 @@ pub(crate) fn new_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSe
 }
 
 fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
-    let attrs = unix_attrs(&config.conn_metrics, &key, http::Version::HTTP_11);
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
     let handshake = Http1Handshake::new(
         UnixIoConnector::new(config.connect_timeout),
         config.conn_metrics.clone(),
@@ -172,7 +173,9 @@ fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
 }
 
 fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
-    let attrs = unix_attrs(&config.conn_metrics, &key, http::Version::HTTP_2);
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
     let handshake = Http2Handshake {
         inner: FixedKey {
             inner: UnixIoConnector::new(config.connect_timeout),
@@ -190,15 +193,6 @@ fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: PoolKey) -> HostSender {
         (),
         rewrite_authority_to_localhost,
     )
-}
-
-/// Builds the base metric attributes for a UDS pool key.
-fn unix_attrs(metrics: &ConnectionMetrics, key: &PoolKey, version: http::Version) -> Vec<KeyValue> {
-    // If the authority is malformed the IO connector rejects the connect attempt with
-    // the same error, so the placeholder string is never observed in practice.
-    let socket_path =
-        authority_to_str(&key.1).unwrap_or_else(|_| String::from("<invalid socket path>"));
-    metrics.connection_attrs_unix(&socket_path, Some(version))
 }
 
 /// Rewrites the request URI authority to `localhost` so HTTP/1.1 `Host` headers
