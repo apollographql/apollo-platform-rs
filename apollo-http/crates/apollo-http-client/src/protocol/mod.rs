@@ -24,6 +24,11 @@ pub(crate) mod unix;
 
 pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
 
+/// Placeholder recorded as `server.address` when a `unix://` socket path cannot
+/// be decoded from the URI authority — either because the hex is malformed or
+/// because the build has no Unix decoder compiled in.
+pub(crate) const INVALID_SOCKET_PATH: &str = "<invalid socket path>";
+
 /// HTTP request body type for [`crate::HttpClient`].
 ///
 /// Use `http_body_util` to construct bodies and call `.map_err(…).boxed()` to convert:

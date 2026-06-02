@@ -20,15 +20,16 @@ pub enum Protocol {
     /// HTTP/2 only.
     ///
     /// Over HTTPS, ALPN is configured automatically — the server selects HTTP/2 during
-    /// the TLS handshake if it supports it. Over plain HTTP, h2c (HTTP/2 cleartext) is
-    /// used with prior knowledge: the client speaks HTTP/2 directly without an Upgrade
-    /// round trip. Use this only when you know the server supports h2c.
+    /// the TLS handshake if it supports it. Over plain HTTP and `unix://`, prior-knowledge
+    /// HTTP/2 is used: the client speaks HTTP/2 directly without an Upgrade round trip.
+    /// Use this only when you know the server supports HTTP/2 on that transport.
     Http2,
     /// Negotiate HTTP/1.1 or HTTP/2 automatically.
     ///
-    /// Over HTTPS, ALPN is used: the server selects a protocol during the TLS handshake
-    /// at no extra cost. Over plain HTTP, ALPN is unavailable and the connection always
-    /// falls back to HTTP/1.1 — use `http2` explicitly if the server supports h2c.
+    /// Over HTTPS, ALPN is used: the server selects HTTP/1.1 or HTTP/2 during the TLS
+    /// handshake. Over plain HTTP and `unix://`, there is no TLS handshake, so ALPN
+    /// cannot negotiate a protocol and the connection always falls back to HTTP/1.1 —
+    /// use `http2` explicitly for prior-knowledge HTTP/2 on those transports.
     Alpn,
 }
 
@@ -191,7 +192,8 @@ pub(crate) struct TelemetryConfig {
 
 /// Proxy server configuration.
 ///
-/// Routes all outbound HTTP and HTTPS requests through a proxy server.
+/// Routes outbound `http://` and `https://` requests through a proxy server.
+/// `unix://` requests bypass the proxy and reach the socket directly.
 ///
 /// ```yaml
 /// proxy:
@@ -306,9 +308,10 @@ pub struct HttpClientConfig {
     /// TLS settings for outbound connections.
     pub(crate) tls: TlsConfig,
 
-    /// Proxy server configuration. When set, all outbound HTTP and HTTPS
-    /// requests are routed through the specified proxy.
+    /// Proxy server configuration. When set, outbound `http://` and `https://`
+    /// requests are routed through the specified proxy; `unix://` requests
+    /// always reach the socket directly.
     ///
-    /// When absent (the default), connections are made directly to the target.
+    /// When absent (the default), TCP connections are made directly to the target.
     pub(crate) proxy: Option<ProxyConfig>,
 }

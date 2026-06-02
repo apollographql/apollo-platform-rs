@@ -15,18 +15,6 @@ use apollo_http_shared::method::normalize_method;
 
 use crate::protocol::{ProtocolVersionCell, version_str};
 
-/// Returns the effective port for a connection for use in the OTel `server.port` metric attribute,
-/// defaulting to 443 for HTTPS and 80 for HTTP.
-fn default_port(scheme: &http::uri::Scheme, authority: &http::uri::Authority) -> i64 {
-    authority.port_u16().map(i64::from).unwrap_or_else(|| {
-        if *scheme == http::uri::Scheme::HTTPS {
-            443
-        } else {
-            80
-        }
-    })
-}
-
 // Suggested histogram boundaries from OTel HTTP semantic conventions.
 const REQUEST_DURATION_BOUNDARIES: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0,
@@ -143,8 +131,8 @@ impl HttpMetrics {
         version: ProtocolVersionCell,
     ) -> (RequestMetrics, BodySizeGuard) {
         let method = normalize_method(method);
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
+        let server_address = crate::target::address(scheme, authority);
+        let server_port = crate::target::port(scheme, authority);
 
         // `base` is the common starting attribute set for both the duration timer and the
         // request body size guard. `active_requests` uses a separate set without `network.protocol.version` —
@@ -155,14 +143,16 @@ impl HttpMetrics {
                 semconv::NETWORK_PROTOCOL_VERSION,
                 version_str(version.get()),
             ),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address.clone()),
         ];
         let mut active_attrs = vec![
             KeyValue::new(semconv::HTTP_REQUEST_METHOD, method),
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
+            KeyValue::new(semconv::SERVER_ADDRESS, server_address),
         ];
+        if let Some(port) = server_port {
+            base.push(KeyValue::new(semconv::SERVER_PORT, port));
+            active_attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+        }
         if self.record_url_scheme {
             base.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
             active_attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
@@ -191,8 +181,6 @@ impl HttpMetrics {
         status_code: StatusCode,
     ) -> BodySizeGuard {
         let method = normalize_method(method);
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
 
         if self.record_response_body_size {
             let mut attrs = vec![
@@ -201,9 +189,14 @@ impl HttpMetrics {
                     semconv::HTTP_RESPONSE_STATUS_CODE,
                     i64::from(status_code.as_u16()),
                 ),
-                KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-                KeyValue::new(semconv::SERVER_PORT, server_port),
+                KeyValue::new(
+                    semconv::SERVER_ADDRESS,
+                    crate::target::address(scheme, authority),
+                ),
             ];
+            if let Some(port) = crate::target::port(scheme, authority) {
+                attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+            }
             if self.record_url_scheme {
                 attrs.push(KeyValue::new(semconv::URL_SCHEME, scheme.to_string()));
             }
@@ -263,13 +256,13 @@ impl ConnectionMetrics {
         scheme: &Scheme,
         authority: &Authority,
     ) -> Vec<KeyValue> {
-        let server_address = authority.host();
-        let server_port = default_port(scheme, authority);
-
-        let mut attrs = vec![
-            KeyValue::new(semconv::SERVER_ADDRESS, server_address.to_string()),
-            KeyValue::new(semconv::SERVER_PORT, server_port),
-        ];
+        let mut attrs = vec![KeyValue::new(
+            semconv::SERVER_ADDRESS,
+            crate::target::address(scheme, authority),
+        )];
+        if let Some(port) = crate::target::port(scheme, authority) {
+            attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
+        }
         if let Some(protocol_version) = protocol_version {
             attrs.push(KeyValue::new(
                 semconv::NETWORK_PROTOCOL_VERSION,
@@ -288,33 +281,6 @@ impl ConnectionMetrics {
                 semconv::NETWORK_PEER_PORT,
                 i64::from(peer.port),
             ));
-        }
-        attrs
-    }
-
-    /// Builds the OTel attribute set for a Unix domain socket connection.
-    ///
-    /// Unlike [`Self::connection_attrs`], this omits `server.port` (sockets have no
-    /// port). `server.address` carries the literal socket path. When `record_url_scheme`
-    /// is enabled, `url.scheme = "unix"`.
-    #[cfg(unix)]
-    pub(crate) fn connection_attrs_unix(
-        &self,
-        server_address: &str,
-        protocol_version: Option<http::Version>,
-    ) -> Vec<KeyValue> {
-        let mut attrs = vec![KeyValue::new(
-            semconv::SERVER_ADDRESS,
-            server_address.to_owned(),
-        )];
-        if let Some(protocol_version) = protocol_version {
-            attrs.push(KeyValue::new(
-                semconv::NETWORK_PROTOCOL_VERSION,
-                version_str(protocol_version),
-            ));
-        }
-        if self.record_url_scheme {
-            attrs.push(KeyValue::new(semconv::URL_SCHEME, "unix"));
         }
         attrs
     }
@@ -436,15 +402,19 @@ mod tests {
         assert_eq!(find(&attrs, "url.scheme"), Some(&Value::from("http")));
     }
 
-    /// Unix attributes: `server.address` is the literal path, `server.port` is omitted,
-    /// and the supplied protocol version is recorded.
+    /// Unix attributes: `server.address` is the socket path, `server.port` is
+    /// omitted, and the supplied protocol version is recorded.
     #[cfg(unix)]
     #[test]
     fn unix_attrs_set_address_and_omit_port() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs =
-            metrics.connection_attrs_unix("/var/run/app.sock", Some(http::Version::HTTP_11));
+        let authority = crate::protocol::unix::path_to_authority("/var/run/app.sock").unwrap();
+        let attrs = metrics.connection_attrs(
+            Some(http::Version::HTTP_11),
+            &Scheme::try_from("unix").unwrap(),
+            &authority,
+        );
         assert_eq!(
             find(&attrs, "server.address"),
             Some(&Value::from("/var/run/app.sock"))
@@ -462,7 +432,12 @@ mod tests {
     fn unix_attrs_record_http2_version() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix("/sock", Some(http::Version::HTTP_2));
+        let authority = crate::protocol::unix::path_to_authority("/sock").unwrap();
+        let attrs = metrics.connection_attrs(
+            Some(http::Version::HTTP_2),
+            &Scheme::try_from("unix").unwrap(),
+            &authority,
+        );
         assert_eq!(
             find(&attrs, "network.protocol.version"),
             Some(&Value::from("2"))
@@ -477,7 +452,8 @@ mod tests {
     fn unix_attrs_omit_version_when_none() {
         let _ctx = TelemetryContext::new();
         let metrics = make_conn_metrics(false);
-        let attrs = metrics.connection_attrs_unix("/sock", None);
+        let authority = crate::protocol::unix::path_to_authority("/sock").unwrap();
+        let attrs = metrics.connection_attrs(None, &Scheme::try_from("unix").unwrap(), &authority);
         assert!(find(&attrs, "network.protocol.version").is_none());
     }
 
@@ -486,10 +462,12 @@ mod tests {
     #[test]
     fn unix_url_scheme_respects_flag() {
         let _ctx = TelemetryContext::new();
-        let off = make_conn_metrics(false).connection_attrs_unix("/sock", None);
+        let unix_scheme = Scheme::try_from("unix").unwrap();
+        let authority = crate::protocol::unix::path_to_authority("/sock").unwrap();
+        let off = make_conn_metrics(false).connection_attrs(None, &unix_scheme, &authority);
         assert!(find(&off, "url.scheme").is_none());
 
-        let on = make_conn_metrics(true).connection_attrs_unix("/sock", None);
+        let on = make_conn_metrics(true).connection_attrs(None, &unix_scheme, &authority);
         assert_eq!(find(&on, "url.scheme"), Some(&Value::from("unix")));
     }
 

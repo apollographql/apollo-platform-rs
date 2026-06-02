@@ -87,6 +87,52 @@ pub async fn spawn_server(router: Router) -> SocketAddr {
     addr
 }
 
+/// Owns a unix-socket axum server bound to a private temporary directory. Dropping
+/// the guard aborts the server task and removes the directory.
+#[cfg(unix)]
+pub struct UnixTestServer {
+    socket_path: String,
+    _tmp: tempfile::TempDir,
+    task: tokio::task::JoinHandle<()>,
+}
+
+#[cfg(unix)]
+impl UnixTestServer {
+    /// Returns the socket path.
+    pub fn path(&self) -> &str {
+        &self.socket_path
+    }
+}
+
+#[cfg(unix)]
+impl Drop for UnixTestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Spawns an axum server on a Unix socket in a private temporary directory and
+/// returns the [`UnixTestServer`] guard that owns it.
+#[cfg(unix)]
+pub async fn spawn_unix_server(router: Router) -> UnixTestServer {
+    let tmp = tempfile::tempdir().unwrap();
+    let socket_path = tmp
+        .path()
+        .join("test.sock")
+        .into_os_string()
+        .into_string()
+        .expect("tempdir path is UTF-8");
+    let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    UnixTestServer {
+        socket_path,
+        _tmp: tmp,
+        task,
+    }
+}
+
 /// Spawns a raw TCP listener that immediately closes each accepted connection.
 ///
 /// Simulates a server that drops the connection before reading the request —

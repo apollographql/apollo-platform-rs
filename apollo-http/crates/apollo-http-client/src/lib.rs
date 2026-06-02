@@ -1,8 +1,8 @@
 //! HTTP client for Apollo platform services.
 //!
-//! Provides an [`HttpClient`] configured via [`HttpClientConfig`] and usable as a
-//! Tower [`Service`]. Supports HTTP/1.1, HTTP/2, and automatic protocol negotiation
-//! via ALPN ([`Protocol::Alpn`]).
+//! [`HttpClient`] is a Tower [`Service`]: HTTP/1.1 and HTTP/2 over TCP and Unix
+//! domain sockets, with ALPN version negotiation on TCP. Configure via
+//! [`HttpClientConfig`].
 //!
 //! # Metrics
 //!
@@ -17,6 +17,9 @@
 //! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
 //! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
 //!
+//! For `unix://` requests `server.address` carries the socket path and
+//! `server.port` is omitted from every metric.
+//!
 //! Connection-state metrics (`http.client.open_connections`,
 //! `http.client.connection.duration`) also include `network.peer.address` and
 //! `network.peer.port` when a proxy is configured — set to the proxy host and
@@ -29,9 +32,15 @@
 //! Follows the [OTel HTTP client span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
 //!
 //! **Always recorded:**
-//! `http.request.method`, `url.full`, `server.address`, `server.port` (non-default only),
-//! `http.response.status_code`, `network.protocol.version`, `error.type` (4xx/5xx/transport).
-//! Non-standard methods use `_OTHER` and set `http.request.method_original`.
+//!
+//! - `http.request.method` — `_OTHER` for non-standard methods, with the original verb
+//!   preserved in `http.request.method_original`
+//! - `url.full`
+//! - `server.address`
+//! - `server.port` — absent for `unix://`
+//! - `http.response.status_code`
+//! - `network.protocol.version`
+//! - `error.type` — 4xx/5xx/transport
 //!
 //! **Opt-in** (disabled by default, configure under `telemetry.spans`):
 //!
@@ -78,6 +87,46 @@
 //! trust anchors all fail at [`HttpClient::new`] with a dedicated
 //! [`HttpClientError`] variant naming the offending field.
 //!
+//! # Unix domain sockets
+//!
+//! On Unix targets, `unix://` URIs dispatch over Unix domain sockets. Build the
+//! request URI with [`unix_uri`]:
+//!
+//! ```rust,no_run
+//! # #[cfg(not(unix))]
+//! # fn main() {}
+//! # #[cfg(unix)]
+//! # #[tokio::main]
+//! # async fn main() {
+//! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody, unix_uri};
+//! use http_body_util::{BodyExt, Empty};
+//! use bytes::Bytes;
+//! use tower::ServiceExt;
+//!
+//! let client = HttpClient::new(&HttpClientConfig::default()).expect("valid config");
+//!
+//! let uri = unix_uri("/var/run/app.sock")
+//!     .expect("valid path")
+//!     .path_and_query("/health")
+//!     .build()
+//!     .expect("uri builds");
+//!
+//! let body: HttpBody = Empty::<Bytes>::new()
+//!     .map_err(|e: std::convert::Infallible| match e {})
+//!     .boxed();
+//! let req = http::Request::builder().uri(uri).body(body).unwrap();
+//!
+//! let _resp = client.oneshot(req).await.expect("request ok");
+//! # }
+//! ```
+//!
+//! `HttpClientConfig::protocol` selects HTTP/1.1 or HTTP/2 over the socket the
+//! same way it does over TCP. ALPN has no TLS to negotiate over and falls back
+//! to HTTP/1.1. Proxy configuration applies only to TCP.
+//!
+//! On non-Unix targets, [`HttpClient::new`] still builds; sending a `unix://`
+//! request returns [`HttpClientError::UnsupportedScheme`].
+//!
 //! # Example
 //! ```rust,no_run
 //! use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
@@ -119,6 +168,7 @@ mod metrics;
 mod protocol;
 mod proxy;
 mod spans;
+mod target;
 mod tls;
 
 pub use apollo_configuration::types::HeaderName;
