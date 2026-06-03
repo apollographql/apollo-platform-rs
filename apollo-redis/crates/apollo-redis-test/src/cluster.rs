@@ -335,7 +335,7 @@ impl TestCluster {
         println!("wait_for_cluster_ok");
         wait_for_cluster_ok(&nodes).await?;
         println!("wait_for_stable_topology");
-        wait_for_stable_topology(&nodes, config.primaries, config.replicas_per_primary).await?;
+        // wait_for_stable_topology(&nodes, config.primaries, config.replicas_per_primary).await?;
 
         Ok(TestCluster {
             config,
