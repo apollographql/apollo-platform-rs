@@ -407,10 +407,10 @@ impl testcontainers::core::logs::consumer::LogConsumer for PrintlnConsumer {
         Box::pin(async move {
             match record {
                 testcontainers::core::logs::LogFrame::StdOut(bytes) => {
-                    println!("{}", String::from_utf8_lossy(bytes));
+                    print!("{}", String::from_utf8_lossy(bytes));
                 }
                 testcontainers::core::logs::LogFrame::StdErr(bytes) => {
-                    eprintln!("{}", String::from_utf8_lossy(bytes));
+                    eprint!("{}", String::from_utf8_lossy(bytes));
                 }
             }
         })
