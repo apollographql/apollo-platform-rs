@@ -2,13 +2,13 @@
 
 use http::uri::Scheme;
 
-use crate::protocol::{INVALID_SOCKET_PATH, PoolKey};
+use crate::protocol::{INVALID_SOCKET_PATH, Origin};
 
 /// `server.address` for the request: URI host for TCP, socket path for UDS.
 /// Falls back to a placeholder when a `unix://` authority cannot be
 /// decoded (so the encoded form does not leak into metrics) or if we're
 /// not on Unix.
-pub(crate) fn address(key: &PoolKey) -> String {
+pub(crate) fn address(key: &Origin) -> String {
     if key.scheme.as_str() == "unix" {
         #[cfg(unix)]
         return crate::protocol::unix::authority_to_str(&key.authority)
@@ -21,7 +21,7 @@ pub(crate) fn address(key: &PoolKey) -> String {
 
 /// `server.port` for the request: URI port or scheme default (443 for HTTPS,
 /// 80 for HTTP), or `None` for transports without ports (e.g. UDS).
-pub(crate) fn port(key: &PoolKey) -> Option<i64> {
+pub(crate) fn port(key: &Origin) -> Option<i64> {
     if key.scheme.as_str() == "unix" {
         return None;
     }

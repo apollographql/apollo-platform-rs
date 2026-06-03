@@ -20,7 +20,7 @@ use super::h1::H1Connector;
 use super::h2::H2Connector;
 use super::handshake::{Http1Handshake, Http2Handshake};
 use super::{
-    HostSender, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    HostSender, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
 };
 use crate::error::HttpClientError;
@@ -53,7 +53,7 @@ impl TlsConnector {
     }
 }
 
-impl Service<PoolKey> for TlsConnector {
+impl Service<Origin> for TlsConnector {
     type Response = <HttpsConnector<HttpConnector> as Service<http::Uri>>::Response;
     type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
@@ -64,7 +64,7 @@ impl Service<PoolKey> for TlsConnector {
             .map_err(|source| HttpClientError::Transport { source })
     }
 
-    fn call(&mut self, key: PoolKey) -> Self::Future {
+    fn call(&mut self, key: Origin) -> Self::Future {
         let connector = self.inner.clone();
         let connector = std::mem::replace(&mut self.inner, connector);
         let metrics = self.metrics.clone();
@@ -106,7 +106,7 @@ pub(crate) fn new_sender(
     h1_idle_timeout: Duration,
     h2: H2Connector,
     h2_idle_timeout: Duration,
-    key: PoolKey,
+    key: Origin,
 ) -> HostSender {
     let (h1_inner, h1_metrics, h1_connect_timeout) = h1.into_parts();
     new_sender_with_connector(
@@ -135,7 +135,7 @@ pub(crate) fn new_sender(
 
 /// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN.
 ///
-/// Accepts any [`Service`] producing a raw IO stream keyed by [`PoolKey`], plus an
+/// Accepts any [`Service`] producing a raw IO stream keyed by [`Origin`], plus an
 /// `inspect` predicate that returns `true` when the IO has negotiated HTTP/2 (e.g.
 /// by reading the ALPN protocol from the underlying TLS session).
 ///
@@ -150,10 +150,10 @@ pub(crate) fn new_sender_with_connector<C, IO, F>(
     inspect: F,
     metrics: ConnectionMetrics,
     config: AlpnPoolConfig,
-    key: PoolKey,
+    key: Origin,
 ) -> HostSender
 where
-    C: Service<PoolKey, Response = IO> + Clone + Send + Sync + 'static,
+    C: Service<Origin, Response = IO> + Clone + Send + Sync + 'static,
     C::Error: Into<BoxError>,
     C::Future: Send + 'static,
     IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
@@ -195,7 +195,7 @@ where
                     })
                 }
             }))
-            .build::<PoolKey>();
+            .build::<Origin>();
 
     // Clone pool services for eviction tasks. Clones share the same internal Arc
     // state as the services inside `negotiate`, so eviction affects the live pools.

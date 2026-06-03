@@ -12,7 +12,7 @@ use opentelemetry_semantic_conventions::{attribute as semconv, metric as metric_
 use apollo_http_shared::body::BodySizeGuard;
 use apollo_http_shared::method::normalize_method;
 
-use crate::protocol::{PoolKey, ProtocolVersionCell, version_str};
+use crate::protocol::{Origin, ProtocolVersionCell, version_str};
 
 // Suggested histogram boundaries from OTel HTTP semantic conventions.
 const REQUEST_DURATION_BOUNDARIES: &[f64] = &[
@@ -125,7 +125,7 @@ impl HttpMetrics {
     pub(crate) fn begin_request(
         &self,
         method: &Method,
-        key: &PoolKey,
+        key: &Origin,
         version: ProtocolVersionCell,
     ) -> (RequestMetrics, BodySizeGuard) {
         let method = normalize_method(method);
@@ -174,7 +174,7 @@ impl HttpMetrics {
     pub(crate) fn begin_response(
         &self,
         method: &Method,
-        key: &PoolKey,
+        key: &Origin,
         status_code: StatusCode,
     ) -> BodySizeGuard {
         let method = normalize_method(method);
@@ -247,7 +247,7 @@ impl ConnectionMetrics {
     pub(crate) fn connection_attrs(
         &self,
         protocol_version: Option<http::Version>,
-        key: &PoolKey,
+        key: &Origin,
     ) -> Vec<KeyValue> {
         let mut attrs = vec![KeyValue::new(
             semconv::SERVER_ADDRESS,
@@ -348,8 +348,8 @@ mod tests {
             .map(|kv| &kv.value)
     }
 
-    fn pool_key(scheme: Scheme, authority: Authority) -> super::PoolKey {
-        super::PoolKey { scheme, authority }
+    fn pool_key(scheme: Scheme, authority: Authority) -> super::Origin {
+        super::Origin { scheme, authority }
     }
 
     /// The three required fields are always present regardless of optional flags.

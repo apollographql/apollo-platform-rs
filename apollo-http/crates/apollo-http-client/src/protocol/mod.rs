@@ -24,7 +24,7 @@ pub(crate) mod unix;
 
 /// Identifies a connection pool by the destination it serves.
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
-pub(crate) struct PoolKey {
+pub(crate) struct Origin {
     pub(crate) scheme: http::uri::Scheme,
     pub(crate) authority: http::uri::Authority,
 }
@@ -112,7 +112,7 @@ where
 /// to build a syntactically valid URI; the connector only uses scheme + authority.
 pub(crate) async fn connect_with_timeout<S, IO>(
     mut connector: S,
-    key: PoolKey,
+    key: Origin,
     timeout: std::time::Duration,
 ) -> Result<IO, HttpClientError>
 where

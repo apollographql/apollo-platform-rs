@@ -18,7 +18,7 @@ use opentelemetry::KeyValue;
 use tower::BoxError;
 use tower::Service;
 
-use super::PoolKey;
+use super::Origin;
 use super::connect_with_timeout;
 use super::h1::H1Connection;
 use super::h2::H2Connection;
@@ -26,7 +26,7 @@ use crate::error::HttpClientError;
 use crate::metrics::ConnectionMetrics;
 
 /// Adapts a `Service<http::Uri>` (e.g. [`hyper_rustls::HttpsConnector`]) into
-/// a `Service<PoolKey>` that synthesises a URI from the pool key and dispatches
+/// a `Service<Origin>` that synthesises a URI from the pool key and dispatches
 /// it under a connect timeout. The shared TCP/TLS entry point feeding the
 /// HTTP/1 and HTTP/2 handshake adapters on the direct (non-proxy) path.
 #[derive(Clone)]
@@ -41,7 +41,7 @@ impl<S> TcpConnect<S> {
     }
 }
 
-impl<S, IO> Service<PoolKey> for TcpConnect<S>
+impl<S, IO> Service<Origin> for TcpConnect<S>
 where
     S: Service<http::Uri, Response = IO> + Clone + Send + 'static,
     S::Future: Send + 'static,
@@ -55,7 +55,7 @@ where
         self.inner.poll_ready(cx).map_err(Into::into)
     }
 
-    fn call(&mut self, key: PoolKey) -> Self::Future {
+    fn call(&mut self, key: Origin) -> Self::Future {
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let timeout = self.timeout;
@@ -67,7 +67,7 @@ where
     }
 }
 
-/// Adapts a `Service<PoolKey>` into `Service<()>` by pre-binding a fixed
+/// Adapts a `Service<Origin>` into `Service<()>` by pre-binding a fixed
 /// pool key at construction.
 ///
 /// Used by [`Http2Handshake`]: HTTP/2 maintains a single multiplexed
@@ -75,12 +75,12 @@ where
 #[derive(Clone)]
 pub(crate) struct FixedKey<S> {
     pub(crate) inner: S,
-    pub(crate) key: PoolKey,
+    pub(crate) key: Origin,
 }
 
 impl<S> Service<()> for FixedKey<S>
 where
-    S: Service<PoolKey> + Clone,
+    S: Service<Origin> + Clone,
 {
     type Response = S::Response;
     type Error = S::Error;
@@ -114,9 +114,9 @@ impl<S> Http1Handshake<S> {
     }
 }
 
-impl<S, IO> Service<PoolKey> for Http1Handshake<S>
+impl<S, IO> Service<Origin> for Http1Handshake<S>
 where
-    S: Service<PoolKey, Response = IO, Error = BoxError> + Clone + Send + 'static,
+    S: Service<Origin, Response = IO, Error = BoxError> + Clone + Send + 'static,
     S::Future: Send + 'static,
     IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
 {
@@ -128,7 +128,7 @@ where
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, key: PoolKey) -> Self::Future {
+    fn call(&mut self, key: Origin) -> Self::Future {
         let io_fut = self.inner.call(key);
         let metrics = self.metrics.clone();
         let attrs = self.attrs.clone();

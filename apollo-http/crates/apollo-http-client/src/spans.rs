@@ -6,7 +6,7 @@ use opentelemetry::trace::{SpanBuilder, SpanKind, Status, TraceContextExt};
 use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::config::SpansConfig;
-use crate::protocol::{HttpBody, PoolKey, normalize_method};
+use crate::protocol::{HttpBody, Origin, normalize_method};
 
 /// Manages OTel span creation and attribute recording for HTTP client requests.
 #[derive(Clone)]
@@ -31,7 +31,7 @@ impl HttpSpans {
     pub(crate) fn on_response(
         &self,
         protocol_version: http::Version,
-        key: &PoolKey,
+        key: &Origin,
         status: http::StatusCode,
         resp_headers: &http::HeaderMap,
     ) {
@@ -70,7 +70,7 @@ impl HttpSpans {
     }
 
     /// Records error attributes on the current span after a transport-level failure.
-    pub(crate) fn on_error(&self, key: &PoolKey, error: &str) {
+    pub(crate) fn on_error(&self, key: &Origin, error: &str) {
         let cx = opentelemetry::Context::current();
         cx.span().set_attribute(KeyValue::new(
             semconv::SERVER_ADDRESS,

@@ -27,7 +27,7 @@ use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 use crate::protocol::handshake::{FixedKey, Http1Handshake, Http2Handshake};
-use crate::protocol::{HostSender, PoolKey};
+use crate::protocol::{HostSender, Origin};
 
 // ---- ProxySenderConfig -------------------------------------------------------
 
@@ -143,7 +143,7 @@ impl ProxyConnector {
     }
 }
 
-impl Service<PoolKey> for ProxyConnector {
+impl Service<Origin> for ProxyConnector {
     type Response = ProxyStream;
     type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<ProxyStream, BoxError>> + Send>>;
@@ -152,7 +152,7 @@ impl Service<PoolKey> for ProxyConnector {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, key: PoolKey) -> Self::Future {
+    fn call(&mut self, key: Origin) -> Self::Future {
         let proxy_host = self.proxy_host.clone();
         let proxy_port = self.proxy_port;
         let proxy_auth = self.proxy_auth.clone();
@@ -314,7 +314,7 @@ pub(crate) fn proxy_authorization(url: &url::Url) -> Option<HeaderValue> {
 /// - HTTP/2 HTTPS: uses a single H2 connection through the CONNECT tunnel.
 /// - Everything else (HTTP targets, or HTTP/1.1): uses an H1 connection pool
 ///   with absolute-form request forwarding.
-pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
+pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: Origin) -> HostSender {
     match (config.protocol, key.scheme.as_str()) {
         (Protocol::Alpn, "https") => new_alpn_https_sender(config, key),
         (Protocol::Http2, "https") => new_h2_sender(config, key),
@@ -322,7 +322,7 @@ pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
     }
 }
 
-fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
+fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: Origin) -> HostSender {
     let attrs = config
         .conn_metrics
         .connection_attrs(Some(http::Version::HTTP_11), &key);
@@ -356,7 +356,7 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     )
 }
 
-fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
+fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: Origin) -> HostSender {
     let attrs = config
         .conn_metrics
         .connection_attrs(Some(http::Version::HTTP_2), &key);
@@ -374,7 +374,7 @@ fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, (), |_| {})
 }
 
-fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
+fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: Origin) -> HostSender {
     crate::protocol::alpn::new_sender_with_connector(
         ProxyConnector::from_config(config),
         |io: &ProxyStream| io.alpn_protocol() == Some(b"h2"),

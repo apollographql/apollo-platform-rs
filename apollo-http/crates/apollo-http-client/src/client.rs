@@ -20,23 +20,23 @@ use crate::error::HttpClientError;
 use crate::metrics::{HttpMetrics, RequestMetrics};
 use crate::protocol::h1::H1Connector;
 use crate::protocol::h2::H2Connector;
-use crate::protocol::{HostSender, HttpBody, PoolKey, ProtocolVersionCell};
+use crate::protocol::{HostSender, HttpBody, Origin, ProtocolVersionCell};
 use crate::spans::HttpSpans;
 use crate::tls::build_https_connector;
 use apollo_http_shared::body::{BodySpanAttr, CountingBody};
 
 /// Mutable state shared across [`HttpClient`] clones.
 struct HttpClientState {
-    pools: HashMap<PoolKey, HostSender>,
+    pools: HashMap<Origin, HostSender>,
     // `Sync` is required so `HttpClientState` (and transitively the
     // `BoxCloneSyncService` wrapping the dispatch service) satisfies
     // `Sync` — which is what makes `HttpClient: Sync`.
-    make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync>,
+    make_sender: Box<dyn Fn(Origin) -> HostSender + Send + Sync>,
 }
 
 impl HttpClientState {
     /// Returns the [`HostSender`] for `key`, creating and caching it on first use.
-    fn get_or_create(&mut self, key: PoolKey) -> HostSender {
+    fn get_or_create(&mut self, key: Origin) -> HostSender {
         self.pools
             .entry(key)
             .or_insert_with_key(|key| (self.make_sender)(key.clone()))
@@ -44,9 +44,9 @@ impl HttpClientState {
     }
 }
 
-fn extract_pool_key(uri: &http::Uri) -> Result<PoolKey, HttpClientError> {
+fn extract_pool_key(uri: &http::Uri) -> Result<Origin, HttpClientError> {
     match (uri.scheme().cloned(), uri.authority().cloned()) {
-        (Some(scheme), Some(authority)) => Ok(PoolKey { scheme, authority }),
+        (Some(scheme), Some(authority)) => Ok(Origin { scheme, authority }),
         _ => {
             // Produce an http::Error by parsing an invalid (empty) URI — the
             // error type is opaque and has no public constructor, so this is
@@ -285,7 +285,7 @@ impl HttpClient {
             conn_metrics: conn_metrics.clone(),
         });
 
-        let tcp_make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> =
+        let tcp_make_sender: Box<dyn Fn(Origin) -> HostSender + Send + Sync> =
             if let Some(proxy) = &config.proxy {
                 let proxy_url = proxy.url.unredact();
                 let proxy_host = proxy_url
@@ -360,7 +360,7 @@ impl HttpClient {
         // Route `unix://` keys through the Unix socket connector; everything else
         // goes through the TCP/TLS path built above. Proxy configuration applies
         // only to the TCP path.
-        let make_sender: Box<dyn Fn(PoolKey) -> HostSender + Send + Sync> = Box::new(move |key| {
+        let make_sender: Box<dyn Fn(Origin) -> HostSender + Send + Sync> = Box::new(move |key| {
             if key.scheme.as_str() == "unix" {
                 #[cfg(unix)]
                 {
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn extract_pool_key_valid_uri() {
         let uri: http::Uri = "https://example.com/path".parse().unwrap();
-        let PoolKey { scheme, authority } = extract_pool_key(&uri).unwrap();
+        let Origin { scheme, authority } = extract_pool_key(&uri).unwrap();
         assert_eq!(scheme, http::uri::Scheme::HTTPS);
         assert_eq!(authority.host(), "example.com");
     }
