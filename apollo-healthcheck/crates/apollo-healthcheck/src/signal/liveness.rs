@@ -70,9 +70,6 @@ impl LivenessSignal {
     }
 
     /// Marks the component unhealthy, recording `reason`.
-    ///
-    /// Emits a transition metric and `WARN` log on the first unhealthy call; subsequent calls
-    /// with a different reason update the reason without re-emitting.
     pub fn set_unhealthy(&self, reason: impl Into<String>) {
         let reason = reason.into();
         let mut inner = self.inner.lock().expect("liveness lock poisoned");

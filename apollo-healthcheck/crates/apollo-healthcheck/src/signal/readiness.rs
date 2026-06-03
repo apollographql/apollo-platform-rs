@@ -176,6 +176,7 @@ impl ReadinessIndicator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use apollo_opentelemetry_test::{TelemetryContext, assert_log};
 
     #[test]
     fn starts_healthy() {
@@ -238,6 +239,30 @@ mod tests {
     fn name_is_preserved() {
         let (_signal, indicator) = ReadinessSignal::pair("backpressure");
         assert_eq!(indicator.name(), "backpressure");
+    }
+
+    #[test]
+    fn ttl_recovery_emits_recovery_method_ttl_log() {
+        let ctx = TelemetryContext::new();
+        let (clock, mock) = quanta::Clock::mock();
+        let ttl = Duration::from_millis(30);
+        let (signal, indicator) =
+            ReadinessSignal::pair_with_ttl_and_clock("backpressure", ttl, clock);
+
+        signal.report_unhealthy("overloaded");
+        indicator.status(); // unhealthy — TTL has not yet elapsed
+
+        mock.increment(ttl + Duration::from_millis(1));
+        indicator.status(); // healthy — TTL elapsed, recovery.method = "ttl"
+
+        assert_log!(
+            ctx,
+            "indicator recovered",
+            level = log::Level::Info,
+            "apollo.health.indicator.name" = "backpressure",
+            "apollo.health.indicator.type" = "readiness",
+            "apollo.health.indicator.recovery_method" = "ttl",
+        );
     }
 
     #[test]

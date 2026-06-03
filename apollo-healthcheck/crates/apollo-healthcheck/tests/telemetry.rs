@@ -3,8 +3,6 @@
 //! Each test creates a `TelemetryContext` before any indicators so that
 //! instrument creation is captured by the isolated test meter provider.
 
-use std::time::Duration;
-
 use apollo_configuration::parse_yaml;
 use apollo_healthcheck::config::HealthEndpointsConfig;
 use apollo_healthcheck::{HealthEndpoints, LivenessSignal, ReadinessSignal, StartupLatch};
@@ -180,38 +178,14 @@ fn readiness_info_log_on_explicit_recovery() {
     );
 }
 
-#[test]
-fn readiness_info_log_on_ttl_recovery() {
-    let ctx = TelemetryContext::new();
-    // Short TTL so recovery happens after a brief sleep.
-    let (signal, indicator) =
-        ReadinessSignal::pair_with_ttl("backpressure", Duration::from_millis(30));
-
-    signal.report_unhealthy("overloaded");
-    indicator.status(); // unhealthy — TTL has not yet elapsed
-
-    std::thread::sleep(Duration::from_millis(60));
-    indicator.status(); // healthy — TTL elapsed, recovery.method = "ttl"
-
-    assert_log!(
-        ctx,
-        "indicator recovered",
-        level = log::Level::Info,
-        "apollo.health.indicator.name" = "backpressure",
-        "apollo.health.indicator.type" = "readiness",
-        "apollo.health.indicator.recovery_method" = "ttl",
-    );
-}
-
 // --- Liveness indicator ---
 
 #[test]
 fn liveness_unhealthy_transition_increments_transitions_counter() {
     let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
+    let (signal, _indicator) = LivenessSignal::pair("process");
 
     signal.set_unhealthy("deadlock detected");
-    indicator.status();
 
     assert_metric!(
         ctx,
@@ -226,10 +200,9 @@ fn liveness_unhealthy_transition_increments_transitions_counter() {
 #[test]
 fn liveness_unhealthy_transition_sets_unhealthy_counter() {
     let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
+    let (signal, _indicator) = LivenessSignal::pair("process");
 
     signal.set_unhealthy("deadlock detected");
-    indicator.status();
 
     assert_metric!(
         ctx,
@@ -244,12 +217,10 @@ fn liveness_unhealthy_transition_sets_unhealthy_counter() {
 #[test]
 fn liveness_unhealthy_counter_cleared_on_recovery() {
     let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
+    let (signal, _indicator) = LivenessSignal::pair("process");
 
     signal.set_unhealthy("oom");
-    indicator.status();
     signal.set_healthy();
-    indicator.status();
 
     assert_metric!(
         ctx,
@@ -264,10 +235,9 @@ fn liveness_unhealthy_counter_cleared_on_recovery() {
 #[test]
 fn liveness_warn_log_on_unhealthy() {
     let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
+    let (signal, _indicator) = LivenessSignal::pair("process");
 
     signal.set_unhealthy("deadlock detected");
-    indicator.status();
 
     assert_log!(
         ctx,
@@ -303,39 +273,12 @@ fn liveness_repeated_set_unhealthy_emits_one_transition() {
 }
 
 #[test]
-fn cloned_liveness_indicator_observes_unhealthy_transition_once() {
-    let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
-    let clone = indicator.clone();
-
-    signal.set_unhealthy("deadlock detected");
-    indicator.status();
-    clone.status();
-
-    assert_metric!(
-        ctx,
-        "apollo.health.indicator.transitions",
-        value: 1,
-        "apollo.health.indicator.name" = "process",
-        "apollo.health.indicator.type" = "liveness",
-        "apollo.health.indicator.state.from" = "healthy",
-        "apollo.health.indicator.state.to" = "unhealthy",
-    );
-    assert_eq!(
-        count_logs(&ctx, "indicator unhealthy", "process", "liveness"),
-        1
-    );
-}
-
-#[test]
 fn liveness_explicit_recovery_increments_transitions_counter() {
     let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
+    let (signal, _indicator) = LivenessSignal::pair("process");
 
     signal.set_unhealthy("oom");
-    indicator.status();
     signal.set_healthy();
-    indicator.status();
 
     assert_metric!(
         ctx,
@@ -350,12 +293,10 @@ fn liveness_explicit_recovery_increments_transitions_counter() {
 #[test]
 fn liveness_info_log_on_recovery() {
     let ctx = TelemetryContext::new();
-    let (signal, indicator) = LivenessSignal::pair("process");
+    let (signal, _indicator) = LivenessSignal::pair("process");
 
     signal.set_unhealthy("oom");
-    indicator.status();
     signal.set_healthy();
-    indicator.status();
 
     assert_log!(
         ctx,
@@ -387,10 +328,9 @@ fn startup_pending_counter_set_on_pair() {
 #[test]
 fn startup_pending_counter_cleared_on_latch_fire() {
     let ctx = TelemetryContext::new();
-    let (latch, indicator) = StartupLatch::pair("init");
+    let (latch, _indicator) = StartupLatch::pair("init");
 
     latch.mark_started();
-    indicator.status();
 
     assert_metric!(
         ctx,
@@ -405,10 +345,9 @@ fn startup_pending_counter_cleared_on_latch_fire() {
 #[test]
 fn startup_latch_fire_increments_transitions_counter() {
     let ctx = TelemetryContext::new();
-    let (latch, indicator) = StartupLatch::pair("init");
+    let (latch, _indicator) = StartupLatch::pair("init");
 
     latch.mark_started();
-    indicator.status();
 
     assert_metric!(
         ctx,
@@ -423,10 +362,9 @@ fn startup_latch_fire_increments_transitions_counter() {
 #[test]
 fn startup_info_log_on_latch_fire() {
     let ctx = TelemetryContext::new();
-    let (latch, indicator) = StartupLatch::pair("init");
+    let (latch, _indicator) = StartupLatch::pair("init");
 
     latch.mark_started();
-    indicator.status();
 
     assert_log!(
         ctx,
@@ -441,44 +379,10 @@ fn startup_info_log_on_latch_fire() {
 #[test]
 fn startup_repeated_started_status_deduplicates_completion_telemetry() {
     let ctx = TelemetryContext::new();
-    let (latch, indicator) = StartupLatch::pair("init");
+    let (latch, _indicator) = StartupLatch::pair("init");
 
     latch.mark_started();
-    indicator.status();
-    indicator.status();
-
-    assert_metric!(
-        ctx,
-        "apollo.health.indicator.transitions",
-        value: 1,
-        "apollo.health.indicator.name" = "init",
-        "apollo.health.indicator.type" = "startup",
-        "apollo.health.indicator.state.from" = "pending",
-        "apollo.health.indicator.state.to" = "started",
-    );
-    assert_metric!(
-        ctx,
-        "apollo.health.indicator.states",
-        value: 0_i64,
-        "apollo.health.indicator.name" = "init",
-        "apollo.health.indicator.type" = "startup",
-        "apollo.health.indicator.state" = "pending",
-    );
-    assert_eq!(
-        count_logs(&ctx, "startup latch fired", "init", "startup"),
-        1
-    );
-}
-
-#[test]
-fn cloned_startup_indicator_observes_latch_fire_once() {
-    let ctx = TelemetryContext::new();
-    let (latch, indicator) = StartupLatch::pair("init");
-    let clone = indicator.clone();
-
     latch.mark_started();
-    indicator.status();
-    clone.status();
 
     assert_metric!(
         ctx,

@@ -45,8 +45,6 @@ impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
 
 /// Classifier that always returns [`Healthy`](HealthClassification::Healthy),
 /// deferring all unhealthy transitions to the layer's built-in tower `Err` handling.
-///
-/// Returned by [`errors_only`].
 
 #[derive(Clone, Copy, Debug)]
 pub struct ErrorsOnly {
