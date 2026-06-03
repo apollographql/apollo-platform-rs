@@ -152,8 +152,14 @@ impl HttpMetrics {
             active_attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
         }
         if self.record_url_scheme {
-            base.push(KeyValue::new(semconv::URL_SCHEME, origin.scheme.to_string()));
-            active_attrs.push(KeyValue::new(semconv::URL_SCHEME, origin.scheme.to_string()));
+            base.push(KeyValue::new(
+                semconv::URL_SCHEME,
+                origin.scheme.to_string(),
+            ));
+            active_attrs.push(KeyValue::new(
+                semconv::URL_SCHEME,
+                origin.scheme.to_string(),
+            ));
         }
         let req_metrics = RequestMetrics {
             _active: self.active_requests.track(active_attrs),
@@ -192,7 +198,10 @@ impl HttpMetrics {
                 attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
             }
             if self.record_url_scheme {
-                attrs.push(KeyValue::new(semconv::URL_SCHEME, origin.scheme.to_string()));
+                attrs.push(KeyValue::new(
+                    semconv::URL_SCHEME,
+                    origin.scheme.to_string(),
+                ));
             }
             BodySizeGuard::new(self.response_body_size.record_on_drop(0.0, attrs))
         } else {
@@ -260,7 +269,10 @@ impl ConnectionMetrics {
             ));
         }
         if self.record_url_scheme {
-            attrs.push(KeyValue::new(semconv::URL_SCHEME, origin.scheme.to_string()));
+            attrs.push(KeyValue::new(
+                semconv::URL_SCHEME,
+                origin.scheme.to_string(),
+            ));
         }
         if let Some(peer) = &self.peer {
             attrs.push(KeyValue::new(

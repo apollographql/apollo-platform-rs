@@ -181,8 +181,9 @@ impl Service<Origin> for ProxyConnector {
                     }
                 })?;
                 if origin.scheme == Scheme::HTTPS {
-                    let tls = connect_tunnel(tcp, &origin.authority, proxy_auth.as_ref(), tls_config)
-                        .await?;
+                    let tls =
+                        connect_tunnel(tcp, &origin.authority, proxy_auth.as_ref(), tls_config)
+                            .await?;
                     Ok::<_, BoxError>(ProxyStream::Tunnel(Box::new(TokioIo::new(tls))))
                 } else {
                     Ok(ProxyStream::Plain(TokioIo::new(tcp)))

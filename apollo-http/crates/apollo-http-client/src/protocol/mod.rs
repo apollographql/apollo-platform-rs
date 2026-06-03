@@ -50,17 +50,13 @@ impl Origin {
         if self.scheme.as_str() == "unix" {
             return None;
         }
-        let port = self
-            .authority
-            .port_u16()
-            .map(i64::from)
-            .unwrap_or_else(|| {
-                if self.scheme == http::uri::Scheme::HTTPS {
-                    443
-                } else {
-                    80
-                }
-            });
+        let port = self.authority.port_u16().map(i64::from).unwrap_or_else(|| {
+            if self.scheme == http::uri::Scheme::HTTPS {
+                443
+            } else {
+                80
+            }
+        });
         Some(port)
     }
 }
