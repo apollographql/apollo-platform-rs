@@ -197,6 +197,7 @@ pub struct TestCluster {
     _anchor: ContainerAsync<GenericImage>,
     _other_redis_nodes: Vec<ContainerAsync<GenericImage>>,
     _toxiproxy_container: ContainerAsync<GenericImage>,
+    _ports: ports::AllocatedPorts,
 }
 
 impl TestCluster {
@@ -241,7 +242,7 @@ impl TestCluster {
         let node_count = config.primaries * (1 + config.replicas_per_primary);
 
         // Layout: [client...] [bus...] [proxy_client...] [proxy_bus...] [toxiproxy_admin].
-        let ports = ports::allocate(node_count * 4 + 1)?;
+        let ports = ports::AllocatedPorts::new(node_count * 4 + 1)?;
         let toxiproxy_admin_port = ports[node_count * 4];
 
         let nodes = (0..node_count)
@@ -344,6 +345,7 @@ impl TestCluster {
             _anchor: anchor,
             _other_redis_nodes: other_redis_nodes,
             _toxiproxy_container: toxiproxy_container,
+            _ports: ports,
         })
     }
 }

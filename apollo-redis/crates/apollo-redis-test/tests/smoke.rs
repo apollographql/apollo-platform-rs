@@ -19,10 +19,12 @@ const RECOVERY_TIMEOUT: Duration = Duration::from_secs(10);
 const RECOVERY_POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 #[tokio::test]
-#[cfg_attr(
-    all(ci, target_os = "macos"),
-    ignore = "Docker not available in macOS CI"
-)]
+async fn test_multi() {
+    for _ in 0..100 {
+        smoke_test_cluster_round_trip_with_fault_and_recovery().await;
+    }
+}
+
 async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     // 1. Bring the cluster up. `start()` waits for both `cluster_state:ok` on every node and
     //    a converged topology (all primaries with slot ranges, all replicas attached).
