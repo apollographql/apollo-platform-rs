@@ -20,7 +20,7 @@ use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
-use super::handshake::{FixedKey, Http2Handshake, TcpConnect};
+use super::handshake::{FixedOrigin, Http2Handshake, TcpConnect};
 use super::{
     HostSender, HttpBody, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
@@ -207,16 +207,16 @@ impl Service<Origin> for H2Connector {
         self.inner.poll_ready(cx).map_err(BoxError::from)
     }
 
-    fn call(&mut self, key: Origin) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let attrs = self
             .metrics
-            .connection_attrs(Some(http::Version::HTTP_2), &key);
+            .connection_attrs(Some(http::Version::HTTP_2), &origin);
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let mut handshake = Http2Handshake {
-            inner: FixedKey {
+            inner: FixedOrigin {
                 inner: TcpConnect::new(inner, self.connect_timeout),
-                key,
+                origin,
             },
             metrics: self.metrics.clone(),
             attrs,

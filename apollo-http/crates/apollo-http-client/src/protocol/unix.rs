@@ -15,7 +15,7 @@ use tokio::net::UnixStream;
 use tower::BoxError;
 use tower::Service;
 
-use super::handshake::{FixedKey, Http1Handshake, Http2Handshake};
+use super::handshake::{FixedOrigin, Http1Handshake, Http2Handshake};
 use super::{HostSender, HttpBody, Origin};
 use crate::config::Protocol;
 use crate::error::HttpClientError;
@@ -110,10 +110,10 @@ impl Service<Origin> for UnixIoConnector {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, key: Origin) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let connect_timeout = self.connect_timeout;
         Box::pin(async move {
-            let socket_path = authority_to_str(&key.authority)?;
+            let socket_path = authority_to_str(&origin.authority)?;
             let stream = tokio::time::timeout(connect_timeout, UnixStream::connect(&socket_path))
                 .await
                 .map_err(|_| HttpClientError::ConnectionTimeout)?
@@ -147,17 +147,17 @@ pub(crate) struct UnixSenderConfig {
 /// - `Protocol::Http1` and `Protocol::Alpn` use a pooled HTTP/1.1 sender.
 ///   UDS has no TLS to negotiate, so ALPN falls back to HTTP/1.1.
 /// - `Protocol::Http2` uses a single multiplexed HTTP/2 connection.
-pub(crate) fn new_sender(config: &Arc<UnixSenderConfig>, key: Origin) -> HostSender {
+pub(crate) fn new_sender(config: &Arc<UnixSenderConfig>, origin: Origin) -> HostSender {
     match config.protocol {
-        Protocol::Http2 => new_h2_sender(config, key),
-        Protocol::Http1 | Protocol::Alpn => new_h1_sender(config, key),
+        Protocol::Http2 => new_h2_sender(config, origin),
+        Protocol::Http1 | Protocol::Alpn => new_h1_sender(config, origin),
     }
 }
 
-fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: Origin) -> HostSender {
+fn new_h1_sender(config: &Arc<UnixSenderConfig>, origin: Origin) -> HostSender {
     let attrs = config
         .conn_metrics
-        .connection_attrs(Some(http::Version::HTTP_11), &key);
+        .connection_attrs(Some(http::Version::HTTP_11), &origin);
     let handshake = Http1Handshake::new(
         UnixIoConnector::new(config.connect_timeout),
         config.conn_metrics.clone(),
@@ -167,19 +167,19 @@ fn new_h1_sender(config: &Arc<UnixSenderConfig>, key: Origin) -> HostSender {
         handshake,
         config.h1_max_idle,
         config.h1_idle_timeout,
-        key,
+        origin,
         rewrite_authority_to_localhost,
     )
 }
 
-fn new_h2_sender(config: &Arc<UnixSenderConfig>, key: Origin) -> HostSender {
+fn new_h2_sender(config: &Arc<UnixSenderConfig>, origin: Origin) -> HostSender {
     let attrs = config
         .conn_metrics
-        .connection_attrs(Some(http::Version::HTTP_2), &key);
+        .connection_attrs(Some(http::Version::HTTP_2), &origin);
     let handshake = Http2Handshake {
-        inner: FixedKey {
+        inner: FixedOrigin {
             inner: UnixIoConnector::new(config.connect_timeout),
-            key,
+            origin,
         },
         metrics: config.conn_metrics.clone(),
         attrs,

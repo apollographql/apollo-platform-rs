@@ -36,9 +36,9 @@ struct HttpClientState {
 
 impl HttpClientState {
     /// Returns the [`HostSender`] for `key`, creating and caching it on first use.
-    fn get_or_create(&mut self, key: Origin) -> HostSender {
+    fn get_or_create(&mut self, origin: Origin) -> HostSender {
         self.pools
-            .entry(key)
+            .entry(origin)
             .or_insert_with_key(|key| (self.make_sender)(key.clone()))
             .clone()
     }

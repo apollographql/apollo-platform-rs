@@ -148,7 +148,7 @@ where
 /// to build a syntactically valid URI; the connector only uses scheme + authority.
 pub(crate) async fn connect_with_timeout<S, IO>(
     mut connector: S,
-    key: Origin,
+    origin: Origin,
     timeout: std::time::Duration,
 ) -> Result<IO, HttpClientError>
 where
@@ -156,8 +156,8 @@ where
     S::Error: Into<BoxError>,
 {
     let uri = http::Uri::builder()
-        .scheme(key.scheme)
-        .authority(key.authority)
+        .scheme(origin.scheme)
+        .authority(origin.authority)
         .path_and_query("/")
         .build()
         .map_err(|source| HttpClientError::InvalidUri { source })?;

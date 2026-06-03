@@ -55,12 +55,12 @@ where
         self.inner.poll_ready(cx).map_err(Into::into)
     }
 
-    fn call(&mut self, key: Origin) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let timeout = self.timeout;
         Box::pin(async move {
-            connect_with_timeout(inner, key, timeout)
+            connect_with_timeout(inner, origin, timeout)
                 .await
                 .map_err(BoxError::from)
         })
@@ -73,12 +73,12 @@ where
 /// Used by [`Http2Handshake`]: HTTP/2 maintains a single multiplexed
 /// connection per host, so its inner connector is keyed once and reused.
 #[derive(Clone)]
-pub(crate) struct FixedKey<S> {
+pub(crate) struct FixedOrigin<S> {
     pub(crate) inner: S,
-    pub(crate) key: Origin,
+    pub(crate) origin: Origin,
 }
 
-impl<S> Service<()> for FixedKey<S>
+impl<S> Service<()> for FixedOrigin<S>
 where
     S: Service<Origin> + Clone,
 {
@@ -91,7 +91,7 @@ where
     }
 
     fn call(&mut self, (): ()) -> Self::Future {
-        self.inner.call(self.key.clone())
+        self.inner.call(self.origin.clone())
     }
 }
 
@@ -128,8 +128,8 @@ where
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, key: Origin) -> Self::Future {
-        let io_fut = self.inner.call(key);
+    fn call(&mut self, origin: Origin) -> Self::Future {
+        let io_fut = self.inner.call(origin);
         let metrics = self.metrics.clone();
         let attrs = self.attrs.clone();
 

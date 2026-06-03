@@ -64,7 +64,7 @@ impl Service<Origin> for TlsConnector {
             .map_err(|source| HttpClientError::Transport { source })
     }
 
-    fn call(&mut self, key: Origin) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let connector = self.inner.clone();
         let connector = std::mem::replace(&mut self.inner, connector);
         let metrics = self.metrics.clone();
@@ -73,14 +73,14 @@ impl Service<Origin> for TlsConnector {
         Box::pin(async move {
             // Track as connecting while TCP+TLS handshake runs.
             // Dropped when TLS completes and raw IO is returned to the caller.
-            let mut attrs = metrics.connection_attrs(None, &key);
+            let mut attrs = metrics.connection_attrs(None, &origin);
             attrs.push(KeyValue::new(
                 semconv::HTTP_CONNECTION_STATE,
                 STATE_CUSTOM_CONNECTING,
             ));
             let _connecting = metrics.counter().track(attrs);
 
-            super::connect_with_timeout(connector, key, connect_timeout).await
+            super::connect_with_timeout(connector, origin, connect_timeout).await
         })
     }
 }
@@ -106,7 +106,7 @@ pub(crate) fn new_sender(
     h1_idle_timeout: Duration,
     h2: H2Connector,
     h2_idle_timeout: Duration,
-    key: Origin,
+    origin: Origin,
 ) -> HostSender {
     let (h1_inner, h1_metrics, h1_connect_timeout) = h1.into_parts();
     new_sender_with_connector(
@@ -129,7 +129,7 @@ pub(crate) fn new_sender(
             h2_keep_alive_while_idle: h2.keep_alive_while_idle(),
             h2_idle_timeout,
         },
-        key,
+        origin,
     )
 }
 
@@ -150,7 +150,7 @@ pub(crate) fn new_sender_with_connector<C, IO, F>(
     inspect: F,
     metrics: ConnectionMetrics,
     config: AlpnPoolConfig,
-    key: Origin,
+    origin: Origin,
 ) -> HostSender
 where
     C: Service<Origin, Response = IO> + Clone + Send + Sync + 'static,
@@ -174,7 +174,7 @@ where
             .inspect(inspect)
             .fallback(tower::layer::layer_fn({
                 let metrics = metrics.clone();
-                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_11), &key);
+                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_11), &origin);
                 move |inspector| {
                     pool::cache::builder().executor(TokioExecutor::new()).build(
                         Http1Handshake::new(inspector, metrics.clone(), attrs.clone()),
@@ -183,7 +183,7 @@ where
             }))
             .upgrade(tower::layer::layer_fn({
                 let metrics = metrics;
-                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_2), &key);
+                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_2), &origin);
                 move |inspected| {
                     Singleton::new(Http2Handshake {
                         inner: inspected,
@@ -225,7 +225,7 @@ where
         // fire cancel() immediately after new_sender returns.
         let _guards = (&h1_guard, &h2_guard);
         let mut pool = negotiate.clone();
-        let k = key.clone();
+        let k = origin.clone();
         Box::pin(async move {
             pool.ready().await.map_err(into_http_client_error)?;
             let mut svc = pool.call(k).await.map_err(into_http_client_error)?;

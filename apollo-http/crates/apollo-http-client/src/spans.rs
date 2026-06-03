@@ -31,7 +31,7 @@ impl HttpSpans {
     pub(crate) fn on_response(
         &self,
         protocol_version: http::Version,
-        key: &Origin,
+        origin: &Origin,
         status: http::StatusCode,
         resp_headers: &http::HeaderMap,
     ) {
@@ -39,8 +39,8 @@ impl HttpSpans {
 
         let cx = opentelemetry::Context::current();
         cx.span()
-            .set_attribute(KeyValue::new(semconv::SERVER_ADDRESS, key.address()));
-        if let Some(port) = key.port() {
+            .set_attribute(KeyValue::new(semconv::SERVER_ADDRESS, origin.address()));
+        if let Some(port) = origin.port() {
             cx.span()
                 .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
         }
@@ -68,11 +68,11 @@ impl HttpSpans {
     }
 
     /// Records error attributes on the current span after a transport-level failure.
-    pub(crate) fn on_error(&self, key: &Origin, error: &str) {
+    pub(crate) fn on_error(&self, origin: &Origin, error: &str) {
         let cx = opentelemetry::Context::current();
         cx.span()
-            .set_attribute(KeyValue::new(semconv::SERVER_ADDRESS, key.address()));
-        if let Some(port) = key.port() {
+            .set_attribute(KeyValue::new(semconv::SERVER_ADDRESS, origin.address()));
+        if let Some(port) = origin.port() {
             cx.span()
                 .set_attribute(KeyValue::new(semconv::SERVER_PORT, port));
         }

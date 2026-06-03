@@ -207,10 +207,10 @@ impl Service<Origin> for H1Connector {
         self.inner.poll_ready(cx).map_err(BoxError::from)
     }
 
-    fn call(&mut self, key: Origin) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let attrs = self
             .metrics
-            .connection_attrs(Some(http::Version::HTTP_11), &key);
+            .connection_attrs(Some(http::Version::HTTP_11), &origin);
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let mut handshake = Http1Handshake::new(
@@ -218,7 +218,7 @@ impl Service<Origin> for H1Connector {
             self.metrics.clone(),
             attrs,
         );
-        handshake.call(key)
+        handshake.call(origin)
     }
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn new_sender<C, D>(
     connector: C,
     max_idle: usize,
     idle_timeout: Duration,
-    key: Origin,
+    origin: Origin,
     decorate_request: D,
 ) -> HostSender
 where
@@ -275,7 +275,7 @@ where
         // fire cancel() immediately after new_sender returns.
         let _guard = &drop_guard;
         let mut c = cache.lock().unwrap().clone();
-        let k = key.clone();
+        let k = origin.clone();
         decorate_request(&mut req);
         Box::pin(async move {
             version.set(http::Version::HTTP_11);
