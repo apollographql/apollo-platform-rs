@@ -7,6 +7,7 @@ use std::task::{Context, Poll};
 use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry::tower::ServiceBuilderExt as _;
 use bytes::Bytes;
+use http_body::Body;
 use http_body_util::BodyExt as _;
 use http_body_util::combinators::UnsyncBoxBody;
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -198,8 +199,8 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 ///
 /// # Example
 /// ```rust,no_run
-/// use apollo_http_client::{HttpClient, HttpClientConfig, HttpBody};
-/// use http_body_util::{BodyExt, Empty};
+/// use apollo_http_client::{HttpClient, HttpClientConfig};
+/// use http_body_util::Empty;
 /// use bytes::Bytes;
 /// use tower::ServiceExt;
 ///
@@ -208,13 +209,10 @@ impl Service<http::Request<HttpBody>> for HttpClientDispatch {
 /// let config = HttpClientConfig::default();
 /// let client = HttpClient::new(&config).expect("valid config");
 ///
-/// let body: HttpBody = Empty::<Bytes>::new()
-///     .map_err(|e: std::convert::Infallible| match e {})
-///     .boxed();
 /// let req = http::Request::builder()
 ///     .method("GET")
 ///     .uri("https://api.example.com/")
-///     .body(body)
+///     .body(Empty::<Bytes>::new())
 ///     .unwrap();
 ///
 /// let _resp = client.oneshot(req).await.expect("request ok");
@@ -408,7 +406,11 @@ impl HttpClient {
     }
 }
 
-impl Service<http::Request<HttpBody>> for HttpClient {
+impl<B> Service<http::Request<B>> for HttpClient
+where
+    B: Body<Data = Bytes> + Send + Sync + 'static,
+    B::Error: Into<BoxError> + Send + Sync + 'static,
+{
     type Response = http::Response<UnsyncBoxBody<Bytes, BoxError>>;
     type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
@@ -425,7 +427,8 @@ impl Service<http::Request<HttpBody>> for HttpClient {
     ///
     /// On non-Unix targets, `unix://` returns
     /// [`HttpClientError::UnsupportedScheme`](crate::HttpClientError::UnsupportedScheme).
-    fn call(&mut self, req: http::Request<HttpBody>) -> Self::Future {
+    fn call(&mut self, req: http::Request<B>) -> Self::Future {
+        let req = req.map(|body| body.map_err(Into::into).boxed());
         self.inner.call(req)
     }
 }
