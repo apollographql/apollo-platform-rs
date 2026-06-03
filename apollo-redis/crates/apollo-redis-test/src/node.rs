@@ -40,7 +40,7 @@ impl<'a> NodeHandle<'a> {
     }
 
     /// Enables the client proxy: connections are accepted again and traffic flows.
-    pub async fn enable_client(&self) -> Result<(), ToxiproxyError> {
+    pub async fn enable_clients(&self) -> Result<(), ToxiproxyError> {
         self.toxiproxy
             .set_proxy_enabled(&self.info.client_proxy_name, true)
             .await
@@ -55,12 +55,12 @@ impl<'a> NodeHandle<'a> {
 
     /// Enables both proxies.
     pub async fn enable_all(&self) -> Result<(), ToxiproxyError> {
-        self.enable_client().await?;
+        self.enable_clients().await?;
         self.enable_bus().await
     }
 
     /// Disables the client proxy: existing connections are dropped (RST) and new ones rejected.
-    pub async fn disable_client(&self) -> Result<(), ToxiproxyError> {
+    pub async fn disable_clients(&self) -> Result<(), ToxiproxyError> {
         self.toxiproxy
             .set_proxy_enabled(&self.info.client_proxy_name, false)
             .await
@@ -75,7 +75,7 @@ impl<'a> NodeHandle<'a> {
 
     /// Disables both proxies.
     pub async fn disable_all(&self) -> Result<(), ToxiproxyError> {
-        self.disable_client().await?;
+        self.disable_clients().await?;
         self.disable_bus().await
     }
 

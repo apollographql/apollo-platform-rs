@@ -70,12 +70,12 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     //    reads for this slot.
     owner
         .handle()
-        .disable_client()
+        .disable_clients()
         .await
         .expect("disable primary client proxy");
     for replica in owner.replicas() {
         replica
-            .disable_client()
+            .disable_clients()
             .await
             .expect("disable replica client proxy");
     }
@@ -119,11 +119,11 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
         .expect("slot is still owned");
     owner
         .handle()
-        .enable_client()
+        .enable_clients()
         .await
         .expect("enable primary");
     for replica in owner.replicas() {
-        replica.enable_client().await.expect("enable replica");
+        replica.enable_clients().await.expect("enable replica");
     }
 
     // 8. Within a bounded window, a fresh connection should serve the key again.
