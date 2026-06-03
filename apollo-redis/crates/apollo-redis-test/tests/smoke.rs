@@ -107,9 +107,7 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     // 7. Re-enable everything we disabled. Topology may have shifted under us if a
     //    failover happened, so re-fetch.
     let topology = cluster.topology().await.expect("topology");
-    let owner = topology
-        .primary_for_key(KEY)
-        .expect("slot is still owned");
+    let owner = topology.primary_for_key(KEY).expect("slot is still owned");
     owner
         .handle()
         .enable_clients()

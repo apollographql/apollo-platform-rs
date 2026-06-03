@@ -351,7 +351,13 @@ bbb22222 127.0.0.1:10002@20002 master - 0 0 2 connected 5462-10922
         // Standard XMODEM CRC16 check value: CRC16("123456789") = 0x31C3 = 12739 < 16384.
         assert_eq!(keyslot("123456789"), 12739);
         // All results are in [0, 16383].
-        for key in ["a", "foo", "hello", "test:key:123", "x".repeat(1000).as_str()] {
+        for key in [
+            "a",
+            "foo",
+            "hello",
+            "test:key:123",
+            "x".repeat(1000).as_str(),
+        ] {
             assert!(keyslot(key) < 16384, "slot for {key:?} is out of range");
         }
     }
@@ -365,11 +371,27 @@ bbb22222 127.0.0.1:10002@20002 master - 0 0 2 connected 5462-10922
             "should use the key between {{}} for the hash",
         );
 
-        assert_ne!(keyslot("foo{}{bar}"), keyslot("bar"), "the first {{}} pair is empty, should hash the whole key");
+        assert_ne!(
+            keyslot("foo{}{bar}"),
+            keyslot("bar"),
+            "the first {{}} pair is empty, should hash the whole key"
+        );
 
-        assert_eq!(keyslot("foo{{bar}}zap"), keyslot("{bar"), "hash segment must use first }}, not necessarily balanced");
-        assert_eq!(keyslot("{{bar}}"), keyslot("{bar"), "hash segment must use first }}, not necessarily balanced");
+        assert_eq!(
+            keyslot("foo{{bar}}zap"),
+            keyslot("{bar"),
+            "hash segment must use first }}, not necessarily balanced"
+        );
+        assert_eq!(
+            keyslot("{{bar}}"),
+            keyslot("{bar"),
+            "hash segment must use first }}, not necessarily balanced"
+        );
 
-        assert_eq!(keyslot("foo{bar}{zap}"), keyslot("bar"), "first {{}} pair must be used");
+        assert_eq!(
+            keyslot("foo{bar}{zap}"),
+            keyslot("bar"),
+            "first {{}} pair must be used"
+        );
     }
 }
