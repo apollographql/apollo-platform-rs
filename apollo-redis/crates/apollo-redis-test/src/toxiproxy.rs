@@ -8,6 +8,7 @@ use apollo_http_client::HttpBody;
 use apollo_http_client::HttpClient;
 use apollo_http_client::HttpClientError;
 use bytes::Bytes;
+use http::Method;
 use http::Request;
 use http::StatusCode;
 use http_body_util::BodyExt as _;
@@ -172,14 +173,15 @@ impl ToxiproxyClient {
             upstream,
             enabled: true,
         };
-        self.post_json("/proxies", &body).await
+        self.send_json(Method::POST, "/proxies", &body).await
     }
 
     /// Sets the proxy's `enabled` flag. `false` closes existing connections
     /// and rejects new ones; `true` resumes serving traffic.
     pub(crate) async fn set_proxy_enabled(&self, name: &str, enabled: bool) -> Result<()> {
         let body = ProxyEnabled { enabled };
-        self.post_json(&format!("/proxies/{name}"), &body).await
+        self.send_json(Method::PATCH, &format!("/proxies/{name}"), &body)
+            .await
     }
 
     /// Installs a named toxic on a proxy. The toxic name is used to remove it later.
@@ -196,8 +198,12 @@ impl ToxiproxyClient {
             toxicity: 1.0,
             toxic,
         };
-        self.post_json(&format!("/proxies/{proxy_name}/toxics"), &body)
-            .await
+        self.send_json(
+            Method::POST,
+            &format!("/proxies/{proxy_name}/toxics"),
+            &body,
+        )
+        .await
     }
 
     /// Removes a named toxic from a proxy.
@@ -209,10 +215,12 @@ impl ToxiproxyClient {
         self.send(req).await
     }
 
-    async fn post_json<B: Serialize>(&self, path: &str, body: &B) -> Result<()> {
+    async fn send_json<B: Serialize>(&self, method: Method, path: &str, body: &B) -> Result<()> {
         let url = self.base_url.join(path)?;
         let json = serde_json::to_vec(body)?;
-        let req = Request::post(url.as_str())
+        let req = Request::builder()
+            .method(method)
+            .uri(url.as_str())
             .header(http::header::CONTENT_TYPE, "application/json")
             .body(full_body(json))?;
         self.send(req).await
