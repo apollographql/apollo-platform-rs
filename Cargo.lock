@@ -656,6 +656,7 @@ dependencies = [
  "apollo-http-client",
  "apollo-redis-client",
  "bytes",
+ "crc16",
  "futures",
  "http 1.4.0",
  "http-body-util",

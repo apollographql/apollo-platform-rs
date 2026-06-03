@@ -10,7 +10,6 @@ use apollo_configuration::expansion::MapVariables;
 use apollo_configuration::parse_yaml;
 use apollo_redis_client::RedisClient;
 use apollo_redis_client::config::RedisConfig;
-use apollo_redis_client::redis;
 use apollo_redis_client::redis::AsyncTypedCommands as _;
 use apollo_redis_test::TestCluster;
 use indoc::indoc;
@@ -55,16 +54,10 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     assert_eq!(value, Some("hello".to_string()));
 
     // 4. Find the primary owning that key's slot, and the replicas of that primary.
-    let slot: u16 = redis::cmd("CLUSTER")
-        .arg("KEYSLOT")
-        .arg(KEY)
-        .query_async(&mut conn)
-        .await
-        .expect("CLUSTER KEYSLOT");
     let topology = cluster.topology().await.expect("topology");
-    let owner = topology.primary_for_slot(slot).expect("slot is owned");
+    let owner = topology.primary_for_key(KEY).expect("slot is owned");
 
-    dbg!(slot, owner.handle().url());
+    dbg!(owner.handle().url());
 
     // 5. Disable the client proxy on the primary and every replica that could serve
     //    reads for this slot.
@@ -85,17 +78,10 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     let observation = async {
         let mut conn = client.get().await.map_err(|e| e.to_string())?;
 
-        // Check if the keyslot migrated in the mean time..?
-        let slot: u16 = redis::cmd("CLUSTER")
-            .arg("KEYSLOT")
-            .arg(KEY)
-            .query_async(&mut conn)
-            .await
-            .expect("CLUSTER KEYSLOT");
         let topology = cluster.topology().await.expect("topology");
-        let owner = topology.primary_for_slot(slot).expect("slot is owned");
+        let owner = topology.primary_for_key(KEY).expect("slot is owned");
 
-        dbg!(slot, owner.handle().url());
+        dbg!(owner.handle().url());
 
         conn.get(KEY).await.map_err(|e| e.to_string())
     }
@@ -115,7 +101,7 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     //    failover happened, so re-fetch.
     let topology = cluster.topology().await.expect("topology");
     let owner = topology
-        .primary_for_slot(slot)
+        .primary_for_key(KEY)
         .expect("slot is still owned");
     owner
         .handle()

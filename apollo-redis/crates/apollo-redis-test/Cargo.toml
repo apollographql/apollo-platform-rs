@@ -9,6 +9,7 @@ description = "Redis Cluster + per-node Toxiproxy fixtures for integration tests
 apollo-errors = { workspace = true }
 apollo-http-client = { workspace = true }
 bytes = { workspace = true }
+crc16 = "0.4"
 futures.workspace = true
 http = { workspace = true }
 http-body-util = { workspace = true }

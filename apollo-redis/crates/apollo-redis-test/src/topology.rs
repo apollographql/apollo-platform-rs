@@ -53,6 +53,11 @@ impl<'fixture> ClusterTopology<'fixture> {
                 record,
             })
     }
+
+    /// Returns the primary responsible for the given `key`, if any.
+    pub fn primary_for_key(&self, key: &str) -> Option<PrimaryView<'_, 'fixture>> {
+        self.primary_for_slot(keyslot(key))
+    }
 }
 
 /// A primary node observed in a [`ClusterTopology`] snapshot, with the slots it owns and the
@@ -97,6 +102,24 @@ impl SlotRange {
     pub fn contains(self, slot: u16) -> bool {
         self.start <= slot && slot <= self.end
     }
+}
+
+/// Compute the Redis cluster key slot for a key according to the [documented algorithm][].
+///
+/// [documented algorithm]: https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#key-distribution-model
+fn keyslot(key: &str) -> u16 {
+    let bytes = key.as_bytes();
+    let segment = if let Some(open) = bytes.iter().position(|&b| b == b'{') {
+        let rest = &bytes[open + 1..];
+        if let Some(close) = rest.iter().position(|&b| b == b'}') {
+            if close > 0 { &rest[..close] } else { bytes }
+        } else {
+            bytes
+        }
+    } else {
+        bytes
+    };
+    crc16::State::<crc16::XMODEM>::calculate(segment) % 16384
 }
 
 /// Parses `CLUSTER NODES` output. The fixture's configured node list is used to map each
@@ -319,5 +342,34 @@ bbb22222 127.0.0.1:10002@20002 master - 0 0 2 connected 5462-10922
         let ports = HashMap::from([(10001, 0)]);
         let err = parse_cluster_nodes(output, &ports).unwrap_err();
         assert!(matches!(err, ClusterError::ParseTopology { .. }));
+    }
+
+    #[test]
+    fn keyslot_regular_inputs() {
+        // CRC16 of the empty string is 0.
+        assert_eq!(keyslot(""), 0);
+        // Standard XMODEM CRC16 check value: CRC16("123456789") = 0x31C3 = 12739 < 16384.
+        assert_eq!(keyslot("123456789"), 12739);
+        // All results are in [0, 16383].
+        for key in ["a", "foo", "hello", "test:key:123", "x".repeat(1000).as_str()] {
+            assert!(keyslot(key) < 16384, "slot for {key:?} is out of range");
+        }
+    }
+
+    /// Check that hash tagging follows the rules set out in https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#hash-tags
+    #[test]
+    fn keyslot_custom_hash_tag() {
+        assert_eq!(
+            keyslot("{user1000}.following"),
+            keyslot("{user1000}.followers"),
+            "should use the key between {{}} for the hash",
+        );
+
+        assert_ne!(keyslot("foo{}{bar}"), keyslot("bar"), "the first {{}} pair is empty, should hash the whole key");
+
+        assert_eq!(keyslot("foo{{bar}}zap"), keyslot("{bar"), "hash segment must use first }}, not necessarily balanced");
+        assert_eq!(keyslot("{{bar}}"), keyslot("{bar"), "hash segment must use first }}, not necessarily balanced");
+
+        assert_eq!(keyslot("foo{bar}{zap}"), keyslot("bar"), "first {{}} pair must be used");
     }
 }
