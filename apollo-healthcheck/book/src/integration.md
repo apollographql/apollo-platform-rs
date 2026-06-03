@@ -7,14 +7,16 @@ Use `HealthEndpoints::builder` to configure and assemble the probe service. Pass
 `Service`.
 
 ```rust,no_run
-use apollo_healthcheck::{HealthEndpoints, ReadinessSignal, LivenessSignal, StartupLatch};
+use apollo_healthcheck::{HealthEndpoints, LivenessSignal, ReadinessSignal, StartupLatch};
 use apollo_healthcheck::config::HealthEndpointsConfig;
+
+let config = HealthEndpointsConfig::default();
 
 let (_signal, readiness) = ReadinessSignal::pair("backpressure");
 let (_signal, liveness)  = LivenessSignal::pair("process");
 let (_latch,  startup)   = StartupLatch::pair("init");
 
-let service = HealthEndpoints::builder(HealthEndpointsConfig::default())
+let service = HealthEndpoints::builder(config)
     .readiness(readiness)
     .liveness(liveness)
     .startup(startup)
@@ -42,12 +44,13 @@ let config: HealthEndpointsConfig = apollo_configuration::parse_yaml(yaml).unwra
 
 **Default:** `30s`
 
-How long a readiness indicator stays unhealthy before auto-recovering. Each
-`report_unhealthy` call resets the window from that point.
-
-Accepts human-readable durations: `30s`, `5m`, `1h30m`. A shorter TTL recovers traffic
-faster, a longer TTL gives transient conditions more time to resolve before traffic
-resumes. Set it based on how long your slowest upstream typically takes to recover.
+TTL for readiness indicators. Accepts human-readable durations: `30s`, `5m`, `1h30m`.
+After `report_unhealthy` is called the indicator stays unhealthy for this duration; each
+subsequent `report_unhealthy` call resets the window. The builder applies this value
+automatically when `.readiness(indicator)` is called — create signals with
+`ReadinessSignal::pair` and the TTL is wired up for you. A shorter TTL recovers traffic
+faster; a longer TTL gives transient conditions more time to resolve before traffic
+resumes.
 
 ### paths.liveness
 
@@ -77,15 +80,15 @@ and drives a `ReadinessSignal` automatically. Add it to your service stack rathe
 wiring signal calls by hand.
 
 ```rust,no_run
-use apollo_healthcheck::{HealthClassification, HealthReporterLayer, ReadinessSignal};
+use apollo_healthcheck::{HealthClassification, HealthEndpoints, HealthReporterLayer, ReadinessSignal};
+use apollo_healthcheck::config::HealthEndpointsConfig;
 use tower::ServiceBuilder;
 
-// Your application's tower Service
 let my_service = tower::service_fn(|_: http::Request<()>| async {
     Ok::<_, String>(http::Response::new(()))
 });
 
-let (signal, _indicator) = ReadinessSignal::pair("backpressure");
+let (signal, indicator) = ReadinessSignal::pair("backpressure");
 
 let _service = ServiceBuilder::new()
     .layer(HealthReporterLayer::new(signal, |res: &http::Response<()>| {
@@ -96,6 +99,12 @@ let _service = ServiceBuilder::new()
         }
     }))
     .service(my_service);
+
+// Register the indicator so the probe endpoint reflects the layer-driven state.
+let _health = HealthEndpoints::builder(HealthEndpointsConfig::default())
+    .readiness(indicator)
+    .build()
+    .into_service();
 ```
 
 When `my_service` returns an error, the signal is always marked unhealthy
@@ -111,10 +120,16 @@ The `classifiers` module provides ready-made classifiers for common scenarios.
 | `classifiers::errors_only()` | Mark unhealthy only on tower `Err` results. Treats all HTTP responses as healthy. |
 
 ```rust,no_run
-use apollo_healthcheck::{HealthReporterLayer, ReadinessSignal, classifiers};
+use apollo_healthcheck::{HealthEndpoints, HealthReporterLayer, ReadinessSignal, classifiers};
+use apollo_healthcheck::config::HealthEndpointsConfig;
 
-let (signal, _indicator) = ReadinessSignal::pair("backpressure");
+let (signal, indicator) = ReadinessSignal::pair("backpressure");
 let _layer = HealthReporterLayer::new(signal, classifiers::http_server_errors());
+
+let _health = HealthEndpoints::builder(HealthEndpointsConfig::default())
+    .readiness(indicator)
+    .build()
+    .into_service();
 
 // When your service returns a 5xx response, the layer marks the signal unhealthy.
 // GET /health/ready → HTTP 503

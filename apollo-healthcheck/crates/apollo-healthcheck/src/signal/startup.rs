@@ -18,9 +18,8 @@ struct StartupInner {
 ///
 /// The indicator starts as [`Pending`](crate::IndicatorStatus::Pending) and transitions
 /// permanently to [`Healthy`](crate::IndicatorStatus::Healthy) the first time
-/// [`mark_started`](Self::mark_started) is called. Kubernetes withholds traffic until
-/// the probe returns healthy; the probe service returns `503` while the indicator is
-/// pending. Calling `mark_started` more than once has no effect.
+/// [`mark_started`](Self::mark_started) is called. The probe service returns `503` while
+/// the indicator is pending. Calling `mark_started` more than once has no effect.
 ///
 /// # Example
 ///

@@ -10,7 +10,7 @@ Counter incremented on every state transition for a named indicator.
 
 | Attribute | Values |
 |-----------|--------|
-| `apollo.health.indicator.name` | The name passed to `pair` / `pair_with_ttl` |
+| `apollo.health.indicator.name` | The name passed to `pair` |
 | `apollo.health.indicator.type` | `liveness`, `readiness`, or `startup` |
 | `apollo.health.indicator.state.from` | `healthy`, `unhealthy`, or `pending` |
 | `apollo.health.indicator.state.to` | `healthy`, `unhealthy`, or `started` |
@@ -22,7 +22,7 @@ Use this gauge to alert on prolonged unhealthy or pending states.
 
 | Attribute | Values |
 |-----------|--------|
-| `apollo.health.indicator.name` | The name passed to `pair` / `pair_with_ttl` |
+| `apollo.health.indicator.name` | The name passed to `pair` |
 | `apollo.health.indicator.type` | `liveness`, `readiness`, or `startup` |
 | `apollo.health.indicator.state` | `unhealthy` or `pending` |
 
@@ -46,8 +46,11 @@ The crate emits structured log events using the `log` crate at the following lev
 | `startup latch fired` | `INFO` | A startup latch transitions to started |
 
 Each event carries `apollo.health.indicator.name` and `apollo.health.indicator.type`
-fields. Recovery events also include a `recovery.method` field (`explicit` when
-`clear` / `set_healthy` was called, `ttl` when the readiness TTL elapsed).
+fields. `indicator unhealthy` events also include `apollo.health.indicator.reason`
+with the string passed to the signal call. `indicator recovered` and `startup latch fired`
+events also include `apollo.health.indicator.recovery_method` (`explicit` when
+`clear` / `set_healthy` / `mark_started` was called, `ttl` when the readiness TTL
+elapsed).
 
 ## Response body format
 

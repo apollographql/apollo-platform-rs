@@ -22,6 +22,10 @@ let (backpressure, bp_indicator) = ReadinessSignal::pair("backpressure");
 let (_process, lv_indicator)     = LivenessSignal::pair("process");
 let (_init, st_indicator)        = StartupLatch::pair("init");
 
+let my_service = tower::service_fn(|_: http::Request<()>| async {
+    Ok::<_, String>(http::Response::new(()))
+});
+
 let _service = ServiceBuilder::new()
     .layer(HealthReporterLayer::new(backpressure, |res: &http::Response<()>| {
         if res.status() == 503 {

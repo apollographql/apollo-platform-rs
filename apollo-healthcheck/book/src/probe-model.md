@@ -69,11 +69,11 @@ signal.clear();
 ```
 
 #### Choosing a TTL
-Use `ReadinessSignal::pair_with_ttl` to override the 30-second
-default. A shorter TTL recovers traffic faster, a longer TTL gives transient conditions
-more time to resolve before traffic resumes. Set it based on how long your slowest
-upstream takes to recover in practice. To set the TTL globally via configuration, see
-[`recovery_ttl`](./integration.md#recovery_ttl).
+Set [`recovery_ttl`](./integration.md#recovery_ttl) in your config and create signals
+with `ReadinessSignal::pair` — the builder applies the TTL automatically. A shorter TTL
+recovers traffic faster; a longer TTL gives transient conditions more time to resolve
+before traffic resumes. Set it based on how long your slowest upstream takes to recover
+in practice.
 
 ### Startup
 
