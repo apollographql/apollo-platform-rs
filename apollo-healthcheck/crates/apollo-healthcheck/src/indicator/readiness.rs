@@ -41,6 +41,10 @@ impl ReadinessState {
         }
     }
 
+    pub(crate) fn set_ttl(&mut self, ttl: Duration) {
+        self.ttl = ttl;
+    }
+
     pub(crate) fn set_unhealthy(&mut self, reason: impl Into<String>, since: SystemTime) {
         self.state = State::Unhealthy {
             reason: reason.into(),

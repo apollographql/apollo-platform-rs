@@ -35,6 +35,9 @@ pub struct HealthEndpointsConfig {
     /// How long a readiness indicator stays unhealthy before auto-recovering.
     ///
     /// Accepts human-readable durations: `30s`, `5m`, `1h30m`. Defaults to `30s`.
+    ///
+    /// The builder applies this value automatically when you call
+    /// [`HealthEndpointsBuilder::readiness`](crate::service::HealthEndpointsBuilder::readiness).
     #[config(default = "30s".parse().unwrap())]
     pub recovery_ttl: Duration,
     /// URL paths at which the probe endpoints are served.
