@@ -129,8 +129,8 @@ impl HttpMetrics {
         version: ProtocolVersionCell,
     ) -> (RequestMetrics, BodySizeGuard) {
         let method = normalize_method(method);
-        let server_address = crate::target::address(key);
-        let server_port = crate::target::port(key);
+        let server_address = key.address();
+        let server_port = key.port();
 
         // `base` is the common starting attribute set for both the duration timer and the
         // request body size guard. `active_requests` uses a separate set without `network.protocol.version` —
@@ -186,9 +186,9 @@ impl HttpMetrics {
                     semconv::HTTP_RESPONSE_STATUS_CODE,
                     i64::from(status_code.as_u16()),
                 ),
-                KeyValue::new(semconv::SERVER_ADDRESS, crate::target::address(key)),
+                KeyValue::new(semconv::SERVER_ADDRESS, key.address()),
             ];
-            if let Some(port) = crate::target::port(key) {
+            if let Some(port) = key.port() {
                 attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
             }
             if self.record_url_scheme {
@@ -249,11 +249,8 @@ impl ConnectionMetrics {
         protocol_version: Option<http::Version>,
         key: &Origin,
     ) -> Vec<KeyValue> {
-        let mut attrs = vec![KeyValue::new(
-            semconv::SERVER_ADDRESS,
-            crate::target::address(key),
-        )];
-        if let Some(port) = crate::target::port(key) {
+        let mut attrs = vec![KeyValue::new(semconv::SERVER_ADDRESS, key.address())];
+        if let Some(port) = key.port() {
             attrs.push(KeyValue::new(semconv::SERVER_PORT, port));
         }
         if let Some(protocol_version) = protocol_version {

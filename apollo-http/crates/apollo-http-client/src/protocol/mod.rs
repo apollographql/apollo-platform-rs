@@ -29,6 +29,42 @@ pub(crate) struct Origin {
     pub(crate) authority: http::uri::Authority,
 }
 
+impl Origin {
+    /// `server.address` for telemetry: the URI host for TCP connections, or the
+    /// decoded socket path for `unix://`. Falls back to [`INVALID_SOCKET_PATH`]
+    /// when the authority cannot be decoded or Unix sockets are not supported.
+    pub(crate) fn address(&self) -> String {
+        if self.scheme.as_str() == "unix" {
+            #[cfg(unix)]
+            return crate::protocol::unix::authority_to_str(&self.authority)
+                .unwrap_or_else(|_| INVALID_SOCKET_PATH.to_owned());
+            #[cfg(not(unix))]
+            return INVALID_SOCKET_PATH.to_owned();
+        }
+        self.authority.host().to_owned()
+    }
+
+    /// `server.port` for telemetry: the URI port, defaulting to 443 for HTTPS
+    /// and 80 for HTTP. Returns `None` for `unix://` connections.
+    pub(crate) fn port(&self) -> Option<i64> {
+        if self.scheme.as_str() == "unix" {
+            return None;
+        }
+        let port = self
+            .authority
+            .port_u16()
+            .map(i64::from)
+            .unwrap_or_else(|| {
+                if self.scheme == http::uri::Scheme::HTTPS {
+                    443
+                } else {
+                    80
+                }
+            });
+        Some(port)
+    }
+}
+
 /// Placeholder recorded as `server.address` when a `unix://` socket path cannot
 /// be decoded from the URI authority — either because the hex is malformed or
 /// because the build has no Unix decoder compiled in.
