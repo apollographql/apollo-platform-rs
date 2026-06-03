@@ -13,6 +13,9 @@ use crate::config::HealthEndpointsConfig;
 use crate::indicator::IndicatorStatus;
 use crate::response::ProbeResponse;
 use crate::signal::{LivenessIndicator, ReadinessIndicator, StartupIndicator};
+use crate::telemetry::{
+    LIVENESS_PROBE_TYPE, ProbeEndpointMetrics, READINESS_PROBE_TYPE, STARTUP_PROBE_TYPE,
+};
 
 /// Builder for [`HealthEndpoints`].
 ///
@@ -67,6 +70,7 @@ impl HealthEndpointsBuilder {
             liveness: Arc::from(self.liveness),
             readiness: Arc::from(self.readiness),
             startup: self.startup,
+            probe_metrics: Arc::new(ProbeEndpointMetrics::new()),
         }
     }
 }
@@ -80,6 +84,7 @@ pub struct HealthEndpoints {
     liveness: Arc<[LivenessIndicator]>,
     readiness: Arc<[ReadinessIndicator]>,
     startup: Option<StartupIndicator>,
+    probe_metrics: Arc<ProbeEndpointMetrics>,
 }
 
 impl HealthEndpoints {
@@ -112,6 +117,7 @@ impl HealthEndpoints {
             liveness: self.liveness,
             readiness: self.readiness,
             startup: self.startup,
+            probe_metrics: self.probe_metrics,
         }
     }
 }
@@ -127,6 +133,7 @@ pub struct HealthService {
     liveness: Arc<[LivenessIndicator]>,
     readiness: Arc<[ReadinessIndicator]>,
     startup: Option<StartupIndicator>,
+    probe_metrics: Arc<ProbeEndpointMetrics>,
 }
 
 impl<B> Service<Request<B>> for HealthService
@@ -148,22 +155,28 @@ where
         let liveness_path = self.liveness_path.clone();
         let readiness_path = self.readiness_path.clone();
         let startup_path = self.startup_path.clone();
+        let probe_metrics = Arc::clone(&self.probe_metrics);
 
         Box::pin(async move {
             let path = req.uri().path();
-            let response = if path == liveness_path {
-                probe_response(liveness.iter().map(|i| (i.name().to_string(), i.status())))
+            let (probe_type, response) = if path == liveness_path {
+                let r = probe_response(liveness.iter().map(|i| (i.name().to_string(), i.status())));
+                (LIVENESS_PROBE_TYPE, r)
             } else if path == readiness_path {
-                probe_response(readiness.iter().map(|i| (i.name().to_string(), i.status())))
+                let r =
+                    probe_response(readiness.iter().map(|i| (i.name().to_string(), i.status())));
+                (READINESS_PROBE_TYPE, r)
             } else if path == startup_path {
-                probe_response(startup.iter().map(|i| (i.name().to_string(), i.status())))
+                let r = probe_response(startup.iter().map(|i| (i.name().to_string(), i.status())));
+                (STARTUP_PROBE_TYPE, r)
             } else {
-                Response::builder()
+                return Ok(Response::builder()
                     .status(StatusCode::NOT_FOUND)
                     .body(Full::new(Bytes::new()))
-                    .unwrap()
+                    .unwrap());
             };
 
+            probe_metrics.record(probe_type, response.status().as_u16() as i64);
             Ok(response)
         })
     }

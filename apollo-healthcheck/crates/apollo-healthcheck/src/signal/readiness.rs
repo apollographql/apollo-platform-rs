@@ -3,6 +3,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use crate::indicator::{IndicatorStatus, ReadinessState};
+use apollo_opentelemetry::metrics::TrackGuard;
+
+use crate::telemetry::{IndicatorMetrics, READINESS_PROBE_TYPE};
 
 /// Default TTL applied when using [`ReadinessSignal::pair`].
 const DEFAULT_READINESS_TTL: Duration = Duration::from_secs(30);
@@ -48,6 +51,13 @@ pub struct ReadinessIndicator {
     name: String,
     pending: Arc<Mutex<Cmd>>,
     state: Mutex<ReadinessState>,
+    metrics: IndicatorMetrics,
+    telemetry: Mutex<ReadinessTelemetry>,
+}
+
+struct ReadinessTelemetry {
+    previously_observed_unhealthy: bool,
+    unhealthy_guard: Option<TrackGuard<i64>>,
 }
 
 impl ReadinessSignal {
@@ -63,6 +73,11 @@ impl ReadinessSignal {
             name: name.into(),
             pending: Arc::clone(&pending),
             state: Mutex::new(ReadinessState::new(ttl)),
+            metrics: IndicatorMetrics::new(),
+            telemetry: Mutex::new(ReadinessTelemetry {
+                previously_observed_unhealthy: false,
+                unhealthy_guard: None,
+            }),
         };
         (ReadinessSignal { pending }, indicator)
     }
@@ -81,6 +96,11 @@ impl ReadinessSignal {
             name: name.into(),
             pending: Arc::clone(&pending),
             state: Mutex::new(ReadinessState::with_clock(ttl, clock)),
+            metrics: IndicatorMetrics::new(),
+            telemetry: Mutex::new(ReadinessTelemetry {
+                previously_observed_unhealthy: false,
+                unhealthy_guard: None,
+            }),
         };
         (ReadinessSignal { pending }, indicator)
     }
@@ -105,22 +125,58 @@ impl ReadinessIndicator {
         &self.name
     }
 
-    /// Returns the current health state, applying any pending signal first.
+    /// Returns the current health state.
     pub fn status(&self) -> IndicatorStatus {
         let cmd = mem::take(&mut *self.pending.lock().expect("readiness signal lock poisoned"));
+        let was_cleared = matches!(cmd, Cmd::Clear);
         let mut state = self.state.lock().expect("readiness state lock poisoned");
         match cmd {
             Cmd::SetUnhealthy { reason, since } => state.set_unhealthy(reason, since),
             Cmd::Clear => state.clear(),
             Cmd::None => {}
         }
-        state.status()
+        let status = state.status();
+        drop(state);
+
+        let is_now_unhealthy = matches!(status, IndicatorStatus::Unhealthy { .. });
+        let name = self.name.as_str();
+        let mut tel = self
+            .telemetry
+            .lock()
+            .expect("readiness telemetry lock poisoned");
+
+        if tel.previously_observed_unhealthy != is_now_unhealthy {
+            if is_now_unhealthy {
+                let reason = match &status {
+                    IndicatorStatus::Unhealthy { reason, .. } => reason.clone(),
+                    _ => String::new(),
+                };
+                self.metrics
+                    .record_transition(name, READINESS_PROBE_TYPE, "healthy", "unhealthy");
+                tel.unhealthy_guard =
+                    Some(self.metrics.track_unhealthy(name, READINESS_PROBE_TYPE));
+                self.metrics
+                    .log_unhealthy(name, READINESS_PROBE_TYPE, reason.as_str());
+            } else {
+                // Recovery method: a Clear command in this cycle = explicit; otherwise TTL.
+                let recovery = if was_cleared { "explicit" } else { "ttl" };
+                self.metrics
+                    .record_transition(name, READINESS_PROBE_TYPE, "unhealthy", "healthy");
+                tel.unhealthy_guard = None;
+                self.metrics
+                    .log_recovered(name, READINESS_PROBE_TYPE, recovery);
+            }
+            tel.previously_observed_unhealthy = is_now_unhealthy;
+        }
+
+        status
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use apollo_opentelemetry_test::{TelemetryContext, assert_log};
 
     #[test]
     fn starts_healthy() {
@@ -169,12 +225,10 @@ mod tests {
         let (signal, indicator) = ReadinessSignal::pair("test");
         signal.report_unhealthy("last message");
         drop(signal);
-        // Indicator must return last known state without panicking.
         assert!(matches!(
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }
         ));
-        // Subsequent calls also stable.
         assert!(matches!(
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }
@@ -185,6 +239,30 @@ mod tests {
     fn name_is_preserved() {
         let (_signal, indicator) = ReadinessSignal::pair("backpressure");
         assert_eq!(indicator.name(), "backpressure");
+    }
+
+    #[test]
+    fn ttl_recovery_emits_recovery_method_ttl_log() {
+        let ctx = TelemetryContext::new();
+        let (clock, mock) = quanta::Clock::mock();
+        let ttl = Duration::from_millis(30);
+        let (signal, indicator) =
+            ReadinessSignal::pair_with_ttl_and_clock("backpressure", ttl, clock);
+
+        signal.report_unhealthy("overloaded");
+        indicator.status(); // unhealthy — TTL has not yet elapsed
+
+        mock.increment(ttl + Duration::from_millis(1));
+        indicator.status(); // healthy — TTL elapsed, recovery.method = "ttl"
+
+        assert_log!(
+            ctx,
+            "indicator recovered",
+            level = log::Level::Info,
+            "apollo.health.indicator.name" = "backpressure",
+            "apollo.health.indicator.type" = "readiness",
+            "apollo.health.indicator.recovery_method" = "ttl",
+        );
     }
 
     #[test]

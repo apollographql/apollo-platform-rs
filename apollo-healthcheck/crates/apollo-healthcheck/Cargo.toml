@@ -7,9 +7,12 @@ description = "Health probe service for the Apollo platform (liveness, readiness
 
 [dependencies]
 apollo-configuration = { workspace = true }
+apollo-opentelemetry = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
 http-body-util = { workspace = true }
+log = { workspace = true }
+opentelemetry = { workspace = true }
 pin-project-lite = { workspace = true }
 quanta = { workspace = true }
 serde = { workspace = true }
@@ -19,6 +22,10 @@ tokio = { workspace = true }
 tower = { workspace = true }
 
 [dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
+http = { workspace = true }
 indoc = "2"
 serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true }
+tower = { workspace = true }

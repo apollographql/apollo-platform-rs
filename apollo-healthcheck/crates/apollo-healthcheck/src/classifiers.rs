@@ -10,6 +10,7 @@
 //! // Mark unhealthy on any 5xx response
 //! let _layer = HealthReporterLayer::new(signal.clone(), classifiers::http_server_errors());
 //!
+
 //! // Mark unhealthy only on tower Err results; all responses are healthy
 //! let _layer = HealthReporterLayer::new(signal, classifiers::errors_only());
 //! ```
@@ -23,6 +24,7 @@ use crate::reporter::{HealthClassification, HealthClassifier};
 /// Classifier that marks unhealthy on 5xx responses.
 ///
 /// Returned by [`http_server_errors`].
+
 #[derive(Clone, Copy, Debug)]
 pub struct HttpServerErrors {
     _private: (),
@@ -43,8 +45,7 @@ impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
 
 /// Classifier that always returns [`Healthy`](HealthClassification::Healthy),
 /// deferring all unhealthy transitions to the layer's built-in tower `Err` handling.
-///
-/// Returned by [`errors_only`].
+
 #[derive(Clone, Copy, Debug)]
 pub struct ErrorsOnly {
     _private: (),
@@ -82,6 +83,7 @@ fn format_reason(status: http::StatusCode) -> String {
 
 #[cfg(test)]
 mod tests {
+
     use http::Response;
 
     use super::*;

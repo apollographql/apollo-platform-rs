@@ -175,6 +175,7 @@ mod tests {
     use std::time::Duration;
 
     use http::{Request, Response, StatusCode};
+
     use quanta::Clock;
     use tower::{Service, ServiceBuilder, ServiceExt as _};
 
@@ -263,6 +264,7 @@ mod tests {
     }
 
     #[tokio::test]
+
     async fn repeated_unhealthy_responses_reset_ttl() {
         let (clock, mock) = Clock::mock();
         let ttl = Duration::from_secs(30);

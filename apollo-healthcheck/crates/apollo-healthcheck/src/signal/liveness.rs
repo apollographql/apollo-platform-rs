@@ -1,14 +1,20 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use tokio::sync::watch;
+use apollo_opentelemetry::metrics::TrackGuard;
 
 use crate::indicator::IndicatorStatus;
+use crate::telemetry::{IndicatorMetrics, LIVENESS_PROBE_TYPE};
 
 #[derive(Clone)]
 enum LivenessState {
     Healthy,
     Unhealthy { reason: String, since: SystemTime },
+}
+
+struct LivenessInner {
+    state: LivenessState,
+    guard: Option<TrackGuard<i64>>, // Some while unhealthy, dropping clears it
 }
 
 /// Write handle for a liveness indicator.
@@ -30,7 +36,9 @@ enum LivenessState {
 /// ```
 #[derive(Clone)]
 pub struct LivenessSignal {
-    sender: Arc<watch::Sender<LivenessState>>,
+    name: String,
+    inner: Arc<Mutex<LivenessInner>>,
+    metrics: IndicatorMetrics,
 }
 
 /// Read-side indicator produced by [`LivenessSignal::pair`].
@@ -40,37 +48,58 @@ pub struct LivenessSignal {
 #[derive(Clone)]
 pub struct LivenessIndicator {
     name: String,
-    receiver: watch::Receiver<LivenessState>,
+    inner: Arc<Mutex<LivenessInner>>,
 }
 
 impl LivenessSignal {
     /// Creates a paired write handle and indicator, both starting healthy.
     pub fn pair(name: impl Into<String>) -> (Self, LivenessIndicator) {
-        let (tx, rx) = watch::channel(LivenessState::Healthy);
+        let name = name.into();
+        let inner = Arc::new(Mutex::new(LivenessInner {
+            state: LivenessState::Healthy,
+            guard: None,
+        }));
         (
             LivenessSignal {
-                sender: Arc::new(tx),
+                name: name.clone(),
+                inner: Arc::clone(&inner),
+                metrics: IndicatorMetrics::new(),
             },
-            LivenessIndicator {
-                name: name.into(),
-                receiver: rx,
-            },
+            LivenessIndicator { name, inner },
         )
     }
 
     /// Marks the component unhealthy, recording `reason`.
     pub fn set_unhealthy(&self, reason: impl Into<String>) {
-        // Ignore error: all receivers dropped means the indicator was disposed.
-        let _ = self.sender.send(LivenessState::Unhealthy {
-            reason: reason.into(),
+        let reason = reason.into();
+        let mut inner = self.inner.lock().expect("liveness lock poisoned");
+        if !matches!(inner.state, LivenessState::Unhealthy { .. }) {
+            self.metrics
+                .record_transition(&self.name, LIVENESS_PROBE_TYPE, "healthy", "unhealthy");
+            inner.guard = Some(
+                self.metrics
+                    .track_unhealthy(&self.name, LIVENESS_PROBE_TYPE),
+            );
+            self.metrics
+                .log_unhealthy(&self.name, LIVENESS_PROBE_TYPE, &reason);
+        }
+        inner.state = LivenessState::Unhealthy {
+            reason,
             since: SystemTime::now(),
-        });
+        };
     }
 
     /// Marks the component healthy.
     pub fn set_healthy(&self) {
-        // Ignore error: all receivers dropped means the indicator was disposed.
-        let _ = self.sender.send(LivenessState::Healthy);
+        let mut inner = self.inner.lock().expect("liveness lock poisoned");
+        if matches!(inner.state, LivenessState::Unhealthy { .. }) {
+            self.metrics
+                .record_transition(&self.name, LIVENESS_PROBE_TYPE, "unhealthy", "healthy");
+            inner.guard = None;
+            self.metrics
+                .log_recovered(&self.name, LIVENESS_PROBE_TYPE, "explicit");
+        }
+        inner.state = LivenessState::Healthy;
     }
 }
 
@@ -82,7 +111,8 @@ impl LivenessIndicator {
 
     /// Returns the current health state.
     pub fn status(&self) -> IndicatorStatus {
-        match &*self.receiver.borrow() {
+        let inner = self.inner.lock().expect("liveness lock poisoned");
+        match &inner.state {
             LivenessState::Healthy => IndicatorStatus::Healthy,
             LivenessState::Unhealthy { reason, since } => IndicatorStatus::Unhealthy {
                 reason: reason.clone(),
@@ -157,7 +187,6 @@ mod tests {
         let (signal, indicator) = LivenessSignal::pair("test");
         signal.set_unhealthy("last message");
         drop(signal);
-        // Indicator must return last known state without panicking.
         assert!(matches!(
             indicator.status(),
             IndicatorStatus::Unhealthy { .. }

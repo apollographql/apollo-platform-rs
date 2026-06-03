@@ -1,8 +1,15 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use tokio::sync::watch;
+use apollo_opentelemetry::metrics::TrackGuard;
 
 use crate::indicator::IndicatorStatus;
+use crate::telemetry::{IndicatorMetrics, STARTUP_PROBE_TYPE};
+
+struct StartupInner {
+    started: bool,
+    // Some while pending — dropping clears the gauge.
+    pending_guard: Option<TrackGuard<i64>>,
+}
 
 /// Write handle for a startup indicator.
 ///
@@ -25,7 +32,9 @@ use crate::indicator::IndicatorStatus;
 /// ```
 #[derive(Clone)]
 pub struct StartupLatch {
-    sender: Arc<watch::Sender<bool>>,
+    name: String,
+    inner: Arc<Mutex<StartupInner>>,
+    metrics: IndicatorMetrics,
 }
 
 /// Read-side indicator produced by [`StartupLatch::pair`].
@@ -35,21 +44,26 @@ pub struct StartupLatch {
 #[derive(Clone)]
 pub struct StartupIndicator {
     name: String,
-    receiver: watch::Receiver<bool>,
+    inner: Arc<Mutex<StartupInner>>,
 }
 
 impl StartupLatch {
     /// Creates a paired write handle and indicator, both starting in `Pending`.
     pub fn pair(name: impl Into<String>) -> (Self, StartupIndicator) {
-        let (tx, rx) = watch::channel(false);
+        let name = name.into();
+        let metrics = IndicatorMetrics::new();
+        let pending_guard = Some(metrics.track_pending(&name));
+        let inner = Arc::new(Mutex::new(StartupInner {
+            started: false,
+            pending_guard,
+        }));
         (
             StartupLatch {
-                sender: Arc::new(tx),
+                name: name.clone(),
+                inner: Arc::clone(&inner),
+                metrics,
             },
-            StartupIndicator {
-                name: name.into(),
-                receiver: rx,
-            },
+            StartupIndicator { name, inner },
         )
     }
 
@@ -57,8 +71,14 @@ impl StartupLatch {
     ///
     /// Calling this more than once has no effect.
     pub fn mark_started(&self) {
-        // Ignore error: all receivers dropped means the indicator was disposed.
-        let _ = self.sender.send(true);
+        let mut inner = self.inner.lock().expect("startup lock poisoned");
+        if !inner.started {
+            self.metrics
+                .record_transition(&self.name, STARTUP_PROBE_TYPE, "pending", "started");
+            inner.pending_guard = None;
+            self.metrics.log_startup_fired(&self.name);
+            inner.started = true;
+        }
     }
 }
 
@@ -70,7 +90,8 @@ impl StartupIndicator {
 
     /// Returns [`IndicatorStatus::Healthy`] once started, [`IndicatorStatus::Pending`] before.
     pub fn status(&self) -> IndicatorStatus {
-        if *self.receiver.borrow() {
+        let inner = self.inner.lock().expect("startup lock poisoned");
+        if inner.started {
             IndicatorStatus::Healthy
         } else {
             IndicatorStatus::Pending
@@ -108,7 +129,6 @@ mod tests {
         let (latch, indicator) = StartupLatch::pair("test");
         latch.mark_started();
         drop(latch);
-        // Indicator must return last known state without panicking.
         assert_eq!(indicator.status(), IndicatorStatus::Healthy);
     }
 

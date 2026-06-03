@@ -23,6 +23,7 @@
 //! # let inner = tower::service_fn(|_: http::Request<()>| async {
 //! #     Ok::<_, String>(http::Response::new(()))
 //! # });
+
 //!
 //! let _service = ServiceBuilder::new()
 //!     .layer(HealthReporterLayer::new(backpressure, |res: &http::Response<()>| {
@@ -51,6 +52,7 @@ mod reporter;
 mod response;
 mod service;
 mod signal;
+mod telemetry;
 
 pub use indicator::IndicatorStatus;
 pub use reporter::{
