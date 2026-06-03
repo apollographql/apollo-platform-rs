@@ -169,8 +169,20 @@ impl TestClusterBuilder {
                 message: "primaries must be >= 1".into(),
             });
         }
-        TestCluster::start_inner(self).await
+
+        TestCluster::start_inner(TestClusterConfig {
+            primaries: self.primaries,
+            replicas_per_primary: self.replicas_per_primary,
+            cluster_node_timeout: self.cluster_node_timeout,
+        })
+        .await
     }
+}
+
+struct TestClusterConfig {
+    primaries: usize,
+    replicas_per_primary: usize,
+    cluster_node_timeout: Duration,
 }
 
 /// A Redis Cluster for testing, running in Docker.
@@ -179,6 +191,7 @@ impl TestClusterBuilder {
 ///
 /// Start a cluster using [`TestCluster::builder`].
 pub struct TestCluster {
+    config: TestClusterConfig,
     nodes: Vec<NodeInfo>,
     toxiproxy: ToxiproxyClient,
     _anchor: ContainerAsync<GenericImage>,
@@ -224,8 +237,8 @@ impl TestCluster {
         NodeHandle::new(&self.nodes[index], &self.toxiproxy)
     }
 
-    async fn start_inner(builder: TestClusterBuilder) -> Result<Self> {
-        let node_count = builder.primaries * (1 + builder.replicas_per_primary);
+    async fn start_inner(config: TestClusterConfig) -> Result<Self> {
+        let node_count = config.primaries * (1 + config.replicas_per_primary);
 
         // Layout: [client...] [bus...] [proxy_client...] [proxy_bus...] [toxiproxy_admin].
         let ports = ports::allocate(node_count * 4 + 1)?;
@@ -249,7 +262,7 @@ impl TestCluster {
             .collect::<Vec<_>>();
 
         let anchor_name = unique_container_name();
-        let cluster_node_timeout_ms = builder.cluster_node_timeout.as_millis().max(1) as u64;
+        let cluster_node_timeout_ms = config.cluster_node_timeout.as_millis().max(1) as u64;
 
         // Spin up the redis nodes.
 
@@ -318,11 +331,14 @@ impl TestCluster {
         }
 
         println!("bootstrap_cluster");
-        bootstrap_cluster(&anchor, &nodes, builder.replicas_per_primary).await?;
+        bootstrap_cluster(&anchor, &nodes, config.replicas_per_primary).await?;
         println!("wait_for_cluster_ok");
         wait_for_cluster_ok(&nodes).await?;
+        println!("wait_for_stable_topology");
+        wait_for_stable_topology(&nodes, config.primaries, config.replicas_per_primary).await?;
 
         Ok(TestCluster {
+            config,
             nodes,
             toxiproxy,
             _anchor: anchor,
@@ -490,6 +506,7 @@ async fn bootstrap_cluster(
     Ok(())
 }
 
+/// Wait for all cluster nodes to report `cluster_state:ok`.
 async fn wait_for_cluster_ok(nodes: &[NodeInfo]) -> Result<()> {
     let start = std::time::Instant::now();
     let mut last_detail = String::from("no observation");
@@ -531,6 +548,82 @@ async fn cluster_info(node: &NodeInfo) -> Result<String> {
         .query_async(&mut conn)
         .await?;
     Ok(info)
+}
+
+/// Wait for all cluster nodes to report the same, expected topology.
+async fn wait_for_stable_topology(
+    nodes: &[NodeInfo],
+    expected_primaries: usize,
+    expected_replicas_per_primary: usize,
+) -> Result<()> {
+    let port_to_index = build_port_index(nodes);
+    let mut last_detail = "no observation".to_string();
+
+    tokio::time::timeout(READY_TIMEOUT, async {
+        loop {
+            match read_cluster_nodes(nodes).await {
+                Ok(output) => match parse_cluster_nodes(&output, &port_to_index) {
+                    Ok(primaries) => {
+                        let Some(detail) = topology_completeness(
+                            &primaries,
+                            expected_primaries,
+                            expected_replicas_per_primary,
+                        ) else {
+                            return;
+                        };
+                        last_detail = detail;
+                    }
+                    Err(e) => last_detail = format!("parse error: {e}"),
+                },
+                Err(e) => last_detail = format!("no node reachable for CLUSTER NODES: {e}"),
+            }
+            tokio::time::sleep(READY_POLL_INTERVAL).await;
+        }
+    })
+    .await
+    .map_err(|_err| ClusterError::NotReady {
+        timeout: READY_TIMEOUT,
+        detail: last_detail,
+    })
+}
+
+/// Returns `None` when the topology is complete, or `Some(detail)` describing why it isn't.
+fn topology_completeness(
+    primaries: &[crate::topology::PrimaryRecord],
+    expected_primaries: usize,
+    expected_replicas_per_primary: usize,
+) -> Option<String> {
+    if primaries.len() != expected_primaries {
+        return Some(format!(
+            "expected {expected_primaries} primaries, observed {}",
+            primaries.len(),
+        ));
+    }
+    for primary in primaries {
+        if primary.replica_indices.len() != expected_replicas_per_primary {
+            return Some(format!(
+                "primary {} has {} replicas, expected {expected_replicas_per_primary}",
+                primary.node_index,
+                primary.replica_indices.len(),
+            ));
+        }
+    }
+    // Slot coverage must be exhaustive (every slot owned by exactly one primary).
+    let mut coverage = [0u8; 16384];
+    for primary in primaries {
+        for range in &primary.slots {
+            for slot in range.start..=range.end {
+                coverage[slot as usize] += 1;
+            }
+        }
+    }
+    if let Some(slot) = coverage.iter().position(|&c| c != 1) {
+        return Some(format!(
+            "slot {slot} is owned by {} primaries (expected exactly 1)",
+            coverage[slot],
+        ));
+    }
+    None
 }
 
 /// Read the `cluster nodes` response from the first node that replies successfully.

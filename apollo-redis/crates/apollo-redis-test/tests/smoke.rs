@@ -25,19 +25,12 @@ const RECOVERY_POLL_INTERVAL: Duration = Duration::from_millis(200);
     ignore = "Docker not available in macOS CI"
 )]
 async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
-    // 1. Bring the cluster up.
+    // 1. Bring the cluster up. `start()` waits for both `cluster_state:ok` on every node and
+    //    a converged topology (all primaries with slot ranges, all replicas attached).
     let cluster = TestCluster::builder()
         .start()
         .await
         .expect("cluster starts");
-
-    // XXX(@goto-bus-stop): The topology actually isn't yet stable after start()
-    // this is a problem
-    for _ in 0..5 {
-        let topology = cluster.topology().await.expect("topology snapshot");
-        println!("{topology:?}");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
 
     // 2. Every primary slot range is owned, replicas point at the configured primaries.
     let topology = cluster.topology().await.expect("topology snapshot");
@@ -71,6 +64,8 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     let topology = cluster.topology().await.expect("topology");
     let owner = topology.primary_for_slot(slot).expect("slot is owned");
 
+    dbg!(slot, owner.handle().url());
+
     // 5. Disable the client proxy on the primary and every replica that could serve
     //    reads for this slot.
     owner
@@ -89,6 +84,19 @@ async fn smoke_test_cluster_round_trip_with_fault_and_recovery() {
     let start = Instant::now();
     let observation = async {
         let mut conn = client.get().await.map_err(|e| e.to_string())?;
+
+        // Check if the keyslot migrated in the mean time..?
+        let slot: u16 = redis::cmd("CLUSTER")
+            .arg("KEYSLOT")
+            .arg(KEY)
+            .query_async(&mut conn)
+            .await
+            .expect("CLUSTER KEYSLOT");
+        let topology = cluster.topology().await.expect("topology");
+        let owner = topology.primary_for_slot(slot).expect("slot is owned");
+
+        dbg!(slot, owner.handle().url());
+
         conn.get(KEY).await.map_err(|e| e.to_string())
     }
     .await;
