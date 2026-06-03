@@ -37,7 +37,8 @@ want to change. Parse from YAML using `apollo_configuration::parse_yaml`:
 use apollo_healthcheck::config::HealthEndpointsConfig;
 
 let yaml = "recovery_ttl: 60s";
-let config: HealthEndpointsConfig = apollo_configuration::parse_yaml(yaml).unwrap();
+let config: HealthEndpointsConfig =
+    apollo_configuration::parse_yaml(yaml, &Default::default()).unwrap();
 ```
 
 ### recovery_ttl

@@ -17,7 +17,7 @@
 //!
 //! Call [`HealthEndpoints::builder`] with a [`config::HealthEndpointsConfig`] and register
 //! indicators with the builder methods. Then call [`HealthEndpoints::into_service`] to
-//! obtain a [`HealthService`] mountable wherever a tower [`Service`] is accepted.
+//! obtain a [`HealthService`] mountable wherever a tower `Service` is accepted.
 //!
 //! Use [`HealthReporterLayer`] to drive a [`ReadinessSignal`] automatically from observed
 //! response traffic rather than signalling health state by hand. The [`classifiers`] module
