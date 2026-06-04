@@ -1,11 +1,14 @@
 //! SigV4 request signing Tower middleware.
 
+mod chunked;
 mod error;
 mod layer;
 mod service;
 
 pub use error::SigV4SigningError;
-pub use layer::SigV4SigningLayer;
+pub use layer::{
+    DEFAULT_BUFFERED_THRESHOLD, DEFAULT_CHUNK_SIZE, MIN_CHUNK_SIZE, SigV4SigningLayer,
+};
 pub use service::SigV4SigningService;
 
 use std::time::SystemTime;
