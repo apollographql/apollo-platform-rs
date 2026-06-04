@@ -22,7 +22,44 @@ pub(crate) mod handshake;
 #[cfg(unix)]
 pub(crate) mod unix;
 
-pub(crate) type PoolKey = (http::uri::Scheme, http::uri::Authority);
+/// Identifies a connection pool by the destination it serves.
+#[derive(Clone, Debug, Hash, Eq, PartialEq)]
+pub(crate) struct Origin {
+    pub(crate) scheme: http::uri::Scheme,
+    pub(crate) authority: http::uri::Authority,
+}
+
+impl Origin {
+    /// `server.address` for telemetry: the URI host for TCP connections, or the
+    /// decoded socket path for `unix://`. Falls back to [`INVALID_SOCKET_PATH`]
+    /// when the authority cannot be decoded or Unix sockets are not supported.
+    pub(crate) fn address(&self) -> String {
+        if self.scheme.as_str() == "unix" {
+            #[cfg(unix)]
+            return crate::protocol::unix::authority_to_str(&self.authority)
+                .unwrap_or_else(|_| INVALID_SOCKET_PATH.to_owned());
+            #[cfg(not(unix))]
+            return INVALID_SOCKET_PATH.to_owned();
+        }
+        self.authority.host().to_owned()
+    }
+
+    /// `server.port` for telemetry: the URI port, defaulting to 443 for HTTPS
+    /// and 80 for HTTP. Returns `None` for `unix://` connections.
+    pub(crate) fn port(&self) -> Option<i64> {
+        if self.scheme.as_str() == "unix" {
+            return None;
+        }
+        let port = self.authority.port_u16().map(i64::from).unwrap_or_else(|| {
+            if self.scheme == http::uri::Scheme::HTTPS {
+                443
+            } else {
+                80
+            }
+        });
+        Some(port)
+    }
+}
 
 /// Placeholder recorded as `server.address` when a `unix://` socket path cannot
 /// be decoded from the URI authority — either because the hex is malformed or
@@ -99,16 +136,15 @@ where
 
 // ---- TCP connect helper -----------------------------------------------------
 
-/// Builds a synthetic URI from `(scheme, authority)` and dispatches it through
-/// `connector` under a connect timeout.
+/// Builds a synthetic URI from `key` and dispatches it through `connector`
+/// under a connect timeout.
 ///
 /// Maps timeouts to [`HttpClientError::ConnectionTimeout`] and any underlying
 /// connector error to [`HttpClientError::Transport`]. The "/" path is required
 /// to build a syntactically valid URI; the connector only uses scheme + authority.
 pub(crate) async fn connect_with_timeout<S, IO>(
     mut connector: S,
-    scheme: http::uri::Scheme,
-    authority: http::uri::Authority,
+    origin: Origin,
     timeout: std::time::Duration,
 ) -> Result<IO, HttpClientError>
 where
@@ -116,8 +152,8 @@ where
     S::Error: Into<BoxError>,
 {
     let uri = http::Uri::builder()
-        .scheme(scheme)
-        .authority(authority)
+        .scheme(origin.scheme)
+        .authority(origin.authority)
         .path_and_query("/")
         .build()
         .map_err(|source| HttpClientError::InvalidUri { source })?;
