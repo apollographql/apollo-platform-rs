@@ -1,0 +1,431 @@
+//! Configuration for the SigV4 signing layer.
+
+use apollo_configuration::ErrorCollector;
+use apollo_configuration::configuration;
+use apollo_redaction::Redacted;
+
+/// Configuration for the SigV4 signing layer.
+///
+/// ```yaml
+/// region: us-east-1
+/// service_name: appsync
+/// credentials:
+///   hardcoded:
+///     access_key_id: "AKIAIOSFODNN7EXAMPLE"
+///     secret_access_key: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
+/// ```
+#[non_exhaustive]
+#[configuration]
+pub struct SigV4Config {
+    /// AWS region the signed request targets (for example `us-east-1`).
+    #[config(required, validate = validate_non_empty_string)]
+    pub(crate) region: String,
+
+    /// AWS service name the signed request targets. Selects service-specific
+    /// signing behaviour:
+    ///
+    /// - `vpc-lattice-svcs` — body is treated as an unsigned payload.
+    /// - `appsync`, `s3` — an `x-amz-content-sha256` header is added with the
+    ///   SHA-256 of the body.
+    /// - any other value — no payload checksum header is added.
+    #[config(required, validate = validate_non_empty_string)]
+    pub(crate) service_name: String,
+
+    /// How credentials are resolved.
+    #[config(required)]
+    pub(crate) credentials: Credentials,
+}
+
+/// AWS credential source.
+#[non_exhaustive]
+#[configuration]
+pub enum Credentials {
+    /// Static credentials supplied directly in configuration. Never refreshed.
+    Hardcoded(HardcodedCredentials),
+
+    /// AWS default credential chain — environment variables, shared
+    /// credentials file, IMDS, ECS task role, in the standard order.
+    DefaultChain(DefaultChainCredentials),
+
+    /// Assume an IAM role via STS. The STS call is authenticated by the
+    /// default credential chain.
+    AssumeRole(AssumeRoleCredentials),
+}
+
+/// Static AWS credentials.
+#[non_exhaustive]
+#[configuration]
+pub struct HardcodedCredentials {
+    /// AWS access key ID.
+    #[config(required, validate = validate_non_empty_string)]
+    pub(crate) access_key_id: String,
+
+    /// AWS secret access key. Redacted from `Debug`, `Display`, and serde output.
+    #[config(required, validate = validate_non_empty_redacted)]
+    pub(crate) secret_access_key: Redacted<String>,
+}
+
+/// AWS default credential chain.
+#[non_exhaustive]
+#[configuration]
+pub struct DefaultChainCredentials {
+    /// Named AWS profile to resolve from the shared credentials file. When
+    /// omitted, the default profile is used.
+    #[config(validate = validate_optional_non_empty)]
+    pub(crate) profile_name: Option<String>,
+}
+
+/// STS `AssumeRole` configuration.
+#[non_exhaustive]
+#[configuration]
+pub struct AssumeRoleCredentials {
+    /// ARN of the IAM role to assume.
+    #[config(required, validate = validate_role_arn)]
+    pub(crate) role_arn: String,
+
+    /// Session name reported to STS.
+    #[config(required, validate = validate_non_empty_string)]
+    pub(crate) session_name: String,
+
+    /// External ID required by some role trust policies.
+    #[config(validate = validate_optional_non_empty)]
+    pub(crate) external_id: Option<String>,
+}
+
+fn validate_non_empty_string(value: &str, mut errors: ErrorCollector<'_>) {
+    if value.is_empty() {
+        errors.report_simple("must be non-empty");
+    }
+}
+
+fn validate_non_empty_redacted(value: &Redacted<String>, mut errors: ErrorCollector<'_>) {
+    if value.unredact().is_empty() {
+        errors.report_simple("must be non-empty");
+    }
+}
+
+fn validate_optional_non_empty(value: &Option<String>, mut errors: ErrorCollector<'_>) {
+    if let Some(s) = value.as_deref()
+        && s.is_empty()
+    {
+        errors.report_simple("if specified, must be non-empty");
+    }
+}
+
+fn validate_role_arn(value: &str, mut errors: ErrorCollector<'_>) {
+    if value.is_empty() {
+        errors.report_simple("must be non-empty");
+    } else if !value.starts_with("arn:") {
+        errors.report_simple(format!(
+            "must be a valid AWS IAM role ARN starting with `arn:`, got `{value}`"
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use apollo_configuration::parse_yaml;
+    use indoc::indoc;
+
+    use super::*;
+
+    fn parse(yaml: &str) -> SigV4Config {
+        parse_yaml(yaml, &Default::default()).expect("valid config")
+    }
+
+    #[test]
+    fn hardcoded_credentials_parse() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKIDEXAMPLE
+                secret_access_key: secret-value
+        "#};
+        let config = parse(yaml);
+        assert_eq!(config.region, "us-east-1");
+        assert_eq!(config.service_name, "appsync");
+        let Credentials::Hardcoded(creds) = &config.credentials else {
+            panic!(
+                "expected hardcoded credentials, got {:?}",
+                config.credentials
+            );
+        };
+        assert_eq!(creds.access_key_id, "AKIDEXAMPLE");
+        assert_eq!(creds.secret_access_key.unredact(), "secret-value");
+    }
+
+    #[test]
+    fn default_chain_credentials_parse_without_profile() {
+        let yaml = indoc! {r#"
+            region: us-west-2
+            service_name: lambda
+            credentials:
+              default_chain: {}
+        "#};
+        let config = parse(yaml);
+        let Credentials::DefaultChain(creds) = &config.credentials else {
+            panic!("expected default chain, got {:?}", config.credentials);
+        };
+        assert_eq!(creds.profile_name, None);
+    }
+
+    #[test]
+    fn default_chain_credentials_parse_with_profile() {
+        let yaml = indoc! {r#"
+            region: us-west-2
+            service_name: lambda
+            credentials:
+              default_chain:
+                profile_name: my-profile
+        "#};
+        let config = parse(yaml);
+        let Credentials::DefaultChain(creds) = &config.credentials else {
+            panic!("expected default chain, got {:?}", config.credentials);
+        };
+        assert_eq!(creds.profile_name.as_deref(), Some("my-profile"));
+    }
+
+    #[test]
+    fn assume_role_credentials_parse() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              assume_role:
+                role_arn: arn:aws:iam::123456789012:role/MyRole
+                session_name: my-session
+                external_id: UniqueExternalId
+        "#};
+        let config = parse(yaml);
+        let Credentials::AssumeRole(creds) = &config.credentials else {
+            panic!("expected assume role, got {:?}", config.credentials);
+        };
+        assert_eq!(creds.role_arn, "arn:aws:iam::123456789012:role/MyRole");
+        assert_eq!(creds.session_name, "my-session");
+        assert_eq!(creds.external_id.as_deref(), Some("UniqueExternalId"));
+    }
+
+    #[test]
+    fn assume_role_external_id_is_optional() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              assume_role:
+                role_arn: arn:aws:iam::123456789012:role/MyRole
+                session_name: my-session
+        "#};
+        let config = parse(yaml);
+        let Credentials::AssumeRole(creds) = &config.credentials else {
+            panic!("expected assume role, got {:?}", config.credentials);
+        };
+        assert_eq!(creds.external_id, None);
+    }
+
+    #[test]
+    fn missing_region_is_rejected() {
+        let yaml = indoc! {r#"
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+        "#};
+        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+            .expect_err("missing region must fail");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("region"),
+            "error should mention the missing field, got: {rendered}"
+        );
+    }
+
+    #[test]
+    fn missing_service_name_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+        "#};
+        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+            .expect_err("missing service_name must fail");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("service_name"),
+            "error should mention the missing field, got: {rendered}"
+        );
+    }
+
+    #[test]
+    fn missing_credentials_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+        "#};
+        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+            .expect_err("missing credentials must fail");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("credentials"),
+            "error should mention the missing field, got: {rendered}"
+        );
+    }
+
+    fn expect_validation_error(yaml: &str, expected_substring: &str) {
+        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+            .expect_err("validation must reject this config");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains(expected_substring),
+            "error should mention {expected_substring:?}, got: {rendered}"
+        );
+    }
+
+    #[test]
+    fn empty_region_is_rejected() {
+        let yaml = indoc! {r#"
+            region: ""
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+        "#};
+        expect_validation_error(yaml, "region");
+    }
+
+    #[test]
+    fn empty_service_name_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: ""
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+        "#};
+        expect_validation_error(yaml, "service_name");
+    }
+
+    #[test]
+    fn empty_access_key_id_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: ""
+                secret_access_key: secret
+        "#};
+        expect_validation_error(yaml, "access_key_id");
+    }
+
+    #[test]
+    fn empty_secret_access_key_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: ""
+        "#};
+        expect_validation_error(yaml, "secret_access_key");
+    }
+
+    #[test]
+    fn empty_profile_name_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              default_chain:
+                profile_name: ""
+        "#};
+        expect_validation_error(yaml, "profile_name");
+    }
+
+    #[test]
+    fn empty_role_arn_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              assume_role:
+                role_arn: ""
+                session_name: my-session
+        "#};
+        expect_validation_error(yaml, "role_arn");
+    }
+
+    #[test]
+    fn malformed_role_arn_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              assume_role:
+                role_arn: just-some-string
+                session_name: my-session
+        "#};
+        expect_validation_error(yaml, "role_arn");
+    }
+
+    #[test]
+    fn empty_session_name_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              assume_role:
+                role_arn: arn:aws:iam::123456789012:role/MyRole
+                session_name: ""
+        "#};
+        expect_validation_error(yaml, "session_name");
+    }
+
+    #[test]
+    fn empty_external_id_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              assume_role:
+                role_arn: arn:aws:iam::123456789012:role/MyRole
+                session_name: my-session
+                external_id: ""
+        "#};
+        expect_validation_error(yaml, "external_id");
+    }
+
+    #[test]
+    fn secret_access_key_is_redacted_in_debug_output() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: super-secret-value
+        "#};
+        let config = parse(yaml);
+        let debug = format!("{:?}", config.credentials);
+        assert!(
+            !debug.contains("super-secret-value"),
+            "secret leaked through Debug: {debug}"
+        );
+        assert!(
+            debug.contains("REDACTED"),
+            "expected REDACTED marker in {debug}"
+        );
+    }
+
+    #[test]
+    fn json_schema_snapshot() {
+        insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<SigV4Config>());
+    }
+}

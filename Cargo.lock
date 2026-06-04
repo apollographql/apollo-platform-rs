@@ -440,6 +440,7 @@ dependencies = [
 name = "apollo-http-sigv4"
 version = "0.1.0"
 dependencies = [
+ "apollo-configuration",
  "apollo-http-client",
  "apollo-redaction",
  "aws-config",
@@ -454,6 +455,10 @@ dependencies = [
  "http 1.4.0",
  "http-body 1.0.1",
  "http-body-util",
+ "indoc",
+ "insta",
+ "schemars 1.2.1",
+ "serde",
  "sync_wrapper",
  "tokio",
  "tower",

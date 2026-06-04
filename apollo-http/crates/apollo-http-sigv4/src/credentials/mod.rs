@@ -1,13 +1,11 @@
 //! AWS credential resolution for SigV4 signing.
 
-// Consumed by the SigV4 signing layer added in a follow-up ticket (RR-867).
-#![allow(dead_code)]
-
 use std::time::Duration;
 
 mod http_client;
 mod provider;
-mod source;
+
+pub(crate) use provider::AwsCredentialsProvider;
 
 /// Credentials are refreshed once their remaining validity falls below this
 /// threshold.
