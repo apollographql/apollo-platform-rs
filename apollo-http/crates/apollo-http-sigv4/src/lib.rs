@@ -5,7 +5,9 @@
 
 mod config;
 mod credentials;
+mod signing;
 
 pub use config::{
     AssumeRoleCredentials, Credentials, DefaultChainCredentials, HardcodedCredentials, SigV4Config,
 };
+pub use signing::{SigV4SigningError, SigV4SigningLayer, SigV4SigningService};
