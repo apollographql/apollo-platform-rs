@@ -22,7 +22,7 @@ use tower::ServiceExt as _;
 
 use super::handshake::{Http1Handshake, TcpConnect};
 use super::{
-    HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    HostSender, HttpBody, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
 };
 use crate::error::HttpClientError;
@@ -160,7 +160,7 @@ impl Service<http::Request<HttpBody>> for H1Connection {
 
 // ---- Connector --------------------------------------------------------------
 
-/// Establishes HTTP/1.1 connections to a given [`PoolKey`].
+/// Establishes HTTP/1.1 connections to a given [`Origin`].
 ///
 /// Each call performs a TCP/TLS handshake and returns an [`H1Connection`] ready for use.
 #[derive(Clone)]
@@ -198,7 +198,7 @@ impl H1Connector {
     }
 }
 
-impl Service<PoolKey> for H1Connector {
+impl Service<Origin> for H1Connector {
     type Response = H1Connection;
     type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
@@ -207,10 +207,10 @@ impl Service<PoolKey> for H1Connector {
         self.inner.poll_ready(cx).map_err(BoxError::from)
     }
 
-    fn call(&mut self, key: PoolKey) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let attrs = self
             .metrics
-            .connection_attrs(Some(http::Version::HTTP_11), &key.0, &key.1);
+            .connection_attrs(Some(http::Version::HTTP_11), &origin);
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let mut handshake = Http1Handshake::new(
@@ -218,7 +218,7 @@ impl Service<PoolKey> for H1Connector {
             self.metrics.clone(),
             attrs,
         );
-        handshake.call(key)
+        handshake.call(origin)
     }
 }
 
@@ -232,7 +232,7 @@ fn get_host_name<B>(req: &http::Request<B>) -> Option<http::HeaderValue> {
 
 /// Creates a [`HostSender`] backed by an HTTP/1.1 connection pool for the given host.
 ///
-/// Accepts any [`Service`] producing an [`H1Connection`] keyed by [`PoolKey`], so both
+/// Accepts any [`Service`] producing an [`H1Connection`] keyed by [`Origin`], so both
 /// direct connectors (e.g. [`H1Connector`]) and proxy-aware adapters can be wired up the
 /// same way. `decorate_request` is called on every outgoing request before dispatch,
 /// allowing callers to inject per-host headers (e.g. `Proxy-Authorization`).
@@ -243,11 +243,11 @@ pub(crate) fn new_sender<C, D>(
     connector: C,
     max_idle: usize,
     idle_timeout: Duration,
-    key: PoolKey,
+    origin: Origin,
     decorate_request: D,
 ) -> HostSender
 where
-    C: Service<PoolKey, Response = H1Connection> + Clone + Send + 'static,
+    C: Service<Origin, Response = H1Connection> + Clone + Send + 'static,
     C::Error: Into<BoxError> + Send + 'static,
     C::Future: Send + Unpin + 'static,
     D: Fn(&mut http::Request<HttpBody>) + Send + Sync + 'static,
@@ -275,7 +275,7 @@ where
         // fire cancel() immediately after new_sender returns.
         let _guard = &drop_guard;
         let mut c = cache.lock().unwrap().clone();
-        let k = key.clone();
+        let k = origin.clone();
         decorate_request(&mut req);
         Box::pin(async move {
             version.set(http::Version::HTTP_11);

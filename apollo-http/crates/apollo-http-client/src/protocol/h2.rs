@@ -20,9 +20,9 @@ use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
-use super::handshake::{FixedKey, Http2Handshake, TcpConnect};
+use super::handshake::{FixedOrigin, Http2Handshake, TcpConnect};
 use super::{
-    HostSender, HttpBody, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    HostSender, HttpBody, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
 };
 use crate::error::HttpClientError;
@@ -155,7 +155,7 @@ impl Service<http::Request<HttpBody>> for H2Connection {
 
 // ---- Connector --------------------------------------------------------------
 
-/// Establishes HTTP/2 connections to a given [`PoolKey`].
+/// Establishes HTTP/2 connections to a given [`Origin`].
 #[derive(Clone)]
 pub(crate) struct H2Connector {
     inner: HttpsConnector<HttpConnector>,
@@ -198,7 +198,7 @@ impl H2Connector {
     }
 }
 
-impl Service<PoolKey> for H2Connector {
+impl Service<Origin> for H2Connector {
     type Response = H2Connection;
     type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
@@ -207,16 +207,16 @@ impl Service<PoolKey> for H2Connector {
         self.inner.poll_ready(cx).map_err(BoxError::from)
     }
 
-    fn call(&mut self, key: PoolKey) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let attrs = self
             .metrics
-            .connection_attrs(Some(http::Version::HTTP_2), &key.0, &key.1);
+            .connection_attrs(Some(http::Version::HTTP_2), &origin);
         let clone = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, clone);
         let mut handshake = Http2Handshake {
-            inner: FixedKey {
+            inner: FixedOrigin {
                 inner: TcpConnect::new(inner, self.connect_timeout),
-                key,
+                origin,
             },
             metrics: self.metrics.clone(),
             attrs,
@@ -233,7 +233,7 @@ impl Service<PoolKey> for H2Connector {
 /// Creates a [`HostSender`] backed by an HTTP/2 connection pool for the given host.
 ///
 /// Accepts any [`Service`] producing an [`H2Connection`]. The call-key type `K` is
-/// generic so callers can use either a [`PoolKey`] (when the connector dispatches on
+/// generic so callers can use either a [`Origin`] (when the connector dispatches on
 /// scheme/authority) or `()` (when the key is pre-bound at construction, as in proxy
 /// flows that wrap an inner connector with a fixed-key adapter). `decorate_request`
 /// is called on every outgoing request before dispatch, allowing callers to inject
