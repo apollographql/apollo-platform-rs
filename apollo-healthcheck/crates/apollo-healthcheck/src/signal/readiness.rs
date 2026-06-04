@@ -67,7 +67,12 @@ impl ReadinessSignal {
     }
 
     /// Creates a paired write handle and indicator with a custom recovery TTL.
-    pub fn pair_with_ttl(name: impl Into<String>, ttl: Duration) -> (Self, ReadinessIndicator) {
+    ///
+    /// Each `report_unhealthy` call resets the recovery window to `ttl` from now.
+    pub(crate) fn pair_with_ttl(
+        name: impl Into<String>,
+        ttl: Duration,
+    ) -> (Self, ReadinessIndicator) {
         let pending = Arc::new(Mutex::new(Cmd::default()));
         let indicator = ReadinessIndicator {
             name: name.into(),
@@ -123,6 +128,13 @@ impl ReadinessIndicator {
     /// Returns the name this indicator was created with.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub(crate) fn set_ttl(&self, ttl: std::time::Duration) {
+        self.state
+            .lock()
+            .expect("readiness state lock poisoned")
+            .set_ttl(ttl);
     }
 
     /// Returns the current health state.

@@ -51,6 +51,7 @@ impl HealthEndpointsBuilder {
     /// May be called more than once; all registered indicators must be healthy
     /// for the readiness probe to return 200.
     pub fn readiness(mut self, indicator: ReadinessIndicator) -> Self {
+        indicator.set_ttl(*self.config.recovery_ttl);
         self.readiness.push(indicator);
         self
     }
@@ -198,4 +199,59 @@ where
         .header(header::CONTENT_TYPE, "application/json")
         .body(Full::new(Bytes::from(body)))
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bytes::Bytes;
+    use http::{Request, StatusCode};
+    use http_body_util::Empty;
+    use tower::ServiceExt as _;
+
+    use crate::config::HealthEndpointsConfig;
+    use crate::signal::ReadinessSignal;
+
+    fn req(path: &str) -> Request<Empty<Bytes>> {
+        Request::builder().uri(path).body(Empty::new()).unwrap()
+    }
+
+    /// Verifies that the builder applies `recovery_ttl` from config to readiness indicators,
+    /// overriding any TTL set at pair creation time.
+    #[tokio::test]
+    async fn builder_applies_config_recovery_ttl_to_readiness_indicators() {
+        let (clock, mock) = quanta::Clock::mock();
+
+        let config: HealthEndpointsConfig =
+            apollo_configuration::parse_yaml("recovery_ttl: 60s", &Default::default()).unwrap();
+
+        // Create the pair with a very short TTL (1 s); the builder must override it to 60 s.
+        let (signal, indicator) =
+            ReadinessSignal::pair_with_ttl_and_clock("backpressure", Duration::from_secs(1), clock);
+
+        let svc = super::HealthEndpoints::builder(config)
+            .readiness(indicator)
+            .build()
+            .into_service();
+
+        signal.report_unhealthy("overloaded");
+
+        let resp = svc.clone().oneshot(req("/health/ready")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Advance 2 s — past the 1 s creation TTL but well within the 60 s config TTL.
+        mock.increment(Duration::from_secs(2));
+        let resp = svc.clone().oneshot(req("/health/ready")).await.unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "still unhealthy: 60s config TTL was applied, not the 1s creation TTL"
+        );
+
+        // Advance another 59 s (61 s total) — past the 60 s config TTL.
+        mock.increment(Duration::from_secs(59));
+        let resp = svc.oneshot(req("/health/ready")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
 }
