@@ -6,17 +6,21 @@ Use `HealthEndpoints::builder` to configure and assemble the probe service. Pass
 `HealthEndpointsConfig`, register indicators, and call `into_service` to get a tower
 `Service`.
 
+### Basic usage
+
+If your router accepts a tower `Service` directly, chain `.build().into_service()` and
+pass the result. `HealthService` handles its own path dispatch and returns `404 Not Found`
+for any path not matching a configured probe endpoint.
+
 ```rust,no_run
 use apollo_healthcheck::{HealthEndpoints, LivenessSignal, ReadinessSignal, StartupLatch};
 use apollo_healthcheck::config::HealthEndpointsConfig;
-
-let config = HealthEndpointsConfig::default();
 
 let (_signal, readiness) = ReadinessSignal::pair("backpressure");
 let (_signal, liveness)  = LivenessSignal::pair("process");
 let (_latch,  startup)   = StartupLatch::pair("init");
 
-let service = HealthEndpoints::builder(config)
+let health_svc = HealthEndpoints::builder(HealthEndpointsConfig::default())
     .readiness(readiness)
     .liveness(liveness)
     .startup(startup)
@@ -24,8 +28,36 @@ let service = HealthEndpoints::builder(config)
     .into_service();
 ```
 
-The resulting `HealthService` handles requests at the configured probe paths and
-returns `404 Not Found` for all other paths.
+### Advanced: registering with an axum Router
+
+When you need to register each probe as a distinct route in an axum `Router`, or hand
+the paths to Kubernetes probe config, capture them before `into_service` consumes `self`:
+
+```rust,no_run
+use apollo_healthcheck::{HealthEndpoints, LivenessSignal, ReadinessSignal, StartupLatch};
+use apollo_healthcheck::config::HealthEndpointsConfig;
+
+let (_signal, readiness) = ReadinessSignal::pair("backpressure");
+let (_signal, liveness)  = LivenessSignal::pair("process");
+let (_latch,  startup)   = StartupLatch::pair("init");
+
+let endpoints = HealthEndpoints::builder(HealthEndpointsConfig::default())
+    .readiness(readiness)
+    .liveness(liveness)
+    .startup(startup)
+    .build();
+
+// Capture paths before into_service consumes self.
+let live_path    = endpoints.liveness_path().to_string();
+let ready_path   = endpoints.readiness_path().to_string();
+let startup_path = endpoints.startup_path().to_string();
+let health_svc   = endpoints.into_service();
+
+let app = axum::Router::new()
+    .route_service(&live_path,    health_svc.clone())
+    .route_service(&ready_path,   health_svc.clone())
+    .route_service(&startup_path, health_svc);
+```
 
 ## Configuration
 
