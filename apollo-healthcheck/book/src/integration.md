@@ -61,50 +61,9 @@ let app = axum::Router::new()
 
 ## Configuration
 
-`HealthEndpointsConfig` controls the readiness recovery TTL and the URL paths for all
-three probe endpoints. Every field has a default, so you only need to supply values you
-want to change. Parse from YAML using `apollo_configuration::parse_yaml`:
-
-```rust,no_run
-use apollo_healthcheck::config::HealthEndpointsConfig;
-
-let yaml = "recovery_ttl: 60s";
-let config: HealthEndpointsConfig =
-    apollo_configuration::parse_yaml(yaml, &Default::default()).unwrap();
-```
-
-### recovery_ttl
-
-**Default:** `30s`
-
-TTL for readiness indicators. Accepts human-readable durations: `30s`, `5m`, `1h30m`.
-After `report_unhealthy` is called the indicator stays unhealthy for this duration; each
-subsequent `report_unhealthy` call resets the window. The builder applies this value
-automatically when `.readiness(indicator)` is called — create signals with
-`ReadinessSignal::pair` and the TTL is wired up for you. A shorter TTL recovers traffic
-faster; a longer TTL gives transient conditions more time to resolve before traffic
-resumes.
-
-### paths.liveness
-
-**Default:** `/health/live`
-
-URL path for the liveness probe. Returns `200 OK` when all registered liveness
-indicators are healthy, `503 Service Unavailable` otherwise.
-
-### paths.readiness
-
-**Default:** `/health/ready`
-
-URL path for the readiness probe. Returns `200 OK` when all registered readiness
-indicators are healthy, `503 Service Unavailable` otherwise.
-
-### paths.startup
-
-**Default:** `/health/startup`
-
-URL path for the startup probe. Returns `503 Service Unavailable` while any registered
-startup indicator is pending, `200 OK` once all have fired.
+`HealthEndpointsConfig` controls the readiness recovery TTL and the URL paths for the
+three probe endpoints. See the [Configuration Reference](./configuration.md) for all
+fields and their defaults.
 
 ## Wiring HealthReporterLayer
 
