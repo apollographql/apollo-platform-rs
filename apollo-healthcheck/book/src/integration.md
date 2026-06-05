@@ -126,14 +126,32 @@ When your service returns a 5xx response, the layer marks the signal unhealthy:
 
 ```
 GET /health/ready → HTTP 503
-{"status":"unhealthy","indicators":{"backpressure":{"status":"unhealthy","reason":"HTTP 503 Service Unavailable","since":"2026-04-22T14:01:00Z"}}}
+```
+```json
+{
+  "status": "unhealthy",
+  "indicators": {
+    "backpressure": {
+      "status": "unhealthy",
+      "reason": "HTTP 503 Service Unavailable",
+      "since": "2026-04-22T14:01:00Z"
+    }
+  }
+}
 ```
 
 After the `recovery_ttl` elapses with no further 5xx responses:
 
 ```
 GET /health/ready → HTTP 200
-{"status":"healthy","indicators":{"backpressure":{"status":"healthy"}}}
+```
+```json
+{
+  "status": "healthy",
+  "indicators": {
+    "backpressure": { "status": "healthy" }
+  }
+}
 ```
 
 ### Advanced: custom classifier
