@@ -10,7 +10,7 @@ Counter incremented on every state transition for a named indicator.
 
 | Attribute | Values |
 |-----------|--------|
-| `apollo.health.indicator.name` | The name passed to `pair` |
+| `apollo.health.indicator.name` | The name of the indicator, unique within the instrumented application |
 | `apollo.health.indicator.type` | `liveness`, `readiness`, or `startup` |
 | `apollo.health.indicator.state.from` | `healthy`, `unhealthy`, or `pending` |
 | `apollo.health.indicator.state.to` | `healthy`, `unhealthy`, or `started` |
@@ -22,7 +22,7 @@ Use this gauge to alert on prolonged unhealthy or pending states.
 
 | Attribute | Values |
 |-----------|--------|
-| `apollo.health.indicator.name` | The name passed to `pair` |
+| `apollo.health.indicator.name` | The name of the indicator, unique within the instrumented application |
 | `apollo.health.indicator.type` | `liveness`, `readiness`, or `startup` |
 | `apollo.health.indicator.state` | `unhealthy` or `pending` |
 
@@ -37,7 +37,7 @@ Counter incremented on every request handled by the probe service.
 
 ## Structured logs
 
-The crate emits structured log events using the `log` crate at the following levels.
+When an indicator's state changes, these log events are emitted:
 
 | Event | Level | Trigger |
 |-------|-------|---------|
@@ -47,10 +47,13 @@ The crate emits structured log events using the `log` crate at the following lev
 
 Each event carries `apollo.health.indicator.name` and `apollo.health.indicator.type`
 fields. `indicator unhealthy` events also include `apollo.health.indicator.reason`
-with the string passed to the signal call. `indicator recovered` and `startup latch fired`
-events also include `apollo.health.indicator.recovery_method` (`explicit` when
-`clear` / `set_healthy` / `mark_started` was called, `ttl` when the readiness TTL
-elapsed).
+with the string passed to the signal call.
+
+`indicator recovered` events also include `apollo.health.indicator.recovery_method`:
+- `ttl` if the indicator automatically recovered because the readiness TTL elapsed
+- `explicit` if the application marked the indicator recovered
+
+`startup latch fired` events always carry `apollo.health.indicator.recovery_method: explicit`.
 
 ## Response body format
 
