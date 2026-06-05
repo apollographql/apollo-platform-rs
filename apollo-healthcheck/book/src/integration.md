@@ -59,52 +59,41 @@ let app = axum::Router::new()
     .route_service(&startup_path, health_svc);
 ```
 
-## Configuration
+### Configuration
 
 `HealthEndpointsConfig` controls the readiness recovery TTL and the URL paths for the
 three probe endpoints. See the [Configuration Reference](./configuration.md) for all
 fields and their defaults.
 
-## Wiring HealthReporterLayer
+## HealthReporterLayer
 
 `HealthReporterLayer` is a tower middleware that watches responses from your service
 and drives a `ReadinessSignal` automatically. Add it to your service stack rather than
 wiring signal calls by hand.
 
-```rust,no_run
-use apollo_healthcheck::{HealthClassification, HealthEndpoints, HealthReporterLayer, ReadinessSignal};
-use apollo_healthcheck::config::HealthEndpointsConfig;
-use tower::ServiceBuilder;
+```mermaid
+sequenceDiagram
+    participant Client
+    participant HealthReporterLayer
+    participant InnerService
+    participant ReadinessSignal
 
-let my_service = tower::service_fn(|_: http::Request<()>| async {
-    Ok::<_, String>(http::Response::new(()))
-});
-
-let (signal, indicator) = ReadinessSignal::pair("backpressure");
-
-let _service = ServiceBuilder::new()
-    .layer(HealthReporterLayer::new(signal, |res: &http::Response<()>| {
-        if res.status() == 503 {
-            HealthClassification::Unhealthy("overloaded")
-        } else {
-            HealthClassification::Healthy
-        }
-    }))
-    .service(my_service);
-
-// Register the indicator so the probe endpoint reflects the layer-driven state.
-let _health = HealthEndpoints::builder(HealthEndpointsConfig::default())
-    .readiness(indicator)
-    .build()
-    .into_service();
+    Client->>HealthReporterLayer: request
+    HealthReporterLayer->>InnerService: request (pass-through)
+    InnerService-->>HealthReporterLayer: response
+    HealthReporterLayer->>HealthReporterLayer: classifier(response)
+    alt Unhealthy
+        HealthReporterLayer->>ReadinessSignal: report_unhealthy(reason)
+    end
+    HealthReporterLayer-->>Client: response (unchanged)
 ```
 
-When `my_service` returns an error, the signal is always marked unhealthy
+When the inner service returns an error, the signal is always marked unhealthy
 regardless of the classifier.
 
-## Using classifiers
+### Basic usage
 
-The `classifiers` module provides ready-made classifiers for common scenarios.
+The `classifiers` module provides ready-made classifiers for the most common scenarios:
 
 | Classifier | Scenario |
 |-----------|---------|
@@ -115,21 +104,52 @@ The `classifiers` module provides ready-made classifiers for common scenarios.
 use apollo_healthcheck::{HealthEndpoints, HealthReporterLayer, ReadinessSignal, classifiers};
 use apollo_healthcheck::config::HealthEndpointsConfig;
 
-let (signal, indicator) = ReadinessSignal::pair("backpressure");
-let _layer = HealthReporterLayer::new(signal, classifiers::http_server_errors());
+let my_service = tower::service_fn(|_: http::Request<()>| async {
+    Ok::<_, String>(http::Response::new(()))
+});
 
+let (signal, indicator) = ReadinessSignal::pair("backpressure");
+
+let _service = tower::ServiceBuilder::new()
+    .layer(HealthReporterLayer::new(signal, classifiers::http_server_errors()))
+    .service(my_service);
+
+// Register the indicator so the probe endpoint reflects the layer-driven state.
 let _health = HealthEndpoints::builder(HealthEndpointsConfig::default())
     .readiness(indicator)
     .build()
     .into_service();
 
-// When your service returns a 5xx response, the layer marks the signal unhealthy.
-// GET /health/ready → HTTP 503
-// {"status":"unhealthy","indicators":{"backpressure":{"status":"unhealthy","reason":"...","since":"2026-04-22T14:01:00Z"}}}
-//
-// After the recovery_ttl elapses with no further 5xx responses:
-// GET /health/ready → HTTP 200
-// {"status":"healthy","indicators":{"backpressure":{"status":"healthy"}}}
 ```
 
-Use a closure when the built-in classifiers don't match your scenario.
+When your service returns a 5xx response, the layer marks the signal unhealthy:
+
+```
+GET /health/ready → HTTP 503
+{"status":"unhealthy","indicators":{"backpressure":{"status":"unhealthy","reason":"HTTP 503 Service Unavailable","since":"2026-04-22T14:01:00Z"}}}
+```
+
+After the `recovery_ttl` elapses with no further 5xx responses:
+
+```
+GET /health/ready → HTTP 200
+{"status":"healthy","indicators":{"backpressure":{"status":"healthy"}}}
+```
+
+### Advanced: custom classifier
+
+Use a closure when the built-in classifiers don't match your scenario:
+
+```rust,no_run
+use apollo_healthcheck::{HealthClassification, HealthReporterLayer, ReadinessSignal};
+
+let (signal, _indicator) = ReadinessSignal::pair("backpressure");
+
+let _layer = HealthReporterLayer::new(signal, |res: &http::Response<()>| {
+    if res.status() == 503 {
+        HealthClassification::Unhealthy("overloaded")
+    } else {
+        HealthClassification::Healthy
+    }
+});
+```
