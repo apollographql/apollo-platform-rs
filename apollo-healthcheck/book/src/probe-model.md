@@ -17,18 +17,16 @@ the write handle.
 
 ## The three probe types
 
-| Probe | Write handle | Recovery | Use for |
-|-------|-------------|----------|---------|
-| Liveness | `LivenessSignal` | Explicit only via `set_healthy` | Unrecoverable faults — deadlocks, panicked subsystems |
-| Readiness | `ReadinessSignal` | TTL auto-recovery or explicit via `clear` | Transient pressure — backpressure, degraded upstreams |
-| Startup | `StartupLatch` | One-shot — permanent after `mark_started` | Initialisation — loading config, warming caches |
+- [Liveness](#liveness): a liveness failure means the process should be restarted.
+- [Readiness](#readiness): a readiness failure means the process is still working, but can't accept new traffic. For example, if a database connection is broken or if a request concurrency limit is breached.
+- [Startup](#startup): indicates the process cannot accept requests until the startup latch is triggered for the first time.
 
 ### Liveness
 
-A liveness failure means the process should be restarted. Mark unhealthy when the process
-has entered a state it cannot recover from without a restart — deadlocks, unrecoverable panics,
-and similar conditions. There is no automatic recovery; the indicator stays unhealthy until
-`set_healthy` is called explicitly.
+A liveness failure signals to the orchestrator that the process should be restarted. Use
+it for conditions where the process is still running but can no longer make progress —
+deadlocks or hung threads that prevent a clean self-exit. There is no automatic recovery;
+the indicator stays unhealthy until `set_healthy` is called explicitly.
 
 ```rust,no_run
 use apollo_healthcheck::LivenessSignal;
@@ -52,6 +50,15 @@ for example, it is under backpressure or a dependency is degraded.
 The indicator auto-recovers after the TTL elapses with no further `report_unhealthy`
 call. Each `report_unhealthy` call resets the window. Call `clear` to recover
 immediately without waiting.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy --> Unhealthy : report_unhealthy(reason)
+    Unhealthy --> Unhealthy : report_unhealthy(reason)\n(resets TTL window)
+    Unhealthy --> Healthy : TTL elapsed with no further signal
+    Unhealthy --> Healthy : clear()
+```
 
 ```rust,no_run
 use apollo_healthcheck::ReadinessSignal;
