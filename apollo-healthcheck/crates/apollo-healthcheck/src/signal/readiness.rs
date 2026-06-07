@@ -68,11 +68,6 @@ struct ReadinessTelemetry {
 
 impl ReadinessSignal {
     /// Creates a paired write handle and indicator with the default recovery TTL of 30 seconds.
-    ///
-    /// After `report_unhealthy` is called, the indicator stays unhealthy for the TTL duration.
-    /// Each subsequent `report_unhealthy` call resets the window. The indicator
-    /// auto-recovers once the window elapses with no further signal, or immediately when
-    /// [`clear`](Self::clear) is called.
     pub fn pair(name: impl Into<String>) -> (Self, ReadinessIndicator) {
         Self::pair_with_ttl(name, DEFAULT_READINESS_TTL)
     }

@@ -83,8 +83,9 @@ impl HealthEndpointsBuilder {
 /// any tower stack.
 ///
 /// The [`liveness_path`](Self::liveness_path), [`readiness_path`](Self::readiness_path),
-/// and [`startup_path`](Self::startup_path) methods expose the configured paths for
-/// callers that need to apply per-route middleware before mounting.
+/// and [`startup_path`](Self::startup_path) methods return the configured paths for
+/// handing off to Kubernetes probe config or an nginx upstream rule, for example.
+/// These must be captured before calling `into_service`, which consumes `self`.
 pub struct HealthEndpoints {
     config: HealthEndpointsConfig,
     liveness: Arc<[LivenessIndicator]>,
@@ -100,25 +101,16 @@ impl HealthEndpoints {
     }
 
     /// Returns the configured liveness probe path.
-    ///
-    /// Use this when you need the path before calling `into_service` — for example,
-    /// to route requests to the service with per-route middleware applied.
     pub fn liveness_path(&self) -> &str {
         &self.config.paths.liveness
     }
 
     /// Returns the configured readiness probe path.
-    ///
-    /// Use this when you need the path before calling `into_service` — for example,
-    /// to route requests to the service with per-route middleware applied.
     pub fn readiness_path(&self) -> &str {
         &self.config.paths.readiness
     }
 
     /// Returns the configured startup probe path.
-    ///
-    /// Use this when you need the path before calling `into_service` — for example,
-    /// to route requests to the service with per-route middleware applied.
     pub fn startup_path(&self) -> &str {
         &self.config.paths.startup
     }
@@ -143,8 +135,8 @@ impl HealthEndpoints {
 
 /// Tower [`Service`] that serves liveness, readiness, and startup probe endpoints.
 ///
-/// Obtain via [`HealthEndpoints::into_service`]. Handles requests at the paths configured
-/// in [`HealthEndpointsConfig`](crate::config::HealthEndpointsConfig); returns `404 Not
+/// Handles requests at the paths configured in
+/// [`HealthEndpointsConfig`](crate::config::HealthEndpointsConfig); returns `404 Not
 /// Found` for all other paths.
 #[derive(Clone)]
 pub struct HealthService {

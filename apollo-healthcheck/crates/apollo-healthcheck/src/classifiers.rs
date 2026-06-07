@@ -1,10 +1,5 @@
 //! Ready-made classifiers for [`HealthReporterLayer`](crate::HealthReporterLayer).
 //!
-//! | Classifier | Scenario |
-//! |-----------|---------|
-//! | [`http_server_errors`] | Mark unhealthy on any 5xx response. Recovers automatically via the readiness TTL |
-//! | [`errors_only`] | Mark unhealthy only when the inner service returns a tower `Err`. Treats all HTTP responses as healthy |
-//!
 //! # Example
 //!
 //! ```rust

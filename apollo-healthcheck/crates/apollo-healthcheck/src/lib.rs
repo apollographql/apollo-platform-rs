@@ -53,6 +53,11 @@
 //! { "status": "unhealthy", "indicators": { "init": { "status": "pending" } } }
 //! ```
 //!
+//! **Startup latch after `mark_started`** — probe returns `200`:
+//! ```json
+//! { "status": "healthy", "indicators": { "init": { "status": "healthy" } } }
+//! ```
+//!
 //! # Example
 //!
 //! ```no_run
