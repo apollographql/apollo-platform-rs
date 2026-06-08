@@ -28,12 +28,10 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-        env:
-          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        with:
+          registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Build documentation
-        env:
-          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           cargo doc --workspace --no-deps --document-private-items
           echo '<meta http-equiv="refresh" content="0;url=apollo_errors">' > target/doc/index.html

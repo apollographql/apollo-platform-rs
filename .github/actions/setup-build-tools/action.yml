@@ -1,6 +1,12 @@
 name: 'Setup Build Tools'
 description: 'Install cargo-binstall, mise, and build apollo-build-tools with caching'
 
+inputs:
+  registry-token:
+    description: 'Token for the private cargo registry (APOLLOGRAPHQL_APOLLO_PLATFORM)'
+    required: false
+    default: ''
+
 runs:
   using: 'composite'
   steps:
@@ -9,6 +15,7 @@ runs:
       with:
         install: true
         cache: true
+
     - name: Configure cargo for private git repos
       shell: bash
       run: |
@@ -19,6 +26,7 @@ runs:
         [net]
         git-fetch-with-cli = true
         EOF
+
     - name: Get build-tools cache key
       id: build-tools-hash
       shell: bash
@@ -76,6 +84,19 @@ runs:
       with:
         set-host: true
 
-    - name: Set CI build flags
+    - name: Configure CI environment
+      env:
+        REGISTRY_TOKEN: ${{ inputs.registry-token }}
       shell: bash
-      run: echo "RUSTFLAGS=${RUSTFLAGS} --cfg ci" >> $GITHUB_ENV
+      run: |
+        {
+          echo "CARGO_TERM_COLOR=always"
+          echo "CARGO_INCREMENTAL=0"
+          echo "CARGO_NET_RETRY=10"
+          echo "RUST_BACKTRACE=short"
+          echo "RUSTUP_MAX_RETRIES=10"
+          echo "RUSTFLAGS=${RUSTFLAGS} --cfg ci"
+          if [ -n "${REGISTRY_TOKEN}" ]; then
+            echo "CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN=${REGISTRY_TOKEN}"
+          fi
+        } >> "$GITHUB_ENV"

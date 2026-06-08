@@ -26,13 +26,6 @@ on:
         default: 'main'
         type: string
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
-  CARGO_NET_RETRY: 10
-  RUST_BACKTRACE: short
-  RUSTUP_MAX_RETRIES: 10
-
 jobs:
   update-final-branch:
     name: Update Final Branch
@@ -50,6 +43,7 @@ jobs:
         uses: ./.github/actions/setup-git-auth
         with:
           APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
+
       - name: Determine release info
         id: release
         env:
@@ -115,8 +109,8 @@ jobs:
       - name: Setup build tools
         if: steps.release.outputs.skip != 'true'
         uses: ./.github/actions/setup-build-tools
-        env:
-          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        with:
+          registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Publish external dependencies
         if: steps.release.outputs.skip != 'true'

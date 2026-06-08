@@ -38,13 +38,11 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-        env:
-          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        with:
+          registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Run CI
         uses: ./.github/actions/ci
         with:
           # Skip codecov for release branch PRs
           codecov-token: ${{ !startsWith(github.base_ref, 'release/') && secrets.CODECOV_TOKEN || '' }}
-        env:
-          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
