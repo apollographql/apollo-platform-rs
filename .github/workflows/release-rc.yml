@@ -114,7 +114,7 @@ jobs:
         uses: ./.github/actions/setup-build-tools
 
       - name: Create and push RC tags
-        run: apollo-build-tools release rc-tag
+        run: apollo-build-tools release rc-tag "${{ needs.create-rc-branch.outputs.rc_branch }}"
 
   cargo-publish:
     name: Publish RC to Registry
