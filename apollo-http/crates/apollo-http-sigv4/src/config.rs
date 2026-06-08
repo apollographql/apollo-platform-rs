@@ -28,7 +28,7 @@ pub struct SigV4Config {
     /// - `appsync`, `s3` — an `x-amz-content-sha256` header is added with the
     ///   SHA-256 of the body.
     /// - any other value — no payload checksum header is added.
-    #[config(required, validate = validate_non_empty_string)]
+    #[config(required, validate = validate_service_name)]
     pub(crate) service_name: String,
 
     /// How credentials are resolved.
@@ -95,6 +95,17 @@ pub struct AssumeRoleCredentials {
 fn validate_non_empty_string(value: &str, mut errors: ErrorCollector<'_>) {
     if value.is_empty() {
         errors.report_simple("must be non-empty");
+    }
+}
+
+fn validate_service_name(value: &str, mut errors: ErrorCollector<'_>) {
+    if value.is_empty() {
+        errors.report_simple("must be non-empty");
+    } else if value == "vpc-lattice-svc" {
+        errors.report_simple(
+            "did you mean `vpc-lattice-svcs`? \
+             The VPC Lattice signing service name ends in `svcs`",
+        );
     }
 }
 
@@ -308,6 +319,23 @@ mod tests {
         let yaml = indoc! {r#"
             region: us-east-1
             service_name: ""
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+        "#};
+        expect_validation_error(yaml, "service_name");
+    }
+
+    #[test]
+    fn vpc_lattice_svc_typo_is_rejected() {
+        // "vpc-lattice-svc" (missing trailing 's') is a common typo for the
+        // VPC Lattice signing service name "vpc-lattice-svcs". The wrong name
+        // silently disables UNSIGNED-PAYLOAD signing, causing VPC Lattice to
+        // reject requests with an auth error.
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: vpc-lattice-svc
             credentials:
               hardcoded:
                 access_key_id: AKID
