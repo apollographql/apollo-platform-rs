@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "Shared HTTP telemetry primitives for Apollo platform"
 categories = ["web-programming"]
+keywords = ["apollo-platform"]
 
 [dependencies]
 apollo-opentelemetry = { workspace = true }

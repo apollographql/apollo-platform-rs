@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "JSON-RPC client for Apollo platform"
 categories = ["web-programming"]
+keywords = ["apollo-platform", "json-rpc"]
 
 [dependencies]
 

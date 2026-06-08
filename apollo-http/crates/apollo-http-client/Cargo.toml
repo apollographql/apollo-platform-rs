@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "HTTP client for Apollo platform"
 categories = ["web-programming::http-client"]
+keywords = ["apollo-platform", "http", "opentelemetry", "client", "http-client"]
 
 [dependencies]
 apollo-configuration = { workspace = true }

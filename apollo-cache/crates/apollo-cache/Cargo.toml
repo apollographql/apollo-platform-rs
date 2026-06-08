@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "Cache trait and layer for Apollo platform services"
 categories = ["caching"]
+keywords = ["apollo-platform", "caching"]
 
 [dependencies]
 

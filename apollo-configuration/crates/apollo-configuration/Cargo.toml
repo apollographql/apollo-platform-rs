@@ -2,6 +2,7 @@
 name = "apollo-configuration"
 description = "A typed, friendly configuration system for Apollo products."
 categories = ["config"]
+keywords = ["apollo-platform", "config", "configuration", "yaml"]
 version = "0.3.1"
 edition = { workspace = true }
 license = { workspace = true }

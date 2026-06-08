@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "Redis client for Apollo platform"
 categories = ["database"]
+keywords = ["apollo-platform", "redis", "valkey", "cluster"]
 
 [dependencies]
 apollo-configuration = { workspace = true }

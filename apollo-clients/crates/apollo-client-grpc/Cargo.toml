@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "gRPC client for Apollo platform"
 categories = ["web-programming"]
+keywords = ["apollo-platform", "grpc"]
 
 [dependencies]
 

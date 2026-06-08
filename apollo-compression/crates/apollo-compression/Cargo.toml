@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "Request/response compression for Apollo platform"
 categories = ["compression", "web-programming"]
+keywords = ["apollo-platform", "compression", "http"]
 
 [dependencies]
 

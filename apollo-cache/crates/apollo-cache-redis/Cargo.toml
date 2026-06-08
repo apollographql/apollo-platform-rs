@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "Redis cache implementation for Apollo platform"
 categories = ["caching"]
+keywords = ["apollo-platform", "caching", "redis"]
 
 [dependencies]
 apollo-cache = { workspace = true }

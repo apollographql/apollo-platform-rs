@@ -6,6 +6,7 @@ license = { workspace = true }
 repository = { workspace = true }
 description = "Quality of Service layers for Apollo platform - timeout, retry, rate limiting"
 categories = ["web-programming"]
+keywords = ["apollo-platform", "http", "rate-limiting"]
 
 [dependencies]
 apollo-configuration = { workspace = true }
