@@ -515,7 +515,7 @@ impl StartCmd {
             let sp = spinner();
             sp.start("Triggering workflow...");
             ctx.github.workflow_run(
-                "release-branch-update.yml",
+                "release-branches.yml",
                 &[("releases", &releases_str), ("ref", &self.git_ref)],
             )?;
             sp.stop("Workflow triggered");
@@ -621,7 +621,7 @@ impl StartCmd {
             println!("  Releases: {}", releases_str);
         } else {
             ctx.github.workflow_run(
-                "release-branch-update.yml",
+                "release-branches.yml",
                 &[("releases", &releases_str), ("ref", &self.git_ref)],
             )?;
             println!("Workflow triggered for {}", release_branch);
