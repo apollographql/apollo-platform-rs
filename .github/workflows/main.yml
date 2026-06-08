@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-tags: true
 
       - name: Configure git auth (apollo-bot2)
         uses: ./.github/actions/setup-git-auth

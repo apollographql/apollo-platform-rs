@@ -18,20 +18,24 @@ jobs:
     name: Build Docs
     runs-on: rust-8c
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Configure git auth (apollo-bot2)
         uses: ./.github/actions/setup-git-auth
         with:
           APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+        env:
+          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Build documentation
         env:
           CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           cargo doc --workspace --no-deps --document-private-items
-          # Create redirect to primary crate
           echo '<meta http-equiv="refresh" content="0;url=apollo_errors">' > target/doc/index.html
 
       - name: Upload artifact
