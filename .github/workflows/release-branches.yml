@@ -44,44 +44,22 @@ jobs:
         with:
           APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
 
-      - name: Determine release info
+      - name: Set release context
         id: release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            # Initial release: derive branch name from first crate@version
-            FIRST_RELEASE=$(echo "${{ inputs.releases }}" | cut -d',' -f1 | xargs)
-            BRANCH="release/${FIRST_RELEASE}"
-            echo "branch=$BRANCH" >> $GITHUB_OUTPUT
-            echo "releases=${{ inputs.releases }}" >> $GITHUB_OUTPUT
-            echo "source_ref=${{ inputs.ref }}" >> $GITHUB_OUTPUT
-            echo "is_initial=true" >> $GITHUB_OUTPUT
+            FIRST=$(echo "${{ inputs.releases }}" | cut -d',' -f1 | xargs)
+            {
+              echo "branch=release/${FIRST}"
+              echo "releases=${{ inputs.releases }}"
+              echo "source_ref=${{ inputs.ref }}"
+              echo "is_initial=true"
+            } >> "$GITHUB_OUTPUT"
           else
-            # Push trigger (cherry-pick): get releases from existing PR
-            BRANCH="${{ github.ref_name }}"
-            echo "branch=$BRANCH" >> $GITHUB_OUTPUT
-            echo "is_initial=false" >> $GITHUB_OUTPUT
-
-            # Get releases from existing PR body
-            FINAL_BRANCH="${BRANCH}-final"
-            PR_BODY=$(gh pr list --head "$FINAL_BRANCH" --base "$BRANCH" --json body --jq '.[0].body' 2>/dev/null || echo "")
-
-            if [ -z "$PR_BODY" ]; then
-              # No PR exists yet - skip this run (initial setup not complete)
-              echo "No PR found for $FINAL_BRANCH → $BRANCH, skipping"
-              echo "skip=true" >> $GITHUB_OUTPUT
-            else
-              # Parse releases from PR body (between RELEASES_START and RELEASES_END markers)
-              # Format: - `crate@version` (old → new, bump)
-              RELEASES=$(echo "$PR_BODY" | sed -n '/<!-- RELEASES_START -->/,/<!-- RELEASES_END -->/p' | grep -oE '\`[^@]+@[0-9]+\.[0-9]+\.[0-9]+\`' | tr -d '\`' | tr '\n' ',' | sed 's/,$//')
-              if [ -z "$RELEASES" ]; then
-                echo "::error::Failed to parse releases from PR body"
-                exit 1
-              fi
-              echo "Found releases from PR: $RELEASES"
-              echo "releases=$RELEASES" >> $GITHUB_OUTPUT
-            fi
+            {
+              echo "branch=${{ github.ref_name }}"
+              echo "is_initial=false"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout source ref
@@ -94,12 +72,9 @@ jobs:
 
       - name: Create release branch
         if: steps.release.outputs.is_initial == 'true'
-        run: |
-          git push origin HEAD:refs/heads/${{ steps.release.outputs.branch }}
-          echo "Created release branch: ${{ steps.release.outputs.branch }}"
+        run: git push origin HEAD:refs/heads/${{ steps.release.outputs.branch }}
 
       - name: Checkout release branch
-        if: steps.release.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.release.outputs.branch }}
@@ -107,23 +82,29 @@ jobs:
           fetch-tags: true
 
       - name: Setup build tools
-        if: steps.release.outputs.skip != 'true'
         uses: ./.github/actions/setup-build-tools
         with:
           registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
+      - name: Get releases from final PR
+        id: pr-releases
+        if: steps.release.outputs.is_initial != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: apollo-build-tools release branch-releases "${{ steps.release.outputs.branch }}"
+
       - name: Publish external dependencies
-        if: steps.release.outputs.skip != 'true'
+        if: steps.pr-releases.outputs.skip != 'true'
         env:
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: apollo-build-tools release publish-external-deps "${{ steps.release.outputs.branch }}"
 
       - name: Update final branch and create PR
-        if: steps.release.outputs.skip != 'true'
+        if: steps.pr-releases.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
-        run: apollo-build-tools release update --releases "${{ steps.release.outputs.releases }}" --create-pr
+        run: apollo-build-tools release update --releases "${{ steps.release.outputs.releases || steps.pr-releases.outputs.releases }}" --create-pr

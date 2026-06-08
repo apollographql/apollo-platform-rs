@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      rc_branch: ${{ steps.rc.outputs.branch }}
+      rc_branch: ${{ steps.rc.outputs.rc_branch }}
     steps:
       - name: Configure git auth (apollo-bot2)
         uses: ./.github/actions/setup-git-auth
@@ -51,9 +51,6 @@ jobs:
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
         run: |
-          # Output RC branch name for subsequent jobs
-          echo "branch=${{ inputs.branch }}-rc" >> $GITHUB_OUTPUT
-
           if [ "${{ inputs.dry_run }}" == "true" ]; then
             apollo-build-tools release rc-create --dry-run
           else

@@ -242,8 +242,9 @@ When `apollo-cache` is released, any crate that has an unpinned (`path = ...`) d
 | Command | When | What it does |
 |---|---|---|
 | `release publish-external-deps <branch>` | release-start workflow | Publishes git-dep crates to registry before bumping versions |
+| `release branch-releases <branch>` | release-start workflow | Reads releases from the final PR body; writes `releases=...` or `skip=true` to `$GITHUB_OUTPUT` |
 | `release update --releases=... --create-pr` | release-start workflow | Bumps versions, rolls up changesets, creates/updates final PR |
-| `release rc-create` | release-rc workflow | Creates RC branch with `-rc.N` versions |
+| `release rc-create` | release-rc workflow | Creates RC branch with `-rc.N` versions; writes `rc_branch=...` to `$GITHUB_OUTPUT` |
 | `release rc-tag` | release-rc workflow (after CI) | Pushes RC tags |
 | `release tag --push` | release-publish workflow (after CI) | Pushes final tags |
 | `release cargo-publish` | release-rc and release-publish workflows | Publishes crates to cargo registry |
