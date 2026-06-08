@@ -9,17 +9,20 @@
 mod tests {
     use crate::cmd::release::{
         cargo_publish::CargoPublishCmd, github_release::GithubReleaseCmd,
-        rc_tag::RcTagCmd, reconcile::ReconcileCmd, tag::TagCmd,
+        manifest::{MANIFEST_FILENAME, ReleaseManifest},
+        rc_tag::RcTagCmd, reconcile::ReconcileCmd, tag::TagCmd, update::UpdateCmd,
     };
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::services::{CrateMeta, Context, PublishConfig};
     use crate::PublishStrategy;
+    use std::path::Path;
 
     const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
     const RC_BRANCH: &str = "release/my-crate@1.0.0-rc";
     const OLD_TOML: &str = "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n";
+    const MANIFEST_PATH: &str = "/test/workspace/.release.json";
 
     fn workspace_files() -> FakeFileOps {
         FakeFileOps::with_files([
@@ -32,6 +35,19 @@ mod tests {
             (
                 "/test/workspace/crates/my-crate/CHANGELOG.md",
                 "## 1.0.0\n\n### Features\n\n- initial release\n",
+            ),
+        ])
+    }
+
+    /// Workspace files used by the `update` command's new-branch path.
+    /// Cargo.toml has the *old* version (0.9.0); update bumps it to 1.0.0.
+    fn update_workspace_files() -> FakeFileOps {
+        FakeFileOps::with_files([
+            ("/test/workspace/.release.toml", "[strategy]\npublish = \"crates-io\"\n"),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n",
             ),
         ])
     }
@@ -212,6 +228,202 @@ mod tests {
             !pushed.contains(&"my-crate@1.0.0-rc.1".to_string()),
             "RC.1 must not be pushed again, got: {:?}",
             pushed
+        );
+    }
+
+    // ─── Manifest lifecycle tests ──────────────────────────────────────────────
+
+    /// `release update` (initial run) writes `.release.json` to the final branch.
+    ///
+    /// The manifest is committed alongside the Cargo.toml version bumps and arrives
+    /// on the release branch when the maintainer merges the final PR.
+    #[test]
+    fn test_update_writes_manifest() {
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+        let fs = update_workspace_files();
+        let fs_ref = fs.clone();
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata_at("0.9.0"),
+            FakeSemverOps::new(),
+        );
+
+        UpdateCmd { releases: "my-crate@1.0.0".to_string(), dry_run: false, create_pr: false }
+            .run(&ctx)
+            .expect("update step failed");
+
+        let manifest_content = fs_ref
+            .get(Path::new(MANIFEST_PATH))
+            .expect(".release.json should exist after update");
+
+        let manifest: ReleaseManifest = serde_json::from_str(&manifest_content)
+            .expect("manifest should be valid JSON");
+
+        assert_eq!(manifest.primary_crate, "my-crate");
+        assert_eq!(manifest.version, "1.0.0");
+        assert_eq!(manifest.releases.len(), 1);
+        assert_eq!(manifest.releases[0].name, "my-crate");
+        assert_eq!(manifest.releases[0].version, "1.0.0");
+    }
+
+    /// The full publish sequence reads crate scope from the manifest rather than
+    /// re-deriving it from git history.
+    ///
+    /// The FakeGitOps has no changed_files or file_content configured — so any attempt
+    /// to use create_release_plan_from_git would return an error. The manifest is the
+    /// only source of truth, and the test verifies all four publish steps succeed.
+    #[test]
+    fn test_publish_workflow_uses_manifest() {
+        let manifest_json = r#"{
+            "primary_crate": "my-crate",
+            "version": "1.0.0",
+            "releases": [{"name": "my-crate", "version": "1.0.0"}]
+        }"#;
+
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nversion = \"1.0.0\"\n",
+            ),
+            (
+                "/test/workspace/crates/my-crate/CHANGELOG.md",
+                "## 1.0.0\n\n### Features\n\n- initial release\n",
+            ),
+            (MANIFEST_PATH, manifest_json),
+        ]);
+        let fs_ref = fs.clone();
+
+        // No git diff info — would fail if commands tried to use create_release_plan_from_git.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+        let git_ref = git.clone();
+
+        let cargo = FakeCargoOps::new();
+        let cargo_ref = cargo.clone();
+
+        let github = FakeGithubOps::new();
+        let github_ref = github.clone();
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            cargo,
+            github,
+            fs,
+            metadata_at("1.0.0"),
+            FakeSemverOps::new(),
+        )
+        .with_publish_config(registry_publish());
+
+        TagCmd { branch: Some(RELEASE_BRANCH.into()), push: true, dry_run: false }
+            .run(&ctx)
+            .expect("tag step failed");
+
+        CargoPublishCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("cargo-publish step failed");
+
+        GithubReleaseCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("github-release step failed");
+
+        ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("reconcile step failed");
+
+        // Correct tag pushed — name came from manifest, not git diff.
+        assert!(
+            git_ref.pushed_tags().contains(&"my-crate@1.0.0".to_string()),
+            "expected my-crate@1.0.0 pushed, got: {:?}",
+            git_ref.pushed_tags()
+        );
+
+        // Correct crate published.
+        assert!(
+            cargo_ref.published().contains(&("my-crate".into(), "test-registry".into())),
+            "expected my-crate published, got: {:?}",
+            cargo_ref.published()
+        );
+
+        // GitHub release created for the correct tag.
+        assert!(
+            github_ref.created_releases().iter().any(|(tag, ..)| tag == "my-crate@1.0.0"),
+            "expected GitHub release for my-crate@1.0.0, got: {:?}",
+            github_ref.created_releases()
+        );
+
+        // Manifest must be gone after reconcile — it should not reach main.
+        assert!(
+            fs_ref.get(Path::new(MANIFEST_PATH)).is_none(),
+            ".release.json must be deleted by reconcile before PR to main is opened"
+        );
+    }
+
+    /// `reconcile` removes `.release.json` before opening the PR to main,
+    /// so the file never lands on main even if it was present on the release branch.
+    #[test]
+    fn test_reconcile_deletes_manifest() {
+        let manifest_json = r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
+
+        let fs = FakeFileOps::with_files([(MANIFEST_PATH, manifest_json)]);
+        let fs_ref = fs.clone();
+
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        );
+
+        assert!(
+            fs_ref.get(Path::new(MANIFEST_PATH)).is_some(),
+            "manifest must be present before reconcile"
+        );
+
+        ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("reconcile step failed");
+
+        assert!(
+            fs_ref.get(Path::new(MANIFEST_PATH)).is_none(),
+            ".release.json must not exist after reconcile"
+        );
+    }
+
+    /// Reconcile is a no-op for branches that predate manifests.
+    #[test]
+    fn test_reconcile_without_manifest_succeeds() {
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(), // no manifest
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        );
+
+        assert!(
+            ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+                .run(&ctx)
+                .is_ok()
         );
     }
 }
