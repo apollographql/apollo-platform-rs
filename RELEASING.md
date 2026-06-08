@@ -47,11 +47,11 @@ flowchart TD
     A([Developer: commits + changesets on main]) --> B
 
     B[Human: apollo-build-tools release start] --> C
-    C[CI: release-start workflow\ncreates final branch, bumps versions,\nrolls up changesets, opens final PR] --> D
+    C[CI: release-branches workflow\ncreates final branch, bumps versions,\nrolls up changesets, opens final PR] --> D
 
     D{Fixes needed?}
     D -- Yes --> E[Human: cherry-pick to release branch]
-    E --> F[CI: release-start workflow\nupdates final branch + PR automatically]
+    E --> F[CI: release-branches workflow\nupdates final branch + PR automatically]
     F --> D
     D -- No --> G
 
@@ -92,14 +92,14 @@ The tool:
 2. Identifies co-releasing crates: any crate with an unpinned (`path = ...`) dependency on the releasing crate must release together
 3. Calculates bumps for co-releasing crates
 4. Shows a release plan for confirmation
-5. Pushes `release/{crate}@{version}` to origin, which triggers the `release-start` workflow
+5. Pushes `release/{crate}@{version}` to origin, which triggers the `release-branches` workflow
 
-**`release-start` workflow** (triggered by push to `release/**`):
+**`release-branches` workflow** (triggered by push to `release/**`):
 
 ```mermaid
 sequenceDiagram
     participant RB as release branch
-    participant CI as release-start workflow
+    participant CI as release-branches workflow
     participant FB as final branch
     participant GH as GitHub
 
@@ -241,9 +241,9 @@ When `apollo-cache` is released, any crate that has an unpinned (`path = ...`) d
 
 | Command | When | What it does |
 |---|---|---|
-| `release publish-external-deps <branch>` | release-start workflow | Publishes git-dep crates to registry before bumping versions |
-| `release branch-releases <branch>` | release-start workflow | Reads releases from the final PR body; writes `releases=...` or `skip=true` to `$GITHUB_OUTPUT` |
-| `release update --releases=... --create-pr` | release-start workflow | Bumps versions, rolls up changesets, creates/updates final PR |
+| `release publish-external-deps <branch>` | release-branches workflow | Publishes git-dep crates to registry before bumping versions |
+| `release branch-releases <branch>` | release-branches workflow | Reads releases from the final PR body; writes `releases=...` or `skip=true` to `$GITHUB_OUTPUT` |
+| `release update --releases=... --create-pr` | release-branches workflow | Bumps versions, rolls up changesets, creates/updates final PR |
 | `release rc-create` | release-rc workflow | Creates RC branch with `-rc.N` versions; writes `rc_branch=...` to `$GITHUB_OUTPUT` |
 | `release rc-tag` | release-rc workflow (after CI) | Pushes RC tags |
 | `release tag --push` | release-publish workflow (after CI) | Pushes final tags |
