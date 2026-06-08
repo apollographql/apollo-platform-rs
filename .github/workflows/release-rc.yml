@@ -33,6 +33,11 @@ jobs:
     outputs:
       rc_branch: ${{ steps.rc.outputs.branch }}
     steps:
+      - name: Configure git auth (apollo-bot2)
+        uses: ./.github/actions/setup-git-auth
+        with:
+          APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -100,6 +105,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Configure git auth (apollo-bot2)
+        uses: ./.github/actions/setup-git-auth
+        with:
+          APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
+
       - name: Checkout RC branch
         uses: actions/checkout@v4
         with:
