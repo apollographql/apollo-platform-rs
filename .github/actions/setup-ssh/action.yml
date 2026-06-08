@@ -1,26 +1,32 @@
-name: 'Setup SSH Deploy Key'
-description: 'Configure SSH deploy key for pushing branches/tags that trigger workflows'
-
-# Deploy key is required because GITHUB_TOKEN pushes don't trigger other workflows
-# (GitHub's anti-loop protection). We need pushes to trigger CI on branches/PRs.
+name: 'Setup Git Auth (apollo-bot2)'
+description: 'Configure git to authenticate as apollo-bot2, whose pushes trigger workflows unlike GITHUB_TOKEN'
 
 inputs:
-  deploy-key:
-    description: 'SSH private key for deploy access'
+  APOLLO_BOT2_GITHUB_PAT:
+    description: 'PAT for apollo-bot2'
     required: true
 
 runs:
   using: 'composite'
   steps:
-    - name: Setup SSH agent
-      uses: webfactory/ssh-agent@v0.10.0
-      with:
-        ssh-private-key: ${{ inputs.deploy-key }}
-
-    - name: Set git remote to SSH
+    - name: Verify apollo-bot2 identity
+      env:
+        GH_TOKEN: ${{ inputs.APOLLO_BOT2_GITHUB_PAT }}
       shell: bash
-      run: git remote set-url origin git@github.com:apollographql/apollo-platform-rs.git
+      run: |
+        set -euo pipefail
+        echo "Authenticating as apollo-bot2..."
+        IDENTITY=$(gh api user --jq '"login=\(.login) id=\(.id) type=\(.type)"')
+        echo "✓ Authenticated: $IDENTITY"
+        case "$IDENTITY" in
+          *login=apollo-bot2*) echo "  Identity matches expectation (apollo-bot2)." ;;
+          *) echo "::error::Authenticated user is not apollo-bot2. Check the PAT owner." ; exit 1 ;;
+        esac
 
-    - name: Configure git to use SSH instead of HTTPS
+    - name: Configure git credentials for apollo-bot2
+      env:
+        PAT: ${{ inputs.APOLLO_BOT2_GITHUB_PAT }}
       shell: bash
-      run: git config --global url."git@github.com:".insteadOf "https://github.com/"
+      run: |
+        git config --global credential.helper store
+        echo "https://x-access-token:${PAT}@github.com" >> ~/.git-credentials

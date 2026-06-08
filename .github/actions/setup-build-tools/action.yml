@@ -4,51 +4,6 @@ description: 'Install cargo-binstall, mise, and build apollo-build-tools with ca
 runs:
   using: 'composite'
   steps:
-    # ---------------------------------------------------------------------
-    # Diagnostic: list available env var NAMES (values redacted by GHA for
-    # secrets) so we can confirm what's plumbed in.  Helpful for sanity-
-    # checking that secrets like APOLLO_BOT2_GITHUB_PAT are wired up.
-    # ---------------------------------------------------------------------
-    - name: Log env variable names (values redacted)
-      env:
-        # Surface the secret here so it shows up in the env list when set.
-        # GHA still redacts the actual value in logs.
-        APOLLO_BOT2_GITHUB_PAT: ${{ secrets.APOLLO_BOT2_GITHUB_PAT }}
-      run: |
-        echo "::group::Environment variable names"
-        env | cut -d= -f1 | sort
-        echo "::endgroup::"
-        echo
-        if [ -n "${APOLLO_BOT2_GITHUB_PAT:-}" ]; then
-          echo "✓ APOLLO_BOT2_GITHUB_PAT is set (token length: ${#APOLLO_BOT2_GITHUB_PAT})"
-        else
-          echo "✗ APOLLO_BOT2_GITHUB_PAT is NOT set — add it as a repo secret to enable apollo-bot2 auth."
-        fi
-      shell: bash
-    # ---------------------------------------------------------------------
-    # Auth check: prove APOLLO_BOT2_GITHUB_PAT actually authenticates as
-    # the apollo-bot2 user.  Read-only — just calls /user.  This is the
-    # gate before we can trust this PAT for tag-push in a future workflow.
-    # ---------------------------------------------------------------------
-    - name: Authenticate as apollo-bot2
-      env:
-        GH_TOKEN: ${{ secrets.APOLLO_BOT2_GITHUB_PAT }}
-      run: |
-        set -euo pipefail
-        if [ -z "${GH_TOKEN:-}" ]; then
-          echo "::warning::APOLLO_BOT2_GITHUB_PAT secret not configured — skipping auth check."
-          echo "  Configure it (Settings → Secrets and variables → Actions) to enable this step."
-          exit 0
-        fi
-        echo "Attempting to authenticate as apollo-bot2..."
-        IDENTITY=$(gh api user --jq '"login=\(.login) id=\(.id) type=\(.type)"')
-        echo "✓ Authenticated: $IDENTITY"
-        # Loud failure if it's NOT apollo-bot2 — catches the wrong-PAT case.
-        case "$IDENTITY" in
-          *login=apollo-bot2*) echo "  Identity matches expectation (apollo-bot2)." ;;
-          *) echo "::error::Authenticated user is not apollo-bot2.  Check the PAT owner." ; exit 1 ;;
-        esac
-      shell: bash
     - name: Install mise
       uses: jdx/mise-action@v4
       with:

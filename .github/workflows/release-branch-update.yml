@@ -46,6 +46,10 @@ jobs:
       pull-requests: write  # Create PRs
 
     steps:
+      - name: Setup SSH for private dependencies
+        uses: ./.github/actions/setup-ssh
+        with:
+          APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
       - name: Determine release info
         id: release
         env:
@@ -94,12 +98,6 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Setup SSH deploy key (for branch creation)
-        if: steps.release.outputs.is_initial == 'true'
-        uses: ./.github/actions/setup-ssh
-        with:
-          deploy-key: ${{ secrets.DEPLOY_KEY }}
-
       - name: Create release branch
         if: steps.release.outputs.is_initial == 'true'
         run: |
@@ -113,12 +111,6 @@ jobs:
           ref: ${{ steps.release.outputs.branch }}
           fetch-depth: 0
           fetch-tags: true
-
-      - name: Setup SSH deploy key
-        if: steps.release.outputs.skip != 'true'
-        uses: ./.github/actions/setup-ssh
-        with:
-          deploy-key: ${{ secrets.DEPLOY_KEY }}
 
       - name: Setup build tools
         if: steps.release.outputs.skip != 'true'

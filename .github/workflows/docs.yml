@@ -24,7 +24,7 @@ jobs:
       - name: Setup SSH for private dependencies
         uses: ./.github/actions/setup-ssh
         with:
-          deploy-key: ${{ secrets.DEPLOY_KEY }}
+          APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
 
       - name: Build documentation
         env:
