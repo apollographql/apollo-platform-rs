@@ -202,9 +202,15 @@ pub(crate) fn update_workspace_dependency_version(
                 toml_edit::Item::Value(clean_value(&new_version.to_string())),
             );
 
-            // Add registry for private registry publishing
-            if let Some(ResolvedPublish::Registry { name }) = publish {
-                table.insert("registry", toml_edit::Item::Value(clean_value(name)));
+            match publish {
+                Some(ResolvedPublish::Registry { name }) => {
+                    table.insert("registry", toml_edit::Item::Value(clean_value(name)));
+                }
+                Some(ResolvedPublish::CratesIo) => {
+                    // crates.io rejects manifests that reference private registries
+                    table.remove("registry");
+                }
+                None => {}
             }
         } else {
             // Entry doesn't exist - create it
@@ -901,6 +907,47 @@ apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" }
         assert!(
             result.contains(r#"registry = "my-registry""#),
             "Registry should be added. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_update_workspace_dependency_version_strips_registry_for_crates_io() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.dependencies]
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction", registry = "apollographql-apollo-platform" }
+"#,
+        )]);
+
+        update_workspace_dependency_version(
+            &cargo_toml_path(),
+            "apollo-redaction",
+            "apollo-redaction/crates/apollo-redaction",
+            &Version::new(0, 0, 3),
+            Some(&ResolvedPublish::CratesIo),
+            &fs,
+        )
+        .unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+        assert!(
+            result.contains(r#"version = "0.0.3""#),
+            "version should be updated. Got:\n{}",
+            result
+        );
+        assert!(
+            !result.contains("registry"),
+            "registry field should be stripped for crates-io. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains("path ="),
+            "path should still be present. Got:\n{}",
             result
         );
     }
