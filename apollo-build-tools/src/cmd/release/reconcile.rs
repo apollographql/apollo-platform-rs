@@ -4,6 +4,7 @@
 //! the release branch back into main, bringing version bumps and
 //! changelog updates.
 
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
@@ -75,13 +76,18 @@ impl ReconcileCmd {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
+        // Remove the release manifest before opening the reconciliation PR so
+        // it doesn't land on main — it was only needed during the release.
+        ReleaseManifest::delete(ctx)?;
+
         // Update Cargo.lock now that tags are pushed and stable.
         // This ensures the lockfile has valid git SHAs that won't change.
         println!("{}", "Updating Cargo.lock:".bold());
         ctx.cargo.update_lockfile()?;
 
-        // Commit and push. If lockfile changed, commit it. Otherwise create an
-        // empty commit to ensure CI runs on the PR.
+        // Commit and push. If either the lockfile or manifest removal produced
+        // changes, commit them. Otherwise create an empty commit to ensure CI
+        // runs on the PR.
         if git::has_uncommitted_changes(&*ctx.git)? {
             ctx.git.add_all()?;
             ctx.git.commit("chore: update Cargo.lock after release")?;
