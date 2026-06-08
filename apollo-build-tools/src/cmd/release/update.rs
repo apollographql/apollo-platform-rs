@@ -6,6 +6,7 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::publish_external::build_version;
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_with_additions;
 use crate::services::Context;
@@ -433,6 +434,15 @@ The Release Publish workflow will:
                     normalize_internal_dependencies(&cargo_toml, &internal_crates, &*ctx.fs)?;
                 }
             }
+
+            // Write the release manifest so publish-phase commands have an
+            // authoritative record of what this branch is releasing.
+            let manifest = ReleaseManifest::from_plan(
+                &info.primary_crate,
+                &info.version.to_string(),
+                plan,
+            );
+            manifest.write(ctx)?;
 
             // Commit and push
             let final_msg = format!("release: {} v{}", crate_list, info.version);
