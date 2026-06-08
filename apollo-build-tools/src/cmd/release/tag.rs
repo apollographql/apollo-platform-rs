@@ -72,7 +72,7 @@ impl TagCmd {
         ctx.git.checkout(branch)?;
 
         // Load workspace and extract bumped crates from git history
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
         self.handle_tags(ctx, &workspace, &plan.releases, |release| {
@@ -108,7 +108,7 @@ impl TagCmd {
         ctx.git.checkout(branch)?;
 
         // Load workspace and extract bumped crates from git history
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
         // Get the current RC number from the Cargo.toml version on the RC branch
@@ -149,7 +149,7 @@ impl TagCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and extract bumped crates from git history
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
         println!("Tagging final release for '{}'...", info.branch_name);

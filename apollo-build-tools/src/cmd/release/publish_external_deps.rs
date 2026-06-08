@@ -44,7 +44,7 @@ impl PublishExternalDepsCmd {
         // Load workspace and get release plan
         // This is called during an ongoing release where the branch already exists,
         // so we don't check primary_has_changes
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
         plan.override_primary_version(info.version.clone());
 

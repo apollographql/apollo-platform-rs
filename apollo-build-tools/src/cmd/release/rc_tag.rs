@@ -67,7 +67,7 @@ impl RcTagCmd {
         ctx.git.checkout(&rc_branch)?;
 
         // Load workspace from RC branch (has RC versions)
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let plan = create_release_plan(&workspace, &info.primary_crate)?;
 
         println!("Creating RC tags for: {}", info.branch_name.cyan());

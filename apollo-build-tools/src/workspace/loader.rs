@@ -433,12 +433,21 @@ impl Workspace {
         WorkspaceLoader::with_git(ctx.workspace_root(), &*ctx.fs, &*ctx.git).load()
     }
 
-    /// Load a minimal workspace from Context's metadata service
+    /// Load workspace from Context's metadata and git services.
     ///
-    /// This creates a workspace from the injected MetadataOps, allowing tests
-    /// to use FakeMetadataOps. Does NOT include commit history.
+    /// Uses `ctx.metadata` for crate structure (mockable via `FakeMetadataOps`) and
+    /// `ctx.git` for commit history since last tag (mockable via `FakeGitOps`).
+    ///
+    /// Prefer this over `load_with_context` for all commands. In production both
+    /// resolve to the same underlying data sources; in tests both can be faked.
+    ///
+    /// Note: `external_git_deps` is always empty — `CrateMeta` does not carry that
+    /// field yet. Commands that need external git deps must still use `load_with_context`
+    /// until `MetadataOps` is extended to supply them.
     pub(crate) fn load_from_metadata(ctx: &Context) -> Result<Self> {
         use super::CrateInfo;
+
+        let loader = WorkspaceLoader::new(ctx.workspace_root(), &*ctx.fs);
 
         let crate_metas = ctx.metadata.all_crates()?;
         let repo_url = ctx
@@ -448,7 +457,7 @@ impl Workspace {
 
         let crates: Vec<CrateInfo> = crate_metas
             .into_iter()
-            .map(|meta| {
+            .map(|meta| -> Result<CrateInfo> {
                 let internal_deps = meta
                     .internal_deps
                     .into_iter()
@@ -462,20 +471,34 @@ impl Workspace {
                     })
                     .collect();
 
-                CrateInfo {
+                let pattern = format!("{}@*", meta.name);
+                let last_tag = ctx
+                    .git
+                    .tags_sorted(&pattern)
+                    .ok()
+                    .and_then(|tags| tags.into_iter().next());
+                let crate_path_str = meta.path.to_str().map(|s| s.to_string());
+                let commits_since_tag = loader.get_commits_for_crate(
+                    &*ctx.git,
+                    &meta.name,
+                    crate_path_str.as_deref(),
+                    &last_tag,
+                )?;
+
+                Ok(CrateInfo {
                     name: meta.name,
                     version: semver::Version::parse(&meta.version)
                         .unwrap_or(semver::Version::new(0, 1, 0)),
                     path: meta.path,
                     internal_deps,
                     external_git_deps: Vec::new(),
-                    commits_since_tag: Vec::new(),
-                    last_tag: None,
+                    commits_since_tag,
+                    last_tag,
                     is_binary: meta.is_binary,
                     is_proc_macro: meta.is_proc_macro,
-                }
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
 
         Ok(Workspace::from_crates(repo_url, crates))
     }

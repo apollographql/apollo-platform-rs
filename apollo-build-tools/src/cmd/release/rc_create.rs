@@ -73,7 +73,7 @@ impl RcCreateCmd {
         ctx.git.checkout(&info.branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let plan = create_release_plan(&workspace, &info.primary_crate)?;
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");

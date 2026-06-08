@@ -151,7 +151,7 @@ impl StartCmd {
         // Load workspace with spinner
         let sp = spinner();
         sp.start("Loading workspace...");
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let crate_count = workspace.crates.len();
         sp.stop(format!("Found {} crates", crate_count));
 
@@ -538,7 +538,7 @@ impl StartCmd {
         ctx.git.fetch()?;
 
         // Load workspace
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
 
         // Create release plan (no interactive prompts for related crates)
         let plan = create_release_plan(&workspace, crate_name)?;
@@ -795,8 +795,4 @@ mod tests {
         assert_eq!(rc_num, 2);
     }
 
-    // Note: run_non_interactive tests would require refactoring to make
-    // Workspace::load_with_context mockable. The current implementation calls
-    // real cargo metadata which isn't available in unit tests. Future work
-    // could inject the workspace loading or use integration tests.
 }

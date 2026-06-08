@@ -136,7 +136,7 @@ impl UpdateCmd {
         ctx.git.checkout(&branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let additional: Vec<String> = releases.iter().skip(1).map(|r| r.name.clone()).collect();
         let mut plan = create_release_plan_with_additions(&workspace, &primary.name, &additional)?;
 
