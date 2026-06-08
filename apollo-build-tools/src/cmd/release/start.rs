@@ -72,13 +72,14 @@ impl ReleaseBranchInfo {
 
     /// Find the next RC number by scanning existing RC tags
     pub(crate) fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
-        // Check for existing RC tags (not branches - RC branch is now single/ephemeral)
-        let pattern = format!("{}-v{}-rc.*", self.primary_crate, self.version);
+        // Tags are created by tag_name(), which produces "{crate}@{version}".
+        // RC tags look like: apollo-errors@0.2.0-rc.1
+        let pattern = format!("{}@{}-rc.*", self.primary_crate, self.version);
         let tags = git.tags(&pattern)?;
 
         let mut max_rc = 0u32;
         let rc_re = Regex::new(&format!(
-            r"^{}-v{}-rc\.(\d+)$",
+            r"^{}@{}-rc\.(\d+)$",
             regex::escape(&self.primary_crate),
             regex::escape(&self.version.to_string())
         ))
@@ -786,9 +787,9 @@ mod tests {
     fn test_next_rc_number_with_existing_tags() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors-v0.2.0-rc.1".to_string(),
-            "apollo-errors-v0.2.0-rc.2".to_string(),
-            "apollo-errors-v0.2.0-rc.3".to_string(),
+            "apollo-errors@0.2.0-rc.1".to_string(),
+            "apollo-errors@0.2.0-rc.2".to_string(),
+            "apollo-errors@0.2.0-rc.3".to_string(),
         ]);
 
         let rc_num = info.next_rc_number(&git).unwrap();
@@ -799,9 +800,9 @@ mod tests {
     fn test_next_rc_number_ignores_other_crate_tags() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors-v0.2.0-rc.1".to_string(),
-            "other-crate-v0.2.0-rc.5".to_string(), // Different crate
-            "apollo-errors-v0.3.0-rc.10".to_string(), // Different version
+            "apollo-errors@0.2.0-rc.1".to_string(),
+            "other-crate@0.2.0-rc.5".to_string(),  // different crate
+            "apollo-errors@0.3.0-rc.10".to_string(), // different version
         ]);
 
         let rc_num = info.next_rc_number(&git).unwrap();

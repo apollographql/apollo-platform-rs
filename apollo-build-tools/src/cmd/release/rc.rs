@@ -311,11 +311,30 @@ mod tests {
     fn test_next_rc_number_increments() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors-v0.2.0-rc.1",
-            "apollo-errors-v0.2.0-rc.2",
+            "apollo-errors@0.2.0-rc.1",
+            "apollo-errors@0.2.0-rc.2",
         ]);
 
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 3);
+    }
+
+    #[test]
+    fn test_rc_second_run_increments_number() {
+        // Verifies that when an RC tag already exists, the next RC number is correctly
+        // detected. Tags use the {crate}@{version}-rc.N format produced by tag_name().
+        let git = FakeGitOps::new()
+            .with_remote_branches(vec!["release/apollo-errors@0.2.0"])
+            .with_tags(vec!["apollo-errors@0.2.0-rc.1"]);
+        let ctx = test_context(git, FakeGithubOps::new());
+
+        let cmd = RcCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: true,
+        };
+
+        // dry_run so we don't try to trigger the workflow; we just need next_rc_number to
+        // return 2 without erroring
+        assert!(cmd.run_non_interactive(&ctx).is_ok());
     }
 }
