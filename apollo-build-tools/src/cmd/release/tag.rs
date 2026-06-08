@@ -96,12 +96,37 @@ impl TagCmd {
         ctx.git.checkout(branch)?;
 
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let plan = create_release_plan_from_git(
-            &workspace,
-            &info.primary_crate,
-            &*ctx.git,
-            "origin/main",
-        )?;
+
+        // Resolve (name, final_version) pairs: prefer manifest, fall back to git diff.
+        let releases: Vec<(String, semver::Version)> =
+            if let Some(manifest) = ReleaseManifest::read(ctx)? {
+                manifest
+                    .releases
+                    .into_iter()
+                    .map(|e| {
+                        semver::Version::parse(&e.version)
+                            .map(|v| (e.name.clone(), v))
+                            .map_err(|err| {
+                                miette::miette!(
+                                    "Invalid version in manifest for {}: {}",
+                                    e.name,
+                                    err
+                                )
+                            })
+                    })
+                    .collect::<Result<_>>()?
+            } else {
+                let plan = create_release_plan_from_git(
+                    &workspace,
+                    &info.primary_crate,
+                    &*ctx.git,
+                    "origin/main",
+                )?;
+                plan.releases
+                    .into_iter()
+                    .map(|r| (r.name, r.new_version))
+                    .collect()
+            };
 
         let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
 
@@ -111,12 +136,11 @@ impl TagCmd {
         );
         println!();
 
-        let tags: Vec<String> = plan
-            .releases
+        let tags: Vec<String> = releases
             .iter()
-            .map(|r| {
-                let rc_version = crate::version::make_rc_version(&r.new_version, current_rc);
-                tag_name(&r.name, &rc_version)
+            .map(|(name, final_version)| {
+                let rc_version = crate::version::make_rc_version(final_version, current_rc);
+                tag_name(name, &rc_version)
             })
             .collect();
 

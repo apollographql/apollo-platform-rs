@@ -8,15 +8,16 @@
 #[cfg(test)]
 mod tests {
     use crate::cmd::release::{
-        cargo_publish::CargoPublishCmd, github_release::GithubReleaseCmd,
-        manifest::{MANIFEST_FILENAME, ReleaseManifest},
-        rc_tag::RcTagCmd, reconcile::ReconcileCmd, tag::TagCmd, update::UpdateCmd,
+        branch_releases::BranchReleasesCmd, cargo_publish::CargoPublishCmd,
+        github_release::GithubReleaseCmd, manifest::{MANIFEST_FILENAME, ReleaseManifest},
+        rc_create::RcCreateCmd, rc_tag::RcTagCmd, reconcile::ReconcileCmd, tag::TagCmd,
+        update::UpdateCmd,
     };
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::services::{CrateMeta, Context, PublishConfig};
-    use crate::PublishStrategy;
+    use crate::{PublishStrategy};
     use std::path::Path;
 
     const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
@@ -233,10 +234,8 @@ mod tests {
 
     // ─── Manifest lifecycle tests ──────────────────────────────────────────────
 
-    /// `release update` (initial run) writes `.release.json` to the final branch.
-    ///
-    /// The manifest is committed alongside the Cargo.toml version bumps and arrives
-    /// on the release branch when the maintainer merges the final PR.
+    /// `release update` (initial run) writes `.release.json` to the release branch
+    /// as a separate commit before creating the final branch.
     #[test]
     fn test_update_writes_manifest() {
         let git = FakeGitOps::new()
@@ -402,6 +401,88 @@ mod tests {
             fs_ref.get(Path::new(MANIFEST_PATH)).is_none(),
             ".release.json must not exist after reconcile"
         );
+    }
+
+    /// `rc_create` reads the manifest written by `release update` to the release
+    /// branch, so no git diff is needed to determine the crate list.
+    ///
+    /// No `changed_files` are configured — `create_release_plan` would return an
+    /// empty plan. The test proves rc_create takes the manifest path and creates
+    /// the RC branch.
+    #[test]
+    fn test_rc_create_uses_manifest() {
+        let manifest_json = r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
+
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n",
+            ),
+            (MANIFEST_PATH, manifest_json),
+        ]);
+
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+        let git_ref = git.clone();
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata_at("0.9.0"),
+            FakeSemverOps::new(),
+        )
+        .with_publish_config(PublishConfig {
+            strategy: Some(PublishStrategy::Registry),
+            registry_name: Some("test-registry".to_string()),
+        });
+
+        RcCreateCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("rc_create should succeed when manifest is present");
+
+        // The RC branch must have been created
+        assert!(
+            git_ref.branches_snapshot().iter().any(|b| b.ends_with("-rc")),
+            "an RC branch should have been created, got: {:?}",
+            git_ref.branches_snapshot()
+        );
+
+        // The commit message should include the RC version
+        let commits = git_ref.commits();
+        assert!(
+            commits.iter().any(|c| c.contains("rc.1")),
+            "commit should reference rc.1, got: {:?}",
+            commits
+        );
+    }
+
+    /// `branch_releases` reads the manifest when present and outputs the crate list,
+    /// bypassing the PR body HTML comment parsing entirely.
+    #[test]
+    fn test_branch_releases_uses_manifest() {
+        let manifest_json = r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"},{"name":"my-crate-derive","version":"1.0.0"}]}"#;
+
+        let fs = FakeFileOps::with_files([(MANIFEST_PATH, manifest_json)]);
+
+        // No GitHub PR configured — would fail if the PR-body fallback path ran.
+        let ctx = Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        );
+
+        // Should succeed using manifest data, without hitting GitHub API.
+        BranchReleasesCmd { branch: RELEASE_BRANCH.into() }
+            .run(&ctx)
+            .expect("branch_releases should succeed when manifest is present");
     }
 
     /// Reconcile is a no-op for branches that predate manifests.

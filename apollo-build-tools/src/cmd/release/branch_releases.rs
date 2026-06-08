@@ -1,6 +1,7 @@
-//! Extract releases from the final PR for a release branch (CI only)
+//! Extract releases for a release branch (CI only)
 
 use super::github_output::write_github_output;
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::services::Context;
 use clap::Args;
 use miette::{Result, bail};
@@ -9,11 +10,26 @@ use miette::{Result, bail};
 #[derive(Args)]
 pub(crate) struct BranchReleasesCmd {
     /// Release branch name (e.g., release/apollo-errors@0.1.0)
-    branch: String,
+    pub(crate) branch: String,
 }
 
 impl BranchReleasesCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        // Prefer the manifest written to the release branch by `release update`.
+        if let Some(manifest) = ReleaseManifest::read(ctx)? {
+            let releases: Vec<String> = manifest
+                .releases
+                .iter()
+                .map(|e| format!("{}@{}", e.name, e.version))
+                .collect();
+            let releases_str = releases.join(",");
+            eprintln!("Found releases from manifest: {releases_str}");
+            write_github_output("releases", &releases_str)?;
+            return Ok(());
+        }
+
+        // Fall back to extracting releases from the final PR body for branches
+        // created before manifests were introduced.
         let final_branch = format!("{}-final", self.branch);
 
         let Some(pr_number) = ctx.github.pr_list(&self.branch, &final_branch)? else {
