@@ -486,15 +486,19 @@ The Release Publish workflow will:
                     ctx.git.push(self.dry_run)?;
                 }
                 Err(e) => {
-                    // If merge fails (likely conflicts), report and continue
-                    println!("  {} Merge failed: {}", "⚠".yellow(), e);
-                    println!("  Manual intervention may be required.");
-                    // Reset any partial merge state
+                    // Reset any partial merge state before bailing so the workspace
+                    // is left clean for the operator.
                     let _ = std::process::Command::new("git")
                         .args(["merge", "--abort"])
                         .current_dir(workspace_root)
                         .output();
-                    return Ok(());
+                    bail!(
+                        "Failed to merge {} into {}: {}. Resolve the conflicts on the \
+                         final branch manually, then re-run this command.",
+                        info.branch_name,
+                        final_branch,
+                        e
+                    );
                 }
             }
         }
@@ -738,6 +742,37 @@ mod tests {
         };
 
         assert!(cmd.run(&ctx).is_ok());
+    }
+
+    #[test]
+    fn test_update_merge_conflict_returns_error() {
+        // A merge conflict must propagate as an error so CI fails visibly rather
+        // than silently continuing with a broken final branch.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH])
+            .with_merge_failure();
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err(), "merge conflict must return Err, not Ok");
+        let msg = result.unwrap_err().to_string();
+        assert!(
+            msg.contains("Failed to merge"),
+            "error message should describe the failed merge: {msg}"
+        );
     }
 
     #[test]
