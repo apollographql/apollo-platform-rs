@@ -119,6 +119,11 @@ fn validate_role_arn(value: &str, mut errors: ErrorCollector<'_>) {
         errors.report_simple(format!(
             "must be a valid AWS IAM role ARN starting with `arn:`, got `{value}`"
         ));
+    } else if value.split(':').count() < 6 {
+        errors.report_simple(format!(
+            "must be a valid AWS IAM role ARN of the form \
+             `arn:partition:iam::account-id:role/name`, got `{value}`"
+        ));
     }
 }
 
@@ -370,6 +375,21 @@ mod tests {
             credentials:
               assume_role:
                 role_arn: just-some-string
+                session_name: my-session
+        "#};
+        expect_validation_error(yaml, "role_arn");
+    }
+
+    #[test]
+    fn truncated_role_arn_is_rejected() {
+        // Starts with "arn:" but lacks the required partition:service:region:account:resource
+        // segments — would fail at STS otherwise.
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              assume_role:
+                role_arn: arn:aws:iam
                 session_name: my-session
         "#};
         expect_validation_error(yaml, "role_arn");
