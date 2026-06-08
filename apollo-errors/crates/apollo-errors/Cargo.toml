@@ -1,7 +1,8 @@
 [package]
 name = "apollo-errors"
-edition.workspace = true
-license.workspace = true
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "Structured error handling with automatic format conversion"
 version = "0.6.0"
 
