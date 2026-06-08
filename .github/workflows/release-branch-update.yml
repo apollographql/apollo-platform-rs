@@ -46,8 +46,8 @@ jobs:
       pull-requests: write  # Create PRs
 
     steps:
-      - name: Setup SSH for private dependencies
-        uses: ./.github/actions/setup-ssh
+      - name: Configure git auth (apollo-bot2)
+        uses: ./.github/actions/setup-git-auth
         with:
           APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
       - name: Determine release info
