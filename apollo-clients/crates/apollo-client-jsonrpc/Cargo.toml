@@ -1,9 +1,12 @@
 [package]
 name = "apollo-client-jsonrpc"
 version = "0.1.0"
-edition.workspace = true
-license.workspace = true
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "JSON-RPC client for Apollo platform"
+categories = ["web-programming"]
+keywords = ["apollo-platform", "json-rpc"]
 
 [dependencies]
 

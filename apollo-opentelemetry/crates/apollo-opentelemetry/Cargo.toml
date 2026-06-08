@@ -1,9 +1,12 @@
 [package]
 name = "apollo-opentelemetry"
 version = "0.7.0"
-edition.workspace = true
-license.workspace = true
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "OpenTelemetry configuration types for Apollo platform"
+categories = ["development-tools::debugging", "web-programming"]
+keywords = ["apollo-platform", "opentelemetry", "logging", "metrics", "tracing"]
 
 [features]
 default = [

@@ -1,9 +1,12 @@
 [package]
 name = "apollo-http-server"
 version = "0.1.1"
-edition.workspace = true
-license.workspace = true
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "HTTP server telemetry for Apollo platform following OpenTelemetry semantic conventions"
+categories = ["web-programming::http-server"]
+keywords = ["apollo-platform", "http", "opentelemetry", "server"]
 
 [dependencies]
 apollo-configuration = { workspace = true }
