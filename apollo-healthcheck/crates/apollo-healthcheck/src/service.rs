@@ -78,8 +78,14 @@ impl HealthEndpointsBuilder {
 
 /// Health probe endpoints for liveness, readiness, and startup probes.
 ///
-/// Build with [`HealthEndpoints::builder`], then mount with [`into_service`](Self::into_service).
-/// See the [crate-level documentation](crate) for a complete example.
+/// Build with [`HealthEndpoints::builder`], register indicators, and then call
+/// [`into_service`](Self::into_service) to get a [`HealthService`] ready to mount on
+/// any tower stack.
+///
+/// The [`liveness_path`](Self::liveness_path), [`readiness_path`](Self::readiness_path),
+/// and [`startup_path`](Self::startup_path) methods return the configured paths for
+/// handing off to Kubernetes probe config or an nginx upstream rule, for example.
+/// These must be captured before calling `into_service`, which consumes `self`.
 pub struct HealthEndpoints {
     config: HealthEndpointsConfig,
     liveness: Arc<[LivenessIndicator]>,
@@ -94,22 +100,26 @@ impl HealthEndpoints {
         HealthEndpointsBuilder::new(config)
     }
 
-    /// Path at which the liveness probe is registered.
+    /// Returns the configured liveness probe path.
     pub fn liveness_path(&self) -> &str {
         &self.config.paths.liveness
     }
 
-    /// Path at which the readiness probe is registered.
+    /// Returns the configured readiness probe path.
     pub fn readiness_path(&self) -> &str {
         &self.config.paths.readiness
     }
 
-    /// Path at which the startup probe is registered.
+    /// Returns the configured startup probe path.
     pub fn startup_path(&self) -> &str {
         &self.config.paths.startup
     }
 
-    /// Returns a [`HealthService`] that handles requests at the liveness, readiness, and startup probe paths.
+    /// Converts this into a [`HealthService`] ready to mount on any tower stack.
+    ///
+    /// Responds `200 OK` with a JSON body when all indicators pass; `503 Service
+    /// Unavailable` when any indicator is unhealthy or pending. Returns `404 Not Found`
+    /// for any other path.
     pub fn into_service(self) -> HealthService {
         HealthService {
             liveness_path: self.config.paths.liveness,
@@ -125,7 +135,9 @@ impl HealthEndpoints {
 
 /// Tower [`Service`] that serves liveness, readiness, and startup probe endpoints.
 ///
-/// Obtain via [`HealthEndpoints::into_service`].
+/// Handles requests at the paths configured in
+/// [`HealthEndpointsConfig`](crate::config::HealthEndpointsConfig); returns `404 Not
+/// Found` for all other paths.
 #[derive(Clone)]
 pub struct HealthService {
     liveness_path: String,

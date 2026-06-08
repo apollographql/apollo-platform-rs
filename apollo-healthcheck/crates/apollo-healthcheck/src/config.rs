@@ -33,8 +33,8 @@ pub struct ProbePathsConfig {
 #[configuration]
 pub struct HealthEndpointsConfig {
     /// How long a readiness indicator stays unhealthy before auto-recovering.
-    ///
     /// Accepts human-readable durations: `30s`, `5m`, `1h30m`. Defaults to `30s`.
+    /// Each new unhealthy signal resets the window.
     #[config(default = "30s".parse().unwrap())]
     pub(crate) recovery_ttl: Duration,
     /// URL paths at which the probe endpoints are served.

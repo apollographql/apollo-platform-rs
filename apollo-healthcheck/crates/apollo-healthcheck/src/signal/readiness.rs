@@ -26,6 +26,12 @@ enum Cmd {
 /// Call [`ReadinessSignal::pair`] to create a paired write handle and indicator.
 /// All clones of this handle drive the same underlying indicator.
 ///
+/// Readiness tracks whether a component can accept traffic. After
+/// [`report_unhealthy`](Self::report_unhealthy) is called, the indicator stays unhealthy
+/// for the duration of the TTL. Each subsequent `report_unhealthy` call resets the window.
+/// Once the TTL elapses with no further signal the indicator auto-recovers to healthy.
+/// Call [`clear`](Self::clear) to recover immediately without waiting.
+///
 /// # Example
 ///
 /// ```rust
@@ -61,7 +67,7 @@ struct ReadinessTelemetry {
 }
 
 impl ReadinessSignal {
-    /// Creates a paired write handle and indicator with a 30-second recovery TTL.
+    /// Creates a paired write handle and indicator with the default recovery TTL of 30 seconds.
     pub fn pair(name: impl Into<String>) -> (Self, ReadinessIndicator) {
         Self::pair_with_ttl(name, DEFAULT_READINESS_TTL)
     }

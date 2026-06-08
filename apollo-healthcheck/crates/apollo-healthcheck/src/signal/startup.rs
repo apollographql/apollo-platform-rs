@@ -16,8 +16,10 @@ struct StartupInner {
 /// Call [`StartupLatch::pair`] to create a paired write handle and indicator.
 /// All clones of this handle drive the same underlying indicator.
 ///
-/// Once [`mark_started`](Self::mark_started) is called the indicator reports
-/// [`Healthy`](crate::IndicatorStatus::Healthy) permanently.
+/// The indicator starts as [`Pending`](crate::IndicatorStatus::Pending) and transitions
+/// permanently to [`Healthy`](crate::IndicatorStatus::Healthy) the first time
+/// [`mark_started`](Self::mark_started) is called. The probe service returns `503` while
+/// the indicator is pending. Calling `mark_started` more than once has no effect.
 ///
 /// # Example
 ///

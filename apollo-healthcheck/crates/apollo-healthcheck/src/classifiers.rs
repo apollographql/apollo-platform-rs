@@ -7,11 +7,10 @@
 //!
 //! let (signal, _indicator) = ReadinessSignal::pair("upstream");
 //!
-//! // Mark unhealthy on any 5xx response
+//! // Mark unhealthy on any 5xx response.
 //! let _layer = HealthReporterLayer::new(signal.clone(), classifiers::http_server_errors());
 //!
-
-//! // Mark unhealthy only on tower Err results; all responses are healthy
+//! // Mark unhealthy only on tower Err results; all responses are healthy.
 //! let _layer = HealthReporterLayer::new(signal, classifiers::errors_only());
 //! ```
 
@@ -62,6 +61,8 @@ impl<Res> HealthClassifier<Res> for ErrorsOnly {
 /// Returns a classifier that produces [`Unhealthy`](HealthClassification::Unhealthy)
 /// for any 5xx response, with the reason formatted as `"HTTP {status} {reason_phrase}"`.
 /// All other responses produce [`Healthy`](HealthClassification::Healthy).
+///
+/// This is a superset of [`errors_only`] — it additionally triggers on 5xx responses.
 pub fn http_server_errors() -> HttpServerErrors {
     HttpServerErrors { _private: () }
 }
