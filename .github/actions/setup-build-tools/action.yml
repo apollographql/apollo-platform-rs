@@ -23,10 +23,8 @@ runs:
       id: build-tools-hash
       shell: bash
       run: |
-        # Fetch main to get the hash of build-tools source
-        # IMPORTANT: Do NOT use --depth=1 here as it corrupts the full history
-        # needed for changelog generation (finding which commit added a file)
-        git fetch origin main
+        # Fetch main (with tags) so release tooling can compute diffs and changelogs
+        git fetch origin main --tags
         HASH=$(git ls-tree origin/main apollo-build-tools Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)
         echo "hash=$HASH" >> $GITHUB_OUTPUT
 
