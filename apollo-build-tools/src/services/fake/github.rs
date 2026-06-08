@@ -4,31 +4,37 @@ use crate::services::{GithubOps, PrInfo, PrSearchResult, PrState};
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Workflow inputs as key-value pairs
 type WorkflowInputs = Vec<(String, String)>;
 
-/// In-memory GitHub operations for testing
 #[derive(Default)]
+struct FakeGithubState {
+    pr_info: Option<PrInfo>,
+    pr_list_result: Option<u32>,
+    pr_states_by_head: HashMap<String, PrState>,
+    created_prs: Vec<(String, String, String, String)>,
+    edited_pr_bodies: Vec<(u32, String)>,
+    created_releases: Vec<(String, String, String)>,
+    triggered_workflows: Vec<(String, WorkflowInputs)>,
+    pr_search_results: HashMap<String, PrSearchResult>,
+    pr_authors: HashMap<u32, String>,
+}
+
+/// In-memory GitHub operations for testing
+///
+/// Clone before passing to `Context` to retain a handle for assertions:
+/// ```ignore
+/// let github = FakeGithubOps::new();
+/// let github_ref = github.clone();
+/// let ctx = Context::test_with_all_fakes(..., github, ...);
+/// cmd.run(&ctx).unwrap();
+/// assert!(!github_ref.created_releases().is_empty());
+/// ```
+#[derive(Clone, Default)]
 pub struct FakeGithubOps {
-    /// PR info to return from pr_view
-    pr_info: RefCell<Option<PrInfo>>,
-    /// PR number to return from pr_list
-    pr_list_result: RefCell<Option<u32>>,
-    /// PR state by head branch
-    pr_states_by_head: RefCell<HashMap<String, PrState>>,
-    /// Created PRs (base, head, title, body)
-    created_prs: RefCell<Vec<(String, String, String, String)>>,
-    /// Edited PR bodies (pr_number, new_body)
-    edited_pr_bodies: RefCell<Vec<(u32, String)>>,
-    /// Created releases (tag, title, notes)
-    created_releases: RefCell<Vec<(String, String, String)>>,
-    /// Triggered workflows (workflow, inputs)
-    triggered_workflows: RefCell<Vec<(String, WorkflowInputs)>>,
-    /// PR search results by commit hash
-    pr_search_results: RefCell<HashMap<String, PrSearchResult>>,
-    /// PR authors by PR number
-    pr_authors: RefCell<HashMap<u32, String>>,
+    state: Rc<RefCell<FakeGithubState>>,
 }
 
 impl FakeGithubOps {
@@ -36,40 +42,49 @@ impl FakeGithubOps {
         Self::default()
     }
 
-    /// Set the PR info to return from pr_view
     pub fn with_pr_info(self, pr: PrInfo) -> Self {
-        *self.pr_info.borrow_mut() = Some(pr);
+        self.state.borrow_mut().pr_info = Some(pr);
         self
     }
 
-    /// Set the PR number to return from pr_list
     pub fn with_pr_list_result(self, pr_number: u32) -> Self {
-        *self.pr_list_result.borrow_mut() = Some(pr_number);
+        self.state.borrow_mut().pr_list_result = Some(pr_number);
         self
     }
 
-    /// Set a PR search result for a commit hash
     pub fn with_pr_for_commit(self, commit: impl Into<String>, result: PrSearchResult) -> Self {
-        self.pr_search_results
-            .borrow_mut()
-            .insert(commit.into(), result);
+        self.state.borrow_mut().pr_search_results.insert(commit.into(), result);
         self
     }
 
-    /// Set a PR author for a PR number
     pub fn with_pr_author(self, pr_number: u32, author: impl Into<String>) -> Self {
-        self.pr_authors
-            .borrow_mut()
-            .insert(pr_number, author.into());
+        self.state.borrow_mut().pr_authors.insert(pr_number, author.into());
         self
     }
 
-    /// Set a PR state for a head branch
     pub fn with_pr_state_for_head(self, head: impl Into<String>, state: PrState) -> Self {
-        self.pr_states_by_head
-            .borrow_mut()
-            .insert(head.into(), state);
+        self.state.borrow_mut().pr_states_by_head.insert(head.into(), state);
         self
+    }
+
+    /// PRs created via `pr_create()`: (base, head, title, body).
+    pub fn created_prs(&self) -> Vec<(String, String, String, String)> {
+        self.state.borrow().created_prs.clone()
+    }
+
+    /// PR bodies edited via `pr_edit_body()`: (pr_number, body).
+    pub fn edited_pr_bodies(&self) -> Vec<(u32, String)> {
+        self.state.borrow().edited_pr_bodies.clone()
+    }
+
+    /// GitHub releases created via `release_create()`: (tag, title, notes).
+    pub fn created_releases(&self) -> Vec<(String, String, String)> {
+        self.state.borrow().created_releases.clone()
+    }
+
+    /// Workflows triggered via `workflow_run()`: (workflow_file, inputs).
+    pub fn triggered_workflows(&self) -> Vec<(String, WorkflowInputs)> {
+        self.state.borrow().triggered_workflows.clone()
     }
 }
 
@@ -79,18 +94,19 @@ impl GithubOps for FakeGithubOps {
     }
 
     fn pr_view(&self, _pr_number: Option<u32>) -> Result<PrInfo> {
-        self.pr_info
+        self.state
             .borrow()
+            .pr_info
             .clone()
             .ok_or_else(|| miette::miette!("no pull requests found for branch"))
     }
 
     fn pr_list(&self, _base: &str, _head: &str) -> Result<Option<u32>> {
-        Ok(*self.pr_list_result.borrow())
+        Ok(self.state.borrow().pr_list_result)
     }
 
     fn pr_create(&self, base: &str, head: &str, title: &str, body: &str) -> Result<String> {
-        self.created_prs.borrow_mut().push((
+        self.state.borrow_mut().created_prs.push((
             base.to_string(),
             head.to_string(),
             title.to_string(),
@@ -100,22 +116,19 @@ impl GithubOps for FakeGithubOps {
     }
 
     fn workflow_run(&self, workflow: &str, inputs: &[(&str, &str)]) -> Result<()> {
-        self.triggered_workflows.borrow_mut().push((
+        self.state.borrow_mut().triggered_workflows.push((
             workflow.to_string(),
-            inputs
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
+            inputs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
         ));
         Ok(())
     }
 
     fn pr_search_by_commit(&self, commit_hash: &str) -> Result<Option<PrSearchResult>> {
-        Ok(self.pr_search_results.borrow().get(commit_hash).cloned())
+        Ok(self.state.borrow().pr_search_results.get(commit_hash).cloned())
     }
 
     fn pr_author(&self, pr_number: u32) -> Result<Option<String>> {
-        Ok(self.pr_authors.borrow().get(&pr_number).cloned())
+        Ok(self.state.borrow().pr_authors.get(&pr_number).cloned())
     }
 
     fn user_search_by_email(&self, _email: &str) -> Result<Option<String>> {
@@ -123,18 +136,16 @@ impl GithubOps for FakeGithubOps {
     }
 
     fn pr_list_by_head(&self, head: &str, _state: &str) -> Result<Option<PrState>> {
-        Ok(self.pr_states_by_head.borrow().get(head).cloned())
+        Ok(self.state.borrow().pr_states_by_head.get(head).cloned())
     }
 
     fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()> {
-        self.edited_pr_bodies
-            .borrow_mut()
-            .push((pr_number, body.to_string()));
+        self.state.borrow_mut().edited_pr_bodies.push((pr_number, body.to_string()));
         Ok(())
     }
 
     fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
-        self.created_releases.borrow_mut().push((
+        self.state.borrow_mut().created_releases.push((
             tag.to_string(),
             title.to_string(),
             notes.to_string(),
