@@ -169,11 +169,11 @@ fn publish_to_registry(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PublishStrategy;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::services::{CrateMeta, PublishConfig};
-    use crate::PublishStrategy;
 
     fn release_toml_crates_io() -> &'static str {
         "[strategy]\npublish = \"crates-io\"\n"
@@ -202,11 +202,10 @@ mod tests {
                 "[package]\nname = \"my-crate\"\nversion = \"0.1.0\"\n",
             );
 
-        let fs =
-            FakeFileOps::with_files([("/test/workspace/.release.toml", release_toml)]);
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.toml", release_toml)]);
 
-        let metadata =
-            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("0.2.0"));
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("0.2.0"));
 
         let mut ctx = Context::test_with_all_fakes(
             git,
@@ -311,7 +310,10 @@ mod tests {
             dry_run: true,
         };
 
-        assert!(cmd.run(&ctx).is_ok(), "dry-run with crates-io should succeed");
+        assert!(
+            cmd.run(&ctx).is_ok(),
+            "dry-run with crates-io should succeed"
+        );
     }
 
     #[test]
@@ -355,7 +357,10 @@ mod tests {
         let result = cmd.run(&ctx);
         assert!(result.is_err());
         assert!(
-            result.unwrap_err().to_string().contains("Invalid release branch"),
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch"),
             "error should mention invalid branch name"
         );
     }
@@ -367,10 +372,8 @@ mod tests {
             .with_current_branch("release/my-crate@0.2.0")
             .with_changed_files([] as [&str; 0]); // no Cargo.toml changes
 
-        let fs = FakeFileOps::with_files([(
-            "/test/workspace/.release.toml",
-            release_toml_crates_io(),
-        )]);
+        let fs =
+            FakeFileOps::with_files([("/test/workspace/.release.toml", release_toml_crates_io())]);
 
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("0.2.0"));
