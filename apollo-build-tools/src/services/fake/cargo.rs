@@ -11,6 +11,8 @@ use std::path::Path;
 pub struct FakeCargoOps {
     /// Published crates (name, registry)
     published: RefCell<Vec<(String, String)>>,
+    /// Crates published to crates.io (name only)
+    published_crates_io: RefCell<Vec<String>>,
     /// Whether update_lockfile was called
     lockfile_updated: RefCell<bool>,
     /// Search results by crate name
@@ -29,6 +31,16 @@ impl FakeCargoOps {
             .insert(crate_name.into(), versions);
         self
     }
+
+    /// Returns the list of crates published to a private registry, in order
+    pub fn published_registry(&self) -> Vec<(String, String)> {
+        self.published.borrow().clone()
+    }
+
+    /// Returns the list of crates published to crates.io, in order
+    pub fn published_crates_io(&self) -> Vec<String> {
+        self.published_crates_io.borrow().clone()
+    }
 }
 
 impl CargoOps for FakeCargoOps {
@@ -41,6 +53,13 @@ impl CargoOps for FakeCargoOps {
         self.published
             .borrow_mut()
             .push((crate_name.to_string(), registry.to_string()));
+        Ok(())
+    }
+
+    fn publish_crates_io(&self, crate_name: &str, _dry_run: bool) -> Result<()> {
+        self.published_crates_io
+            .borrow_mut()
+            .push(crate_name.to_string());
         Ok(())
     }
 
