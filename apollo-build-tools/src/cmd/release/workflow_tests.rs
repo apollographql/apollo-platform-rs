@@ -1,0 +1,217 @@
+//! End-to-end workflow sequence tests
+//!
+//! Each test mirrors a CI workflow by running its commands in sequence on a shared
+//! Context. The cloneable fakes allow inspecting the aggregate state after all steps
+//! complete, catching bugs that command-level unit tests cannot — for example, a tag
+//! format mismatch between the command that creates a tag and the command that reads it.
+
+#[cfg(test)]
+mod tests {
+    use crate::cmd::release::{
+        cargo_publish::CargoPublishCmd, github_release::GithubReleaseCmd,
+        rc_tag::RcTagCmd, reconcile::ReconcileCmd, tag::TagCmd,
+    };
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+    use crate::services::{CrateMeta, Context, PublishConfig};
+    use crate::PublishStrategy;
+
+    const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
+    const RC_BRANCH: &str = "release/my-crate@1.0.0-rc";
+    const OLD_TOML: &str = "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n";
+
+    fn workspace_files() -> FakeFileOps {
+        FakeFileOps::with_files([
+            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nversion = \"1.0.0\"\n",
+            ),
+            (
+                "/test/workspace/crates/my-crate/CHANGELOG.md",
+                "## 1.0.0\n\n### Features\n\n- initial release\n",
+            ),
+        ])
+    }
+
+    fn metadata_at(version: &str) -> FakeMetadataOps {
+        FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version(version))
+    }
+
+    fn git_with_version_bump() -> FakeGitOps {
+        FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH])
+            .with_changed_files(["crates/my-crate/Cargo.toml"])
+            .with_file_content("origin/main", "crates/my-crate/Cargo.toml", OLD_TOML)
+    }
+
+    fn registry_publish() -> PublishConfig {
+        PublishConfig {
+            strategy: Some(PublishStrategy::Registry),
+            registry_name: Some("test-registry".to_string()),
+        }
+    }
+
+    /// Simulates `release-publish.yml`: tag → cargo-publish → github-release → reconcile.
+    ///
+    /// Verifies that the full sequence runs without error and that the correct artifacts
+    /// are produced: final tag pushed, crate published, GitHub release created, and
+    /// reconciliation PR opened targeting main.
+    #[test]
+    fn test_publish_workflow_sequence() {
+        let git = git_with_version_bump();
+        let git_ref = git.clone();
+
+        let cargo = FakeCargoOps::new();
+        let cargo_ref = cargo.clone();
+
+        let github = FakeGithubOps::new();
+        let github_ref = github.clone();
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            cargo,
+            github,
+            workspace_files(),
+            metadata_at("1.0.0"),
+            FakeSemverOps::new(),
+        )
+        .with_publish_config(registry_publish());
+
+        // Step 1: push final tags (release-publish.yml push-tags job)
+        TagCmd { branch: Some(RELEASE_BRANCH.into()), push: true, dry_run: false }
+            .run(&ctx)
+            .expect("tag step failed");
+
+        // Step 2: publish to registry (cargo-publish job)
+        CargoPublishCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("cargo-publish step failed");
+
+        // Step 3: create GitHub releases (create-releases job)
+        GithubReleaseCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("github-release step failed");
+
+        // Step 4: open reconciliation PR (create-releases job, second command)
+        ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("reconcile step failed");
+
+        // Final tag must have been pushed
+        assert!(
+            git_ref.pushed_tags().contains(&"my-crate@1.0.0".to_string()),
+            "expected my-crate@1.0.0 in pushed_tags, got: {:?}",
+            git_ref.pushed_tags()
+        );
+
+        // Crate must have been published to the registry
+        assert!(
+            cargo_ref.published().contains(&("my-crate".into(), "test-registry".into())),
+            "expected my-crate published to test-registry, got: {:?}",
+            cargo_ref.published()
+        );
+
+        // GitHub release must have been created for the tag
+        assert!(
+            github_ref.created_releases().iter().any(|(tag, ..)| tag == "my-crate@1.0.0"),
+            "expected GitHub release for my-crate@1.0.0, got: {:?}",
+            github_ref.created_releases()
+        );
+
+        // Reconciliation PR must target main
+        assert!(
+            github_ref.created_prs().iter().any(|(base, ..)| base == "main"),
+            "expected reconcile PR targeting main, got: {:?}",
+            github_ref.created_prs()
+        );
+    }
+
+    /// Simulates the `push-tags` step of `release-rc.yml` after CI passes.
+    ///
+    /// The RC branch has Cargo.toml at version 1.0.0-rc.1 (as rc-create would have set
+    /// it). Verifies that rc-tag pushes the tag in the correct `crate@version` format.
+    #[test]
+    fn test_rc_sequence_pushes_correct_tag() {
+        let git = FakeGitOps::new()
+            .with_current_branch(RC_BRANCH)
+            .with_branches([RC_BRANCH]);
+        let git_ref = git.clone();
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            workspace_files(),
+            metadata_at("1.0.0-rc.1"),
+            FakeSemverOps::new(),
+        );
+
+        RcTagCmd { branch: Some(RC_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("rc-tag step failed");
+
+        assert!(
+            git_ref.pushed_tags().contains(&"my-crate@1.0.0-rc.1".to_string()),
+            "expected my-crate@1.0.0-rc.1 in pushed_tags, got: {:?}",
+            git_ref.pushed_tags()
+        );
+    }
+
+    /// Regression test for the RC tag format bug.
+    ///
+    /// When RC.1 already exists as a tag, a second RC run should push RC.2.
+    /// The bug was that next_rc_number searched for `crate-vversion-rc.*` (old format)
+    /// while tags are created as `crate@version-rc.N` — so RC number was always 1,
+    /// and the second run would try to push a duplicate tag.
+    #[test]
+    fn test_rc_sequence_second_run_pushes_rc2() {
+        let rc2_toml = "[package]\nname = \"my-crate\"\nversion = \"1.0.0-rc.2\"\n";
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            ("/test/workspace/crates/my-crate/Cargo.toml", rc2_toml),
+            (
+                "/test/workspace/crates/my-crate/CHANGELOG.md",
+                "## 1.0.0-rc.2\n\n### Features\n\n- initial release\n",
+            ),
+        ]);
+
+        let git = FakeGitOps::new()
+            .with_current_branch(RC_BRANCH)
+            .with_branches([RC_BRANCH])
+            // RC.1 tag already exists from the previous run
+            .with_tags(["my-crate@1.0.0-rc.1"]);
+        let git_ref = git.clone();
+
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata_at("1.0.0-rc.2"),
+            FakeSemverOps::new(),
+        );
+
+        RcTagCmd { branch: Some(RC_BRANCH.into()), dry_run: false }
+            .run(&ctx)
+            .expect("rc-tag step failed");
+
+        let pushed = git_ref.pushed_tags();
+
+        assert!(
+            pushed.contains(&"my-crate@1.0.0-rc.2".to_string()),
+            "expected my-crate@1.0.0-rc.2 in pushed_tags, got: {:?}",
+            pushed
+        );
+        assert!(
+            !pushed.contains(&"my-crate@1.0.0-rc.1".to_string()),
+            "RC.1 must not be pushed again, got: {:?}",
+            pushed
+        );
+    }
+}

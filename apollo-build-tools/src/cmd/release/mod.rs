@@ -1,5 +1,8 @@
 //! Release management commands
 
+#[cfg(test)]
+mod workflow_tests;
+
 mod abort;
 mod branch_releases;
 mod cargo_publish;
