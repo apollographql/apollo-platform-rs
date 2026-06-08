@@ -47,6 +47,19 @@ impl ReleaseBranchInfo {
         })
     }
 
+    /// Parse a branch name that may carry a `-rc` or `-final` suffix.
+    ///
+    /// Accepts `release/crate@version`, `release/crate@version-rc`, and
+    /// `release/crate@version-final`. Returns `None` if the stripped name
+    /// does not match the expected format.
+    pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
+        let base = branch
+            .strip_suffix("-final")
+            .or_else(|| branch.strip_suffix("-rc"))
+            .unwrap_or(branch);
+        Self::parse(base)
+    }
+
     /// Get the RC branch name (single ephemeral branch, reset on each push)
     pub(crate) fn rc_branch_name(&self) -> String {
         format!("{}-rc", self.branch_name)
@@ -793,6 +806,32 @@ mod tests {
 
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 2);
+    }
+
+    #[test]
+    fn test_from_any_branch_base_branch() {
+        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0").unwrap();
+        assert_eq!(info.primary_crate, "my-crate");
+        assert_eq!(info.version.to_string(), "1.0.0");
+    }
+
+    #[test]
+    fn test_from_any_branch_rc_suffix() {
+        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0-rc").unwrap();
+        assert_eq!(info.primary_crate, "my-crate");
+        assert_eq!(info.version.to_string(), "1.0.0");
+    }
+
+    #[test]
+    fn test_from_any_branch_final_suffix() {
+        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0-final").unwrap();
+        assert_eq!(info.primary_crate, "my-crate");
+        assert_eq!(info.version.to_string(), "1.0.0");
+    }
+
+    #[test]
+    fn test_from_any_branch_invalid() {
+        assert!(ReleaseBranchInfo::from_any_branch("not-a-release-branch").is_none());
     }
 
 }

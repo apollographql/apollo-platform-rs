@@ -53,13 +53,7 @@ impl SlackMessageCmd {
             }
         };
 
-        // Parse branch name, handling -final suffix
-        let base_branch = branch
-            .strip_suffix("-final")
-            .or_else(|| branch.strip_suffix("-rc"))
-            .unwrap_or(&branch);
-
-        let info = ReleaseBranchInfo::parse(base_branch)
+        let info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         // Load workspace and create release plan

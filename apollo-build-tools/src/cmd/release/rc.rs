@@ -46,11 +46,8 @@ impl RcCmd {
             },
         };
 
-        // Normalize branch name - strip -rc suffix if present
-        let base_branch = branch.strip_suffix("-rc").unwrap_or(&branch).to_string();
-
-        let info = ReleaseBranchInfo::parse(&base_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
+        let info = ReleaseBranchInfo::from_any_branch(&branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         intro(format!("Create RC: {}", info.branch_name)).into_diagnostic()?;
 
@@ -121,10 +118,8 @@ impl RcCmd {
             .as_ref()
             .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
 
-        let base_branch = branch.strip_suffix("-rc").unwrap_or(branch).to_string();
-
-        let info = ReleaseBranchInfo::parse(&base_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
+        let info = ReleaseBranchInfo::from_any_branch(branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         ctx.git.fetch()?;
         if !ctx.git.remote_branch_exists(&info.branch_name)? {

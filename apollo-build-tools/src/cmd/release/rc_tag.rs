@@ -35,15 +35,8 @@ impl RcTagCmd {
             None => ctx.git.current_branch()?,
         };
 
-        // Normalize branch name - strip -rc or -final suffix if present
-        let base_branch = branch
-            .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
-            .unwrap_or(&branch)
-            .to_string();
-
-        let info = ReleaseBranchInfo::parse(&base_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
+        let info = ReleaseBranchInfo::from_any_branch(&branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         let rc_branch = info.rc_branch_name();
 
