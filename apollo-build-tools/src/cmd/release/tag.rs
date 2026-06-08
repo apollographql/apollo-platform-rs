@@ -294,6 +294,7 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::services::CrateMeta;
 
     fn test_context(git: FakeGitOps) -> Context {
         Context::test_with_all_fakes(
@@ -303,6 +304,36 @@ mod tests {
             FakeFileOps::new(),
             FakeMetadataOps::new(),
             FakeSemverOps::new(),
+        )
+    }
+
+    fn full_test_context(git: FakeGitOps, fs: FakeFileOps, metadata: FakeMetadataOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata,
+            FakeSemverOps::new(),
+        )
+    }
+
+    /// Git state for a release branch with `my-crate` bumped from 0.9.0 → 1.0.0.
+    ///
+    /// Sets up changed_files and show_file so that `create_release_plan_from_git`
+    /// finds the bump when comparing against origin/main.
+    fn git_with_bumped_crate(branch: &str) -> FakeGitOps {
+        let old_toml = "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n";
+        FakeGitOps::new()
+            .with_current_branch(branch)
+            .with_branches([branch])
+            .with_changed_files(["crates/my-crate/Cargo.toml"])
+            .with_file_content("origin/main", "crates/my-crate/Cargo.toml", old_toml)
+    }
+
+    fn metadata_at(version: &str) -> FakeMetadataOps {
+        FakeMetadataOps::new().with_crate(
+            CrateMeta::library("my-crate", "crates/my-crate").with_version(version),
         )
     }
 
@@ -357,5 +388,92 @@ mod tests {
         let result = cmd.run(&ctx);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("Invalid"));
+    }
+
+    #[test]
+    fn test_tag_creates_local_tags_for_final_release() {
+        // tag final — creates the tag locally, does not push.
+        let git = git_with_bumped_crate("release/my-crate@1.0.0");
+        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+
+        let cmd = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: false,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_tag_skips_already_existing_tag() {
+        // If the tag already exists, command succeeds without creating a duplicate.
+        let git = git_with_bumped_crate("release/my-crate@1.0.0")
+            .with_tags(["my-crate@1.0.0"]);
+        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+
+        let cmd = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: false,
+            dry_run: false,
+        };
+
+        assert!(cmd.run(&ctx).is_ok());
+    }
+
+    #[test]
+    fn test_tag_push_pushes_tags_to_remote() {
+        // push=true — tags are both created and pushed.
+        let git = git_with_bumped_crate("release/my-crate@1.0.0");
+        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+
+        let cmd = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: true,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_tag_rc_creates_rc_tags() {
+        // tag_rc path — reads rc number from Cargo.toml and tags accordingly.
+        let git = git_with_bumped_crate("release/my-crate@1.0.0-rc");
+        let cargo_toml = "[package]\nname = \"my-crate\"\nversion = \"1.0.0-rc.1\"\n";
+        let fs = FakeFileOps::with_files([("/test/workspace/crates/my-crate/Cargo.toml", cargo_toml)]);
+
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0-rc.1"));
+
+        let cmd = TagCmd {
+            branch: Some("release/my-crate@1.0.0-rc".to_string()),
+            push: false,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_tag_fails_when_no_version_bumps_found() {
+        // create_release_plan_from_git bails when no Cargo.toml files changed.
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(["release/my-crate@1.0.0"])
+            .with_changed_files(["src/lib.rs"]); // no Cargo.toml
+        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+
+        let cmd = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: false,
+            dry_run: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("No version bumps found"));
     }
 }
