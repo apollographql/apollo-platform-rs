@@ -148,6 +148,27 @@ impl UpdateCmd {
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
+        // On the initial run (before the final branch exists), write the manifest
+        // to the release branch as a separate commit. All downstream phases — RC
+        // commands, branch-releases, and publish-phase commands — can then read it
+        // without waiting for the final PR to merge.
+        if !self.dry_run {
+            let final_branch = info.final_branch_name();
+            let is_initial = !ctx.git.branch_exists(&final_branch)?
+                && !ctx.git.remote_branch_exists(&final_branch)?;
+            if is_initial {
+                let manifest = ReleaseManifest::from_plan(
+                    &info.primary_crate,
+                    &info.version.to_string(),
+                    &plan,
+                );
+                manifest.write(ctx)?;
+                ctx.git.add_all()?;
+                ctx.git.commit("chore: add release manifest")?;
+                ctx.git.push(false)?;
+            }
+        }
+
         // Update final branch (merge to preserve changelog curation)
         self.update_final_branch(ctx, &info, &workspace, &plan, &crate_list)?;
 
@@ -434,15 +455,6 @@ The Release Publish workflow will:
                     normalize_internal_dependencies(&cargo_toml, &internal_crates, &*ctx.fs)?;
                 }
             }
-
-            // Write the release manifest so publish-phase commands have an
-            // authoritative record of what this branch is releasing.
-            let manifest = ReleaseManifest::from_plan(
-                &info.primary_crate,
-                &info.version.to_string(),
-                plan,
-            );
-            manifest.write(ctx)?;
 
             // Commit and push
             let final_msg = format!("release: {} v{}", crate_list, info.version);

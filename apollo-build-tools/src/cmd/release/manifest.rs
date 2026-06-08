@@ -1,22 +1,23 @@
 //! Release manifest persisted to `.release.json` on the release branch
 //!
-//! Written when the final branch is first created; removed by `reconcile`
-//! before the reconciliation PR is opened so main never sees the file.
+//! Written to the release branch by `release update` on the initial run, so
+//! all RC-phase commands have an authoritative crate list immediately.
+//! Removed by `reconcile` before the reconciliation PR is opened so main
+//! never sees the file.
 
 use crate::release_plan::ReleasePlan;
 use crate::services::Context;
 use miette::{Result, miette};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 pub(crate) const MANIFEST_FILENAME: &str = ".release.json";
 
 /// Metadata describing what a release branch is publishing.
 ///
-/// Written to `.release.json` at the workspace root when the final branch is
-/// first created by `release update`. Every subsequent publish-phase command
-/// (`tag`, `cargo-publish`, `github-release`) reads this file instead of
-/// re-deriving the crate list from git history.
+/// Written to `.release.json` at the workspace root by `release update` on the
+/// initial run, before the final branch is created. All subsequent commands
+/// (`rc-create`, `rc-tag`, `tag`, `cargo-publish`, `github-release`) read this
+/// file instead of re-deriving the crate list from git history or PR metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReleaseManifest {
     /// The primary crate driving the release (the one named in the branch).
@@ -85,9 +86,4 @@ impl ReleaseManifest {
 
 fn manifest_path(ctx: &Context) -> std::path::PathBuf {
     ctx.workspace_root().join(MANIFEST_FILENAME)
-}
-
-/// Check whether `.release.json` is present at the workspace root.
-pub(crate) fn manifest_exists(ctx: &Context) -> bool {
-    ctx.fs.exists(&manifest_path(ctx))
 }
