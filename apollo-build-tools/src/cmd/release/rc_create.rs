@@ -4,6 +4,7 @@
 //! updates versions to -rc.N, and rolls up changelogs.
 //! It does NOT create tags - that's done by `rc-tag` after CI passes.
 
+use super::github_output::write_github_output;
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
@@ -166,6 +167,8 @@ impl RcCreateCmd {
         ctx.git.add_all()?;
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;
+
+        write_github_output("rc_branch", &rc_branch)?;
 
         println!();
         println!(

@@ -1,8 +1,10 @@
 //! Release management commands
 
 mod abort;
+mod branch_releases;
 mod cargo_publish;
 mod finish;
+mod github_output;
 mod github_release;
 mod plan_cmd;
 mod publish_external_deps;
@@ -16,6 +18,7 @@ mod tag;
 mod update;
 
 use abort::AbortCmd;
+use branch_releases::BranchReleasesCmd;
 use cargo_publish::CargoPublishCmd;
 use finish::FinishCmd;
 use plan_cmd::PlanCmd;
@@ -61,6 +64,9 @@ pub(crate) enum ReleaseCommands {
     /// Publish external git dependencies to registry (CI only)
     #[command(hide = true)]
     PublishExternalDeps(PublishExternalDepsCmd),
+    /// Read releases from the final PR for a release branch (CI only)
+    #[command(hide = true)]
+    BranchReleases(BranchReleasesCmd),
     /// Create and push release tags (CI only)
     #[command(hide = true)]
     Tag(TagCmd),
@@ -90,6 +96,7 @@ impl ReleaseCommands {
             Self::Abort(cmd) => cmd.run(ctx),
             Self::Update(cmd) => cmd.run(ctx),
             Self::PublishExternalDeps(cmd) => cmd.run(ctx),
+            Self::BranchReleases(cmd) => cmd.run(ctx),
             Self::Tag(cmd) => cmd.run(ctx),
             Self::CargoPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
