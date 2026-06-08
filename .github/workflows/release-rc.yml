@@ -39,11 +39,6 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Setup SSH deploy key
-        uses: ./.github/actions/setup-ssh
-        with:
-          deploy-key: ${{ secrets.DEPLOY_KEY }}
-
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
         env:
@@ -107,11 +102,6 @@ jobs:
           ref: ${{ needs.create-rc-branch.outputs.rc_branch }}
           fetch-depth: 0
           fetch-tags: true
-
-      - name: Setup SSH deploy key
-        uses: ./.github/actions/setup-ssh
-        with:
-          deploy-key: ${{ secrets.DEPLOY_KEY }}
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
