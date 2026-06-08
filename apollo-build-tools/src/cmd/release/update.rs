@@ -511,6 +511,7 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::services::CrateMeta;
 
     fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
         Context::test_with_all_fakes(
@@ -522,6 +523,47 @@ mod tests {
             FakeSemverOps::new(),
         )
     }
+
+    fn full_test_context(
+        git: FakeGitOps,
+        github: FakeGithubOps,
+        fs: FakeFileOps,
+        metadata: FakeMetadataOps,
+    ) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            fs,
+            metadata,
+            FakeSemverOps::new(),
+        )
+    }
+
+    /// Minimal workspace files needed by the new-branch path.
+    ///
+    /// The workspace root in tests is `/test/workspace`.
+    fn workspace_files() -> FakeFileOps {
+        FakeFileOps::with_files([
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"crates-io\"\n",
+            ),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n",
+            ),
+        ])
+    }
+
+    fn single_crate_metadata() -> FakeMetadataOps {
+        FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("0.9.0"))
+    }
+
+    const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
+    const FINAL_BRANCH: &str = "release/my-crate@1.0.0-final";
 
     #[test]
     fn test_update_invalid_releases_format() {
@@ -606,5 +648,119 @@ mod tests {
         assert_eq!(releases[0].version.to_string(), "0.3.0");
         assert_eq!(releases[1].name, "apollo-errors-derive");
         assert_eq!(releases[1].version.to_string(), "0.3.0");
+    }
+
+    #[test]
+    fn test_update_creates_new_final_branch() {
+        // Final branch does not exist — command creates it and commits the version bumps.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+
+        let ctx = full_test_context(git, FakeGithubOps::new(), workspace_files(), single_crate_metadata());
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_update_merges_into_existing_final_branch() {
+        // Final branch already exists — command merges the release branch into it.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_update_dry_run_with_new_branch() {
+        // Dry run with no final branch — returns Ok without touching files.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            // No files: dry run must return before any fs access.
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: true,
+            create_pr: false,
+        };
+
+        assert!(cmd.run(&ctx).is_ok());
+    }
+
+    #[test]
+    fn test_update_dry_run_with_existing_branch() {
+        // Dry run with final branch present — returns Ok without performing the merge.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: true,
+            create_pr: false,
+        };
+
+        assert!(cmd.run(&ctx).is_ok());
+    }
+
+    #[test]
+    fn test_update_with_create_pr_updates_existing_pr() {
+        // When a PR already exists, update its body rather than creating a new one.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+        let github = FakeGithubOps::new().with_pr_list_result(42);
+
+        let ctx = full_test_context(
+            git,
+            github,
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: true,
+        };
+
+        assert!(cmd.run(&ctx).is_ok());
     }
 }
