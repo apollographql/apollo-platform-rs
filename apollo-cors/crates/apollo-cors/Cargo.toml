@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Cross-Origin Resource Sharing (CORS) for Apollo platform"
+categories = ["web-programming"]
 
 [dependencies]
 apollo-configuration = { workspace = true }

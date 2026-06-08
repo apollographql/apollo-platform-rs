@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "High-performance JSON handling for Apollo platform"
+categories = ["encoding", "parser-implementations"]
 
 [dependencies]
 

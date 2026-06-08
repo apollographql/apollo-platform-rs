@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "JWT authentication for Apollo platform"
+categories = ["authentication", "web-programming"]
 
 [dependencies]
 

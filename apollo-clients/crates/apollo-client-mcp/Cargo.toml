@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Model Context Protocol client for Apollo platform"
+categories = ["api-bindings", "web-programming"]
 
 [dependencies]
 

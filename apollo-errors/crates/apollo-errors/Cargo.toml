@@ -4,6 +4,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Structured error handling with automatic format conversion"
+categories = ["rust-patterns", "web-programming"]
 version = "0.6.0"
 
 [dependencies]

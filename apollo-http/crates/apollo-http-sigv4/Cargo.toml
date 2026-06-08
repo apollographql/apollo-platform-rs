@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "AWS SigV4 request signing for the Apollo platform"
+categories = ["authentication", "web-programming::http-client"]
 
 [dependencies]
 apollo-http-client = { workspace = true }

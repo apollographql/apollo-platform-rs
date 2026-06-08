@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "SQL database client for Apollo platform"
+categories = ["database"]
 
 [dependencies]
 

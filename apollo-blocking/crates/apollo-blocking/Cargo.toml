@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Tower service for dispatching CPU-bound work to the tokio blocking thread pool with cooperative cancellation"
+categories = ["asynchronous", "concurrency"]
 
 [dependencies]
 apollo-opentelemetry = { workspace = true }

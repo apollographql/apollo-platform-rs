@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Health probe service for the Apollo platform (liveness, readiness, and startup endpoints)"
+categories = ["web-programming"]
 
 [dependencies]
 apollo-configuration = { workspace = true }

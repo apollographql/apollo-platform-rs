@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "OpenTelemetry configuration types for Apollo platform"
+categories = ["development-tools::debugging", "web-programming"]
 
 [features]
 default = [

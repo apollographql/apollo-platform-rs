@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Test utilities for OpenTelemetry, including snapshot-based span assertions"
+categories = ["development-tools::testing"]
 
 [dependencies]
 # OpenTelemetry

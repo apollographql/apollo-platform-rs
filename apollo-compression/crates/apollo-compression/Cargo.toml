@@ -5,6 +5,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Request/response compression for Apollo platform"
+categories = ["compression", "web-programming"]
 
 [dependencies]
 
