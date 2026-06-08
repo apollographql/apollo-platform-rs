@@ -1,11 +1,11 @@
-name: Update Release Branches
-run-name: "Update ${{ inputs.releases || github.ref_name }} → Final"
+name: Release Branches
+run-name: "Release Branches: ${{ inputs.releases || github.ref_name }}"
 
-# This workflow manages release branches and PRs:
-# - workflow_dispatch: Creates release branch, final branch, and PR (triggered by `release start`)
-# - push: Updates final branch and PR when cherry-picks are pushed to release branch
+# Manages the release branch lifecycle:
+# - workflow_dispatch: initial setup triggered by `release start` (creates final branch + PR)
+# - push to release/**:  keeps the final branch and PR up to date as cherry-picks land
 #
-# See: apollo-build-tools/book/src/github-actions.md for detailed documentation
+# See RELEASING.md for the full release flow.
 
 on:
   push:
