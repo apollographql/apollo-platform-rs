@@ -4,6 +4,7 @@
 mod workflow_tests;
 
 mod abort;
+pub(crate) mod manifest;
 mod branch_releases;
 mod cargo_publish;
 mod finish;
