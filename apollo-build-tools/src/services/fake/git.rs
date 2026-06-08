@@ -49,6 +49,10 @@ pub struct FakeGitOps {
     status_output: RefCell<String>,
     /// File contents by "ref:path" key for show_file
     file_contents: RefCell<HashMap<String, String>>,
+    /// Whether merge() should simulate a conflict failure
+    merge_fails: RefCell<bool>,
+    /// Tags pushed via push_tag()
+    pushed_tags: RefCell<Vec<String>>,
 }
 
 impl FakeGitOps {
@@ -140,6 +144,22 @@ impl FakeGitOps {
         self
     }
 
+    /// Configure merge() to return a conflict error
+    pub fn with_merge_failure(self) -> Self {
+        *self.merge_fails.borrow_mut() = true;
+        self
+    }
+
+    /// Return tags pushed via push_tag()
+    pub fn pushed_tags(&self) -> Vec<String> {
+        self.pushed_tags.borrow().clone()
+    }
+
+    /// Return commits recorded via commit() and merge()
+    pub fn commits(&self) -> Vec<String> {
+        self.commits.borrow().clone()
+    }
+
     /// Set file content for show_file (key is "ref:path")
     pub fn with_file_content(
         self,
@@ -219,8 +239,11 @@ impl GitOps for FakeGitOps {
         Ok(Vec::new())
     }
 
-    fn tags_sorted(&self, _pattern: &str) -> Result<Vec<String>> {
-        Ok(Vec::new())
+    fn tags_sorted(&self, pattern: &str) -> Result<Vec<String>> {
+        let mut matching = self.tags(pattern)?;
+        matching.sort();
+        matching.reverse();
+        Ok(matching)
     }
 
     fn diff_path(&self, base_ref: &str, _path: &Path) -> Result<String> {
@@ -337,7 +360,10 @@ impl GitOps for FakeGitOps {
         Ok(())
     }
 
-    fn merge(&self, _source: &str, message: &str) -> Result<()> {
+    fn merge(&self, source: &str, message: &str) -> Result<()> {
+        if *self.merge_fails.borrow() {
+            miette::bail!("Simulated merge conflict when merging {}", source);
+        }
         self.commits.borrow_mut().push(message.to_string());
         Ok(())
     }
@@ -365,7 +391,8 @@ impl GitOps for FakeGitOps {
         Ok(())
     }
 
-    fn push_tag(&self, _tag: &str, _dry_run: bool) -> Result<()> {
+    fn push_tag(&self, tag: &str, _dry_run: bool) -> Result<()> {
+        self.pushed_tags.borrow_mut().push(tag.to_string());
         Ok(())
     }
 
