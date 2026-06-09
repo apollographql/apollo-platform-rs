@@ -244,6 +244,8 @@ dependencies = [
  "apollo-configuration-macros",
  "apollo-errors",
  "apollo-redaction",
+ "apollo-saphyr",
+ "apollo-saphyr-parser",
  "derive_more",
  "http 1.4.0",
  "humantime-serde",
@@ -251,8 +253,6 @@ dependencies = [
  "jsonschema",
  "miette",
  "regex",
- "saphyr",
- "saphyr-parser",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -645,6 +645,29 @@ dependencies = [
  "redis",
  "testcontainers-modules",
  "tokio",
+]
+
+[[package]]
+name = "apollo-saphyr"
+version = "0.0.7-apollo.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0fd8b09ca1e10623e7c82b3827ebeb097750bec273efe988909efcbbd917fb1"
+dependencies = [
+ "apollo-saphyr-parser",
+ "encoding_rs",
+ "hashlink",
+ "ordered-float",
+ "thiserror",
+]
+
+[[package]]
+name = "apollo-saphyr-parser"
+version = "0.0.7-apollo.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d55907e2c3040f8243f033e61649a44ec88653cbc9e50578b5f77049d21b5201"
+dependencies = [
+ "arraydeque",
+ "thiserror",
 ]
 
 [[package]]
@@ -2432,11 +2455,11 @@ dependencies = [
 
 [[package]]
 name = "hashlink"
-version = "0.10.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7382cf6263419f2d8df38c55d7da83da5c18aef87fc7a7fc1fb1e344edfe14c1"
+checksum = "824e001ac4f3012dd16a264bec811403a67ca9deb6c102fc5049b32c4574b35f"
 dependencies = [
- "hashbrown 0.15.5",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -4401,29 +4424,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "saphyr"
-version = "0.0.7-apollo.001b7092"
-source = "sparse+https://cargo.cloudsmith.io/apollographql/apollo-platform/"
-checksum = "9ce7cfca990d527d4c5fdd63561dcb7e5ae86eccd34ca4b8822d14434c939a29"
-dependencies = [
- "encoding_rs",
- "hashlink",
- "ordered-float",
- "saphyr-parser",
- "thiserror",
-]
-
-[[package]]
-name = "saphyr-parser"
-version = "0.0.7-apollo.001b7092"
-source = "sparse+https://cargo.cloudsmith.io/apollographql/apollo-platform/"
-checksum = "2b086a0a9db6fa390b221d0606fd45e89abb37b0b4f7db790df75808efcc747c"
-dependencies = [
- "arraydeque",
- "thiserror",
 ]
 
 [[package]]
