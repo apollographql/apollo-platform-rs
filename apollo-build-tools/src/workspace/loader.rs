@@ -13,25 +13,13 @@ use std::path::Path;
 struct WorkspaceLoader<'a> {
     workspace_root: std::path::PathBuf,
     fs: &'a dyn FileOps,
-    git: Option<&'a dyn GitOps>,
 }
 
 impl<'a> WorkspaceLoader<'a> {
-    /// Create a new loader for the given workspace root
     fn new(workspace_root: &Path, fs: &'a dyn FileOps) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
             fs,
-            git: None,
-        }
-    }
-
-    /// Create a new loader with GitOps for commit information
-    fn with_git(workspace_root: &Path, fs: &'a dyn FileOps, git: &'a dyn GitOps) -> Self {
-        Self {
-            workspace_root: workspace_root.to_path_buf(),
-            fs,
-            git: Some(git),
         }
     }
 
@@ -72,20 +60,8 @@ impl<'a> WorkspaceLoader<'a> {
             let external_git_deps =
                 self.parse_external_git_dependencies(&package.dependencies, &workspace_members);
 
-            // Get commits since last tag (only if GitOps is available)
-            let (last_tag, commits_since_tag) = if let Some(git) = self.git {
-                let pattern = format!("{}@*", package.name);
-                let last_tag = git
-                    .tags_sorted(&pattern)
-                    .ok()
-                    .and_then(|tags| tags.into_iter().next());
-                let crate_path_str = crate_path.to_str();
-                let commits =
-                    self.get_commits_for_crate(git, &package.name, crate_path_str, &last_tag)?;
-                (last_tag, commits)
-            } else {
-                (None, Vec::new())
-            };
+            let last_tag = None;
+            let commits_since_tag = Vec::new();
 
             let version = Version::parse(&package.version.to_string()).into_diagnostic()?;
 
@@ -418,19 +394,12 @@ impl<'a> WorkspaceLoader<'a> {
 
 /// Extension trait for loading workspace
 impl Workspace {
-    /// Load workspace from the given root directory
+    /// Load workspace from the given root directory.
     ///
-    /// This loads workspace metadata but does NOT populate commit information.
-    /// Use `load_with_context` if you need commit history for release planning.
+    /// Does not populate commit history. Use [`Workspace::load_from_metadata`] when
+    /// commit history is needed.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
         WorkspaceLoader::new(workspace_root, fs).load()
-    }
-
-    /// Load workspace with full commit information from Context
-    ///
-    /// This includes commit history since last tag, needed for release planning.
-    pub(crate) fn load_with_context(ctx: &Context) -> Result<Self> {
-        WorkspaceLoader::with_git(ctx.workspace_root(), &*ctx.fs, &*ctx.git).load()
     }
 
     /// Load workspace from Context's metadata and git services.
@@ -438,12 +407,8 @@ impl Workspace {
     /// Uses `ctx.metadata` for crate structure (mockable via `FakeMetadataOps`) and
     /// `ctx.git` for commit history since last tag (mockable via `FakeGitOps`).
     ///
-    /// Prefer this over `load_with_context` for all commands. In production both
-    /// resolve to the same underlying data sources; in tests both can be faked.
-    ///
     /// Note: `external_git_deps` is always empty — `CrateMeta` does not carry that
-    /// field yet. Commands that need external git deps must still use `load_with_context`
-    /// until `MetadataOps` is extended to supply them.
+    /// field yet.
     pub(crate) fn load_from_metadata(ctx: &Context) -> Result<Self> {
         use super::CrateInfo;
 

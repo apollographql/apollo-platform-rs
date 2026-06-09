@@ -12,7 +12,7 @@ mod tests {
         branch_releases::BranchReleasesCmd,
         cargo_publish::CargoPublishCmd,
         github_release::GithubReleaseCmd,
-        manifest::{MANIFEST_FILENAME, ReleaseManifest},
+        manifest::ReleaseManifest,
         rc_create::RcCreateCmd,
         rc_tag::RcTagCmd,
         reconcile::ReconcileCmd,

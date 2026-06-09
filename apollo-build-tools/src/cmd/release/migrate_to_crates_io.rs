@@ -4,7 +4,7 @@
 //! Publishes every publishable workspace crate at its current version in
 //! dependency order, skipping any already present on crates.io.
 
-use crate::services::{CargoOps, Context};
+use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -129,7 +129,7 @@ mod tests {
     }
 
     fn meta(name: &str, version: &str) -> CrateMeta {
-        CrateMeta::library(name, &format!("crates/{}", name)).with_version(version)
+        CrateMeta::library(name, format!("crates/{}", name)).with_version(version)
     }
 
     #[test]
