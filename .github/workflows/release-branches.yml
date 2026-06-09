@@ -39,12 +39,12 @@ jobs:
       pull-requests: write  # Create PRs
 
     steps:
-      - name: Configure git auth
-        id: git_auth
-        uses: ./.github/actions/setup-git-auth
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          APP_CLIENT_ID: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
-          APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Set release context
         id: release
@@ -68,6 +68,7 @@ jobs:
         if: steps.release.outputs.is_initial == 'true'
         uses: actions/checkout@v4
         with:
+          token: ${{ steps.app_token.outputs.token }}
           ref: ${{ steps.release.outputs.source_ref }}
           fetch-depth: 0
           fetch-tags: true
@@ -79,9 +80,15 @@ jobs:
       - name: Checkout release branch
         uses: actions/checkout@v4
         with:
+          token: ${{ steps.app_token.outputs.token }}
           ref: ${{ steps.release.outputs.branch }}
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
@@ -90,7 +97,7 @@ jobs:
         id: pr-releases
         if: steps.release.outputs.is_initial != 'true'
         env:
-          GH_TOKEN: ${{ steps.git_auth.outputs.token }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: apollo-build-tools release branch-releases "${{ steps.release.outputs.branch }}"
 
       - name: Publish external dependencies
@@ -100,6 +107,6 @@ jobs:
       - name: Update final branch and create PR
         if: steps.pr-releases.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ steps.git_auth.outputs.token }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         run: apollo-build-tools release update --releases "${{ steps.release.outputs.releases || steps.pr-releases.outputs.releases }}" --create-pr

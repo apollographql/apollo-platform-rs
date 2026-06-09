@@ -1,32 +1,17 @@
-name: 'Setup Git Auth'
-description: 'Generate a GitHub App token for git authentication. App-token pushes trigger workflows, unlike GITHUB_TOKEN.'
+name: 'Configure Git Auth'
+description: 'Configure git credentials from a pre-generated app token for git push operations.'
 
 inputs:
-  APP_CLIENT_ID:
-    description: 'GitHub App client ID'
-    required: true
-  APP_PRIVATE_KEY:
-    description: 'GitHub App private key'
-    required: true
-
-outputs:
   token:
-    description: 'The generated app token, for use as GH_TOKEN in subsequent steps'
-    value: ${{ steps.app_token.outputs.token }}
+    description: 'GitHub App token'
+    required: true
 
 runs:
   using: 'composite'
   steps:
-    - name: Generate app token
-      id: app_token
-      uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-      with:
-        client-id: ${{ inputs.APP_CLIENT_ID }}
-        private-key: ${{ inputs.APP_PRIVATE_KEY }}
-
     - name: Configure git credentials
       env:
-        TOKEN: ${{ steps.app_token.outputs.token }}
+        TOKEN: ${{ inputs.token }}
       shell: bash
       run: |
         git config --global credential.helper store
