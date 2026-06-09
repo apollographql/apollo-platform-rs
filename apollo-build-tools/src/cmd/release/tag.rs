@@ -2,7 +2,7 @@
 //!
 //! This command is used by CI to tag releases after the final PR is merged.
 
-use crate::cmd::release::manifest::ReleaseManifest;
+use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
@@ -97,36 +97,21 @@ impl TagCmd {
 
         let workspace = Workspace::load_from_metadata(ctx)?;
 
-        // Resolve (name, final_version) pairs: prefer manifest, fall back to git diff.
-        let releases: Vec<(String, semver::Version)> =
-            if let Some(manifest) = ReleaseManifest::read(ctx)? {
-                manifest
-                    .releases
-                    .into_iter()
-                    .map(|e| {
-                        semver::Version::parse(&e.version)
-                            .map(|v| (e.name.clone(), v))
-                            .map_err(|err| {
-                                miette::miette!(
-                                    "Invalid version in manifest for {}: {}",
-                                    e.name,
-                                    err
-                                )
-                            })
-                    })
-                    .collect::<Result<_>>()?
-            } else {
-                let plan = create_release_plan_from_git(
-                    &workspace,
-                    &info.primary_crate,
-                    &*ctx.git,
-                    "origin/main",
-                )?;
-                plan.releases
-                    .into_iter()
-                    .map(|r| (r.name, r.new_version))
-                    .collect()
-            };
+        // Resolve releases: prefer manifest, fall back to git diff.
+        let releases: Vec<ManifestEntry> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
+            manifest.releases
+        } else {
+            let plan = create_release_plan_from_git(
+                &workspace,
+                &info.primary_crate,
+                &*ctx.git,
+                "origin/main",
+            )?;
+            plan.releases
+                .into_iter()
+                .map(|r| ManifestEntry { name: r.name, version: r.new_version.to_string() })
+                .collect()
+        };
 
         let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
 
@@ -138,9 +123,11 @@ impl TagCmd {
 
         let tags: Vec<String> = releases
             .iter()
-            .map(|(name, final_version)| {
-                let rc_version = crate::version::make_rc_version(final_version, current_rc);
-                tag_name(name, &rc_version)
+            .map(|entry| {
+                let final_version = semver::Version::parse(&entry.version)
+                    .unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+                let rc_version = crate::version::make_rc_version(&final_version, current_rc);
+                tag_name(&entry.name, &rc_version)
             })
             .collect();
 

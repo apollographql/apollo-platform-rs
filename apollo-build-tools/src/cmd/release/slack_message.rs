@@ -5,7 +5,7 @@
 //! It can either print the messages or post them directly to Slack.
 
 use crate::cmd::info::extract_version_section;
-use crate::cmd::release::manifest::ReleaseManifest;
+use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
@@ -56,15 +56,11 @@ impl SlackMessageCmd {
         let info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        // Load workspace and resolve (name, version) pairs.
+        // Load workspace and resolve releases.
         // Prefer the manifest; fall back to git diff for pre-manifest branches.
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let all_releases: Vec<(String, String)> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
-            manifest
-                .releases
-                .into_iter()
-                .map(|e| (e.name, e.version))
-                .collect()
+        let all_releases: Vec<ManifestEntry> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
+            manifest.releases
         } else {
             let plan = create_release_plan_from_git(
                 &workspace,
@@ -74,16 +70,16 @@ impl SlackMessageCmd {
             )?;
             plan.releases
                 .into_iter()
-                .map(|r| (r.name, r.new_version.to_string()))
+                .map(|r| ManifestEntry { name: r.name, version: r.new_version.to_string() })
                 .collect()
         };
 
         // Filter out proc macros
         let releases: Vec<_> = all_releases
             .iter()
-            .filter(|(name, _)| {
+            .filter(|e| {
                 workspace
-                    .get_crate(name)
+                    .get_crate(&e.name)
                     .is_some_and(|c| !c.is_proc_macro)
             })
             .collect();
@@ -170,14 +166,14 @@ impl SlackMessageCmd {
         &self,
         ctx: &Context,
         workspace: &Workspace,
-        releases: &[&(String, String)],
+        releases: &[&ManifestEntry],
         repo_url: &str,
         docs_url: Option<&str>,
     ) -> Vec<String> {
         releases
             .iter()
-            .map(|(name, version)| {
-                self.format_single_message(ctx, workspace, name, version, repo_url, docs_url)
+            .map(|entry| {
+                self.format_single_message(ctx, workspace, &entry.name, &entry.version, repo_url, docs_url)
             })
             .collect()
     }
@@ -612,9 +608,9 @@ mod tests {
                 CrateInfo::new("crate-b", Version::new(2, 0, 0), "crate-b"),
             ],
         );
-        let release_a = ("crate-a".to_string(), "1.0.0".to_string());
-        let release_b = ("crate-b".to_string(), "2.0.0".to_string());
-        let releases: Vec<&(String, String)> = vec![&release_a, &release_b];
+        let release_a = ManifestEntry { name: "crate-a".to_string(), version: "1.0.0".to_string() };
+        let release_b = ManifestEntry { name: "crate-b".to_string(), version: "2.0.0".to_string() };
+        let releases: Vec<&ManifestEntry> = vec![&release_a, &release_b];
 
         let cmd = SlackMessageCmd {
             branch: None,
