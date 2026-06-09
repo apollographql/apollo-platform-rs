@@ -5,18 +5,30 @@ use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
+
+#[derive(Default)]
+struct FakeCargoState {
+    published: Vec<(String, String)>,
+    published_crates_io: Vec<String>,
+    lockfile_updated: bool,
+    search_results: HashMap<String, Vec<String>>,
+    crates_io_search_results: HashMap<String, Vec<String>>,
+}
 
 /// In-memory cargo operations for testing
-#[derive(Default)]
+///
+/// Clone before passing to `Context` to retain a handle for assertions:
+/// ```ignore
+/// let cargo = FakeCargoOps::new();
+/// let cargo_ref = cargo.clone();
+/// let ctx = Context::test_with_all_fakes(..., cargo, ...);
+/// cmd.run(&ctx).unwrap();
+/// assert!(cargo_ref.published().contains(&("my-crate".into(), "registry".into())));
+/// ```
+#[derive(Clone, Default)]
 pub struct FakeCargoOps {
-    /// Published crates (name, registry)
-    published: RefCell<Vec<(String, String)>>,
-    /// Crates published to crates.io (name only)
-    published_crates_io: RefCell<Vec<String>>,
-    /// Whether update_lockfile was called
-    lockfile_updated: RefCell<bool>,
-    /// Search results by crate name
-    search_results: RefCell<HashMap<String, Vec<String>>>,
+    state: Rc<RefCell<FakeCargoState>>,
 }
 
 impl FakeCargoOps {
@@ -24,56 +36,94 @@ impl FakeCargoOps {
         Self::default()
     }
 
-    /// Set search results for a crate
+    /// Set private registry search results for a crate.
     pub fn with_search_results(self, crate_name: impl Into<String>, versions: Vec<String>) -> Self {
-        self.search_results
+        self.state
             .borrow_mut()
+            .search_results
             .insert(crate_name.into(), versions);
         self
     }
 
-    /// Returns the list of crates published to a private registry, in order
-    pub fn published_registry(&self) -> Vec<(String, String)> {
-        self.published.borrow().clone()
+    /// Set crates.io search results for a crate.
+    pub fn with_crates_io_search_results(
+        self,
+        crate_name: impl Into<String>,
+        versions: Vec<String>,
+    ) -> Self {
+        self.state
+            .borrow_mut()
+            .crates_io_search_results
+            .insert(crate_name.into(), versions);
+        self
     }
 
-    /// Returns the list of crates published to crates.io, in order
+    /// Crates published via `publish()`: (crate_name, registry).
+    pub fn published(&self) -> Vec<(String, String)> {
+        self.state.borrow().published.clone()
+    }
+
+    /// Whether `update_lockfile()` was called.
+    pub fn lockfile_updated(&self) -> bool {
+        self.state.borrow().lockfile_updated
+    }
+
+    /// Returns the list of crates published to a private registry, in order.
+    pub fn published_registry(&self) -> Vec<(String, String)> {
+        self.state.borrow().published.clone()
+    }
+
+    /// Returns the list of crates published to crates.io, in order.
     pub fn published_crates_io(&self) -> Vec<String> {
-        self.published_crates_io.borrow().clone()
+        self.state.borrow().published_crates_io.clone()
     }
 }
 
 impl CargoOps for FakeCargoOps {
     fn update_lockfile(&self) -> Result<()> {
-        *self.lockfile_updated.borrow_mut() = true;
+        self.state.borrow_mut().lockfile_updated = true;
         Ok(())
     }
 
     fn publish(&self, crate_name: &str, registry: &str, _dry_run: bool) -> Result<()> {
-        self.published
+        self.state
             .borrow_mut()
+            .published
             .push((crate_name.to_string(), registry.to_string()));
         Ok(())
     }
 
     fn publish_crates_io(&self, crate_name: &str, _dry_run: bool) -> Result<()> {
-        self.published_crates_io
+        self.state
             .borrow_mut()
+            .published_crates_io
             .push(crate_name.to_string());
         Ok(())
     }
 
     fn publish_at_path(&self, _manifest_path: &Path, registry: &str, _dry_run: bool) -> Result<()> {
-        self.published
+        self.state
             .borrow_mut()
+            .published
             .push(("from_path".to_string(), registry.to_string()));
         Ok(())
     }
 
     fn search(&self, crate_name: &str, _registry: &str) -> Result<Vec<String>> {
         Ok(self
-            .search_results
+            .state
             .borrow()
+            .search_results
+            .get(crate_name)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>> {
+        Ok(self
+            .state
+            .borrow()
+            .crates_io_search_results
             .get(crate_name)
             .cloned()
             .unwrap_or_default())

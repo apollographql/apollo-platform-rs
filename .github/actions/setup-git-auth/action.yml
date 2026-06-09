@@ -1,0 +1,18 @@
+name: 'Configure Git Auth'
+description: 'Configure git credentials from a pre-generated app token for git push operations.'
+
+inputs:
+  token:
+    description: 'GitHub App token'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Configure git credentials
+      env:
+        TOKEN: ${{ inputs.token }}
+      shell: bash
+      run: |
+        git config --global credential.helper store
+        echo "https://x-access-token:${TOKEN}@github.com" >> ~/.git-credentials

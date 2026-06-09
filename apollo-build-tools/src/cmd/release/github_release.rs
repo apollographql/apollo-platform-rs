@@ -8,10 +8,10 @@
 //! details of their parent crate and don't need separate releases.
 
 use crate::cmd::info::extract_version_section;
+use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
-use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -45,13 +45,7 @@ impl GithubReleaseCmd {
             }
         };
 
-        // Parse branch name, handling -final suffix
-        let base_branch = branch
-            .strip_suffix("-final")
-            .or_else(|| branch.strip_suffix("-rc"))
-            .unwrap_or(&branch);
-
-        let info = ReleaseBranchInfo::parse(base_branch)
+        let info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         if self.dry_run {
@@ -65,22 +59,17 @@ impl GithubReleaseCmd {
         println!("Creating GitHub releases for: {}", info.branch_name.cyan());
         println!();
 
-        // Load workspace and create release plan by comparing versions against main
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let plan = create_release_plan_from_git(
-            &workspace,
-            &info.primary_crate,
-            &*ctx.git,
-            "origin/main",
-        )?;
 
-        // Filter out proc macros - they don't get separate GitHub releases
-        let releases_for_github: Vec<_> = plan
-            .releases
+        // Resolve releases: prefer manifest, fall back to git diff.
+        let all_releases = self.resolve_releases(ctx, &info)?;
+
+        // Filter out proc macros — they don't get separate GitHub releases.
+        let releases_for_github: Vec<_> = all_releases
             .iter()
-            .filter(|release| {
+            .filter(|e| {
                 workspace
-                    .get_crate(&release.name)
+                    .get_crate(&e.name)
                     .is_some_and(|c| !c.is_proc_macro)
             })
             .collect();
@@ -90,22 +79,18 @@ impl GithubReleaseCmd {
         }
 
         println!("{}", "Crates to release:".bold());
-        for release in &releases_for_github {
-            let tag = tag_name(&release.name, &release.new_version);
-            println!("  {} ({})", release.name.cyan(), tag.dimmed());
+        for entry in &releases_for_github {
+            let tag = format!("{}@{}", entry.name, entry.version);
+            println!("  {} ({})", entry.name.cyan(), tag.dimmed());
         }
         println!();
 
         println!("{}", "Creating releases:".bold());
-        for release in &releases_for_github {
-            let tag = tag_name(&release.name, &release.new_version);
-            let version_str = release.new_version.to_string();
-
-            // Get changelog for this crate/version
-            let changelog = self.get_changelog(ctx, &release.name, &version_str);
-
+        for entry in &releases_for_github {
+            let tag = format!("{}@{}", entry.name, entry.version);
+            let changelog = self.get_changelog(ctx, &entry.name, &entry.version);
             let release_notes = if changelog.is_empty() {
-                format!("Release {} v{}", release.name, version_str)
+                format!("Release {} v{}", entry.name, entry.version)
             } else {
                 changelog
             };
@@ -121,7 +106,7 @@ impl GithubReleaseCmd {
 
             print!("  {}... ", tag.cyan());
 
-            let title = format!("{} v{}", release.name, version_str);
+            let title = format!("{} v{}", entry.name, entry.version);
             match ctx.github.release_create(&tag, &title, &release_notes) {
                 Ok(()) => println!("{}", "created".green()),
                 Err(e) => println!("{} ({})", "skipped".yellow(), e),
@@ -139,6 +124,36 @@ impl GithubReleaseCmd {
         }
 
         Ok(())
+    }
+
+    /// Resolve the crates to release.
+    ///
+    /// Reads `.release.json` when present; falls back to git diff against
+    /// `origin/main` for branches without a manifest.
+    fn resolve_releases(
+        &self,
+        ctx: &Context,
+        info: &ReleaseBranchInfo,
+    ) -> Result<Vec<ManifestEntry>> {
+        if let Some(manifest) = ReleaseManifest::read(ctx)? {
+            return Ok(manifest.releases);
+        }
+
+        let workspace = Workspace::load_from_metadata(ctx)?;
+        let plan = create_release_plan_from_git(
+            &workspace,
+            &info.primary_crate,
+            &*ctx.git,
+            "origin/main",
+        )?;
+        Ok(plan
+            .releases
+            .into_iter()
+            .map(|r| ManifestEntry {
+                name: r.name,
+                version: r.new_version.to_string(),
+            })
+            .collect())
     }
 
     /// Get the changelog section for a crate/version

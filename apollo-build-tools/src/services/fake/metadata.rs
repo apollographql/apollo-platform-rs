@@ -1,15 +1,23 @@
 //! Fake metadata operations for testing
 
-use crate::services::{CrateMeta, MetadataOps};
+use crate::services::{CrateMeta, InternalDep, MetadataOps};
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
+
+#[derive(Default)]
+struct FakeMetadataState {
+    crates: Vec<CrateMeta>,
+}
 
 /// In-memory metadata operations for testing
-#[derive(Default)]
+///
+/// Clone before passing to `Context` to retain a handle for assertions.
+#[derive(Clone, Default)]
 pub struct FakeMetadataOps {
-    crates: RefCell<Vec<CrateMeta>>,
+    state: Rc<RefCell<FakeMetadataState>>,
 }
 
 impl FakeMetadataOps {
@@ -17,29 +25,30 @@ impl FakeMetadataOps {
         Self::default()
     }
 
-    /// Add a crate to the fake workspace
+    /// Add a crate to the fake workspace.
     pub fn with_crate(self, meta: CrateMeta) -> Self {
-        self.crates.borrow_mut().push(meta);
+        self.state.borrow_mut().crates.push(meta);
         self
     }
 }
 
 impl MetadataOps for FakeMetadataOps {
     fn crate_paths(&self) -> Result<Vec<(String, PathBuf)>> {
-        let crates = self.crates.borrow();
-        let mut paths: Vec<_> = crates
+        let state = self.state.borrow();
+        let mut paths: Vec<_> = state
+            .crates
             .iter()
             .map(|c| (c.name.clone(), c.path.clone()))
             .collect();
-
-        // Sort by path length descending for most-specific-first matching
         paths.sort_by(|a, b| b.1.as_os_str().len().cmp(&a.1.as_os_str().len()));
         Ok(paths)
     }
 
     fn proc_macro_crates(&self) -> Result<HashSet<String>> {
-        let crates = self.crates.borrow();
-        Ok(crates
+        Ok(self
+            .state
+            .borrow()
+            .crates
             .iter()
             .filter(|c| c.is_proc_macro)
             .map(|c| c.name.clone())
@@ -47,7 +56,7 @@ impl MetadataOps for FakeMetadataOps {
     }
 
     fn all_crates(&self) -> Result<Vec<CrateMeta>> {
-        Ok(self.crates.borrow().clone())
+        Ok(self.state.borrow().crates.clone())
     }
 
     fn repository_url(&self) -> Result<Option<String>> {
@@ -55,9 +64,9 @@ impl MetadataOps for FakeMetadataOps {
     }
 }
 
-/// Helper to create a simple CrateMeta for testing
+/// Helper constructors for building `CrateMeta` in tests.
 impl CrateMeta {
-    /// Create a library crate for testing
+    /// Create a library crate.
     pub fn library(name: impl Into<String>, path: impl Into<PathBuf>) -> Self {
         Self {
             name: name.into(),
@@ -69,7 +78,7 @@ impl CrateMeta {
         }
     }
 
-    /// Create a proc macro crate for testing
+    /// Create a proc-macro crate.
     pub fn proc_macro(name: impl Into<String>, path: impl Into<PathBuf>) -> Self {
         Self {
             name: name.into(),
@@ -81,15 +90,15 @@ impl CrateMeta {
         }
     }
 
-    /// Set the version
+    /// Set the version.
     pub fn with_version(mut self, version: impl Into<String>) -> Self {
         self.version = version.into();
         self
     }
 
-    /// Add an internal dependency
+    /// Add an internal dependency.
     pub fn with_dep(mut self, name: impl Into<String>) -> Self {
-        self.internal_deps.push(crate::services::InternalDep {
+        self.internal_deps.push(InternalDep {
             name: name.into(),
             source: None,
         });

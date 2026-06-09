@@ -134,25 +134,42 @@ impl CargoOps for RealCargoOps {
             .into_diagnostic()?;
 
         if !output.status.success() {
-            // Search failing usually means crate doesn't exist yet
             return Ok(Vec::new());
         }
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-
-        // Parse lines like: saphyr = "0.0.7-apollo.1.abc123" # description
-        let versions: Vec<String> = stdout
-            .lines()
-            .filter_map(|line| {
-                if !line.starts_with(crate_name) {
-                    return None;
-                }
-                let version_part = line.split('=').nth(1)?.trim();
-                let version_str = version_part.split('#').next()?.trim();
-                Some(version_str.trim_matches('"').to_string())
-            })
-            .collect();
-
-        Ok(versions)
+        Ok(parse_cargo_search_output(
+            &String::from_utf8_lossy(&output.stdout),
+            crate_name,
+        ))
     }
+
+    fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>> {
+        let output = Command::new("cargo")
+            .args(["search", crate_name, "--limit", "100"])
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            return Ok(Vec::new());
+        }
+
+        Ok(parse_cargo_search_output(
+            &String::from_utf8_lossy(&output.stdout),
+            crate_name,
+        ))
+    }
+}
+
+fn parse_cargo_search_output(stdout: &str, crate_name: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            if !line.starts_with(crate_name) {
+                return None;
+            }
+            let version_part = line.split('=').nth(1)?.trim();
+            let version_str = version_part.split('#').next()?.trim();
+            Some(version_str.trim_matches('"').to_string())
+        })
+        .collect()
 }

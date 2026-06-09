@@ -9,6 +9,7 @@ runs:
       with:
         install: true
         cache: true
+
     - name: Configure cargo for private git repos
       shell: bash
       run: |
@@ -19,14 +20,13 @@ runs:
         [net]
         git-fetch-with-cli = true
         EOF
+
     - name: Get build-tools cache key
       id: build-tools-hash
       shell: bash
       run: |
-        # Fetch main to get the hash of build-tools source
-        # IMPORTANT: Do NOT use --depth=1 here as it corrupts the full history
-        # needed for changelog generation (finding which commit added a file)
-        git fetch origin main
+        # Fetch main (with tags) so release tooling can compute diffs and changelogs
+        git fetch origin main --tags
         HASH=$(git ls-tree origin/main apollo-build-tools Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)
         echo "hash=$HASH" >> $GITHUB_OUTPUT
 
@@ -78,6 +78,14 @@ runs:
       with:
         set-host: true
 
-    - name: Set CI build flags
+    - name: Configure CI environment
       shell: bash
-      run: echo "RUSTFLAGS=${RUSTFLAGS} --cfg ci" >> $GITHUB_ENV
+      run: |
+        {
+          echo "CARGO_TERM_COLOR=always"
+          echo "CARGO_INCREMENTAL=0"
+          echo "CARGO_NET_RETRY=10"
+          echo "RUST_BACKTRACE=short"
+          echo "RUSTUP_MAX_RETRIES=10"
+          echo "RUSTFLAGS=${RUSTFLAGS} --cfg ci"
+        } >> "$GITHUB_ENV"

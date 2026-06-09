@@ -4,7 +4,9 @@
 //! updates versions to -rc.N, and rolls up changelogs.
 //! It does NOT create tags - that's done by `rc-tag` after CI passes.
 
+use super::github_output::write_github_output;
 use crate::changelog_rollup::ChangelogRollup;
+use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
@@ -43,15 +45,8 @@ impl RcCreateCmd {
             None => ctx.git.current_branch()?,
         };
 
-        // Normalize branch name - strip -rc or -final suffix if present
-        let base_branch = branch
-            .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
-            .unwrap_or(&branch)
-            .to_string();
-
-        let info = ReleaseBranchInfo::parse(&base_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
+        let info = ReleaseBranchInfo::from_any_branch(&branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         if self.dry_run {
             println!(
@@ -71,10 +66,22 @@ impl RcCreateCmd {
         // Checkout the release branch
         ctx.git.checkout(&info.branch_name)?;
 
-        // Load workspace and get release plan
-        let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan(&workspace, &info.primary_crate)?;
-        let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
+        // Load workspace and resolve releases.
+        // Prefer the manifest written to the release branch; fall back to a workspace scan.
+        let workspace = Workspace::load_from_metadata(ctx)?;
+        let releases: Vec<ManifestEntry> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
+            manifest.releases
+        } else {
+            let plan = create_release_plan(&workspace, &info.primary_crate)?;
+            plan.releases
+                .iter()
+                .map(|r| ManifestEntry {
+                    name: r.name.clone(),
+                    version: r.new_version.to_string(),
+                })
+                .collect()
+        };
+        let crate_names: Vec<String> = releases.iter().map(|e| e.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
         // Create/recreate RC branch
@@ -117,10 +124,16 @@ impl RcCreateCmd {
         ctx.git.create_branch(&rc_branch)?;
 
         // Build version map for all releasing crates
-        let version_map: HashMap<String, Version> = plan
-            .releases
+        let version_map: HashMap<String, Version> = releases
             .iter()
-            .map(|r| (r.name.clone(), make_rc_version(&r.new_version, rc_number)))
+            .map(|entry| {
+                let final_version =
+                    Version::parse(&entry.version).expect("manifest version is valid semver");
+                (
+                    entry.name.clone(),
+                    make_rc_version(&final_version, rc_number),
+                )
+            })
             .collect();
         let internal_crates: HashSet<String> = version_map.keys().cloned().collect();
         let workspace_toml = workspace_root.join("Cargo.toml");
@@ -129,19 +142,22 @@ impl RcCreateCmd {
         println!("{}", "Updating versions...".bold());
         let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
         let rollup = ChangelogRollup::new(ctx);
-        for release in &plan.releases {
-            let rc_version = make_rc_version(&release.new_version, rc_number);
-            let crate_info = workspace.get_crate(&release.name).unwrap();
+        for entry in &releases {
+            let final_version =
+                Version::parse(&entry.version).expect("manifest version is valid semver");
+            let name = &entry.name;
+            let rc_version = make_rc_version(&final_version, rc_number);
+            let crate_info = workspace.get_crate(name).unwrap();
             let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
-            println!("  {} -> {}", release.name, rc_version);
+            println!("  {} -> {}", name, rc_version);
             update_cargo_toml_version(&cargo_toml, &rc_version, &*ctx.fs)?;
 
             // Update version in workspace dependencies (for crates using workspace = true)
             // This will create the entry if it doesn't exist
             update_workspace_dependency_version(
                 &workspace_toml,
-                &release.name,
+                name,
                 &crate_info.path.to_string_lossy(),
                 &rc_version,
                 Some(config.publish()),
@@ -166,6 +182,8 @@ impl RcCreateCmd {
         ctx.git.add_all()?;
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;
+
+        write_github_output("rc_branch", &rc_branch)?;
 
         println!();
         println!(

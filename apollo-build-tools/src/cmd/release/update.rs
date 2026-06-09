@@ -6,6 +6,7 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::publish_external::build_version;
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_with_additions;
 use crate::services::Context;
@@ -136,7 +137,7 @@ impl UpdateCmd {
         ctx.git.checkout(&branch_name)?;
 
         // Load workspace and get release plan
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let additional: Vec<String> = releases.iter().skip(1).map(|r| r.name.clone()).collect();
         let mut plan = create_release_plan_with_additions(&workspace, &primary.name, &additional)?;
 
@@ -146,6 +147,27 @@ impl UpdateCmd {
         }
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
+
+        // On the initial run (before the final branch exists), write the manifest
+        // to the release branch as a separate commit. All downstream phases — RC
+        // commands, branch-releases, and publish-phase commands — can then read it
+        // without waiting for the final PR to merge.
+        if !self.dry_run {
+            let final_branch = info.final_branch_name();
+            let is_initial = !ctx.git.branch_exists(&final_branch)?
+                && !ctx.git.remote_branch_exists(&final_branch)?;
+            if is_initial {
+                let manifest = ReleaseManifest::from_plan(
+                    &info.primary_crate,
+                    &info.version.to_string(),
+                    &plan,
+                );
+                manifest.write(ctx)?;
+                ctx.git.add_all()?;
+                ctx.git.commit("chore: add release manifest")?;
+                ctx.git.push(false)?;
+            }
+        }
 
         // Update final branch (merge to preserve changelog curation)
         self.update_final_branch(ctx, &info, &workspace, &plan, &crate_list)?;
@@ -486,15 +508,19 @@ The Release Publish workflow will:
                     ctx.git.push(self.dry_run)?;
                 }
                 Err(e) => {
-                    // If merge fails (likely conflicts), report and continue
-                    println!("  {} Merge failed: {}", "⚠".yellow(), e);
-                    println!("  Manual intervention may be required.");
-                    // Reset any partial merge state
+                    // Reset any partial merge state before bailing so the workspace
+                    // is left clean for the operator.
                     let _ = std::process::Command::new("git")
                         .args(["merge", "--abort"])
                         .current_dir(workspace_root)
                         .output();
-                    return Ok(());
+                    bail!(
+                        "Failed to merge {} into {}: {}. Resolve the conflicts on the \
+                         final branch manually, then re-run this command.",
+                        info.branch_name,
+                        final_branch,
+                        e
+                    );
                 }
             }
         }
@@ -508,6 +534,7 @@ The Release Publish workflow will:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
@@ -522,6 +549,47 @@ mod tests {
             FakeSemverOps::new(),
         )
     }
+
+    fn full_test_context(
+        git: FakeGitOps,
+        github: FakeGithubOps,
+        fs: FakeFileOps,
+        metadata: FakeMetadataOps,
+    ) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            fs,
+            metadata,
+            FakeSemverOps::new(),
+        )
+    }
+
+    /// Minimal workspace files needed by the new-branch path.
+    ///
+    /// The workspace root in tests is `/test/workspace`.
+    fn workspace_files() -> FakeFileOps {
+        FakeFileOps::with_files([
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"crates-io\"\n",
+            ),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n",
+            ),
+        ])
+    }
+
+    fn single_crate_metadata() -> FakeMetadataOps {
+        FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("0.9.0"))
+    }
+
+    const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
+    const FINAL_BRANCH: &str = "release/my-crate@1.0.0-final";
 
     #[test]
     fn test_update_invalid_releases_format() {
@@ -606,5 +674,150 @@ mod tests {
         assert_eq!(releases[0].version.to_string(), "0.3.0");
         assert_eq!(releases[1].name, "apollo-errors-derive");
         assert_eq!(releases[1].version.to_string(), "0.3.0");
+    }
+
+    #[test]
+    fn test_update_creates_new_final_branch() {
+        // Final branch does not exist — command creates it and commits the version bumps.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            workspace_files(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_update_merges_into_existing_final_branch() {
+        // Final branch already exists — command merges the release branch into it.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_update_dry_run_with_new_branch() {
+        // Dry run with no final branch — returns Ok without touching files.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            // No files: dry run must return before any fs access.
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: true,
+            create_pr: false,
+        };
+
+        assert!(cmd.run(&ctx).is_ok());
+    }
+
+    #[test]
+    fn test_update_dry_run_with_existing_branch() {
+        // Dry run with final branch present — returns Ok without performing the merge.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: true,
+            create_pr: false,
+        };
+
+        assert!(cmd.run(&ctx).is_ok());
+    }
+
+    #[test]
+    fn test_update_merge_conflict_returns_error() {
+        // A merge conflict must propagate as an error so CI fails visibly rather
+        // than silently continuing with a broken final branch.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH])
+            .with_merge_failure();
+
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            single_crate_metadata(),
+        );
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let result = cmd.run(&ctx);
+        assert!(result.is_err(), "merge conflict must return Err, not Ok");
+        let msg = result.unwrap_err().to_string();
+        assert!(
+            msg.contains("Failed to merge"),
+            "error message should describe the failed merge: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_update_with_create_pr_updates_existing_pr() {
+        // When a PR already exists, update its body rather than creating a new one.
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+        let github = FakeGithubOps::new().with_pr_list_result(42);
+
+        let ctx = full_test_context(git, github, FakeFileOps::new(), single_crate_metadata());
+
+        let cmd = UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: true,
+        };
+
+        assert!(cmd.run(&ctx).is_ok());
     }
 }

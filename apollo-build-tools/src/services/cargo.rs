@@ -20,6 +20,9 @@ pub(crate) trait CargoOps {
     /// Publish a crate from a specific manifest path
     fn publish_at_path(&self, manifest_path: &Path, registry: &str, dry_run: bool) -> Result<()>;
 
-    /// Search for a crate in a registry, returning matching version strings
+    /// Search for a crate in a private registry, returning matching version strings
     fn search(&self, crate_name: &str, registry: &str) -> Result<Vec<String>>;
+
+    /// Search for a crate on crates.io, returning published version strings
+    fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>>;
 }

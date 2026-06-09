@@ -5,10 +5,10 @@
 //! It can either print the messages or post them directly to Slack.
 
 use crate::cmd::info::extract_version_section;
+use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
-use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -53,31 +53,36 @@ impl SlackMessageCmd {
             }
         };
 
-        // Parse branch name, handling -final suffix
-        let base_branch = branch
-            .strip_suffix("-final")
-            .or_else(|| branch.strip_suffix("-rc"))
-            .unwrap_or(&branch);
-
-        let info = ReleaseBranchInfo::parse(base_branch)
+        let info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        // Load workspace and create release plan
+        // Load workspace and resolve releases.
+        // Prefer the manifest; fall back to git diff for pre-manifest branches.
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let plan = create_release_plan_from_git(
-            &workspace,
-            &info.primary_crate,
-            &*ctx.git,
-            "origin/main",
-        )?;
+        let all_releases: Vec<ManifestEntry> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
+            manifest.releases
+        } else {
+            let plan = create_release_plan_from_git(
+                &workspace,
+                &info.primary_crate,
+                &*ctx.git,
+                "origin/main",
+            )?;
+            plan.releases
+                .into_iter()
+                .map(|r| ManifestEntry {
+                    name: r.name,
+                    version: r.new_version.to_string(),
+                })
+                .collect()
+        };
 
         // Filter out proc macros
-        let releases: Vec<_> = plan
-            .releases
+        let releases: Vec<_> = all_releases
             .iter()
-            .filter(|release| {
+            .filter(|e| {
                 workspace
-                    .get_crate(&release.name)
+                    .get_crate(&e.name)
                     .is_some_and(|c| !c.is_proc_macro)
             })
             .collect();
@@ -164,13 +169,22 @@ impl SlackMessageCmd {
         &self,
         ctx: &Context,
         workspace: &Workspace,
-        releases: &[&crate::release_plan::CrateRelease],
+        releases: &[&ManifestEntry],
         repo_url: &str,
         docs_url: Option<&str>,
     ) -> Vec<String> {
         releases
             .iter()
-            .map(|release| self.format_single_message(ctx, workspace, release, repo_url, docs_url))
+            .map(|entry| {
+                self.format_single_message(
+                    ctx,
+                    workspace,
+                    &entry.name,
+                    &entry.version,
+                    repo_url,
+                    docs_url,
+                )
+            })
             .collect()
     }
 
@@ -178,28 +192,21 @@ impl SlackMessageCmd {
         &self,
         ctx: &Context,
         workspace: &Workspace,
-        release: &crate::release_plan::CrateRelease,
+        name: &str,
+        version: &str,
         repo_url: &str,
         docs_url: Option<&str>,
     ) -> String {
         let mut lines = Vec::new();
 
-        let tag = tag_name(&release.name, &release.new_version);
+        let tag = format!("{}@{}", name, version);
         let release_url = format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
 
         // Header for this release
-        lines.push(format!(
-            "*<{}|{} v{}>*",
-            release_url, release.name, release.new_version
-        ));
+        lines.push(format!("*<{}|{} v{}>*", release_url, name, version));
 
         // Get and format changelog
-        let changelog = self.get_changelog(
-            ctx,
-            workspace,
-            &release.name,
-            &release.new_version.to_string(),
-        );
+        let changelog = self.get_changelog(ctx, workspace, name, version);
         if !changelog.is_empty() {
             let slack_changelog = markdown_to_slack(&changelog);
             lines.push(slack_changelog);
@@ -207,8 +214,7 @@ impl SlackMessageCmd {
 
         // Add docs link if available
         if let Some(base_url) = docs_url {
-            // Crate names use underscores in docs URLs
-            let crate_docs_name = release.name.replace('-', "_");
+            let crate_docs_name = name.replace('-', "_");
             let docs_link = format!("{}/{}/", base_url, crate_docs_name);
             lines.push(format!("📚 <{}|Documentation>", docs_link));
         }
@@ -305,7 +311,6 @@ fn convert_inline_formatting(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::release_plan::CrateRelease;
     use crate::services::{
         Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps,
@@ -500,19 +505,6 @@ mod tests {
 
     // === format_single_message tests ===
 
-    fn make_release(name: &str, current: Version, new: Version) -> CrateRelease {
-        use crate::commits::BumpLevel;
-        use crate::release_plan::ReleaseReason;
-
-        CrateRelease {
-            name: name.to_string(),
-            current_version: current,
-            new_version: new,
-            bump_type: BumpLevel::Minor,
-            reason: ReleaseReason::HasChanges { commits: vec![] },
-        }
-    }
-
     #[test]
     fn test_format_single_message_basic() {
         let ctx = test_context(FakeFileOps::new());
@@ -524,7 +516,6 @@ mod tests {
                 "my-crate",
             )],
         );
-        let release = make_release("my-crate", Version::new(0, 9, 0), Version::new(1, 0, 0));
 
         let cmd = SlackMessageCmd {
             branch: None,
@@ -537,7 +528,8 @@ mod tests {
         let message = cmd.format_single_message(
             &ctx,
             &workspace,
-            &release,
+            "my-crate",
+            "1.0.0",
             "https://github.com/org/repo",
             None,
         );
@@ -558,7 +550,6 @@ mod tests {
                 "my-crate",
             )],
         );
-        let release = make_release("my-crate", Version::new(0, 9, 0), Version::new(1, 0, 0));
 
         let cmd = SlackMessageCmd {
             branch: None,
@@ -571,7 +562,8 @@ mod tests {
         let message = cmd.format_single_message(
             &ctx,
             &workspace,
-            &release,
+            "my-crate",
+            "1.0.0",
             "https://github.com/org/repo",
             Some("https://docs.example.com"),
         );
@@ -593,8 +585,6 @@ mod tests {
                 "my-crate",
             )],
         );
-        let release = make_release("my-crate", Version::new(0, 9, 0), Version::new(1, 0, 0));
-
         let cmd = SlackMessageCmd {
             branch: None,
             repo_url: None,
@@ -606,7 +596,8 @@ mod tests {
         let message = cmd.format_single_message(
             &ctx,
             &workspace,
-            &release,
+            "my-crate",
+            "1.0.0",
             "https://github.com/org/repo",
             None,
         );
@@ -627,9 +618,15 @@ mod tests {
                 CrateInfo::new("crate-b", Version::new(2, 0, 0), "crate-b"),
             ],
         );
-        let release_a = make_release("crate-a", Version::new(0, 9, 0), Version::new(1, 0, 0));
-        let release_b = make_release("crate-b", Version::new(1, 0, 0), Version::new(2, 0, 0));
-        let releases: Vec<&CrateRelease> = vec![&release_a, &release_b];
+        let release_a = ManifestEntry {
+            name: "crate-a".to_string(),
+            version: "1.0.0".to_string(),
+        };
+        let release_b = ManifestEntry {
+            name: "crate-b".to_string(),
+            version: "2.0.0".to_string(),
+        };
+        let releases: Vec<&ManifestEntry> = vec![&release_a, &release_b];
 
         let cmd = SlackMessageCmd {
             branch: None,

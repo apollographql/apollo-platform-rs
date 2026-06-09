@@ -1,4 +1,4 @@
 # Release configuration for apollo-platform-rs
 
 [strategy]
-publish = "registry"
+publish = "crates-io"

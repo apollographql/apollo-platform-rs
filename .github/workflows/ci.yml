@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, 'release/**']
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  test:
+    name: Test
+    # Don't re-run expensive CI when only the PR description changed
+    if: github.event_name == 'push' || github.event.action != 'edited'
+    runs-on:
+      labels: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: rust-8c
+          - runner: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Run CI
+        uses: ./.github/actions/ci
+        with:
+          # base_ref is empty on push to main, so startsWith returns false → codecov always runs
+          codecov-token: ${{ !startsWith(github.base_ref, 'release/') && secrets.CODECOV_TOKEN || '' }}
+
+  validate:
+    name: Validate PR
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Validate PR (title, changesets)
+        if: "!startsWith(github.base_ref, 'release/')"
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --changesets
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Validate release PR (title, no unprocessed changesets)
+        if: startsWith(github.base_ref, 'release/')
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets
+        env:
+          GH_TOKEN: ${{ github.token }}

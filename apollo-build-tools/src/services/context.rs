@@ -135,4 +135,11 @@ impl Context {
         self.workspace_root = path;
         self
     }
+
+    /// Set the publish config for testing
+    #[cfg(test)]
+    pub fn with_publish_config(mut self, publish: PublishConfig) -> Self {
+        self.publish = publish;
+        self
+    }
 }

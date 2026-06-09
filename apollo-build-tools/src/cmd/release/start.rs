@@ -47,6 +47,19 @@ impl ReleaseBranchInfo {
         })
     }
 
+    /// Parse a branch name that may carry a `-rc` or `-final` suffix.
+    ///
+    /// Accepts `release/crate@version`, `release/crate@version-rc`, and
+    /// `release/crate@version-final`. Returns `None` if the stripped name
+    /// does not match the expected format.
+    pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
+        let base = branch
+            .strip_suffix("-final")
+            .or_else(|| branch.strip_suffix("-rc"))
+            .unwrap_or(branch);
+        Self::parse(base)
+    }
+
     /// Get the RC branch name (single ephemeral branch, reset on each push)
     pub(crate) fn rc_branch_name(&self) -> String {
         format!("{}-rc", self.branch_name)
@@ -59,13 +72,14 @@ impl ReleaseBranchInfo {
 
     /// Find the next RC number by scanning existing RC tags
     pub(crate) fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
-        // Check for existing RC tags (not branches - RC branch is now single/ephemeral)
-        let pattern = format!("{}-v{}-rc.*", self.primary_crate, self.version);
+        // Tags are created by tag_name(), which produces "{crate}@{version}".
+        // RC tags look like: apollo-errors@0.2.0-rc.1
+        let pattern = format!("{}@{}-rc.*", self.primary_crate, self.version);
         let tags = git.tags(&pattern)?;
 
         let mut max_rc = 0u32;
         let rc_re = Regex::new(&format!(
-            r"^{}-v{}-rc\.(\d+)$",
+            r"^{}@{}-rc\.(\d+)$",
             regex::escape(&self.primary_crate),
             regex::escape(&self.version.to_string())
         ))
@@ -151,7 +165,7 @@ impl StartCmd {
         // Load workspace with spinner
         let sp = spinner();
         sp.start("Loading workspace...");
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let crate_count = workspace.crates.len();
         sp.stop(format!("Found {} crates", crate_count));
 
@@ -501,7 +515,7 @@ impl StartCmd {
             let sp = spinner();
             sp.start("Triggering workflow...");
             ctx.github.workflow_run(
-                "release-branch-update.yml",
+                "release-branches.yml",
                 &[("releases", &releases_str), ("ref", &self.git_ref)],
             )?;
             sp.stop("Workflow triggered");
@@ -538,7 +552,7 @@ impl StartCmd {
         ctx.git.fetch()?;
 
         // Load workspace
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
 
         // Create release plan (no interactive prompts for related crates)
         let plan = create_release_plan(&workspace, crate_name)?;
@@ -607,7 +621,7 @@ impl StartCmd {
             println!("  Releases: {}", releases_str);
         } else {
             ctx.github.workflow_run(
-                "release-branch-update.yml",
+                "release-branches.yml",
                 &[("releases", &releases_str), ("ref", &self.git_ref)],
             )?;
             println!("Workflow triggered for {}", release_branch);
@@ -773,9 +787,9 @@ mod tests {
     fn test_next_rc_number_with_existing_tags() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors-v0.2.0-rc.1".to_string(),
-            "apollo-errors-v0.2.0-rc.2".to_string(),
-            "apollo-errors-v0.2.0-rc.3".to_string(),
+            "apollo-errors@0.2.0-rc.1".to_string(),
+            "apollo-errors@0.2.0-rc.2".to_string(),
+            "apollo-errors@0.2.0-rc.3".to_string(),
         ]);
 
         let rc_num = info.next_rc_number(&git).unwrap();
@@ -786,17 +800,38 @@ mod tests {
     fn test_next_rc_number_ignores_other_crate_tags() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors-v0.2.0-rc.1".to_string(),
-            "other-crate-v0.2.0-rc.5".to_string(), // Different crate
-            "apollo-errors-v0.3.0-rc.10".to_string(), // Different version
+            "apollo-errors@0.2.0-rc.1".to_string(),
+            "other-crate@0.2.0-rc.5".to_string(), // different crate
+            "apollo-errors@0.3.0-rc.10".to_string(), // different version
         ]);
 
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 2);
     }
 
-    // Note: run_non_interactive tests would require refactoring to make
-    // Workspace::load_with_context mockable. The current implementation calls
-    // real cargo metadata which isn't available in unit tests. Future work
-    // could inject the workspace loading or use integration tests.
+    #[test]
+    fn test_from_any_branch_base_branch() {
+        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0").unwrap();
+        assert_eq!(info.primary_crate, "my-crate");
+        assert_eq!(info.version.to_string(), "1.0.0");
+    }
+
+    #[test]
+    fn test_from_any_branch_rc_suffix() {
+        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0-rc").unwrap();
+        assert_eq!(info.primary_crate, "my-crate");
+        assert_eq!(info.version.to_string(), "1.0.0");
+    }
+
+    #[test]
+    fn test_from_any_branch_final_suffix() {
+        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0-final").unwrap();
+        assert_eq!(info.primary_crate, "my-crate");
+        assert_eq!(info.version.to_string(), "1.0.0");
+    }
+
+    #[test]
+    fn test_from_any_branch_invalid() {
+        assert!(ReleaseBranchInfo::from_any_branch("not-a-release-branch").is_none());
+    }
 }
