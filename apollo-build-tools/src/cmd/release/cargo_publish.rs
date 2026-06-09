@@ -53,7 +53,10 @@ impl CargoPublishCmd {
         print_plan(&info.primary_crate, &releases, &workspace);
 
         if self.dry_run {
-            println!("{}", "[dry-run] Would publish the following crates:".yellow());
+            println!(
+                "{}",
+                "[dry-run] Would publish the following crates:".yellow()
+            );
             for entry in &releases {
                 println!("  {} v{}", entry.name.cyan(), entry.version);
             }
@@ -103,7 +106,10 @@ impl CargoPublishCmd {
         Ok(plan
             .releases
             .into_iter()
-            .map(|r| ManifestEntry { name: r.name, version: r.new_version.to_string() })
+            .map(|r| ManifestEntry {
+                name: r.name,
+                version: r.new_version.to_string(),
+            })
             .collect())
     }
 }
@@ -131,7 +137,12 @@ fn print_plan(primary_crate: &str, releases: &[ManifestEntry], workspace: &Works
             .unwrap_or_default();
 
         if deps_in_release.is_empty() {
-            println!("  {}. {} v{} (no deps in release)", i + 1, entry.name.cyan(), entry.version);
+            println!(
+                "  {}. {} v{} (no deps in release)",
+                i + 1,
+                entry.name.cyan(),
+                entry.version
+            );
         } else {
             println!(
                 "  {}. {} v{} (depends on: {})",
@@ -149,7 +160,11 @@ fn publish_to_crates_io(releases: &[ManifestEntry], cargo: &dyn CargoOps) -> Res
     for entry in releases {
         let published = cargo.search_crates_io(&entry.name)?;
         if published.iter().any(|v| v == &entry.version) {
-            println!("  {} v{} already on crates.io, skipping", entry.name.cyan(), entry.version);
+            println!(
+                "  {} v{} already on crates.io, skipping",
+                entry.name.cyan(),
+                entry.version
+            );
             continue;
         }
         println!("  Publishing {} v{}...", entry.name.cyan(), entry.version);
@@ -159,7 +174,11 @@ fn publish_to_crates_io(releases: &[ManifestEntry], cargo: &dyn CargoOps) -> Res
     Ok(())
 }
 
-fn publish_to_registry(releases: &[ManifestEntry], cargo: &dyn CargoOps, registry: &str) -> Result<()> {
+fn publish_to_registry(
+    releases: &[ManifestEntry],
+    cargo: &dyn CargoOps,
+    registry: &str,
+) -> Result<()> {
     for entry in releases {
         println!("  Publishing {} v{}...", entry.name.cyan(), entry.version);
         cargo.publish(&entry.name, registry, false)?;
@@ -171,12 +190,12 @@ fn publish_to_registry(releases: &[ManifestEntry], cargo: &dyn CargoOps, registr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PublishStrategy;
     use crate::cmd::release::manifest::ManifestEntry;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::services::{CrateMeta, PublishConfig};
-    use crate::PublishStrategy;
 
     fn release_toml_crates_io() -> &'static str {
         "[strategy]\npublish = \"crates-io\"\n"
@@ -221,7 +240,10 @@ mod tests {
     fn entries(pairs: &[(&str, &str)]) -> Vec<ManifestEntry> {
         pairs
             .iter()
-            .map(|(name, version)| ManifestEntry { name: name.to_string(), version: version.to_string() })
+            .map(|(name, version)| ManifestEntry {
+                name: name.to_string(),
+                version: version.to_string(),
+            })
             .collect()
     }
 
@@ -248,8 +270,8 @@ mod tests {
     #[test]
     fn test_publish_to_crates_io_skips_already_published() {
         let releases = entries(&[("crate-a", "0.2.0"), ("crate-b", "0.2.0")]);
-        let cargo = FakeCargoOps::new()
-            .with_crates_io_search_results("crate-a", vec!["0.2.0".to_string()]);
+        let cargo =
+            FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.2.0".to_string()]);
         publish_to_crates_io(&releases, &cargo).unwrap();
 
         assert_eq!(
@@ -298,7 +320,10 @@ mod tests {
             dry_run: true,
         };
 
-        assert!(cmd.run(&ctx).is_ok(), "dry-run with crates-io should succeed");
+        assert!(
+            cmd.run(&ctx).is_ok(),
+            "dry-run with crates-io should succeed"
+        );
     }
 
     #[test]
@@ -317,7 +342,10 @@ mod tests {
             dry_run: true,
         };
 
-        assert!(cmd.run(&ctx).is_ok(), "dry-run with registry strategy should succeed");
+        assert!(
+            cmd.run(&ctx).is_ok(),
+            "dry-run with registry strategy should succeed"
+        );
     }
 
     #[test]
@@ -339,7 +367,10 @@ mod tests {
         let result = cmd.run(&ctx);
         assert!(result.is_err());
         assert!(
-            result.unwrap_err().to_string().contains("Invalid release branch"),
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch"),
             "error should mention invalid branch name"
         );
     }

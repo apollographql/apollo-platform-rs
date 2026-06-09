@@ -801,7 +801,7 @@ mod tests {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let git = FakeGitOps::new().with_tags(vec![
             "apollo-errors@0.2.0-rc.1".to_string(),
-            "other-crate@0.2.0-rc.5".to_string(),  // different crate
+            "other-crate@0.2.0-rc.5".to_string(), // different crate
             "apollo-errors@0.3.0-rc.10".to_string(), // different version
         ]);
 
@@ -834,5 +834,4 @@ mod tests {
     fn test_from_any_branch_invalid() {
         assert!(ReleaseBranchInfo::from_any_branch("not-a-release-branch").is_none());
     }
-
 }

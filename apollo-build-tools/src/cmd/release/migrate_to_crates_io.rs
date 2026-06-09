@@ -25,7 +25,10 @@ pub(crate) struct MigrateToCratesIoCmd {
 impl MigrateToCratesIoCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         if self.dry_run {
-            println!("{}", "[dry-run] Preview mode — nothing will be published".yellow());
+            println!(
+                "{}",
+                "[dry-run] Preview mode — nothing will be published".yellow()
+            );
             println!();
         }
 
@@ -112,7 +115,7 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::services::{CrateMeta, Context};
+    use crate::services::{Context, CrateMeta};
 
     fn test_context(cargo: FakeCargoOps, metadata: FakeMetadataOps) -> Context {
         Context::test_with_all_fakes(
@@ -153,8 +156,8 @@ mod tests {
             .with_crate(meta("crate-a", "0.1.0"))
             .with_crate(meta("crate-b", "0.2.0"));
 
-        let cargo = FakeCargoOps::new()
-            .with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
+        let cargo =
+            FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
         let cmd = MigrateToCratesIoCmd { dry_run: false };
@@ -180,11 +183,10 @@ mod tests {
 
     #[test]
     fn test_all_already_published_is_noop() {
-        let metadata = FakeMetadataOps::new()
-            .with_crate(meta("crate-a", "0.1.0"));
+        let metadata = FakeMetadataOps::new().with_crate(meta("crate-a", "0.1.0"));
 
-        let cargo = FakeCargoOps::new()
-            .with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
+        let cargo =
+            FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
         let cmd = MigrateToCratesIoCmd { dry_run: false };

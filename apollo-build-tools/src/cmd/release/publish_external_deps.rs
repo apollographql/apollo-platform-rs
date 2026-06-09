@@ -105,9 +105,8 @@ mod tests {
     #[test]
     fn test_publish_external_deps_no_deps_is_noop() {
         // When the workspace has no external git deps, command exits early with Ok.
-        let metadata = FakeMetadataOps::new().with_crate(
-            CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"),
-        );
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"));
         let ctx = test_context(metadata);
 
         let cmd = PublishExternalDepsCmd {
@@ -129,14 +128,18 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]
     fn test_publish_external_deps_dry_run_no_deps_is_noop() {
-        let metadata = FakeMetadataOps::new().with_crate(
-            CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"),
-        );
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"));
         let ctx = test_context(metadata);
 
         let cmd = PublishExternalDepsCmd {

@@ -75,7 +75,10 @@ impl RcCreateCmd {
             let plan = create_release_plan(&workspace, &info.primary_crate)?;
             plan.releases
                 .iter()
-                .map(|r| ManifestEntry { name: r.name.clone(), version: r.new_version.to_string() })
+                .map(|r| ManifestEntry {
+                    name: r.name.clone(),
+                    version: r.new_version.to_string(),
+                })
                 .collect()
         };
         let crate_names: Vec<String> = releases.iter().map(|e| e.name.clone()).collect();
@@ -124,8 +127,12 @@ impl RcCreateCmd {
         let version_map: HashMap<String, Version> = releases
             .iter()
             .map(|entry| {
-                let final_version = Version::parse(&entry.version).expect("manifest version is valid semver");
-                (entry.name.clone(), make_rc_version(&final_version, rc_number))
+                let final_version =
+                    Version::parse(&entry.version).expect("manifest version is valid semver");
+                (
+                    entry.name.clone(),
+                    make_rc_version(&final_version, rc_number),
+                )
             })
             .collect();
         let internal_crates: HashSet<String> = version_map.keys().cloned().collect();
@@ -136,7 +143,8 @@ impl RcCreateCmd {
         let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
         let rollup = ChangelogRollup::new(ctx);
         for entry in &releases {
-            let final_version = Version::parse(&entry.version).expect("manifest version is valid semver");
+            let final_version =
+                Version::parse(&entry.version).expect("manifest version is valid semver");
             let name = &entry.name;
             let rc_version = make_rc_version(&final_version, rc_number);
             let crate_info = workspace.get_crate(name).unwrap();

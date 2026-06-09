@@ -70,7 +70,10 @@ impl SlackMessageCmd {
             )?;
             plan.releases
                 .into_iter()
-                .map(|r| ManifestEntry { name: r.name, version: r.new_version.to_string() })
+                .map(|r| ManifestEntry {
+                    name: r.name,
+                    version: r.new_version.to_string(),
+                })
                 .collect()
         };
 
@@ -173,7 +176,14 @@ impl SlackMessageCmd {
         releases
             .iter()
             .map(|entry| {
-                self.format_single_message(ctx, workspace, &entry.name, &entry.version, repo_url, docs_url)
+                self.format_single_message(
+                    ctx,
+                    workspace,
+                    &entry.name,
+                    &entry.version,
+                    repo_url,
+                    docs_url,
+                )
             })
             .collect()
     }
@@ -608,8 +618,14 @@ mod tests {
                 CrateInfo::new("crate-b", Version::new(2, 0, 0), "crate-b"),
             ],
         );
-        let release_a = ManifestEntry { name: "crate-a".to_string(), version: "1.0.0".to_string() };
-        let release_b = ManifestEntry { name: "crate-b".to_string(), version: "2.0.0".to_string() };
+        let release_a = ManifestEntry {
+            name: "crate-a".to_string(),
+            version: "1.0.0".to_string(),
+        };
+        let release_b = ManifestEntry {
+            name: "crate-b".to_string(),
+            version: "2.0.0".to_string(),
+        };
         let releases: Vec<&ManifestEntry> = vec![&release_a, &release_b];
 
         let cmd = SlackMessageCmd {

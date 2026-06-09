@@ -310,10 +310,8 @@ mod tests {
     #[test]
     fn test_next_rc_number_increments() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors@0.2.0-rc.1",
-            "apollo-errors@0.2.0-rc.2",
-        ]);
+        let git = FakeGitOps::new()
+            .with_tags(vec!["apollo-errors@0.2.0-rc.1", "apollo-errors@0.2.0-rc.2"]);
 
         let rc_num = info.next_rc_number(&git).unwrap();
         assert_eq!(rc_num, 3);

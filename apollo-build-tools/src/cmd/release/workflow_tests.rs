@@ -7,17 +7,22 @@
 
 #[cfg(test)]
 mod tests {
+    use crate::PublishStrategy;
     use crate::cmd::release::{
-        branch_releases::BranchReleasesCmd, cargo_publish::CargoPublishCmd,
-        github_release::GithubReleaseCmd, manifest::{MANIFEST_FILENAME, ReleaseManifest},
-        rc_create::RcCreateCmd, rc_tag::RcTagCmd, reconcile::ReconcileCmd, tag::TagCmd,
+        branch_releases::BranchReleasesCmd,
+        cargo_publish::CargoPublishCmd,
+        github_release::GithubReleaseCmd,
+        manifest::{MANIFEST_FILENAME, ReleaseManifest},
+        rc_create::RcCreateCmd,
+        rc_tag::RcTagCmd,
+        reconcile::ReconcileCmd,
+        tag::TagCmd,
         update::UpdateCmd,
     };
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::services::{CrateMeta, Context, PublishConfig};
-    use crate::{PublishStrategy};
+    use crate::services::{Context, CrateMeta, PublishConfig};
     use std::path::Path;
 
     const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
@@ -27,7 +32,10 @@ mod tests {
 
     fn workspace_files() -> FakeFileOps {
         FakeFileOps::with_files([
-            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"registry\"\n",
+            ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
                 "/test/workspace/crates/my-crate/Cargo.toml",
@@ -44,7 +52,10 @@ mod tests {
     /// Cargo.toml has the *old* version (0.9.0); update bumps it to 1.0.0.
     fn update_workspace_files() -> FakeFileOps {
         FakeFileOps::with_files([
-            ("/test/workspace/.release.toml", "[strategy]\npublish = \"crates-io\"\n"),
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"crates-io\"\n",
+            ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
                 "/test/workspace/crates/my-crate/Cargo.toml",
@@ -100,49 +111,72 @@ mod tests {
         .with_publish_config(registry_publish());
 
         // Step 1: push final tags (release-publish.yml push-tags job)
-        TagCmd { branch: Some(RELEASE_BRANCH.into()), push: true, dry_run: false }
-            .run(&ctx)
-            .expect("tag step failed");
+        TagCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("tag step failed");
 
         // Step 2: publish to registry (cargo-publish job)
-        CargoPublishCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("cargo-publish step failed");
+        CargoPublishCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("cargo-publish step failed");
 
         // Step 3: create GitHub releases (create-releases job)
-        GithubReleaseCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("github-release step failed");
+        GithubReleaseCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("github-release step failed");
 
         // Step 4: open reconciliation PR (create-releases job, second command)
-        ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("reconcile step failed");
+        ReconcileCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("reconcile step failed");
 
         // Final tag must have been pushed
         assert!(
-            git_ref.pushed_tags().contains(&"my-crate@1.0.0".to_string()),
+            git_ref
+                .pushed_tags()
+                .contains(&"my-crate@1.0.0".to_string()),
             "expected my-crate@1.0.0 in pushed_tags, got: {:?}",
             git_ref.pushed_tags()
         );
 
         // Crate must have been published to the registry
         assert!(
-            cargo_ref.published().contains(&("my-crate".into(), "test-registry".into())),
+            cargo_ref
+                .published()
+                .contains(&("my-crate".into(), "test-registry".into())),
             "expected my-crate published to test-registry, got: {:?}",
             cargo_ref.published()
         );
 
         // GitHub release must have been created for the tag
         assert!(
-            github_ref.created_releases().iter().any(|(tag, ..)| tag == "my-crate@1.0.0"),
+            github_ref
+                .created_releases()
+                .iter()
+                .any(|(tag, ..)| tag == "my-crate@1.0.0"),
             "expected GitHub release for my-crate@1.0.0, got: {:?}",
             github_ref.created_releases()
         );
 
         // Reconciliation PR must target main
         assert!(
-            github_ref.created_prs().iter().any(|(base, ..)| base == "main"),
+            github_ref
+                .created_prs()
+                .iter()
+                .any(|(base, ..)| base == "main"),
             "expected reconcile PR targeting main, got: {:?}",
             github_ref.created_prs()
         );
@@ -168,12 +202,17 @@ mod tests {
             FakeSemverOps::new(),
         );
 
-        RcTagCmd { branch: Some(RC_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("rc-tag step failed");
+        RcTagCmd {
+            branch: Some(RC_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("rc-tag step failed");
 
         assert!(
-            git_ref.pushed_tags().contains(&"my-crate@1.0.0-rc.1".to_string()),
+            git_ref
+                .pushed_tags()
+                .contains(&"my-crate@1.0.0-rc.1".to_string()),
             "expected my-crate@1.0.0-rc.1 in pushed_tags, got: {:?}",
             git_ref.pushed_tags()
         );
@@ -189,7 +228,10 @@ mod tests {
     fn test_rc_sequence_second_run_pushes_rc2() {
         let rc2_toml = "[package]\nname = \"my-crate\"\nversion = \"1.0.0-rc.2\"\n";
         let fs = FakeFileOps::with_files([
-            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"registry\"\n",
+            ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             ("/test/workspace/crates/my-crate/Cargo.toml", rc2_toml),
             (
@@ -214,9 +256,12 @@ mod tests {
             FakeSemverOps::new(),
         );
 
-        RcTagCmd { branch: Some(RC_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("rc-tag step failed");
+        RcTagCmd {
+            branch: Some(RC_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("rc-tag step failed");
 
         let pushed = git_ref.pushed_tags();
 
@@ -253,16 +298,20 @@ mod tests {
             FakeSemverOps::new(),
         );
 
-        UpdateCmd { releases: "my-crate@1.0.0".to_string(), dry_run: false, create_pr: false }
-            .run(&ctx)
-            .expect("update step failed");
+        UpdateCmd {
+            releases: "my-crate@1.0.0".to_string(),
+            dry_run: false,
+            create_pr: false,
+        }
+        .run(&ctx)
+        .expect("update step failed");
 
         let manifest_content = fs_ref
             .get(Path::new(MANIFEST_PATH))
             .expect(".release.json should exist after update");
 
-        let manifest: ReleaseManifest = serde_json::from_str(&manifest_content)
-            .expect("manifest should be valid JSON");
+        let manifest: ReleaseManifest =
+            serde_json::from_str(&manifest_content).expect("manifest should be valid JSON");
 
         assert_eq!(manifest.primary_crate, "my-crate");
         assert_eq!(manifest.version, "1.0.0");
@@ -286,7 +335,10 @@ mod tests {
         }"#;
 
         let fs = FakeFileOps::with_files([
-            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"registry\"\n",
+            ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
                 "/test/workspace/crates/my-crate/Cargo.toml",
@@ -322,39 +374,59 @@ mod tests {
         )
         .with_publish_config(registry_publish());
 
-        TagCmd { branch: Some(RELEASE_BRANCH.into()), push: true, dry_run: false }
-            .run(&ctx)
-            .expect("tag step failed");
+        TagCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("tag step failed");
 
-        CargoPublishCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("cargo-publish step failed");
+        CargoPublishCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("cargo-publish step failed");
 
-        GithubReleaseCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("github-release step failed");
+        GithubReleaseCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("github-release step failed");
 
-        ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("reconcile step failed");
+        ReconcileCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("reconcile step failed");
 
         // Correct tag pushed — name came from manifest, not git diff.
         assert!(
-            git_ref.pushed_tags().contains(&"my-crate@1.0.0".to_string()),
+            git_ref
+                .pushed_tags()
+                .contains(&"my-crate@1.0.0".to_string()),
             "expected my-crate@1.0.0 pushed, got: {:?}",
             git_ref.pushed_tags()
         );
 
         // Correct crate published.
         assert!(
-            cargo_ref.published().contains(&("my-crate".into(), "test-registry".into())),
+            cargo_ref
+                .published()
+                .contains(&("my-crate".into(), "test-registry".into())),
             "expected my-crate published, got: {:?}",
             cargo_ref.published()
         );
 
         // GitHub release created for the correct tag.
         assert!(
-            github_ref.created_releases().iter().any(|(tag, ..)| tag == "my-crate@1.0.0"),
+            github_ref
+                .created_releases()
+                .iter()
+                .any(|(tag, ..)| tag == "my-crate@1.0.0"),
             "expected GitHub release for my-crate@1.0.0, got: {:?}",
             github_ref.created_releases()
         );
@@ -393,9 +465,12 @@ mod tests {
             "manifest must be present before reconcile"
         );
 
-        ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("reconcile step failed");
+        ReconcileCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("reconcile step failed");
 
         assert!(
             fs_ref.get(Path::new(MANIFEST_PATH)).is_none(),
@@ -414,7 +489,10 @@ mod tests {
         let manifest_json = r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
 
         let fs = FakeFileOps::with_files([
-            ("/test/workspace/.release.toml", "[strategy]\npublish = \"registry\"\n"),
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"registry\"\n",
+            ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
                 "/test/workspace/crates/my-crate/Cargo.toml",
@@ -441,13 +519,19 @@ mod tests {
             registry_name: Some("test-registry".to_string()),
         });
 
-        RcCreateCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-            .run(&ctx)
-            .expect("rc_create should succeed when manifest is present");
+        RcCreateCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("rc_create should succeed when manifest is present");
 
         // The RC branch must have been created
         assert!(
-            git_ref.branches_snapshot().iter().any(|b| b.ends_with("-rc")),
+            git_ref
+                .branches_snapshot()
+                .iter()
+                .any(|b| b.ends_with("-rc")),
             "an RC branch should have been created, got: {:?}",
             git_ref.branches_snapshot()
         );
@@ -480,9 +564,11 @@ mod tests {
         );
 
         // Should succeed using manifest data, without hitting GitHub API.
-        BranchReleasesCmd { branch: RELEASE_BRANCH.into() }
-            .run(&ctx)
-            .expect("branch_releases should succeed when manifest is present");
+        BranchReleasesCmd {
+            branch: RELEASE_BRANCH.into(),
+        }
+        .run(&ctx)
+        .expect("branch_releases should succeed when manifest is present");
     }
 
     /// Reconcile is a no-op for branches that predate manifests.
@@ -502,9 +588,12 @@ mod tests {
         );
 
         assert!(
-            ReconcileCmd { branch: Some(RELEASE_BRANCH.into()), dry_run: false }
-                .run(&ctx)
-                .is_ok()
+            ReconcileCmd {
+                branch: Some(RELEASE_BRANCH.into()),
+                dry_run: false
+            }
+            .run(&ctx)
+            .is_ok()
         );
     }
 }

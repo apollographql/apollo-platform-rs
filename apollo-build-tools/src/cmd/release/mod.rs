@@ -4,13 +4,13 @@
 mod workflow_tests;
 
 mod abort;
-pub(crate) mod manifest;
 mod branch_releases;
 mod cargo_publish;
-mod migrate_to_crates_io;
 mod finish;
 mod github_output;
 mod github_release;
+pub(crate) mod manifest;
+mod migrate_to_crates_io;
 mod plan_cmd;
 mod publish_external_deps;
 mod rc;

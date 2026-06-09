@@ -35,8 +35,11 @@ impl FakeMetadataOps {
 impl MetadataOps for FakeMetadataOps {
     fn crate_paths(&self) -> Result<Vec<(String, PathBuf)>> {
         let state = self.state.borrow();
-        let mut paths: Vec<_> =
-            state.crates.iter().map(|c| (c.name.clone(), c.path.clone())).collect();
+        let mut paths: Vec<_> = state
+            .crates
+            .iter()
+            .map(|c| (c.name.clone(), c.path.clone()))
+            .collect();
         paths.sort_by(|a, b| b.1.as_os_str().len().cmp(&a.1.as_os_str().len()));
         Ok(paths)
     }
@@ -95,7 +98,10 @@ impl CrateMeta {
 
     /// Add an internal dependency.
     pub fn with_dep(mut self, name: impl Into<String>) -> Self {
-        self.internal_deps.push(InternalDep { name: name.into(), source: None });
+        self.internal_deps.push(InternalDep {
+            name: name.into(),
+            source: None,
+        });
         self
     }
 }

@@ -77,14 +77,19 @@ impl FileOps for FakeFileOps {
     }
 
     fn write(&self, path: &Path, content: &str) -> Result<()> {
-        self.state.borrow_mut().files.insert(path.to_path_buf(), content.to_string());
+        self.state
+            .borrow_mut()
+            .files
+            .insert(path.to_path_buf(), content.to_string());
         Ok(())
     }
 
     fn append(&self, path: &Path, content: &str) -> Result<()> {
         let mut state = self.state.borrow_mut();
         let existing = state.files.get(path).cloned().unwrap_or_default();
-        state.files.insert(path.to_path_buf(), format!("{}{}\n", existing, content));
+        state
+            .files
+            .insert(path.to_path_buf(), format!("{}{}\n", existing, content));
         Ok(())
     }
 
@@ -95,7 +100,12 @@ impl FileOps for FakeFileOps {
 
     fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
         let state = self.state.borrow();
-        Ok(state.files.keys().filter(|p| p.parent() == Some(path)).cloned().collect())
+        Ok(state
+            .files
+            .keys()
+            .filter(|p| p.parent() == Some(path))
+            .cloned()
+            .collect())
     }
 
     fn remove_file(&self, path: &Path) -> Result<()> {

@@ -94,7 +94,10 @@ impl FakeGitOps {
     }
 
     pub fn with_diff(self, base_ref: impl Into<String>, diff: impl Into<String>) -> Self {
-        self.state.borrow_mut().diffs.insert(base_ref.into(), diff.into());
+        self.state
+            .borrow_mut()
+            .diffs
+            .insert(base_ref.into(), diff.into());
         self
     }
 
@@ -104,17 +107,26 @@ impl FakeGitOps {
     }
 
     pub fn with_file_commit(self, path: impl Into<PathBuf>, commit: impl Into<String>) -> Self {
-        self.state.borrow_mut().file_commits.insert(path.into(), commit.into());
+        self.state
+            .borrow_mut()
+            .file_commits
+            .insert(path.into(), commit.into());
         self
     }
 
     pub fn with_commit(self, hash: impl Into<String>, commit: FakeCommit) -> Self {
-        self.state.borrow_mut().commit_metadata.insert(hash.into(), commit);
+        self.state
+            .borrow_mut()
+            .commit_metadata
+            .insert(hash.into(), commit);
         self
     }
 
     pub fn with_file_date(self, path: impl Into<PathBuf>, date: impl Into<String>) -> Self {
-        self.state.borrow_mut().file_dates.insert(path.into(), date.into());
+        self.state
+            .borrow_mut()
+            .file_dates
+            .insert(path.into(), date.into());
         self
     }
 
@@ -122,8 +134,10 @@ impl FakeGitOps {
         self,
         commits: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
     ) -> Self {
-        self.state.borrow_mut().log_commits_data =
-            commits.into_iter().map(|(h, m)| (h.into(), m.into())).collect();
+        self.state.borrow_mut().log_commits_data = commits
+            .into_iter()
+            .map(|(h, m)| (h.into(), m.into()))
+            .collect();
         self
     }
 
@@ -139,7 +153,10 @@ impl FakeGitOps {
         content: impl Into<String>,
     ) -> Self {
         let key = format!("{}:{}", base_ref.into(), path.into());
-        self.state.borrow_mut().file_contents.insert(key, content.into());
+        self.state
+            .borrow_mut()
+            .file_contents
+            .insert(key, content.into());
         self
     }
 
@@ -161,7 +178,13 @@ impl FakeGitOps {
 
 impl GitOps for FakeGitOps {
     fn diff(&self, base_ref: &str) -> Result<String> {
-        Ok(self.state.borrow().diffs.get(base_ref).cloned().unwrap_or_default())
+        Ok(self
+            .state
+            .borrow()
+            .diffs
+            .get(base_ref)
+            .cloned()
+            .unwrap_or_default())
     }
 
     fn log_file_commit(&self, path: &Path) -> Result<Option<String>> {
@@ -236,7 +259,12 @@ impl GitOps for FakeGitOps {
     }
 
     fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
-        Ok(self.state.borrow().log_commits_data.iter().any(|(_, msg)| msg.contains(pattern)))
+        Ok(self
+            .state
+            .borrow()
+            .log_commits_data
+            .iter()
+            .any(|(_, msg)| msg.contains(pattern)))
     }
 
     fn status_porcelain(&self) -> Result<String> {
@@ -246,19 +274,34 @@ impl GitOps for FakeGitOps {
     fn tags(&self, pattern: &str) -> Result<Vec<String>> {
         let state = self.state.borrow();
         let prefix = pattern.replace('*', "");
-        Ok(state.tags.iter().filter(|t| t.contains(&prefix)).cloned().collect())
+        Ok(state
+            .tags
+            .iter()
+            .filter(|t| t.contains(&prefix))
+            .cloned()
+            .collect())
     }
 
     fn branches(&self, pattern: &str) -> Result<Vec<String>> {
         let state = self.state.borrow();
         let prefix = pattern.replace('*', "");
-        Ok(state.branches.iter().filter(|b| b.contains(&prefix)).cloned().collect())
+        Ok(state
+            .branches
+            .iter()
+            .filter(|b| b.contains(&prefix))
+            .cloned()
+            .collect())
     }
 
     fn remote_branches(&self, pattern: &str) -> Result<Vec<String>> {
         let state = self.state.borrow();
         let prefix = pattern.replace('*', "");
-        Ok(state.remote_branches.iter().filter(|b| b.contains(&prefix)).cloned().collect())
+        Ok(state
+            .remote_branches
+            .iter()
+            .filter(|b| b.contains(&prefix))
+            .cloned()
+            .collect())
     }
 
     fn current_branch(&self) -> Result<String> {
@@ -342,7 +385,10 @@ impl GitOps for FakeGitOps {
     }
 
     fn config_set(&self, key: &str, value: &str) -> Result<()> {
-        self.state.borrow_mut().config.insert(key.to_string(), value.to_string());
+        self.state
+            .borrow_mut()
+            .config
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
 

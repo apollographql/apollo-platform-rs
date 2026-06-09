@@ -53,17 +53,26 @@ impl FakeGithubOps {
     }
 
     pub fn with_pr_for_commit(self, commit: impl Into<String>, result: PrSearchResult) -> Self {
-        self.state.borrow_mut().pr_search_results.insert(commit.into(), result);
+        self.state
+            .borrow_mut()
+            .pr_search_results
+            .insert(commit.into(), result);
         self
     }
 
     pub fn with_pr_author(self, pr_number: u32, author: impl Into<String>) -> Self {
-        self.state.borrow_mut().pr_authors.insert(pr_number, author.into());
+        self.state
+            .borrow_mut()
+            .pr_authors
+            .insert(pr_number, author.into());
         self
     }
 
     pub fn with_pr_state_for_head(self, head: impl Into<String>, state: PrState) -> Self {
-        self.state.borrow_mut().pr_states_by_head.insert(head.into(), state);
+        self.state
+            .borrow_mut()
+            .pr_states_by_head
+            .insert(head.into(), state);
         self
     }
 
@@ -118,13 +127,21 @@ impl GithubOps for FakeGithubOps {
     fn workflow_run(&self, workflow: &str, inputs: &[(&str, &str)]) -> Result<()> {
         self.state.borrow_mut().triggered_workflows.push((
             workflow.to_string(),
-            inputs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            inputs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
         ));
         Ok(())
     }
 
     fn pr_search_by_commit(&self, commit_hash: &str) -> Result<Option<PrSearchResult>> {
-        Ok(self.state.borrow().pr_search_results.get(commit_hash).cloned())
+        Ok(self
+            .state
+            .borrow()
+            .pr_search_results
+            .get(commit_hash)
+            .cloned())
     }
 
     fn pr_author(&self, pr_number: u32) -> Result<Option<String>> {
@@ -140,7 +157,10 @@ impl GithubOps for FakeGithubOps {
     }
 
     fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()> {
-        self.state.borrow_mut().edited_pr_bodies.push((pr_number, body.to_string()));
+        self.state
+            .borrow_mut()
+            .edited_pr_bodies
+            .push((pr_number, body.to_string()));
         Ok(())
     }
 

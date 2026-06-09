@@ -534,10 +534,10 @@ The Release Publish workflow will:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::services::CrateMeta;
 
     fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
         Context::test_with_all_fakes(
@@ -683,7 +683,12 @@ mod tests {
             .with_current_branch(RELEASE_BRANCH)
             .with_branches([RELEASE_BRANCH]);
 
-        let ctx = full_test_context(git, FakeGithubOps::new(), workspace_files(), single_crate_metadata());
+        let ctx = full_test_context(
+            git,
+            FakeGithubOps::new(),
+            workspace_files(),
+            single_crate_metadata(),
+        );
 
         let cmd = UpdateCmd {
             releases: "my-crate@1.0.0".to_string(),
@@ -805,12 +810,7 @@ mod tests {
             .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
         let github = FakeGithubOps::new().with_pr_list_result(42);
 
-        let ctx = full_test_context(
-            git,
-            github,
-            FakeFileOps::new(),
-            single_crate_metadata(),
-        );
+        let ctx = full_test_context(git, github, FakeFileOps::new(), single_crate_metadata());
 
         let cmd = UpdateCmd {
             releases: "my-crate@1.0.0".to_string(),

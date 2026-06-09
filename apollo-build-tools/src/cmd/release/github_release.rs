@@ -67,7 +67,11 @@ impl GithubReleaseCmd {
         // Filter out proc macros — they don't get separate GitHub releases.
         let releases_for_github: Vec<_> = all_releases
             .iter()
-            .filter(|e| workspace.get_crate(&e.name).is_some_and(|c| !c.is_proc_macro))
+            .filter(|e| {
+                workspace
+                    .get_crate(&e.name)
+                    .is_some_and(|c| !c.is_proc_macro)
+            })
             .collect();
 
         if releases_for_github.is_empty() {
@@ -92,7 +96,11 @@ impl GithubReleaseCmd {
             };
 
             if self.dry_run {
-                println!("  {} Would create release for {}", "[dry-run]".yellow(), tag.cyan());
+                println!(
+                    "  {} Would create release for {}",
+                    "[dry-run]".yellow(),
+                    tag.cyan()
+                );
                 continue;
             }
 
@@ -141,7 +149,10 @@ impl GithubReleaseCmd {
         Ok(plan
             .releases
             .into_iter()
-            .map(|r| ManifestEntry { name: r.name, version: r.new_version.to_string() })
+            .map(|r| ManifestEntry {
+                name: r.name,
+                version: r.new_version.to_string(),
+            })
             .collect())
     }
 

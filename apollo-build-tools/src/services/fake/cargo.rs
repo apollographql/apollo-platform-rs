@@ -38,13 +38,23 @@ impl FakeCargoOps {
 
     /// Set private registry search results for a crate.
     pub fn with_search_results(self, crate_name: impl Into<String>, versions: Vec<String>) -> Self {
-        self.state.borrow_mut().search_results.insert(crate_name.into(), versions);
+        self.state
+            .borrow_mut()
+            .search_results
+            .insert(crate_name.into(), versions);
         self
     }
 
     /// Set crates.io search results for a crate.
-    pub fn with_crates_io_search_results(self, crate_name: impl Into<String>, versions: Vec<String>) -> Self {
-        self.state.borrow_mut().crates_io_search_results.insert(crate_name.into(), versions);
+    pub fn with_crates_io_search_results(
+        self,
+        crate_name: impl Into<String>,
+        versions: Vec<String>,
+    ) -> Self {
+        self.state
+            .borrow_mut()
+            .crates_io_search_results
+            .insert(crate_name.into(), versions);
         self
     }
 
@@ -76,12 +86,18 @@ impl CargoOps for FakeCargoOps {
     }
 
     fn publish(&self, crate_name: &str, registry: &str, _dry_run: bool) -> Result<()> {
-        self.state.borrow_mut().published.push((crate_name.to_string(), registry.to_string()));
+        self.state
+            .borrow_mut()
+            .published
+            .push((crate_name.to_string(), registry.to_string()));
         Ok(())
     }
 
     fn publish_crates_io(&self, crate_name: &str, _dry_run: bool) -> Result<()> {
-        self.state.borrow_mut().published_crates_io.push(crate_name.to_string());
+        self.state
+            .borrow_mut()
+            .published_crates_io
+            .push(crate_name.to_string());
         Ok(())
     }
 
@@ -94,10 +110,22 @@ impl CargoOps for FakeCargoOps {
     }
 
     fn search(&self, crate_name: &str, _registry: &str) -> Result<Vec<String>> {
-        Ok(self.state.borrow().search_results.get(crate_name).cloned().unwrap_or_default())
+        Ok(self
+            .state
+            .borrow()
+            .search_results
+            .get(crate_name)
+            .cloned()
+            .unwrap_or_default())
     }
 
     fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>> {
-        Ok(self.state.borrow().crates_io_search_results.get(crate_name).cloned().unwrap_or_default())
+        Ok(self
+            .state
+            .borrow()
+            .crates_io_search_results
+            .get(crate_name)
+            .cloned()
+            .unwrap_or_default())
     }
 }

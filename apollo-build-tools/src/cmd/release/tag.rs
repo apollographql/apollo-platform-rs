@@ -109,7 +109,10 @@ impl TagCmd {
             )?;
             plan.releases
                 .into_iter()
-                .map(|r| ManifestEntry { name: r.name, version: r.new_version.to_string() })
+                .map(|r| ManifestEntry {
+                    name: r.name,
+                    version: r.new_version.to_string(),
+                })
                 .collect()
         };
 
@@ -174,11 +177,7 @@ impl TagCmd {
     /// Reads `.release.json` when present (written by `release update`).
     /// Falls back to comparing Cargo.toml versions against `origin/main` for
     /// branches created before manifests were introduced.
-    fn resolve_final_tags(
-        &self,
-        ctx: &Context,
-        info: &ReleaseBranchInfo,
-    ) -> Result<Vec<String>> {
+    fn resolve_final_tags(&self, ctx: &Context, info: &ReleaseBranchInfo) -> Result<Vec<String>> {
         if let Some(manifest) = ReleaseManifest::read(ctx)? {
             return Ok(manifest
                 .releases
@@ -188,8 +187,12 @@ impl TagCmd {
         }
 
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let plan =
-            create_release_plan_from_git(&workspace, &info.primary_crate, &*ctx.git, "origin/main")?;
+        let plan = create_release_plan_from_git(
+            &workspace,
+            &info.primary_crate,
+            &*ctx.git,
+            "origin/main",
+        )?;
         Ok(plan
             .releases
             .iter()
@@ -283,10 +286,10 @@ impl TagCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::services::CrateMeta;
 
     fn test_context(git: FakeGitOps) -> Context {
         Context::test_with_all_fakes(
@@ -321,9 +324,8 @@ mod tests {
     }
 
     fn metadata_at(version: &str) -> FakeMetadataOps {
-        FakeMetadataOps::new().with_crate(
-            CrateMeta::library("my-crate", "crates/my-crate").with_version(version),
-        )
+        FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version(version))
     }
 
     #[test]
@@ -331,11 +333,20 @@ mod tests {
         let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
         let ctx = test_context(git);
 
-        let cmd = TagCmd { branch: None, push: false, dry_run: false };
+        let cmd = TagCmd {
+            branch: None,
+            push: false,
+            dry_run: false,
+        };
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Invalid release branch"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid release branch")
+        );
     }
 
     #[test]
@@ -343,7 +354,12 @@ mod tests {
         let git = FakeGitOps::new().with_current_branch("invalid-rc");
         let ctx = test_context(git);
 
-        let result = TagCmd { branch: None, push: false, dry_run: false }.run(&ctx);
+        let result = TagCmd {
+            branch: None,
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("Invalid"));
     }
@@ -353,7 +369,12 @@ mod tests {
         let git = FakeGitOps::new().with_current_branch("invalid-final");
         let ctx = test_context(git);
 
-        let result = TagCmd { branch: None, push: false, dry_run: false }.run(&ctx);
+        let result = TagCmd {
+            branch: None,
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("Invalid"));
     }
@@ -363,22 +384,28 @@ mod tests {
         let git = git_with_bumped_crate("release/my-crate@1.0.0");
         let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
 
-        let result =
-            TagCmd { branch: Some("release/my-crate@1.0.0".to_string()), push: false, dry_run: false }
-                .run(&ctx);
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
     }
 
     #[test]
     fn test_tag_skips_already_existing_tag() {
-        let git = git_with_bumped_crate("release/my-crate@1.0.0")
-            .with_tags(["my-crate@1.0.0"]);
+        let git = git_with_bumped_crate("release/my-crate@1.0.0").with_tags(["my-crate@1.0.0"]);
         let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
 
         assert!(
-            TagCmd { branch: Some("release/my-crate@1.0.0".to_string()), push: false, dry_run: false }
-                .run(&ctx)
-                .is_ok()
+            TagCmd {
+                branch: Some("release/my-crate@1.0.0".to_string()),
+                push: false,
+                dry_run: false
+            }
+            .run(&ctx)
+            .is_ok()
         );
     }
 
@@ -387,9 +414,12 @@ mod tests {
         let git = git_with_bumped_crate("release/my-crate@1.0.0");
         let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
 
-        let result =
-            TagCmd { branch: Some("release/my-crate@1.0.0".to_string()), push: true, dry_run: false }
-                .run(&ctx);
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx);
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
     }
 
@@ -402,9 +432,12 @@ mod tests {
 
         let ctx = full_test_context(git, fs, metadata_at("1.0.0-rc.1"));
 
-        let result =
-            TagCmd { branch: Some("release/my-crate@1.0.0-rc".to_string()), push: false, dry_run: false }
-                .run(&ctx);
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0-rc".to_string()),
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
     }
 
@@ -417,11 +450,19 @@ mod tests {
             .with_changed_files(["src/lib.rs"]);
         let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
 
-        let result =
-            TagCmd { branch: Some("release/my-crate@1.0.0".to_string()), push: false, dry_run: false }
-                .run(&ctx);
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("No version bumps found"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("No version bumps found")
+        );
     }
 
     #[test]
@@ -436,12 +477,17 @@ mod tests {
         let git_ref = git.clone();
         let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
 
-        let result =
-            TagCmd { branch: Some("release/my-crate@1.0.0".to_string()), push: true, dry_run: false }
-                .run(&ctx);
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx);
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         assert!(
-            git_ref.pushed_tags().contains(&"my-crate@1.0.0".to_string()),
+            git_ref
+                .pushed_tags()
+                .contains(&"my-crate@1.0.0".to_string()),
             "expected my-crate@1.0.0 pushed, got: {:?}",
             git_ref.pushed_tags()
         );

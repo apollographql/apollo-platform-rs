@@ -122,7 +122,14 @@ impl CargoOps for RealCargoOps {
 
     fn search(&self, crate_name: &str, registry: &str) -> Result<Vec<String>> {
         let output = Command::new("cargo")
-            .args(["search", crate_name, "--registry", registry, "--limit", "100"])
+            .args([
+                "search",
+                crate_name,
+                "--registry",
+                registry,
+                "--limit",
+                "100",
+            ])
             .output()
             .into_diagnostic()?;
 
@@ -130,7 +137,10 @@ impl CargoOps for RealCargoOps {
             return Ok(Vec::new());
         }
 
-        Ok(parse_cargo_search_output(&String::from_utf8_lossy(&output.stdout), crate_name))
+        Ok(parse_cargo_search_output(
+            &String::from_utf8_lossy(&output.stdout),
+            crate_name,
+        ))
     }
 
     fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>> {
@@ -143,7 +153,10 @@ impl CargoOps for RealCargoOps {
             return Ok(Vec::new());
         }
 
-        Ok(parse_cargo_search_output(&String::from_utf8_lossy(&output.stdout), crate_name))
+        Ok(parse_cargo_search_output(
+            &String::from_utf8_lossy(&output.stdout),
+            crate_name,
+        ))
     }
 }
 

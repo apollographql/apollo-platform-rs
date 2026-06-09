@@ -36,11 +36,7 @@ pub(crate) struct ManifestEntry {
 
 impl ReleaseManifest {
     /// Build a manifest from a release plan.
-    pub(crate) fn from_plan(
-        primary_crate: &str,
-        version: &str,
-        plan: &ReleasePlan,
-    ) -> Self {
+    pub(crate) fn from_plan(primary_crate: &str, version: &str, plan: &ReleasePlan) -> Self {
         Self {
             primary_crate: primary_crate.to_string(),
             version: version.to_string(),

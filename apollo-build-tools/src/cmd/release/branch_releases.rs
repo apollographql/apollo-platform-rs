@@ -120,8 +120,7 @@ mod tests {
 
     #[test]
     fn test_single_release() {
-        let body =
-            "## Releases\n\n<!-- RELEASES_START -->\n- `my-crate@1.0.0` (0.9.0 → 1.0.0, minor)\n<!-- RELEASES_END -->\n";
+        let body = "## Releases\n\n<!-- RELEASES_START -->\n- `my-crate@1.0.0` (0.9.0 → 1.0.0, minor)\n<!-- RELEASES_END -->\n";
         let github = FakeGithubOps::new()
             .with_pr_list_result(42)
             .with_pr_info(pr_with_body(body));
