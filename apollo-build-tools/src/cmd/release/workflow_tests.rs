@@ -9,15 +9,9 @@
 mod tests {
     use crate::PublishStrategy;
     use crate::cmd::release::{
-        branch_releases::BranchReleasesCmd,
-        cargo_publish::CargoPublishCmd,
-        github_release::GithubReleaseCmd,
-        manifest::ReleaseManifest,
-        rc_create::RcCreateCmd,
-        rc_tag::RcTagCmd,
-        reconcile::ReconcileCmd,
-        tag::TagCmd,
-        update::UpdateCmd,
+        branch_releases::BranchReleasesCmd, cargo_publish::CargoPublishCmd,
+        github_release::GithubReleaseCmd, manifest::ReleaseManifest, rc_create::RcCreateCmd,
+        rc_tag::RcTagCmd, reconcile::ReconcileCmd, tag::TagCmd, update::UpdateCmd,
     };
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
