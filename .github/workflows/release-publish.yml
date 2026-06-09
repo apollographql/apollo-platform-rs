@@ -31,10 +31,11 @@ jobs:
           - runner: rust-8c
           - runner: macos-latest
     steps:
-      - name: Configure git auth (apollo-bot2)
+      - name: Configure git auth
         uses: ./.github/actions/setup-git-auth
         with:
-          APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
+          APP_CLIENT_ID: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -59,10 +60,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Configure git auth (apollo-bot2)
+      - name: Configure git auth
         uses: ./.github/actions/setup-git-auth
         with:
-          APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
+          APP_CLIENT_ID: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -116,6 +118,13 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Configure git auth
+        id: git_auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          APP_CLIENT_ID: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -130,7 +139,7 @@ jobs:
 
       - name: Create GitHub releases and reconciliation PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.git_auth.outputs.token }}
         run: |
           apollo-build-tools release github-release
           apollo-build-tools release reconcile

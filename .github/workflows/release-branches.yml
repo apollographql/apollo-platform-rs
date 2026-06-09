@@ -39,10 +39,12 @@ jobs:
       pull-requests: write  # Create PRs
 
     steps:
-      - name: Configure git auth (apollo-bot2)
+      - name: Configure git auth
+        id: git_auth
         uses: ./.github/actions/setup-git-auth
         with:
-          APOLLO_BOT2_GITHUB_PAT: ${{ secrets.ACTIONS_PAT }}
+          APP_CLIENT_ID: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Set release context
         id: release
@@ -90,7 +92,7 @@ jobs:
         id: pr-releases
         if: steps.release.outputs.is_initial != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.git_auth.outputs.token }}
         run: apollo-build-tools release branch-releases "${{ steps.release.outputs.branch }}"
 
       - name: Publish external dependencies
@@ -103,7 +105,7 @@ jobs:
       - name: Update final branch and create PR
         if: steps.pr-releases.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.git_auth.outputs.token }}
           CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
           CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}

@@ -1,32 +1,33 @@
-name: 'Setup Git Auth (apollo-bot2)'
-description: 'Configure git to authenticate as apollo-bot2, whose pushes trigger workflows unlike GITHUB_TOKEN'
+name: 'Setup Git Auth'
+description: 'Generate a GitHub App token for git authentication. App-token pushes trigger workflows, unlike GITHUB_TOKEN.'
 
 inputs:
-  APOLLO_BOT2_GITHUB_PAT:
-    description: 'PAT for apollo-bot2'
+  APP_CLIENT_ID:
+    description: 'GitHub App client ID'
     required: true
+  APP_PRIVATE_KEY:
+    description: 'GitHub App private key'
+    required: true
+
+outputs:
+  token:
+    description: 'The generated app token, for use as GH_TOKEN in subsequent steps'
+    value: ${{ steps.app_token.outputs.token }}
 
 runs:
   using: 'composite'
   steps:
-    - name: Verify apollo-bot2 identity
-      env:
-        GH_TOKEN: ${{ inputs.APOLLO_BOT2_GITHUB_PAT }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        echo "Authenticating as apollo-bot2..."
-        IDENTITY=$(gh api user --jq '"login=\(.login) id=\(.id) type=\(.type)"')
-        echo "✓ Authenticated: $IDENTITY"
-        case "$IDENTITY" in
-          *login=apollo-bot2*) echo "  Identity matches expectation (apollo-bot2)." ;;
-          *) echo "::error::Authenticated user is not apollo-bot2. Check the PAT owner." ; exit 1 ;;
-        esac
+    - name: Generate app token
+      id: app_token
+      uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+      with:
+        client-id: ${{ inputs.APP_CLIENT_ID }}
+        private-key: ${{ inputs.APP_PRIVATE_KEY }}
 
-    - name: Configure git credentials for apollo-bot2
+    - name: Configure git credentials
       env:
-        PAT: ${{ inputs.APOLLO_BOT2_GITHUB_PAT }}
+        TOKEN: ${{ steps.app_token.outputs.token }}
       shell: bash
       run: |
         git config --global credential.helper store
-        echo "https://x-access-token:${PAT}@github.com" >> ~/.git-credentials
+        echo "https://x-access-token:${TOKEN}@github.com" >> ~/.git-credentials
