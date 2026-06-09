@@ -97,16 +97,11 @@ jobs:
 
       - name: Publish external dependencies
         if: steps.pr-releases.outputs.skip != 'true'
-        env:
-          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: apollo-build-tools release publish-external-deps "${{ steps.release.outputs.branch }}"
 
       - name: Update final branch and create PR
         if: steps.pr-releases.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.git_auth.outputs.token }}
-          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
         run: apollo-build-tools release update --releases "${{ steps.release.outputs.releases || steps.pr-releases.outputs.releases }}" --create-pr
