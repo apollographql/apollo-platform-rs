@@ -1,5 +1,6 @@
 # Apollo Platform RS
 
+test
 Shared Rust libraries for Apollo products.
 
 ## Using These Libraries
