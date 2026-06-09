@@ -7,6 +7,7 @@ mod abort;
 pub(crate) mod manifest;
 mod branch_releases;
 mod cargo_publish;
+mod migrate_to_crates_io;
 mod finish;
 mod github_output;
 mod github_release;
@@ -25,6 +26,7 @@ use abort::AbortCmd;
 use branch_releases::BranchReleasesCmd;
 use cargo_publish::CargoPublishCmd;
 use finish::FinishCmd;
+use migrate_to_crates_io::MigrateToCratesIoCmd;
 use plan_cmd::PlanCmd;
 use rc::RcCmd;
 use start::StartCmd;
@@ -74,6 +76,8 @@ pub(crate) enum ReleaseCommands {
     /// Create and push release tags (CI only)
     #[command(hide = true)]
     Tag(TagCmd),
+    /// Publish all workspace crates to crates.io (one-time migration)
+    MigrateToCratesIo(MigrateToCratesIoCmd),
     /// Publish crates to cargo registry (CI only)
     #[command(hide = true)]
     CargoPublish(CargoPublishCmd),
@@ -102,6 +106,7 @@ impl ReleaseCommands {
             Self::PublishExternalDeps(cmd) => cmd.run(ctx),
             Self::BranchReleases(cmd) => cmd.run(ctx),
             Self::Tag(cmd) => cmd.run(ctx),
+            Self::MigrateToCratesIo(cmd) => cmd.run(ctx),
             Self::CargoPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
             Self::SlackMessage(cmd) => cmd.run(ctx),
