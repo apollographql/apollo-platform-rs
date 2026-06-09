@@ -1,0 +1,137 @@
+---
+source: apollo-http/crates/apollo-http-sigv4/src/config.rs
+expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
+---
+{
+  "$defs": {
+    "AssumeRoleCredentials": {
+      "additionalProperties": false,
+      "description": "STS `AssumeRole` configuration.",
+      "properties": {
+        "external_id": {
+          "default": null,
+          "description": "External ID required by some role trust policies.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role_arn": {
+          "description": "ARN of the IAM role to assume.",
+          "type": "string"
+        },
+        "session_name": {
+          "description": "Session name reported to STS.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role_arn",
+        "session_name"
+      ],
+      "type": "object"
+    },
+    "Credentials": {
+      "description": "AWS credential source.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Static credentials supplied directly in configuration. Never refreshed.",
+          "properties": {
+            "hardcoded": {
+              "$ref": "#/$defs/HardcodedCredentials"
+            }
+          },
+          "required": [
+            "hardcoded"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "AWS default credential chain. Resolves credentials in the order\ndefined by the [AWS documentation](https://docs.aws.amazon.com/sdkref/latest/guide/settings-reference.html#precedenceOfSettings).",
+          "properties": {
+            "default_chain": {
+              "$ref": "#/$defs/DefaultChainCredentials"
+            }
+          },
+          "required": [
+            "default_chain"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Assume an IAM role via STS. The STS call is authenticated by the\ndefault credential chain.",
+          "properties": {
+            "assume_role": {
+              "$ref": "#/$defs/AssumeRoleCredentials"
+            }
+          },
+          "required": [
+            "assume_role"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DefaultChainCredentials": {
+      "additionalProperties": false,
+      "description": "AWS default credential chain.",
+      "properties": {
+        "profile_name": {
+          "default": null,
+          "description": "Named AWS profile to resolve from the shared credentials file. When\nomitted, the default profile is used.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "HardcodedCredentials": {
+      "additionalProperties": false,
+      "description": "Static AWS credentials.",
+      "properties": {
+        "access_key_id": {
+          "description": "AWS access key ID.",
+          "type": "string"
+        },
+        "secret_access_key": {
+          "description": "AWS secret access key. Redacted from `Debug`, `Display`, and serde output.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "access_key_id",
+        "secret_access_key"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Configuration for the SigV4 signing layer.\n\n```yaml\nregion: us-east-1\nservice_name: appsync\ncredentials:\n  hardcoded:\n    access_key_id: \"AKIAIOSFODNN7EXAMPLE\"\n    secret_access_key: \"wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY\"\n```",
+  "properties": {
+    "credentials": {
+      "$ref": "#/$defs/Credentials",
+      "description": "How credentials are resolved."
+    },
+    "region": {
+      "description": "AWS region the signed request targets (for example `us-east-1`).",
+      "type": "string"
+    },
+    "service_name": {
+      "description": "AWS service name the signed request targets. Selects service-specific\nsigning behaviour:\n\n- `vpc-lattice-svcs` — body is treated as an unsigned payload.\n- `appsync`, `s3` — an `x-amz-content-sha256` header is added with the\n  SHA-256 of the body.\n- any other value — no payload checksum header is added.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "region",
+    "service_name",
+    "credentials"
+  ],
+  "title": "SigV4Config",
+  "type": "object"
+}

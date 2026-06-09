@@ -9,8 +9,9 @@ categories = ["authentication", "web-programming::http-client"]
 keywords = ["apollo-platform", "authentication", "aws", "sigv4"]
 
 [dependencies]
+apollo-configuration = { workspace = true }
 apollo-http-client = { workspace = true }
-apollo-redaction = { workspace = true }
+apollo-redaction = { workspace = true, features = ["schemars"] }
 aws-config = { workspace = true }
 aws-credential-types = { workspace = true, features = ["hardcoded-credentials"] }
 aws-smithy-async = { workspace = true }
@@ -21,11 +22,16 @@ bytes = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
 http-body-util = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
 sync_wrapper = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true }
 
 [dev-dependencies]
+apollo-configuration = { workspace = true }
 axum = { workspace = true }
 futures = { workspace = true }
+indoc = "2"
+insta = { workspace = true, features = ["filters"] }
 tokio = { workspace = true, features = ["test-util", "time", "macros"] }
