@@ -18,7 +18,7 @@ members = [
     "apollo-wasm/crates/*",
     "apollo-build-tools",
     "apollo-platform-demo",
-    "apollo-redis-client",
+    "apollo-redis/crates/*",
 ]
 
 [workspace.package]
@@ -151,7 +151,8 @@ apollo-cache-redis = { path = "apollo-cache/crates/apollo-cache-redis" }
 
 # Internal crates - apollo-clients
 apollo-clients = { path = "apollo-clients/crates/apollo-clients" }
-apollo-redis-client = { path = "apollo-redis-client" , version = "0.1.0"}
+apollo-redis-client = { path = "apollo-redis/crates/apollo-redis-client" , version = "0.1.0" }
+apollo-redis-test = { path = "apollo-redis/crates/apollo-redis-test" , version = "0.1.0" }
 apollo-client-sql = { path = "apollo-clients/crates/apollo-client-sql" }
 apollo-client-mcp = { path = "apollo-clients/crates/apollo-client-mcp" }
 apollo-client-jsonrpc = { path = "apollo-clients/crates/apollo-client-jsonrpc" }
