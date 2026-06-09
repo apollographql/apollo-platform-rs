@@ -13,6 +13,7 @@ struct FakeCargoState {
     published_crates_io: Vec<String>,
     lockfile_updated: bool,
     search_results: HashMap<String, Vec<String>>,
+    crates_io_search_results: HashMap<String, Vec<String>>,
 }
 
 /// In-memory cargo operations for testing
@@ -35,9 +36,15 @@ impl FakeCargoOps {
         Self::default()
     }
 
-    /// Set search results for a crate.
+    /// Set private registry search results for a crate.
     pub fn with_search_results(self, crate_name: impl Into<String>, versions: Vec<String>) -> Self {
         self.state.borrow_mut().search_results.insert(crate_name.into(), versions);
+        self
+    }
+
+    /// Set crates.io search results for a crate.
+    pub fn with_crates_io_search_results(self, crate_name: impl Into<String>, versions: Vec<String>) -> Self {
+        self.state.borrow_mut().crates_io_search_results.insert(crate_name.into(), versions);
         self
     }
 
@@ -88,5 +95,9 @@ impl CargoOps for FakeCargoOps {
 
     fn search(&self, crate_name: &str, _registry: &str) -> Result<Vec<String>> {
         Ok(self.state.borrow().search_results.get(crate_name).cloned().unwrap_or_default())
+    }
+
+    fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>> {
+        Ok(self.state.borrow().crates_io_search_results.get(crate_name).cloned().unwrap_or_default())
     }
 }

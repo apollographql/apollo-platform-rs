@@ -147,6 +147,11 @@ fn print_plan(primary_crate: &str, releases: &[ManifestEntry], workspace: &Works
 
 fn publish_to_crates_io(releases: &[ManifestEntry], cargo: &dyn CargoOps) -> Result<()> {
     for entry in releases {
+        let published = cargo.search_crates_io(&entry.name)?;
+        if published.iter().any(|v| v == &entry.version) {
+            println!("  {} v{} already on crates.io, skipping", entry.name.cyan(), entry.version);
+            continue;
+        }
         println!("  Publishing {} v{}...", entry.name.cyan(), entry.version);
         cargo.publish_crates_io(&entry.name, false)?;
         println!("    {}", "Done".green());
@@ -237,6 +242,20 @@ mod tests {
         assert!(
             cargo.published_registry().is_empty(),
             "no crates should be published to a private registry"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_skips_already_published() {
+        let releases = entries(&[("crate-a", "0.2.0"), ("crate-b", "0.2.0")]);
+        let cargo = FakeCargoOps::new()
+            .with_crates_io_search_results("crate-a", vec!["0.2.0".to_string()]);
+        publish_to_crates_io(&releases, &cargo).unwrap();
+
+        assert_eq!(
+            cargo.published_crates_io(),
+            vec!["crate-b"],
+            "already-published crate should be skipped"
         );
     }
 
