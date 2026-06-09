@@ -46,8 +46,6 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-        with:
-          registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Run CI
         uses: ./.github/actions/ci
@@ -75,8 +73,6 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-        with:
-          registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Create and push tags
         env:
@@ -129,8 +125,6 @@ jobs:
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-        with:
-          registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Create GitHub releases and reconciliation PR
         env:
