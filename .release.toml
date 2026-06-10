@@ -1,4 +1,6 @@
 # Release configuration for apollo-platform-rs
 
+crates_io_owner = "github:apollographql:runtime-readiness"
+
 [strategy]
 publish = "crates-io"
