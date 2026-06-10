@@ -216,66 +216,32 @@ impl MigrateToCratesIoCmd {
             return Ok(());
         }
 
-        if self.dry_run {
-            println!("{}", "Commands that would run:".bold());
-            println!();
-            for target in &to_publish {
-                println!("  {} v{}", target.name.cyan(), target.version);
-                match &target.source_tag {
-                    Some(tag) => {
-                        let worktree = worktree_path(&target.name);
-                        println!(
-                            "    {} git worktree add --detach {} {}",
-                            "$".dimmed(),
-                            worktree.display(),
-                            tag
-                        );
-                        println!(
-                            "    {} strip registry refs from {}/Cargo.toml",
-                            "#".dimmed(),
-                            worktree.display()
-                        );
-                        println!(
-                            "    {} cargo publish --manifest-path {}/{}/Cargo.toml --allow-dirty",
-                            "$".dimmed(),
-                            worktree.display(),
-                            target.crate_path.display()
-                        );
-                        println!(
-                            "    {} git worktree remove --force {}",
-                            "$".dimmed(),
-                            worktree.display()
-                        );
-                    }
-                    None => {
-                        println!(
-                            "    {} cargo publish -p {}",
-                            "$".dimmed(),
-                            target.name
-                        );
-                    }
-                }
-                println!();
-            }
-            return Ok(());
-        }
-
-        println!("{}", "Publishing...".bold());
+        println!(
+            "{}",
+            if self.dry_run { "Validating (dry run)..." } else { "Publishing..." }.bold()
+        );
         for target in &to_publish {
             print!("  {} v{}... ", target.name.cyan(), target.version);
             match &target.source_tag {
                 Some(tag) => {
-                    publish_from_tag(ctx, &target.name, tag, &target.crate_path)?;
+                    publish_from_tag(ctx, &target.name, tag, &target.crate_path, self.dry_run)?;
                 }
                 None => {
-                    ctx.cargo.publish_crates_io(&target.name, false)?;
+                    ctx.cargo.publish_crates_io(&target.name, self.dry_run)?;
                 }
             }
             println!("{}", "done".green());
         }
 
         println!();
-        println!("{}", "Migration complete.".green().bold());
+        println!(
+            "{}",
+            if self.dry_run {
+                "Dry run complete — no crates were published.".yellow().bold()
+            } else {
+                "Migration complete.".green().bold()
+            }
+        );
 
         Ok(())
     }
@@ -284,16 +250,18 @@ impl MigrateToCratesIoCmd {
 /// Publish a crate at the version captured in `tag` by creating a temporary
 /// git worktree, stripping private registry references from workspace
 /// dependencies, then running `cargo publish` from the worktree.
-fn worktree_path(crate_name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
+fn publish_from_tag(
+    ctx: &Context,
+    crate_name: &str,
+    tag: &str,
+    crate_path: &Path,
+    dry_run: bool,
+) -> Result<()> {
+    let worktree = std::env::temp_dir().join(format!(
         "apollo-migrate-{}-{}",
         crate_name,
         std::process::id()
-    ))
-}
-
-fn publish_from_tag(ctx: &Context, crate_name: &str, tag: &str, crate_path: &Path) -> Result<()> {
-    let worktree = worktree_path(crate_name);
+    ));
 
     ctx.git.worktree_add(&worktree, tag)?;
 
@@ -307,7 +275,7 @@ fn publish_from_tag(ctx: &Context, crate_name: &str, tag: &str, crate_path: &Pat
     }
 
     let manifest_path = worktree.join(crate_path).join("Cargo.toml");
-    let result = ctx.cargo.publish_crates_io_at_path(&manifest_path, false);
+    let result = ctx.cargo.publish_crates_io_at_path(&manifest_path, dry_run);
 
     // Always remove the worktree even if publish failed.
     let _ = ctx.git.worktree_remove(&worktree);
