@@ -10,6 +10,7 @@ use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
+use std::collections::HashSet;
 
 /// Publish all workspace crates to crates.io (migration only)
 ///
@@ -82,12 +83,22 @@ impl MigrateToCratesIoCmd {
 
         for name in &ordered {
             let crate_info = workspace.get_crate(name).unwrap();
-            let version = crate_info.version.to_string();
+            let workspace_version = crate_info.version.to_string();
+
+            // Check crates.io using the last-tagged version when available: if the
+            // workspace has been bumped since the last release, the tag version is
+            // what was actually released to the internal registry.
+            let check_version = crate_info
+                .last_tag
+                .as_deref()
+                .and_then(|tag| tag.rsplit_once('@').map(|(_, v)| v.to_string()))
+                .unwrap_or_else(|| workspace_version.clone());
+
             let existing = ctx.cargo.search_crates_io(name)?;
-            if existing.iter().any(|v| v == &version) {
-                already_published.push((name.clone(), version));
+            if existing.iter().any(|v| v == &check_version) {
+                already_published.push((name.clone(), check_version));
             } else {
-                to_publish.push((name.clone(), version));
+                to_publish.push((name.clone(), workspace_version));
             }
         }
 
@@ -115,7 +126,28 @@ impl MigrateToCratesIoCmd {
                 .required(false)
                 .interact()
                 .into_diagnostic()?;
-            to_publish.retain(|(name, _)| selected.contains(name));
+
+            let (expanded, auto_added) = expand_with_deps(&selected, &to_publish, &workspace);
+            if !auto_added.is_empty() {
+                let mut sorted_added = auto_added.clone();
+                sorted_added.sort();
+                println!(
+                    "{}",
+                    format!(
+                        "Auto-including {} required {}:",
+                        sorted_added.len(),
+                        if sorted_added.len() == 1 { "dependency" } else { "dependencies" }
+                    )
+                    .dimmed()
+                );
+                for dep in &sorted_added {
+                    println!("  {}", dep.dimmed());
+                }
+                println!();
+            }
+
+            let expanded_set: HashSet<String> = expanded.into_iter().collect();
+            to_publish.retain(|(name, _)| expanded_set.contains(name));
         } else {
             println!("{}", "To publish:".bold());
             for (name, version) in &to_publish {
@@ -148,6 +180,46 @@ impl MigrateToCratesIoCmd {
     }
 }
 
+/// Expand a crate selection to include all transitive internal dependencies
+/// that are in the `to_publish` set but were not explicitly selected.
+///
+/// Returns `(full_selection, auto_added)`.
+fn expand_with_deps(
+    selected: &[String],
+    to_publish: &[(String, String)],
+    workspace: &Workspace,
+) -> (Vec<String>, Vec<String>) {
+    let publish_names: HashSet<&str> = to_publish.iter().map(|(n, _)| n.as_str()).collect();
+    let mut expanded: HashSet<String> = selected.iter().cloned().collect();
+
+    loop {
+        let before = expanded.len();
+        let current: Vec<String> = expanded.iter().cloned().collect();
+        for name in &current {
+            if let Some(info) = workspace.get_crate(name) {
+                for dep_name in info.internal_deps.keys() {
+                    if publish_names.contains(dep_name.as_str()) {
+                        expanded.insert(dep_name.clone());
+                    }
+                }
+            }
+        }
+        if expanded.len() == before {
+            break;
+        }
+    }
+
+    let mut auto_added: Vec<String> = expanded
+        .iter()
+        .filter(|n| !selected.iter().any(|s| s == *n))
+        .cloned()
+        .collect();
+    auto_added.sort();
+
+    let expanded_vec: Vec<String> = expanded.into_iter().collect();
+    (expanded_vec, auto_added)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +231,21 @@ mod tests {
     fn test_context(cargo: FakeCargoOps, metadata: FakeMetadataOps) -> Context {
         Context::test_with_all_fakes(
             FakeGitOps::new(),
+            cargo,
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        )
+    }
+
+    fn test_context_with_git(
+        cargo: FakeCargoOps,
+        metadata: FakeMetadataOps,
+        git: FakeGitOps,
+    ) -> Context {
+        Context::test_with_all_fakes(
+            git,
             cargo,
             FakeGithubOps::new(),
             FakeFileOps::new(),
@@ -267,5 +354,124 @@ mod tests {
         cmd.run(&ctx).unwrap();
 
         assert!(cargo.published_crates_io().is_empty());
+    }
+
+    #[test]
+    fn test_uses_tag_version_for_crates_io_check_when_main_has_moved() {
+        // Workspace has bumped crate-a to 0.2.0, but the last tag is 0.1.0.
+        // The migration should recognise 0.1.0 as already published and skip it.
+        let metadata = FakeMetadataOps::new()
+            .with_crate(meta("crate-a", "0.2.0"))
+            .with_crate(meta("crate-b", "0.2.0"));
+
+        let cargo =
+            FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
+        let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
+        let ctx = test_context_with_git(cargo.clone(), metadata, git);
+
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
+        cmd.run(&ctx).unwrap();
+
+        // crate-a already on crates.io at its tag version — only crate-b published
+        assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
+    }
+
+    #[test]
+    fn test_expand_with_deps_adds_missing_dependency() {
+        use crate::workspace::{CrateInfo, DependencyState, Workspace};
+        use semver::Version;
+
+        let mut crate_b = CrateInfo::new("crate-b", Version::new(0, 2, 0), "crates/b");
+        crate_b
+            .internal_deps
+            .insert("crate-a".to_string(), DependencyState::Unpinned);
+
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
+                crate_b,
+            ],
+        );
+
+        let to_publish = vec![
+            ("crate-a".to_string(), "0.1.0".to_string()),
+            ("crate-b".to_string(), "0.2.0".to_string()),
+        ];
+
+        // User only selects crate-b; crate-a should be auto-added as a dependency
+        let (expanded, auto_added) =
+            expand_with_deps(&["crate-b".to_string()], &to_publish, &workspace);
+
+        assert!(expanded.contains(&"crate-a".to_string()));
+        assert!(expanded.contains(&"crate-b".to_string()));
+        assert_eq!(auto_added, vec!["crate-a"]);
+    }
+
+    #[test]
+    fn test_expand_with_deps_no_additions_when_deps_already_selected() {
+        use crate::workspace::{CrateInfo, DependencyState, Workspace};
+        use semver::Version;
+
+        let mut crate_b = CrateInfo::new("crate-b", Version::new(0, 2, 0), "crates/b");
+        crate_b
+            .internal_deps
+            .insert("crate-a".to_string(), DependencyState::Unpinned);
+
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
+                crate_b,
+            ],
+        );
+
+        let to_publish = vec![
+            ("crate-a".to_string(), "0.1.0".to_string()),
+            ("crate-b".to_string(), "0.2.0".to_string()),
+        ];
+
+        let selected = vec!["crate-a".to_string(), "crate-b".to_string()];
+        let (_, auto_added) = expand_with_deps(&selected, &to_publish, &workspace);
+        assert!(auto_added.is_empty());
+    }
+
+    #[test]
+    fn test_expand_with_deps_transitive() {
+        use crate::workspace::{CrateInfo, DependencyState, Workspace};
+        use semver::Version;
+
+        let mut crate_b = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
+        crate_b
+            .internal_deps
+            .insert("crate-a".to_string(), DependencyState::Unpinned);
+        let mut crate_c = CrateInfo::new("crate-c", Version::new(0, 1, 0), "crates/c");
+        crate_c
+            .internal_deps
+            .insert("crate-b".to_string(), DependencyState::Unpinned);
+
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
+                crate_b,
+                crate_c,
+            ],
+        );
+
+        let to_publish = vec![
+            ("crate-a".to_string(), "0.1.0".to_string()),
+            ("crate-b".to_string(), "0.1.0".to_string()),
+            ("crate-c".to_string(), "0.1.0".to_string()),
+        ];
+
+        // Selecting only crate-c should pull in crate-b and crate-a transitively
+        let (expanded, auto_added) =
+            expand_with_deps(&["crate-c".to_string()], &to_publish, &workspace);
+
+        assert!(expanded.contains(&"crate-a".to_string()));
+        assert!(expanded.contains(&"crate-b".to_string()));
+        assert!(expanded.contains(&"crate-c".to_string()));
+        assert_eq!(auto_added, vec!["crate-a", "crate-b"]);
     }
 }
