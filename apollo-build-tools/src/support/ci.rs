@@ -104,6 +104,7 @@ mod tests {
         let ci = CiConfig {
             enabled: true,
             summary_file: Some(PathBuf::from("/tmp/summary.md")),
+            github_output_file: None,
         };
 
         let fs = FakeFileOps::new();
@@ -119,6 +120,7 @@ mod tests {
         let ci = CiConfig {
             enabled: true,
             summary_file: None,
+            github_output_file: None,
         };
 
         let fs = FakeFileOps::new();
