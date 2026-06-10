@@ -156,7 +156,6 @@ impl MigrateToCratesIoCmd {
         }
 
         if is_interactive() {
-            let all_names: Vec<String> = to_publish.iter().map(|t| t.name.clone()).collect();
             let mut ms = cliclack::multiselect("Select crates to publish:");
             for target in &to_publish {
                 ms = ms.item(
@@ -165,11 +164,7 @@ impl MigrateToCratesIoCmd {
                     format!("v{}", target.version),
                 );
             }
-            let selected: Vec<String> = ms
-                .initial_values(all_names)
-                .required(false)
-                .interact()
-                .into_diagnostic()?;
+            let selected: Vec<String> = ms.required(false).interact().into_diagnostic()?;
 
             let publish_pairs: Vec<(String, String)> = to_publish
                 .iter()
