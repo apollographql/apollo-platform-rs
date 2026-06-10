@@ -5,9 +5,11 @@
 //! dependency order, skipping any already present on crates.io.
 
 use crate::services::Context;
+use crate::support::interactive::is_interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
+use dialoguer::MultiSelect;
 use miette::{Result, bail};
 
 /// Publish all workspace crates to crates.io (migration only)
@@ -20,6 +22,10 @@ pub(crate) struct MigrateToCratesIoCmd {
     /// Dry-run mode: show what would be published without publishing
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Start from this crate in topological order, skipping all crates before it
+    #[arg(long)]
+    pub start_from: Option<String>,
 }
 
 impl MigrateToCratesIoCmd {
@@ -50,9 +56,24 @@ impl MigrateToCratesIoCmd {
             bail!("No publishable crates found in workspace");
         }
 
-        let ordered = workspace
+        let mut ordered = workspace
             .topological_sort(&publishable)
             .map_err(|e| miette::miette!("Failed to sort crates: {}", e))?;
+
+        if let Some(ref start) = self.start_from {
+            let pos = ordered
+                .iter()
+                .position(|name| name == start)
+                .ok_or_else(|| miette::miette!("--start-from crate '{}' not found in publishable workspace crates", start))?;
+            let skipped = ordered.drain(..pos).collect::<Vec<_>>();
+            if !skipped.is_empty() {
+                println!("{}", format!("Skipping {} crate(s) before {}:", skipped.len(), start).dimmed());
+                for name in &skipped {
+                    println!("  {}", name.dimmed());
+                }
+                println!();
+            }
+        }
 
         println!("{}", "Checking crates.io for existing versions...".bold());
         println!();
@@ -84,11 +105,32 @@ impl MigrateToCratesIoCmd {
             return Ok(());
         }
 
-        println!("{}", "To publish:".bold());
-        for (name, version) in &to_publish {
-            println!("  {} v{}", name.cyan(), version);
+        if is_interactive() {
+            let items: Vec<String> = to_publish
+                .iter()
+                .map(|(name, version)| format!("{} v{}", name, version))
+                .collect();
+            let defaults = vec![true; items.len()];
+            let selected = MultiSelect::new()
+                .with_prompt("Select crates to publish (space to toggle, enter to confirm)")
+                .items(&items)
+                .defaults(&defaults)
+                .interact()
+                .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
+            to_publish = selected.into_iter().map(|i| to_publish[i].clone()).collect();
+            println!();
+        } else {
+            println!("{}", "To publish:".bold());
+            for (name, version) in &to_publish {
+                println!("  {} v{}", name.cyan(), version);
+            }
+            println!();
         }
-        println!();
+
+        if to_publish.is_empty() {
+            println!("{}", "No crates selected.".yellow());
+            return Ok(());
+        }
 
         if self.dry_run {
             println!("{}", "[dry-run] No crates were published.".yellow());
@@ -142,7 +184,7 @@ mod tests {
         let cargo = FakeCargoOps::new();
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false };
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
         cmd.run(&ctx).unwrap();
 
         // crate-a must come before crate-b
@@ -160,7 +202,7 @@ mod tests {
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false };
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
         cmd.run(&ctx).unwrap();
 
         assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
@@ -175,10 +217,45 @@ mod tests {
         let cargo = FakeCargoOps::new();
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: true };
+        let cmd = MigrateToCratesIoCmd { dry_run: true, start_from: None };
         cmd.run(&ctx).unwrap();
 
         assert!(cargo.published_crates_io().is_empty());
+    }
+
+    #[test]
+    fn test_start_from_skips_preceding_crates() {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(meta("crate-a", "0.1.0"))
+            .with_crate(meta("crate-b", "0.2.0").with_dep("crate-a"))
+            .with_crate(meta("crate-c", "0.3.0").with_dep("crate-b"));
+
+        let cargo = FakeCargoOps::new();
+        let ctx = test_context(cargo.clone(), metadata);
+
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: Some("crate-b".to_string()),
+        };
+        cmd.run(&ctx).unwrap();
+
+        let published = cargo.published_crates_io();
+        assert!(!published.contains(&"crate-a".to_string()));
+        assert_eq!(published, vec!["crate-b", "crate-c"]);
+    }
+
+    #[test]
+    fn test_start_from_unknown_crate_errors() {
+        let metadata = FakeMetadataOps::new().with_crate(meta("crate-a", "0.1.0"));
+
+        let cargo = FakeCargoOps::new();
+        let ctx = test_context(cargo, metadata);
+
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: Some("no-such-crate".to_string()),
+        };
+        assert!(cmd.run(&ctx).is_err());
     }
 
     #[test]
@@ -189,7 +266,7 @@ mod tests {
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false };
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
         cmd.run(&ctx).unwrap();
 
         assert!(cargo.published_crates_io().is_empty());
