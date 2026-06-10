@@ -6,7 +6,7 @@ use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_from_git;
 use crate::services::{CargoOps, Context};
-use crate::support::config::ReleaseConfig;
+use crate::support::config::{ReleaseConfig, read_crates_io_owner};
 use crate::version::ResolvedPublish;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -64,7 +64,8 @@ impl CargoPublishCmd {
             match &publish {
                 ResolvedPublish::CratesIo => {
                     println!("{}", "Publishing crates to crates.io:".bold());
-                    publish_to_crates_io(&releases, &*ctx.cargo)?;
+                    let owner = read_crates_io_owner(&workspace_root, &*ctx.fs)?;
+                    publish_to_crates_io(&releases, &*ctx.cargo, owner.as_deref())?;
                 }
                 ResolvedPublish::Registry { name } => {
                     println!("{}", "Publishing crates to registry:".bold());
@@ -156,10 +157,14 @@ fn print_plan(primary_crate: &str, releases: &[ManifestEntry], workspace: &Works
     println!();
 }
 
-fn publish_to_crates_io(releases: &[ManifestEntry], cargo: &dyn CargoOps) -> Result<()> {
+fn publish_to_crates_io(
+    releases: &[ManifestEntry],
+    cargo: &dyn CargoOps,
+    owner: Option<&str>,
+) -> Result<()> {
     for entry in releases {
-        let published = cargo.search_crates_io(&entry.name)?;
-        if published.iter().any(|v| v == &entry.version) {
+        let published_versions = cargo.search_crates_io(&entry.name)?;
+        if published_versions.iter().any(|v| v == &entry.version) {
             println!(
                 "  {} v{} already on crates.io, skipping",
                 entry.name.cyan(),
@@ -167,8 +172,14 @@ fn publish_to_crates_io(releases: &[ManifestEntry], cargo: &dyn CargoOps) -> Res
             );
             continue;
         }
+        let is_new_crate = published_versions.is_empty();
         println!("  Publishing {} v{}...", entry.name.cyan(), entry.version);
         cargo.publish_crates_io(&entry.name, false)?;
+        if is_new_crate {
+            if let Some(o) = owner {
+                cargo.add_owner(&entry.name, o)?;
+            }
+        }
         println!("    {}", "Done".green());
     }
     Ok(())
@@ -254,7 +265,7 @@ mod tests {
     fn test_publish_to_crates_io_publishes_all_releases() {
         let releases = entries(&[("crate-a", "0.2.0"), ("crate-b", "0.2.0")]);
         let cargo = FakeCargoOps::new();
-        publish_to_crates_io(&releases, &cargo).unwrap();
+        publish_to_crates_io(&releases, &cargo, None).unwrap();
 
         assert_eq!(
             cargo.published_crates_io(),
@@ -272,12 +283,53 @@ mod tests {
         let releases = entries(&[("crate-a", "0.2.0"), ("crate-b", "0.2.0")]);
         let cargo =
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.2.0".to_string()]);
-        publish_to_crates_io(&releases, &cargo).unwrap();
+        publish_to_crates_io(&releases, &cargo, None).unwrap();
 
         assert_eq!(
             cargo.published_crates_io(),
             vec!["crate-b"],
             "already-published crate should be skipped"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_adds_owner_for_new_crate() {
+        let releases = entries(&[("crate-a", "0.1.0")]);
+        let cargo = FakeCargoOps::new();
+        publish_to_crates_io(&releases, &cargo, Some("github:org:team")).unwrap();
+
+        assert_eq!(cargo.published_crates_io(), vec!["crate-a"]);
+        assert_eq!(
+            cargo.owners_added(),
+            vec![("crate-a".to_string(), "github:org:team".to_string())],
+            "owner should be assigned when publishing a brand-new crate"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_no_owner_for_existing_crate_new_version() {
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let cargo = FakeCargoOps::new()
+            .with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
+        publish_to_crates_io(&releases, &cargo, Some("github:org:team")).unwrap();
+
+        assert_eq!(cargo.published_crates_io(), vec!["crate-a"]);
+        assert!(
+            cargo.owners_added().is_empty(),
+            "owner should not be re-assigned when crate already exists on crates.io"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_no_owner_when_none_configured() {
+        let releases = entries(&[("crate-a", "0.1.0")]);
+        let cargo = FakeCargoOps::new();
+        publish_to_crates_io(&releases, &cargo, None).unwrap();
+
+        assert_eq!(cargo.published_crates_io(), vec!["crate-a"]);
+        assert!(
+            cargo.owners_added().is_empty(),
+            "no owner call when owner is not configured"
         );
     }
 
