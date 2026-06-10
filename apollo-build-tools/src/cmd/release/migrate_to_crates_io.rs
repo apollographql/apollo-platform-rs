@@ -798,4 +798,62 @@ mod tests {
         assert!(expanded.contains(&"crate-c".to_string()));
         assert_eq!(auto_added, vec!["crate-a", "crate-b"]);
     }
+
+    fn write_temp_toml(name: &str, content: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("migrate_test_{}.toml", name));
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+
+    fn read_temp_toml(path: &std::path::Path) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn test_strip_registry_removes_registry_from_path_dep_inline_table() {
+        let path = write_temp_toml(
+            "strip_inline",
+            "[workspace.dependencies]\n\
+             apollo-errors = { path = \"crates/apollo-errors\", registry = \"apollo\", version = \"0.1.0\" }\n\
+             apollo-utils = { path = \"crates/apollo-utils\", version = \"0.2.0\" }\n\
+             serde = { registry = \"apollo\", version = \"1.0\" }\n",
+        );
+        strip_registry_from_workspace_deps(&path).unwrap();
+        let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
+        let deps = &doc["workspace"]["dependencies"];
+        // Path dep: registry removed
+        assert!(deps["apollo-errors"].get("registry").is_none());
+        // Path dep without registry: unchanged
+        assert!(deps["apollo-utils"].get("registry").is_none());
+        // Non-path external dep: registry kept
+        assert!(deps["serde"].get("registry").is_some());
+    }
+
+    #[test]
+    fn test_strip_registry_removes_registry_from_path_dep_block_table() {
+        let path = write_temp_toml(
+            "strip_block",
+            "[workspace.dependencies.apollo-errors]\n\
+             path = \"crates/apollo-errors\"\n\
+             registry = \"apollo\"\n\
+             version = \"0.1.0\"\n\
+             \n\
+             [workspace.dependencies.serde]\n\
+             registry = \"apollo\"\n\
+             version = \"1.0\"\n",
+        );
+        strip_registry_from_workspace_deps(&path).unwrap();
+        let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
+        let deps = &doc["workspace"]["dependencies"];
+        assert!(deps["apollo-errors"].get("registry").is_none());
+        assert!(deps["serde"].get("registry").is_some());
+    }
+
+    #[test]
+    fn test_strip_registry_is_noop_when_no_workspace_dependencies() {
+        let original = "[workspace]\nmembers = []\n";
+        let path = write_temp_toml("strip_noop", original);
+        strip_registry_from_workspace_deps(&path).unwrap();
+        assert_eq!(read_temp_toml(&path), original);
+    }
 }
