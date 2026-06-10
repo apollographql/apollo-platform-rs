@@ -18,6 +18,8 @@ pub(crate) struct CiConfig {
     pub enabled: bool,
     /// Path to write job summaries
     pub summary_file: Option<PathBuf>,
+    /// Path to write GitHub Actions outputs ($GITHUB_OUTPUT)
+    pub github_output_file: Option<PathBuf>,
 }
 
 /// Publishing configuration

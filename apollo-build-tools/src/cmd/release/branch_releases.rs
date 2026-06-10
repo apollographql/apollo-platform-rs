@@ -24,7 +24,7 @@ impl BranchReleasesCmd {
                 .collect();
             let releases_str = releases.join(",");
             eprintln!("Found releases from manifest: {releases_str}");
-            write_github_output("releases", &releases_str)?;
+            write_github_output(&ctx.ci, &*ctx.fs, "releases", &releases_str)?;
             return Ok(());
         }
 
@@ -37,14 +37,14 @@ impl BranchReleasesCmd {
                 "No PR found for {} → {}, skipping",
                 final_branch, self.branch
             );
-            write_github_output("skip", "true")?;
+            write_github_output(&ctx.ci, &*ctx.fs, "skip", "true")?;
             return Ok(());
         };
 
         let pr = ctx.github.pr_view(Some(pr_number))?;
         let releases = parse_releases(&pr.body)?;
         eprintln!("Found releases from PR #{pr_number}: {releases}");
-        write_github_output("releases", &releases)?;
+        write_github_output(&ctx.ci, &*ctx.fs, "releases", &releases)?;
 
         Ok(())
     }

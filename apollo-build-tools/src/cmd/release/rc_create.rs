@@ -183,7 +183,7 @@ impl RcCreateCmd {
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;
 
-        write_github_output("rc_branch", &rc_branch)?;
+        write_github_output(&ctx.ci, &*ctx.fs, "rc_branch", &rc_branch)?;
 
         println!();
         println!(
