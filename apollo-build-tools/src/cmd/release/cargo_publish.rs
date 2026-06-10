@@ -5,13 +5,14 @@
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan_from_git;
-use crate::services::{CargoOps, Context};
-use crate::support::config::ReleaseConfig;
+use crate::services::{CargoOps, Context, FileOps};
+use crate::support::config::{ReleaseConfig, read_crates_io_license, read_crates_io_owner};
 use crate::version::ResolvedPublish;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::Result;
+use miette::{IntoDiagnostic, Result};
+use std::path::Path;
 
 /// Publish crates to cargo registry
 ///
@@ -63,8 +64,20 @@ impl CargoPublishCmd {
         } else {
             match &publish {
                 ResolvedPublish::CratesIo => {
+                    if let Some(expected_license) =
+                        read_crates_io_license(workspace_root, &*ctx.fs)?
+                    {
+                        validate_licenses(
+                            &releases,
+                            &workspace,
+                            workspace_root,
+                            &expected_license,
+                            &*ctx.fs,
+                        )?;
+                    }
                     println!("{}", "Publishing crates to crates.io:".bold());
-                    publish_to_crates_io(&releases, &*ctx.cargo)?;
+                    let owner = read_crates_io_owner(workspace_root, &*ctx.fs)?;
+                    publish_to_crates_io(&releases, &*ctx.cargo, owner.as_deref())?;
                 }
                 ResolvedPublish::Registry { name } => {
                     println!("{}", "Publishing crates to registry:".bold());
@@ -156,10 +169,14 @@ fn print_plan(primary_crate: &str, releases: &[ManifestEntry], workspace: &Works
     println!();
 }
 
-fn publish_to_crates_io(releases: &[ManifestEntry], cargo: &dyn CargoOps) -> Result<()> {
+fn publish_to_crates_io(
+    releases: &[ManifestEntry],
+    cargo: &dyn CargoOps,
+    owner: Option<&str>,
+) -> Result<()> {
     for entry in releases {
-        let published = cargo.search_crates_io(&entry.name)?;
-        if published.iter().any(|v| v == &entry.version) {
+        let published_versions = cargo.search_crates_io(&entry.name)?;
+        if published_versions.iter().any(|v| v == &entry.version) {
             println!(
                 "  {} v{} already on crates.io, skipping",
                 entry.name.cyan(),
@@ -167,11 +184,100 @@ fn publish_to_crates_io(releases: &[ManifestEntry], cargo: &dyn CargoOps) -> Res
             );
             continue;
         }
+        let is_new_crate = published_versions.is_empty();
         println!("  Publishing {} v{}...", entry.name.cyan(), entry.version);
         cargo.publish_crates_io(&entry.name, false)?;
+        if is_new_crate && let Some(o) = owner {
+            cargo.add_owner(&entry.name, o)?;
+        }
         println!("    {}", "Done".green());
     }
     Ok(())
+}
+
+/// Check that the workspace `LICENSE` file is present and every crate being
+/// published has an effective license that matches `expected`.
+fn validate_licenses(
+    releases: &[ManifestEntry],
+    workspace: &Workspace,
+    workspace_root: &Path,
+    expected: &str,
+    fs: &dyn FileOps,
+) -> Result<()> {
+    // LICENSE file must exist at workspace root.
+    let license_file = workspace_root.join("LICENSE");
+    if !fs.exists(&license_file) {
+        return Err(miette::miette!(
+            "LICENSE file not found at {}",
+            license_file.display()
+        ));
+    }
+
+    // Read the workspace-level license once (used when a crate inherits it).
+    let workspace_cargo_toml = workspace_root.join("Cargo.toml");
+    let workspace_license = effective_workspace_license(&workspace_cargo_toml, fs)?;
+
+    for entry in releases {
+        let crate_license = if let Some(info) = workspace.get_crate(&entry.name) {
+            let crate_toml = workspace_root.join(&info.path).join("Cargo.toml");
+            effective_crate_license(&crate_toml, &workspace_license, fs)?
+        } else {
+            workspace_license.clone()
+        };
+
+        if crate_license != expected {
+            return Err(miette::miette!(
+                "crate {} has license {:?} but .release.toml expects {:?}",
+                entry.name,
+                crate_license,
+                expected
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Read the `[workspace.package] license` string from a workspace `Cargo.toml`.
+fn effective_workspace_license(workspace_toml: &Path, fs: &dyn FileOps) -> Result<String> {
+    let content = fs.read(workspace_toml)?;
+    let doc: toml_edit::DocumentMut = content.parse().into_diagnostic()?;
+    doc.get("workspace")
+        .and_then(|w| w.get("package"))
+        .and_then(|p| p.get("license"))
+        .and_then(|l| l.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| {
+            miette::miette!(
+                "No [workspace.package] license in {}",
+                workspace_toml.display()
+            )
+        })
+}
+
+/// Read the effective license for a crate.
+///
+/// If the crate's `Cargo.toml` has `license = { workspace = true }`, returns
+/// `workspace_license`. Otherwise returns the explicit string value.
+fn effective_crate_license(
+    crate_toml: &Path,
+    workspace_license: &str,
+    fs: &dyn FileOps,
+) -> Result<String> {
+    let content = fs.read(crate_toml)?;
+    let doc: toml_edit::DocumentMut = content.parse().into_diagnostic()?;
+    let license = doc.get("package").and_then(|p| p.get("license"));
+    match license {
+        // `license = { workspace = true }` — inherits from workspace
+        Some(v) if v.is_inline_table() || v.is_table() => Ok(workspace_license.to_string()),
+        // `license = "..."` — explicit string
+        Some(v) => Ok(v
+            .as_str()
+            .ok_or_else(|| miette::miette!("invalid license field in {}", crate_toml.display()))?
+            .to_string()),
+        // No license field: treat as workspace inheritance
+        None => Ok(workspace_license.to_string()),
+    }
 }
 
 fn publish_to_registry(
@@ -254,7 +360,7 @@ mod tests {
     fn test_publish_to_crates_io_publishes_all_releases() {
         let releases = entries(&[("crate-a", "0.2.0"), ("crate-b", "0.2.0")]);
         let cargo = FakeCargoOps::new();
-        publish_to_crates_io(&releases, &cargo).unwrap();
+        publish_to_crates_io(&releases, &cargo, None).unwrap();
 
         assert_eq!(
             cargo.published_crates_io(),
@@ -272,12 +378,53 @@ mod tests {
         let releases = entries(&[("crate-a", "0.2.0"), ("crate-b", "0.2.0")]);
         let cargo =
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.2.0".to_string()]);
-        publish_to_crates_io(&releases, &cargo).unwrap();
+        publish_to_crates_io(&releases, &cargo, None).unwrap();
 
         assert_eq!(
             cargo.published_crates_io(),
             vec!["crate-b"],
             "already-published crate should be skipped"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_adds_owner_for_new_crate() {
+        let releases = entries(&[("crate-a", "0.1.0")]);
+        let cargo = FakeCargoOps::new();
+        publish_to_crates_io(&releases, &cargo, Some("github:org:team")).unwrap();
+
+        assert_eq!(cargo.published_crates_io(), vec!["crate-a"]);
+        assert_eq!(
+            cargo.owners_added(),
+            vec![("crate-a".to_string(), "github:org:team".to_string())],
+            "owner should be assigned when publishing a brand-new crate"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_no_owner_for_existing_crate_new_version() {
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let cargo =
+            FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
+        publish_to_crates_io(&releases, &cargo, Some("github:org:team")).unwrap();
+
+        assert_eq!(cargo.published_crates_io(), vec!["crate-a"]);
+        assert!(
+            cargo.owners_added().is_empty(),
+            "owner should not be re-assigned when crate already exists on crates.io"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_no_owner_when_none_configured() {
+        let releases = entries(&[("crate-a", "0.1.0")]);
+        let cargo = FakeCargoOps::new();
+        publish_to_crates_io(&releases, &cargo, None).unwrap();
+
+        assert_eq!(cargo.published_crates_io(), vec!["crate-a"]);
+        assert!(
+            cargo.owners_added().is_empty(),
+            "no owner call when owner is not configured"
         );
     }
 
@@ -298,6 +445,92 @@ mod tests {
         assert!(
             cargo.published_crates_io().is_empty(),
             "no crates should be published to crates.io"
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // validate_licenses
+
+    fn workspace_with_crate(name: &str, path: &str) -> Workspace {
+        use crate::workspace::{CrateInfo, Workspace};
+        Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![CrateInfo::new(name, semver::Version::new(0, 2, 0), path)],
+        )
+    }
+
+    #[test]
+    fn test_validate_licenses_passes_when_all_match() {
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([
+            ("/ws/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/ws/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            (
+                "/ws/crates/crate-a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\nlicense = { workspace = true }\n",
+            ),
+        ]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        assert!(
+            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs).is_ok()
+        );
+    }
+
+    #[test]
+    fn test_validate_licenses_fails_when_license_file_missing() {
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([(
+            "/ws/Cargo.toml",
+            "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+        )]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let err = validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
+            .unwrap_err();
+        assert!(err.to_string().contains("LICENSE file not found"));
+    }
+
+    #[test]
+    fn test_validate_licenses_fails_when_crate_license_mismatches() {
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([
+            ("/ws/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/ws/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            (
+                "/ws/crates/crate-a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\nlicense = \"MIT\"\n",
+            ),
+        ]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let err = validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
+            .unwrap_err();
+        assert!(err.to_string().contains("crate-a"));
+        assert!(err.to_string().contains("MIT"));
+    }
+
+    #[test]
+    fn test_validate_licenses_workspace_inheritance_counts_as_match() {
+        // license = { workspace = true } with workspace license = "Elastic-2.0" should pass
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([
+            ("/ws/LICENSE", "text"),
+            (
+                "/ws/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            (
+                "/ws/crates/crate-a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\n[package.license]\nworkspace = true\n",
+            ),
+        ]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        assert!(
+            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs).is_ok()
         );
     }
 

@@ -12,6 +12,11 @@ struct FakeCargoState {
     published: Vec<(String, String)>,
     published_crates_io: Vec<String>,
     published_crates_io_at_path: Vec<PathBuf>,
+    /// Combined log of crate names published to crates.io in call order.
+    /// Populated by both `publish_crates_io` (direct) and `publish_crates_io_at_path`
+    /// (path's parent directory name used as crate name).
+    crates_io_publish_log: Vec<String>,
+    owners_added: Vec<(String, String)>,
     lockfile_updated: bool,
     search_results: HashMap<String, Vec<String>>,
     crates_io_search_results: HashMap<String, Vec<String>>,
@@ -83,6 +88,20 @@ impl FakeCargoOps {
     pub fn published_crates_io_at_path(&self) -> Vec<PathBuf> {
         self.state.borrow().published_crates_io_at_path.clone()
     }
+
+    /// Returns the names of all crates published to crates.io, in call order,
+    /// regardless of whether published directly or via a manifest path.
+    ///
+    /// For at-path publishes the crate name is the parent directory of the
+    /// manifest (e.g. `crates/my-crate/Cargo.toml` → `my-crate`).
+    pub fn crates_io_publish_log(&self) -> Vec<String> {
+        self.state.borrow().crates_io_publish_log.clone()
+    }
+
+    /// Returns `(crate_name, owner)` pairs recorded via `add_owner`, in order.
+    pub fn owners_added(&self) -> Vec<(String, String)> {
+        self.state.borrow().owners_added.clone()
+    }
 }
 
 impl CargoOps for FakeCargoOps {
@@ -100,10 +119,9 @@ impl CargoOps for FakeCargoOps {
     }
 
     fn publish_crates_io(&self, crate_name: &str, _dry_run: bool) -> Result<()> {
-        self.state
-            .borrow_mut()
-            .published_crates_io
-            .push(crate_name.to_string());
+        let mut state = self.state.borrow_mut();
+        state.published_crates_io.push(crate_name.to_string());
+        state.crates_io_publish_log.push(crate_name.to_string());
         Ok(())
     }
 
@@ -116,10 +134,17 @@ impl CargoOps for FakeCargoOps {
     }
 
     fn publish_crates_io_at_path(&self, manifest_path: &Path, _dry_run: bool) -> Result<()> {
-        self.state
-            .borrow_mut()
+        let name = manifest_path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("unknown")
+            .to_string();
+        let mut state = self.state.borrow_mut();
+        state
             .published_crates_io_at_path
             .push(manifest_path.to_path_buf());
+        state.crates_io_publish_log.push(name);
         Ok(())
     }
 
@@ -141,5 +166,13 @@ impl CargoOps for FakeCargoOps {
             .get(crate_name)
             .cloned()
             .unwrap_or_default())
+    }
+
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
+        self.state
+            .borrow_mut()
+            .owners_added
+            .push((crate_name.to_string(), owner.to_string()));
+        Ok(())
     }
 }

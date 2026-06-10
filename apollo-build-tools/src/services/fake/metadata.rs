@@ -30,6 +30,11 @@ impl FakeMetadataOps {
         self.state.borrow_mut().crates.push(meta);
         self
     }
+
+    /// Return all registered crates (useful for deriving test tags).
+    pub fn crates(&self) -> Vec<CrateMeta> {
+        self.state.borrow().crates.clone()
+    }
 }
 
 impl MetadataOps for FakeMetadataOps {

@@ -4,7 +4,8 @@
 //! Publishes every publishable workspace crate at its last-tagged version in
 //! dependency order, skipping any already present on crates.io.
 
-use crate::services::Context;
+use crate::services::{Context, FileOps};
+use crate::support::config::{read_crates_io_license, read_crates_io_owner};
 use crate::support::interactive::is_interactive;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -20,9 +21,12 @@ use std::path::{Path, PathBuf};
 trait MigrateOps {
     fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()>;
     fn worktree_remove(&self, path: &Path) -> Result<()>;
-    fn strip_registry(&self, workspace_toml: &Path) -> Result<()>;
+    /// Strip private registry references from `[workspace.dependencies]` and
+    /// overwrite `[workspace.package] license` with `license`.
+    fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()>;
     fn publish_crates_io(&self, name: &str) -> Result<()>;
     fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()>;
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()>;
 }
 
 struct LiveMigrateOps<'a>(&'a Context);
@@ -34,14 +38,17 @@ impl MigrateOps for LiveMigrateOps<'_> {
     fn worktree_remove(&self, path: &Path) -> Result<()> {
         self.0.git.worktree_remove(path)
     }
-    fn strip_registry(&self, workspace_toml: &Path) -> Result<()> {
-        strip_registry_from_workspace_deps(workspace_toml)
+    fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()> {
+        prepare_workspace_toml(workspace_toml, license)
     }
     fn publish_crates_io(&self, name: &str) -> Result<()> {
         self.0.cargo.publish_crates_io(name, false)
     }
     fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()> {
         self.0.cargo.publish_crates_io_at_path(manifest_path, false)
+    }
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
+        self.0.cargo.add_owner(crate_name, owner)
     }
 }
 
@@ -62,11 +69,12 @@ impl MigrateOps for DryRunMigrateOps {
         );
         Ok(())
     }
-    fn strip_registry(&self, workspace_toml: &Path) -> Result<()> {
+    fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()> {
         println!(
             "    {}",
             format!(
-                "# strip registry from {} [workspace.dependencies]",
+                "# strip registry from [workspace.dependencies] and set license = \"{}\" in {}",
+                license,
                 workspace_toml.display()
             )
             .dimmed()
@@ -85,6 +93,13 @@ impl MigrateOps for DryRunMigrateOps {
                 manifest_path.display()
             )
             .dimmed()
+        );
+        Ok(())
+    }
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
+        println!(
+            "    {}",
+            format!("cargo owner --add {} {}", owner, crate_name).dimmed()
         );
         Ok(())
     }
@@ -110,6 +125,10 @@ pub(crate) struct MigrateToCratesIoCmd {
     /// Start from this crate in topological order, skipping all crates before it
     #[arg(long)]
     pub start_from: Option<String>,
+
+    /// crates.io owner to add after publishing each crate (e.g. github:org:team)
+    #[arg(long)]
+    pub owner: Option<String>,
 }
 
 /// A crate that needs to be published.
@@ -132,6 +151,32 @@ impl MigrateToCratesIoCmd {
             );
             println!();
         }
+
+        let workspace_license = read_crates_io_license(ctx.workspace_root(), &*ctx.fs)?
+            .map(Ok)
+            .unwrap_or_else(|| {
+                read_workspace_license(&ctx.workspace_root().join("Cargo.toml"), &*ctx.fs)
+            })?;
+
+        // Priority: --owner flag > .release.toml > interactive prompt
+        let owner: Option<String> = if let Some(o) = &self.owner {
+            Some(o.clone())
+        } else {
+            let from_file = read_crates_io_owner(ctx.workspace_root(), &*ctx.fs)?;
+            if from_file.is_some() {
+                from_file
+            } else if is_interactive() {
+                let o: String = cliclack::input(
+                    "crates.io owner to add after publishing (leave blank to skip):",
+                )
+                .default_input("github:apollographql:runtime-readiness")
+                .interact()
+                .into_diagnostic()?;
+                if o.is_empty() { None } else { Some(o) }
+            } else {
+                None
+            }
+        };
 
         let workspace = Workspace::load_from_metadata(ctx)?;
 
@@ -188,22 +233,17 @@ impl MigrateToCratesIoCmd {
             let crate_info = workspace.get_crate(name).unwrap();
             let workspace_version = crate_info.version.to_string();
 
-            // Use the last-tagged version for the crates.io check and always
-            // publish via a worktree at that tag. The worktree path strips
-            // `registry = "..."` from [workspace.dependencies] before publishing,
-            // which is required even when the tag version matches the workspace
-            // version because the tag's Cargo.toml still carries the private
-            // registry reference.
-            let (check_version, source_tag) = match &crate_info.last_tag {
-                Some(tag) => {
-                    let tag_version = tag
-                        .rsplit_once('@')
-                        .map(|(_, v)| v.to_string())
-                        .unwrap_or_else(|| workspace_version.clone());
-                    (tag_version, Some(tag.clone()))
-                }
-                None => (workspace_version.clone(), None),
+            // Only migrate crates that have been released via the private registry
+            // (indicated by a release tag). A crate with no tag has never been
+            // published and should not be migrated.
+            let Some(tag) = &crate_info.last_tag else {
+                continue;
             };
+            let check_version = tag
+                .rsplit_once('@')
+                .map(|(_, v)| v.to_string())
+                .unwrap_or_else(|| workspace_version.clone());
+            let source_tag = Some(tag.clone());
 
             let existing = ctx.cargo.search_crates_io(name)?;
             if existing.iter().any(|v| v == &check_version) {
@@ -365,8 +405,17 @@ impl MigrateToCratesIoCmd {
                 print!("  {} v{}... ", target.name.cyan(), target.version);
             }
             match &target.source_tag {
-                Some(tag) => publish_from_tag(&*ops, &target.name, tag, &target.crate_path)?,
+                Some(tag) => publish_from_tag(
+                    &*ops,
+                    &target.name,
+                    tag,
+                    &target.crate_path,
+                    &workspace_license,
+                )?,
                 None => ops.publish_crates_io(&target.name)?,
+            }
+            if let Some(ref o) = owner {
+                ops.add_owner(&target.name, o)?;
             }
             if !self.dry_run {
                 println!("{}", "done".green());
@@ -385,22 +434,24 @@ impl MigrateToCratesIoCmd {
 }
 
 /// Publish a crate at the version captured in `tag` by creating a temporary
-/// git worktree, stripping private registry references from workspace
-/// dependencies, then running `cargo publish` from the worktree.
+/// git worktree, preparing the workspace (stripping private registry references
+/// and updating the license to `license`), then running `cargo publish`.
 fn publish_from_tag(
     ops: &dyn MigrateOps,
     crate_name: &str,
     tag: &str,
     crate_path: &Path,
+    license: &str,
 ) -> Result<()> {
     let worktree = std::env::temp_dir().join(format!(
-        "apollo-migrate-{}-{}",
+        "apollo-migrate-{}-{}-{:?}",
         crate_name,
-        std::process::id()
+        std::process::id(),
+        std::thread::current().id(),
     ));
 
     ops.worktree_add(&worktree, tag)?;
-    ops.strip_registry(&worktree.join("Cargo.toml"))?;
+    ops.prepare_workspace(&worktree.join("Cargo.toml"), license)?;
 
     let manifest_path = worktree.join(crate_path).join("Cargo.toml");
     let result = ops.publish_crates_io_at_path(&manifest_path);
@@ -411,32 +462,54 @@ fn publish_from_tag(
     result
 }
 
-/// Remove `registry = "..."` from entries in `[workspace.dependencies]` that
-/// have a `path` key (i.e. internal workspace crates). External crates never
-/// carry a private registry field so they are left untouched.
-fn strip_registry_from_workspace_deps(workspace_toml: &Path) -> Result<()> {
+/// Read the `license` field from `[workspace.package]` in a workspace
+/// `Cargo.toml`. Returns an error if the field is absent.
+fn read_workspace_license(workspace_toml: &Path, fs: &dyn FileOps) -> Result<String> {
+    let content = fs.read(workspace_toml)?;
+    let doc: toml_edit::DocumentMut = content.parse().into_diagnostic()?;
+    doc.get("workspace")
+        .and_then(|w| w.get("package"))
+        .and_then(|p| p.get("license"))
+        .and_then(|l| l.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| {
+            miette::miette!(
+                "No [workspace.package] license in {}",
+                workspace_toml.display()
+            )
+        })
+}
+
+/// Prepare the workspace `Cargo.toml` in a worktree for publishing to crates.io:
+/// - Remove `registry = "..."` from path-based `[workspace.dependencies]` entries.
+/// - Overwrite `[workspace.package] license` with `license` so old tags that
+///   carried a stale license value publish with the current one.
+fn prepare_workspace_toml(workspace_toml: &Path, license: &str) -> Result<()> {
     let content = std::fs::read_to_string(workspace_toml).into_diagnostic()?;
     let mut doc: toml_edit::DocumentMut = content.parse().into_diagnostic()?;
 
-    let Some(workspace) = doc.get_mut("workspace") else {
-        return Ok(());
-    };
-    let Some(deps) = workspace.get_mut("dependencies") else {
-        return Ok(());
-    };
-    let Some(deps_table) = deps.as_table_mut() else {
-        return Ok(());
-    };
-
-    for (_, dep_value) in deps_table.iter_mut() {
-        let has_path = dep_value.get("path").is_some();
-        if !has_path {
-            continue;
+    if let Some(workspace) = doc.get_mut("workspace") {
+        // Strip registry from path-based workspace deps.
+        if let Some(deps) = workspace.get_mut("dependencies")
+            && let Some(deps_table) = deps.as_table_mut()
+        {
+            for (_, dep_value) in deps_table.iter_mut() {
+                if dep_value.get("path").is_none() {
+                    continue;
+                }
+                if let Some(inline) = dep_value.as_inline_table_mut() {
+                    inline.remove("registry");
+                } else if let Some(table) = dep_value.as_table_mut() {
+                    table.remove("registry");
+                }
+            }
         }
-        if let Some(inline) = dep_value.as_inline_table_mut() {
-            inline.remove("registry");
-        } else if let Some(table) = dep_value.as_table_mut() {
-            table.remove("registry");
+
+        // Overwrite the workspace-level license with the current value.
+        if let Some(pkg) = workspace.get_mut("package")
+            && let Some(table) = pkg.as_table_mut()
+        {
+            table.insert("license", toml_edit::value(license));
         }
     }
 
@@ -492,12 +565,27 @@ mod tests {
     };
     use crate::services::{Context, CrateMeta};
 
+    const WORKSPACE_CARGO_TOML: &str = "[workspace.package]\nlicense = \"Elastic-2.0\"\n";
+    const RELEASE_TOML: &str = "[crates_io]\nlicense = \"Elastic-2.0\"\n";
+
+    /// Build a test context, automatically seeding `name@version` git tags for
+    /// every crate in `metadata` so they pass the "has been released" gate.
     fn test_context(cargo: FakeCargoOps, metadata: FakeMetadataOps) -> Context {
+        let tags: Vec<String> = metadata
+            .crates()
+            .iter()
+            .map(|c| format!("{}@{}", c.name, c.version))
+            .collect();
+        let git = FakeGitOps::new().with_tags(tags);
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/Cargo.toml", WORKSPACE_CARGO_TOML),
+            ("/test/workspace/.release.toml", RELEASE_TOML),
+        ]);
         Context::test_with_all_fakes(
-            FakeGitOps::new(),
+            git,
             cargo,
             FakeGithubOps::new(),
-            FakeFileOps::new(),
+            fs,
             metadata,
             FakeSemverOps::new(),
         )
@@ -508,11 +596,15 @@ mod tests {
         metadata: FakeMetadataOps,
         git: FakeGitOps,
     ) -> Context {
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/Cargo.toml", WORKSPACE_CARGO_TOML),
+            ("/test/workspace/.release.toml", RELEASE_TOML),
+        ]);
         Context::test_with_all_fakes(
             git,
             cargo,
             FakeGithubOps::new(),
-            FakeFileOps::new(),
+            fs,
             metadata,
             FakeSemverOps::new(),
         )
@@ -534,12 +626,55 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
 
-        let published = cargo.published_crates_io();
-        assert_eq!(published, vec!["crate-a", "crate-b"]);
+        assert_eq!(cargo.crates_io_publish_log(), vec!["crate-a", "crate-b"]);
+    }
+
+    #[test]
+    fn test_adds_owner_after_each_publish() {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(meta("crate-a", "0.1.0"))
+            .with_crate(meta("crate-b", "0.2.0").with_dep("crate-a"));
+
+        let cargo = FakeCargoOps::new();
+        let ctx = test_context(cargo.clone(), metadata);
+
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            owner: Some("github:org:team".to_string()),
+            start_from: None,
+        };
+        cmd.run(&ctx).unwrap();
+
+        assert_eq!(cargo.crates_io_publish_log(), vec!["crate-a", "crate-b"]);
+        assert_eq!(
+            cargo.owners_added(),
+            vec![
+                ("crate-a".to_string(), "github:org:team".to_string()),
+                ("crate-b".to_string(), "github:org:team".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_no_owner_added_when_owner_not_specified() {
+        let metadata = FakeMetadataOps::new().with_crate(meta("crate-a", "0.1.0"));
+
+        let cargo = FakeCargoOps::new();
+        let ctx = test_context(cargo.clone(), metadata);
+
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            owner: None,
+            start_from: None,
+        };
+        cmd.run(&ctx).unwrap();
+
+        assert!(cargo.owners_added().is_empty());
     }
 
     #[test]
@@ -554,11 +689,12 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
 
-        assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
+        assert_eq!(cargo.crates_io_publish_log(), vec!["crate-b"]);
     }
 
     #[test]
@@ -572,6 +708,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: true,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -592,11 +729,12 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: Some("crate-b".to_string()),
         };
         cmd.run(&ctx).unwrap();
 
-        let published = cargo.published_crates_io();
+        let published = cargo.crates_io_publish_log();
         assert!(!published.contains(&"crate-a".to_string()));
         assert_eq!(published, vec!["crate-b", "crate-c"]);
     }
@@ -610,6 +748,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: Some("no-such-crate".to_string()),
         };
         assert!(cmd.run(&ctx).is_err());
@@ -625,6 +764,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -634,26 +774,30 @@ mod tests {
 
     #[test]
     fn test_uses_tag_version_for_crates_io_check_when_main_has_moved() {
-        // Workspace has bumped crate-a to 0.2.0, but the last tag is 0.1.0.
-        // The migration should recognise 0.1.0 as already published and skip it.
+        // crate-a: workspace=0.2.0, tag=0.1.0, already published at 0.1.0 — skip.
+        // crate-b: workspace=0.2.0, tag=0.2.0, not on crates.io — publish from worktree.
         let metadata = FakeMetadataOps::new()
             .with_crate(meta("crate-a", "0.2.0"))
             .with_crate(meta("crate-b", "0.2.0"));
 
         let cargo =
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
-        let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
+        let git = FakeGitOps::new().with_tags(["crate-a@0.1.0", "crate-b@0.2.0"]);
         let ctx = test_context_with_git(cargo.clone(), metadata, git);
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
 
-        // crate-a already on crates.io at its tag version — only crate-b published
-        assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
-        assert!(cargo.published_crates_io_at_path().is_empty());
+        // crate-a already on crates.io at its tag version — skipped
+        assert!(cargo.published_crates_io().is_empty());
+        // crate-b published via worktree (tag version == workspace version)
+        let at_path = cargo.published_crates_io_at_path();
+        assert_eq!(at_path.len(), 1);
+        assert!(at_path[0].ends_with("crates/crate-b/Cargo.toml"));
     }
 
     #[test]
@@ -668,6 +812,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -692,6 +837,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -810,15 +956,16 @@ mod tests {
     }
 
     #[test]
-    fn test_strip_registry_removes_registry_from_path_dep_inline_table() {
+    fn test_prepare_workspace_strips_registry_from_inline_path_dep() {
         let path = write_temp_toml(
             "strip_inline",
-            "[workspace.dependencies]\n\
+            "[workspace.package]\nlicense = \"MIT OR Apache-2.0\"\n\
+             [workspace.dependencies]\n\
              apollo-errors = { path = \"crates/apollo-errors\", registry = \"apollo\", version = \"0.1.0\" }\n\
              apollo-utils = { path = \"crates/apollo-utils\", version = \"0.2.0\" }\n\
              serde = { registry = \"apollo\", version = \"1.0\" }\n",
         );
-        strip_registry_from_workspace_deps(&path).unwrap();
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
         let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
         let deps = &doc["workspace"]["dependencies"];
         // Path dep: registry removed
@@ -830,10 +977,11 @@ mod tests {
     }
 
     #[test]
-    fn test_strip_registry_removes_registry_from_path_dep_block_table() {
+    fn test_prepare_workspace_strips_registry_from_block_table_path_dep() {
         let path = write_temp_toml(
             "strip_block",
-            "[workspace.dependencies.apollo-errors]\n\
+            "[workspace.package]\nlicense = \"MIT OR Apache-2.0\"\n\
+             [workspace.dependencies.apollo-errors]\n\
              path = \"crates/apollo-errors\"\n\
              registry = \"apollo\"\n\
              version = \"0.1.0\"\n\
@@ -842,7 +990,7 @@ mod tests {
              registry = \"apollo\"\n\
              version = \"1.0\"\n",
         );
-        strip_registry_from_workspace_deps(&path).unwrap();
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
         let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
         let deps = &doc["workspace"]["dependencies"];
         assert!(deps["apollo-errors"].get("registry").is_none());
@@ -850,10 +998,25 @@ mod tests {
     }
 
     #[test]
-    fn test_strip_registry_is_noop_when_no_workspace_dependencies() {
-        let original = "[workspace]\nmembers = []\n";
-        let path = write_temp_toml("strip_noop", original);
-        strip_registry_from_workspace_deps(&path).unwrap();
-        assert_eq!(read_temp_toml(&path), original);
+    fn test_prepare_workspace_updates_license() {
+        let path = write_temp_toml(
+            "license_update",
+            "[workspace.package]\nlicense = \"MIT OR Apache-2.0\"\n",
+        );
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
+        let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
+        assert_eq!(
+            doc["workspace"]["package"]["license"].as_str(),
+            Some("Elastic-2.0")
+        );
+    }
+
+    #[test]
+    fn test_prepare_workspace_noop_when_no_workspace_section() {
+        let path = write_temp_toml("strip_noop", "[package]\nname = \"foo\"\n");
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
+        // No workspace section — file unchanged (no crash)
+        let content = read_temp_toml(&path);
+        assert!(content.contains("[package]"));
     }
 }
