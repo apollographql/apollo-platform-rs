@@ -264,19 +264,50 @@ impl MigrateToCratesIoCmd {
         }
 
         if self.dry_run {
-            // cargo publish --dry-run validates that all dependencies already
-            // exist on crates.io, which is never true mid-migration. Skip the
-            // cargo call and just show the resolved publish plan.
-            println!("{}", "Would publish (in order):".bold());
+            // cargo publish --dry-run validates that all declared dependencies
+            // exist on crates.io, which is never true mid-migration. Show the
+            // exact commands that would run instead.
+            let pid = std::process::id();
+            println!("{}", "Would run (in order):".bold());
             for target in &to_publish {
+                println!("\n  {} v{}", target.name.cyan().bold(), target.version);
                 match &target.source_tag {
-                    Some(tag) => println!(
-                        "  {} v{} {}",
-                        target.name.cyan(),
-                        target.version,
-                        format!("(worktree at {})", tag).dimmed()
-                    ),
-                    None => println!("  {} v{}", target.name.cyan(), target.version),
+                    Some(tag) => {
+                        let worktree = std::env::temp_dir()
+                            .join(format!("apollo-migrate-{}-{}", target.name, pid));
+                        let manifest = worktree.join(&target.crate_path).join("Cargo.toml");
+                        println!(
+                            "    {}",
+                            format!("git worktree add --detach {} {}", worktree.display(), tag)
+                                .dimmed()
+                        );
+                        println!(
+                            "    {}",
+                            format!(
+                                "# strip registry from {}/Cargo.toml [workspace.dependencies]",
+                                worktree.display()
+                            )
+                            .dimmed()
+                        );
+                        println!(
+                            "    {}",
+                            format!(
+                                "cargo publish --manifest-path {} --allow-dirty",
+                                manifest.display()
+                            )
+                            .dimmed()
+                        );
+                        println!(
+                            "    {}",
+                            format!("git worktree remove --force {}", worktree.display()).dimmed()
+                        );
+                    }
+                    None => {
+                        println!(
+                            "    {}",
+                            format!("cargo publish -p {}", target.name).dimmed()
+                        );
+                    }
                 }
             }
             println!();
