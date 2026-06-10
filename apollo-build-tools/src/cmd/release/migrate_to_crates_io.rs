@@ -156,11 +156,14 @@ impl MigrateToCratesIoCmd {
         }
 
         if is_interactive() {
-            let all_names: Vec<String> =
-                to_publish.iter().map(|t| t.name.clone()).collect();
+            let all_names: Vec<String> = to_publish.iter().map(|t| t.name.clone()).collect();
             let mut ms = cliclack::multiselect("Select crates to publish:");
             for target in &to_publish {
-                ms = ms.item(target.name.clone(), &target.name, format!("v{}", target.version));
+                ms = ms.item(
+                    target.name.clone(),
+                    &target.name,
+                    format!("v{}", target.version),
+                );
             }
             let selected: Vec<String> = ms
                 .initial_values(all_names)
@@ -214,7 +217,46 @@ impl MigrateToCratesIoCmd {
         }
 
         if self.dry_run {
-            println!("{}", "[dry-run] No crates were published.".yellow());
+            println!("{}", "Commands that would run:".bold());
+            println!();
+            for target in &to_publish {
+                println!("  {} v{}", target.name.cyan(), target.version);
+                match &target.source_tag {
+                    Some(tag) => {
+                        let worktree = worktree_path(&target.name);
+                        println!(
+                            "    {} git worktree add --detach {} {}",
+                            "$".dimmed(),
+                            worktree.display(),
+                            tag
+                        );
+                        println!(
+                            "    {} strip registry refs from {}/Cargo.toml",
+                            "#".dimmed(),
+                            worktree.display()
+                        );
+                        println!(
+                            "    {} cargo publish --manifest-path {}/{}/Cargo.toml --allow-dirty",
+                            "$".dimmed(),
+                            worktree.display(),
+                            target.crate_path.display()
+                        );
+                        println!(
+                            "    {} git worktree remove --force {}",
+                            "$".dimmed(),
+                            worktree.display()
+                        );
+                    }
+                    None => {
+                        println!(
+                            "    {} cargo publish -p {}",
+                            "$".dimmed(),
+                            target.name
+                        );
+                    }
+                }
+                println!();
+            }
             return Ok(());
         }
 
@@ -242,14 +284,16 @@ impl MigrateToCratesIoCmd {
 /// Publish a crate at the version captured in `tag` by creating a temporary
 /// git worktree, stripping private registry references from workspace
 /// dependencies, then running `cargo publish` from the worktree.
-fn publish_from_tag(
-    ctx: &Context,
-    crate_name: &str,
-    tag: &str,
-    crate_path: &Path,
-) -> Result<()> {
-    let worktree =
-        std::env::temp_dir().join(format!("apollo-migrate-{}-{}", crate_name, std::process::id()));
+fn worktree_path(crate_name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "apollo-migrate-{}-{}",
+        crate_name,
+        std::process::id()
+    ))
+}
+
+fn publish_from_tag(ctx: &Context, crate_name: &str, tag: &str, crate_path: &Path) -> Result<()> {
+    let worktree = worktree_path(crate_name);
 
     ctx.git.worktree_add(&worktree, tag)?;
 
@@ -392,7 +436,10 @@ mod tests {
         let cargo = FakeCargoOps::new();
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: None,
+        };
         cmd.run(&ctx).unwrap();
 
         let published = cargo.published_crates_io();
@@ -409,7 +456,10 @@ mod tests {
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: None,
+        };
         cmd.run(&ctx).unwrap();
 
         assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
@@ -424,7 +474,10 @@ mod tests {
         let cargo = FakeCargoOps::new();
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: true, start_from: None };
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: true,
+            start_from: None,
+        };
         cmd.run(&ctx).unwrap();
 
         assert!(cargo.published_crates_io().is_empty());
@@ -474,7 +527,10 @@ mod tests {
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: None,
+        };
         cmd.run(&ctx).unwrap();
 
         assert!(cargo.published_crates_io().is_empty());
@@ -493,7 +549,10 @@ mod tests {
         let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
         let ctx = test_context_with_git(cargo.clone(), metadata, git);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: None,
+        };
         cmd.run(&ctx).unwrap();
 
         // crate-a already on crates.io at its tag version — only crate-b published
@@ -511,7 +570,10 @@ mod tests {
         let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
         let ctx = test_context_with_git(cargo.clone(), metadata, git);
 
-        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: None,
+        };
         cmd.run(&ctx).unwrap();
 
         // Normal publish not called — worktree path used instead
