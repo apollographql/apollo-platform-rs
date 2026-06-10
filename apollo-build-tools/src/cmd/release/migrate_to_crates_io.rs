@@ -152,7 +152,7 @@ impl MigrateToCratesIoCmd {
             println!();
         }
 
-        let workspace_license = read_crates_io_license(&ctx.workspace_root(), &*ctx.fs)?
+        let workspace_license = read_crates_io_license(ctx.workspace_root(), &*ctx.fs)?
             .map(Ok)
             .unwrap_or_else(|| {
                 read_workspace_license(&ctx.workspace_root().join("Cargo.toml"), &*ctx.fs)
@@ -162,7 +162,7 @@ impl MigrateToCratesIoCmd {
         let owner: Option<String> = if let Some(o) = &self.owner {
             Some(o.clone())
         } else {
-            let from_file = read_crates_io_owner(&ctx.workspace_root(), &*ctx.fs)?;
+            let from_file = read_crates_io_owner(ctx.workspace_root(), &*ctx.fs)?;
             if from_file.is_some() {
                 from_file
             } else if is_interactive() {
@@ -490,26 +490,26 @@ fn prepare_workspace_toml(workspace_toml: &Path, license: &str) -> Result<()> {
 
     if let Some(workspace) = doc.get_mut("workspace") {
         // Strip registry from path-based workspace deps.
-        if let Some(deps) = workspace.get_mut("dependencies") {
-            if let Some(deps_table) = deps.as_table_mut() {
-                for (_, dep_value) in deps_table.iter_mut() {
-                    if dep_value.get("path").is_none() {
-                        continue;
-                    }
-                    if let Some(inline) = dep_value.as_inline_table_mut() {
-                        inline.remove("registry");
-                    } else if let Some(table) = dep_value.as_table_mut() {
-                        table.remove("registry");
-                    }
+        if let Some(deps) = workspace.get_mut("dependencies")
+            && let Some(deps_table) = deps.as_table_mut()
+        {
+            for (_, dep_value) in deps_table.iter_mut() {
+                if dep_value.get("path").is_none() {
+                    continue;
+                }
+                if let Some(inline) = dep_value.as_inline_table_mut() {
+                    inline.remove("registry");
+                } else if let Some(table) = dep_value.as_table_mut() {
+                    table.remove("registry");
                 }
             }
         }
 
         // Overwrite the workspace-level license with the current value.
-        if let Some(pkg) = workspace.get_mut("package") {
-            if let Some(table) = pkg.as_table_mut() {
-                table.insert("license", toml_edit::value(license));
-            }
+        if let Some(pkg) = workspace.get_mut("package")
+            && let Some(table) = pkg.as_table_mut()
+        {
+            table.insert("license", toml_edit::value(license));
         }
     }
 
@@ -567,8 +567,6 @@ mod tests {
 
     const WORKSPACE_CARGO_TOML: &str = "[workspace.package]\nlicense = \"Elastic-2.0\"\n";
     const RELEASE_TOML: &str = "[crates_io]\nlicense = \"Elastic-2.0\"\n";
-    const RELEASE_TOML_WITH_OWNER: &str =
-        "[crates_io]\nlicense = \"Elastic-2.0\"\nowner = \"github:org:team\"\n";
 
     /// Build a test context, automatically seeding `name@version` git tags for
     /// every crate in `metadata` so they pass the "has been released" gate.

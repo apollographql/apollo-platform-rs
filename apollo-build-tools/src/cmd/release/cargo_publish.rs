@@ -65,18 +65,18 @@ impl CargoPublishCmd {
             match &publish {
                 ResolvedPublish::CratesIo => {
                     if let Some(expected_license) =
-                        read_crates_io_license(&workspace_root, &*ctx.fs)?
+                        read_crates_io_license(workspace_root, &*ctx.fs)?
                     {
                         validate_licenses(
                             &releases,
                             &workspace,
-                            &workspace_root,
+                            workspace_root,
                             &expected_license,
                             &*ctx.fs,
                         )?;
                     }
                     println!("{}", "Publishing crates to crates.io:".bold());
-                    let owner = read_crates_io_owner(&workspace_root, &*ctx.fs)?;
+                    let owner = read_crates_io_owner(workspace_root, &*ctx.fs)?;
                     publish_to_crates_io(&releases, &*ctx.cargo, owner.as_deref())?;
                 }
                 ResolvedPublish::Registry { name } => {
@@ -187,10 +187,8 @@ fn publish_to_crates_io(
         let is_new_crate = published_versions.is_empty();
         println!("  Publishing {} v{}...", entry.name.cyan(), entry.version);
         cargo.publish_crates_io(&entry.name, false)?;
-        if is_new_crate {
-            if let Some(o) = owner {
-                cargo.add_owner(&entry.name, o)?;
-            }
+        if is_new_crate && let Some(o) = owner {
+            cargo.add_owner(&entry.name, o)?;
         }
         println!("    {}", "Done".green());
     }
