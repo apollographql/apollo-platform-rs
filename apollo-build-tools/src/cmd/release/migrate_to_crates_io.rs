@@ -24,6 +24,8 @@ trait MigrateOps {
     /// Strip private registry references from `[workspace.dependencies]` and
     /// overwrite `[workspace.package] license` with `license`.
     fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()>;
+    /// Copy the LICENSE file from `workspace_root` into `worktree`.
+    fn copy_license(&self, workspace_root: &Path, worktree: &Path) -> Result<()>;
     fn publish_crates_io(&self, name: &str) -> Result<()>;
     fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()>;
     fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()>;
@@ -40,6 +42,10 @@ impl MigrateOps for LiveMigrateOps<'_> {
     }
     fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()> {
         prepare_workspace_toml(workspace_toml, license)
+    }
+    fn copy_license(&self, workspace_root: &Path, worktree: &Path) -> Result<()> {
+        let content = self.0.fs.read(&workspace_root.join("LICENSE"))?;
+        std::fs::write(worktree.join("LICENSE"), content).into_diagnostic()
     }
     fn publish_crates_io(&self, name: &str) -> Result<()> {
         self.0.cargo.publish_crates_io(name, false)
@@ -76,6 +82,18 @@ impl MigrateOps for DryRunMigrateOps {
                 "# strip registry from [workspace.dependencies] and set license = \"{}\" in {}",
                 license,
                 workspace_toml.display()
+            )
+            .dimmed()
+        );
+        Ok(())
+    }
+    fn copy_license(&self, workspace_root: &Path, worktree: &Path) -> Result<()> {
+        println!(
+            "    {}",
+            format!(
+                "cp {}/LICENSE {}/LICENSE",
+                workspace_root.display(),
+                worktree.display()
             )
             .dimmed()
         );
@@ -411,6 +429,7 @@ impl MigrateToCratesIoCmd {
                     tag,
                     &target.crate_path,
                     &workspace_license,
+                    ctx.workspace_root(),
                 )?,
                 None => ops.publish_crates_io(&target.name)?,
             }
@@ -442,6 +461,7 @@ fn publish_from_tag(
     tag: &str,
     crate_path: &Path,
     license: &str,
+    workspace_root: &Path,
 ) -> Result<()> {
     let worktree = std::env::temp_dir().join(format!(
         "apollo-migrate-{}-{}-{:?}",
@@ -451,6 +471,7 @@ fn publish_from_tag(
     ));
 
     ops.worktree_add(&worktree, tag)?;
+    ops.copy_license(workspace_root, &worktree)?;
     ops.prepare_workspace(&worktree.join("Cargo.toml"), license)?;
 
     let manifest_path = worktree.join(crate_path).join("Cargo.toml");
@@ -567,6 +588,7 @@ mod tests {
 
     const WORKSPACE_CARGO_TOML: &str = "[workspace.package]\nlicense = \"Elastic-2.0\"\n";
     const RELEASE_TOML: &str = "[crates_io]\nlicense = \"Elastic-2.0\"\n";
+    const LICENSE: &str = "Elastic License 2.0\n";
 
     /// Build a test context, automatically seeding `name@version` git tags for
     /// every crate in `metadata` so they pass the "has been released" gate.
@@ -580,6 +602,7 @@ mod tests {
         let fs = FakeFileOps::with_files([
             ("/test/workspace/Cargo.toml", WORKSPACE_CARGO_TOML),
             ("/test/workspace/.release.toml", RELEASE_TOML),
+            ("/test/workspace/LICENSE", LICENSE),
         ]);
         Context::test_with_all_fakes(
             git,
@@ -599,6 +622,7 @@ mod tests {
         let fs = FakeFileOps::with_files([
             ("/test/workspace/Cargo.toml", WORKSPACE_CARGO_TOML),
             ("/test/workspace/.release.toml", RELEASE_TOML),
+            ("/test/workspace/LICENSE", LICENSE),
         ]);
         Context::test_with_all_fakes(
             git,
