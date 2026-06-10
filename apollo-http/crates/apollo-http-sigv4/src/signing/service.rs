@@ -158,8 +158,6 @@ where
     type Output = Result<S::Response, BoxError>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // `Self` is `Unpin`: all fields are themselves `Unpin` (`Pin<Box<…>>`
-        // is always `Unpin`; `S: Unpin` is required by the bound).
         let this = self.get_mut();
         loop {
             match &mut this.state {
