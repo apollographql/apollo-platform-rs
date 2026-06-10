@@ -112,13 +112,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
-name = "apollo-authentication"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
 name = "apollo-blocking"
 version = "0.1.0"
 dependencies = [
@@ -156,85 +149,6 @@ dependencies = [
  "toml_edit",
  "ureq",
  "urlencoding",
-]
-
-[[package]]
-name = "apollo-cache"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "apollo-cache-memory"
-version = "0.1.0"
-dependencies = [
- "apollo-cache",
- "tokio",
-]
-
-[[package]]
-name = "apollo-cache-redis"
-version = "0.1.0"
-dependencies = [
- "apollo-cache",
- "tokio",
-]
-
-[[package]]
-name = "apollo-client-grpc"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "apollo-client-jsonrpc"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "apollo-client-mcp"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "apollo-client-sockets"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "apollo-client-sql"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "apollo-clients"
-version = "0.1.0"
-dependencies = [
- "apollo-client-grpc",
- "apollo-client-jsonrpc",
- "apollo-client-mcp",
- "apollo-client-sockets",
- "apollo-client-sql",
- "apollo-http-client",
- "apollo-redis-client",
- "tokio",
-]
-
-[[package]]
-name = "apollo-compression"
-version = "0.1.0"
-dependencies = [
- "tokio",
 ]
 
 [[package]]
@@ -465,13 +379,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apollo-json"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
 name = "apollo-opentelemetry"
 version = "0.7.0"
 dependencies = [
@@ -668,13 +575,6 @@ checksum = "d55907e2c3040f8243f033e61649a44ec88653cbc9e50578b5f77049d21b5201"
 dependencies = [
  "arraydeque",
  "thiserror",
-]
-
-[[package]]
-name = "apollo-wasm"
-version = "0.1.0"
-dependencies = [
- "tokio",
 ]
 
 [[package]]
