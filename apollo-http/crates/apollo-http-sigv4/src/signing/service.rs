@@ -195,7 +195,7 @@ where
 /// Collect the request's headers into an `&str`-pair vector that
 /// `aws-sigv4` can consume. Non-ASCII header values are silently dropped —
 /// they can't appear in a SigV4 canonical request.
-fn signable_header_vec(headers: &http::HeaderMap) -> Vec<(&str, &str)> {
+fn signable_header_vec(headers: &http::HeaderMap) -> impl Iterator<Item = (&str, &str)> {
     headers
         .iter()
         .filter_map(|(name, value)| value.to_str().ok().map(|v| (name.as_str(), v)))
