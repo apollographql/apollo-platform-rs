@@ -188,20 +188,19 @@ impl MigrateToCratesIoCmd {
             let crate_info = workspace.get_crate(name).unwrap();
             let workspace_version = crate_info.version.to_string();
 
-            // Use the last-tagged version for the crates.io check. If main has been
-            // bumped since the last private-registry release, the tag version is what
-            // was actually released and what needs to land on crates.io.
+            // Use the last-tagged version for the crates.io check and always
+            // publish via a worktree at that tag. The worktree path strips
+            // `registry = "..."` from [workspace.dependencies] before publishing,
+            // which is required even when the tag version matches the workspace
+            // version because the tag's Cargo.toml still carries the private
+            // registry reference.
             let (check_version, source_tag) = match &crate_info.last_tag {
                 Some(tag) => {
                     let tag_version = tag
                         .rsplit_once('@')
                         .map(|(_, v)| v.to_string())
                         .unwrap_or_else(|| workspace_version.clone());
-                    if tag_version != workspace_version {
-                        (tag_version, Some(tag.clone()))
-                    } else {
-                        (workspace_version.clone(), None)
-                    }
+                    (tag_version, Some(tag.clone()))
                 }
                 None => (workspace_version.clone(), None),
             };
@@ -674,6 +673,29 @@ mod tests {
         cmd.run(&ctx).unwrap();
 
         // Normal publish not called — worktree path used instead
+        assert!(cargo.published_crates_io().is_empty());
+        let at_path = cargo.published_crates_io_at_path();
+        assert_eq!(at_path.len(), 1);
+        assert!(at_path[0].ends_with("crates/crate-a/Cargo.toml"));
+    }
+
+    #[test]
+    fn test_uses_worktree_when_tag_matches_workspace_version() {
+        // Even when the tag version equals the workspace version, the tag's
+        // Cargo.toml still carries registry = "..." entries that must be stripped
+        // before publishing. The worktree path must be taken in this case too.
+        let metadata = FakeMetadataOps::new().with_crate(meta("crate-a", "0.1.0"));
+
+        let cargo = FakeCargoOps::new();
+        let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
+        let ctx = test_context_with_git(cargo.clone(), metadata, git);
+
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            start_from: None,
+        };
+        cmd.run(&ctx).unwrap();
+
         assert!(cargo.published_crates_io().is_empty());
         let at_path = cargo.published_crates_io_at_path();
         assert_eq!(at_path.len(), 1);
