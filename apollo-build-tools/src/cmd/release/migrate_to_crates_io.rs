@@ -5,6 +5,7 @@
 //! dependency order, skipping any already present on crates.io.
 
 use crate::services::Context;
+use crate::support::config::read_crates_io_owner;
 use crate::support::interactive::is_interactive;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -23,6 +24,7 @@ trait MigrateOps {
     fn strip_registry(&self, workspace_toml: &Path) -> Result<()>;
     fn publish_crates_io(&self, name: &str) -> Result<()>;
     fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()>;
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()>;
 }
 
 struct LiveMigrateOps<'a>(&'a Context);
@@ -42,6 +44,9 @@ impl MigrateOps for LiveMigrateOps<'_> {
     }
     fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()> {
         self.0.cargo.publish_crates_io_at_path(manifest_path, false)
+    }
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
+        self.0.cargo.add_owner(crate_name, owner)
     }
 }
 
@@ -88,6 +93,13 @@ impl MigrateOps for DryRunMigrateOps {
         );
         Ok(())
     }
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
+        println!(
+            "    {}",
+            format!("cargo owner --add {} {}", owner, crate_name).dimmed()
+        );
+        Ok(())
+    }
 }
 
 /// Publish all workspace crates to crates.io (migration only)
@@ -110,6 +122,10 @@ pub(crate) struct MigrateToCratesIoCmd {
     /// Start from this crate in topological order, skipping all crates before it
     #[arg(long)]
     pub start_from: Option<String>,
+
+    /// crates.io owner to add after publishing each crate (e.g. github:org:team)
+    #[arg(long)]
+    pub owner: Option<String>,
 }
 
 /// A crate that needs to be published.
@@ -132,6 +148,26 @@ impl MigrateToCratesIoCmd {
             );
             println!();
         }
+
+        // Priority: --owner flag > .release.toml > interactive prompt
+        let owner: Option<String> = if let Some(o) = &self.owner {
+            Some(o.clone())
+        } else {
+            let from_file = read_crates_io_owner(&ctx.workspace_root(), &*ctx.fs)?;
+            if from_file.is_some() {
+                from_file
+            } else if is_interactive() {
+                let o: String = cliclack::input(
+                    "crates.io owner to add after publishing (leave blank to skip):",
+                )
+                .default_input("github:apollographql:runtime-readiness")
+                .interact()
+                .into_diagnostic()?;
+                if o.is_empty() { None } else { Some(o) }
+            } else {
+                None
+            }
+        };
 
         let workspace = Workspace::load_from_metadata(ctx)?;
 
@@ -368,6 +404,9 @@ impl MigrateToCratesIoCmd {
                 Some(tag) => publish_from_tag(&*ops, &target.name, tag, &target.crate_path)?,
                 None => ops.publish_crates_io(&target.name)?,
             }
+            if let Some(ref o) = owner {
+                ops.add_owner(&target.name, o)?;
+            }
             if !self.dry_run {
                 println!("{}", "done".green());
             }
@@ -534,12 +573,55 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
 
         let published = cargo.published_crates_io();
         assert_eq!(published, vec!["crate-a", "crate-b"]);
+    }
+
+    #[test]
+    fn test_adds_owner_after_each_publish() {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(meta("crate-a", "0.1.0"))
+            .with_crate(meta("crate-b", "0.2.0").with_dep("crate-a"));
+
+        let cargo = FakeCargoOps::new();
+        let ctx = test_context(cargo.clone(), metadata);
+
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            owner: Some("github:org:team".to_string()),
+            start_from: None,
+        };
+        cmd.run(&ctx).unwrap();
+
+        assert_eq!(
+            cargo.owners_added(),
+            vec![
+                ("crate-a".to_string(), "github:org:team".to_string()),
+                ("crate-b".to_string(), "github:org:team".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_no_owner_added_when_owner_not_specified() {
+        let metadata = FakeMetadataOps::new().with_crate(meta("crate-a", "0.1.0"));
+
+        let cargo = FakeCargoOps::new();
+        let ctx = test_context(cargo.clone(), metadata);
+
+        let cmd = MigrateToCratesIoCmd {
+            dry_run: false,
+            owner: None,
+            start_from: None,
+        };
+        cmd.run(&ctx).unwrap();
+
+        assert!(cargo.owners_added().is_empty());
     }
 
     #[test]
@@ -554,6 +636,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -572,6 +655,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: true,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -592,6 +676,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: Some("crate-b".to_string()),
         };
         cmd.run(&ctx).unwrap();
@@ -610,6 +695,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: Some("no-such-crate".to_string()),
         };
         assert!(cmd.run(&ctx).is_err());
@@ -625,6 +711,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -647,6 +734,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -668,6 +756,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();
@@ -692,6 +781,7 @@ mod tests {
 
         let cmd = MigrateToCratesIoCmd {
             dry_run: false,
+            owner: None,
             start_from: None,
         };
         cmd.run(&ctx).unwrap();

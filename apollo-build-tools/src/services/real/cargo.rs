@@ -181,6 +181,24 @@ impl CargoOps for RealCargoOps {
             crate_name,
         ))
     }
+
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
+        let output = Command::new("cargo")
+            .args(["owner", "--add", owner, crate_name])
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            bail!(
+                "Failed to add owner '{}' to '{}': {}",
+                owner,
+                crate_name,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        Ok(())
+    }
 }
 
 fn parse_cargo_search_output(stdout: &str, crate_name: &str) -> Vec<String> {

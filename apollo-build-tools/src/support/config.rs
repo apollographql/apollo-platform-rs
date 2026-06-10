@@ -21,6 +21,8 @@ pub(crate) struct StrategyConfig {
 #[derive(Debug, Deserialize)]
 struct ReleaseConfigFile {
     strategy: Option<StrategyConfig>,
+    /// crates.io owner to add after publishing (e.g. `github:org:team`)
+    crates_io_owner: Option<String>,
 }
 
 /// Resolved release configuration
@@ -85,6 +87,23 @@ impl ReleaseConfig {
     pub(crate) fn publish(&self) -> &ResolvedPublish {
         &self.publish
     }
+}
+
+/// Read `crates_io_owner` from `.release.toml` without requiring a publish
+/// strategy to be configured.
+///
+/// Returns `None` if the file is absent or the field is not set.
+pub(crate) fn read_crates_io_owner(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<Option<String>> {
+    let config_path = workspace_root.join(".release.toml");
+    if !fs.exists(&config_path) {
+        return Ok(None);
+    }
+    let content = fs.read(&config_path)?;
+    let file: ReleaseConfigFile = toml::from_str(&content).into_diagnostic()?;
+    Ok(file.crates_io_owner)
 }
 
 #[cfg(test)]
@@ -160,6 +179,32 @@ publish = "crates-io"
             }
             _ => panic!("Expected Registry strategy from CLI override"),
         }
+    }
+
+    #[test]
+    fn test_read_crates_io_owner_from_file() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "crates_io_owner = \"github:org:team\"\n",
+        )]);
+        let owner = read_crates_io_owner(&workspace(), &fs).unwrap();
+        assert_eq!(owner, Some("github:org:team".to_string()));
+    }
+
+    #[test]
+    fn test_read_crates_io_owner_absent_when_not_set() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[strategy]\npublish = \"crates-io\"\n",
+        )]);
+        let owner = read_crates_io_owner(&workspace(), &fs).unwrap();
+        assert_eq!(owner, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_owner_absent_when_no_file() {
+        let owner = read_crates_io_owner(&workspace(), &FakeFileOps::new()).unwrap();
+        assert_eq!(owner, None);
     }
 
     #[test]
