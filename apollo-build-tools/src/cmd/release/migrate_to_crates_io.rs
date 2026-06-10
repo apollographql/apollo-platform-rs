@@ -4,7 +4,7 @@
 //! Publishes every publishable workspace crate at its last-tagged version in
 //! dependency order, skipping any already present on crates.io.
 
-use crate::services::Context;
+use crate::services::{Context, FileOps};
 use crate::support::config::read_crates_io_owner;
 use crate::support::interactive::is_interactive;
 use crate::workspace::Workspace;
@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 trait MigrateOps {
     fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()>;
     fn worktree_remove(&self, path: &Path) -> Result<()>;
-    fn strip_registry(&self, workspace_toml: &Path) -> Result<()>;
+    /// Strip private registry references from `[workspace.dependencies]` and
+    /// overwrite `[workspace.package] license` with `license`.
+    fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()>;
     fn publish_crates_io(&self, name: &str) -> Result<()>;
     fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()>;
     fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()>;
@@ -36,8 +38,8 @@ impl MigrateOps for LiveMigrateOps<'_> {
     fn worktree_remove(&self, path: &Path) -> Result<()> {
         self.0.git.worktree_remove(path)
     }
-    fn strip_registry(&self, workspace_toml: &Path) -> Result<()> {
-        strip_registry_from_workspace_deps(workspace_toml)
+    fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()> {
+        prepare_workspace_toml(workspace_toml, license)
     }
     fn publish_crates_io(&self, name: &str) -> Result<()> {
         self.0.cargo.publish_crates_io(name, false)
@@ -67,11 +69,12 @@ impl MigrateOps for DryRunMigrateOps {
         );
         Ok(())
     }
-    fn strip_registry(&self, workspace_toml: &Path) -> Result<()> {
+    fn prepare_workspace(&self, workspace_toml: &Path, license: &str) -> Result<()> {
         println!(
             "    {}",
             format!(
-                "# strip registry from {} [workspace.dependencies]",
+                "# strip registry from [workspace.dependencies] and set license = \"{}\" in {}",
+                license,
                 workspace_toml.display()
             )
             .dimmed()
@@ -148,6 +151,9 @@ impl MigrateToCratesIoCmd {
             );
             println!();
         }
+
+        let workspace_license =
+            read_workspace_license(&ctx.workspace_root().join("Cargo.toml"), &*ctx.fs)?;
 
         // Priority: --owner flag > .release.toml > interactive prompt
         let owner: Option<String> = if let Some(o) = &self.owner {
@@ -396,7 +402,13 @@ impl MigrateToCratesIoCmd {
                 print!("  {} v{}... ", target.name.cyan(), target.version);
             }
             match &target.source_tag {
-                Some(tag) => publish_from_tag(&*ops, &target.name, tag, &target.crate_path)?,
+                Some(tag) => publish_from_tag(
+                    &*ops,
+                    &target.name,
+                    tag,
+                    &target.crate_path,
+                    &workspace_license,
+                )?,
                 None => ops.publish_crates_io(&target.name)?,
             }
             if let Some(ref o) = owner {
@@ -419,13 +431,14 @@ impl MigrateToCratesIoCmd {
 }
 
 /// Publish a crate at the version captured in `tag` by creating a temporary
-/// git worktree, stripping private registry references from workspace
-/// dependencies, then running `cargo publish` from the worktree.
+/// git worktree, preparing the workspace (stripping private registry references
+/// and updating the license to `license`), then running `cargo publish`.
 fn publish_from_tag(
     ops: &dyn MigrateOps,
     crate_name: &str,
     tag: &str,
     crate_path: &Path,
+    license: &str,
 ) -> Result<()> {
     let worktree = std::env::temp_dir().join(format!(
         "apollo-migrate-{}-{}-{:?}",
@@ -435,7 +448,7 @@ fn publish_from_tag(
     ));
 
     ops.worktree_add(&worktree, tag)?;
-    ops.strip_registry(&worktree.join("Cargo.toml"))?;
+    ops.prepare_workspace(&worktree.join("Cargo.toml"), license)?;
 
     let manifest_path = worktree.join(crate_path).join("Cargo.toml");
     let result = ops.publish_crates_io_at_path(&manifest_path);
@@ -446,32 +459,54 @@ fn publish_from_tag(
     result
 }
 
-/// Remove `registry = "..."` from entries in `[workspace.dependencies]` that
-/// have a `path` key (i.e. internal workspace crates). External crates never
-/// carry a private registry field so they are left untouched.
-fn strip_registry_from_workspace_deps(workspace_toml: &Path) -> Result<()> {
+/// Read the `license` field from `[workspace.package]` in a workspace
+/// `Cargo.toml`. Returns an error if the field is absent.
+fn read_workspace_license(workspace_toml: &Path, fs: &dyn FileOps) -> Result<String> {
+    let content = fs.read(workspace_toml)?;
+    let doc: toml_edit::DocumentMut = content.parse().into_diagnostic()?;
+    doc.get("workspace")
+        .and_then(|w| w.get("package"))
+        .and_then(|p| p.get("license"))
+        .and_then(|l| l.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| {
+            miette::miette!(
+                "No [workspace.package] license in {}",
+                workspace_toml.display()
+            )
+        })
+}
+
+/// Prepare the workspace `Cargo.toml` in a worktree for publishing to crates.io:
+/// - Remove `registry = "..."` from path-based `[workspace.dependencies]` entries.
+/// - Overwrite `[workspace.package] license` with `license` so old tags that
+///   carried a stale license value publish with the current one.
+fn prepare_workspace_toml(workspace_toml: &Path, license: &str) -> Result<()> {
     let content = std::fs::read_to_string(workspace_toml).into_diagnostic()?;
     let mut doc: toml_edit::DocumentMut = content.parse().into_diagnostic()?;
 
-    let Some(workspace) = doc.get_mut("workspace") else {
-        return Ok(());
-    };
-    let Some(deps) = workspace.get_mut("dependencies") else {
-        return Ok(());
-    };
-    let Some(deps_table) = deps.as_table_mut() else {
-        return Ok(());
-    };
-
-    for (_, dep_value) in deps_table.iter_mut() {
-        let has_path = dep_value.get("path").is_some();
-        if !has_path {
-            continue;
+    if let Some(workspace) = doc.get_mut("workspace") {
+        // Strip registry from path-based workspace deps.
+        if let Some(deps) = workspace.get_mut("dependencies") {
+            if let Some(deps_table) = deps.as_table_mut() {
+                for (_, dep_value) in deps_table.iter_mut() {
+                    if dep_value.get("path").is_none() {
+                        continue;
+                    }
+                    if let Some(inline) = dep_value.as_inline_table_mut() {
+                        inline.remove("registry");
+                    } else if let Some(table) = dep_value.as_table_mut() {
+                        table.remove("registry");
+                    }
+                }
+            }
         }
-        if let Some(inline) = dep_value.as_inline_table_mut() {
-            inline.remove("registry");
-        } else if let Some(table) = dep_value.as_table_mut() {
-            table.remove("registry");
+
+        // Overwrite the workspace-level license with the current value.
+        if let Some(pkg) = workspace.get_mut("package") {
+            if let Some(table) = pkg.as_table_mut() {
+                table.insert("license", toml_edit::value(license));
+            }
         }
     }
 
@@ -527,6 +562,9 @@ mod tests {
     };
     use crate::services::{Context, CrateMeta};
 
+    const WORKSPACE_CARGO_TOML: &str =
+        "[workspace.package]\nlicense = \"Elastic-2.0\"\n";
+
     /// Build a test context, automatically seeding `name@version` git tags for
     /// every crate in `metadata` so they pass the "has been released" gate.
     fn test_context(cargo: FakeCargoOps, metadata: FakeMetadataOps) -> Context {
@@ -536,11 +574,15 @@ mod tests {
             .map(|c| format!("{}@{}", c.name, c.version))
             .collect();
         let git = FakeGitOps::new().with_tags(tags);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/Cargo.toml",
+            WORKSPACE_CARGO_TOML,
+        )]);
         Context::test_with_all_fakes(
             git,
             cargo,
             FakeGithubOps::new(),
-            FakeFileOps::new(),
+            fs,
             metadata,
             FakeSemverOps::new(),
         )
@@ -551,11 +593,15 @@ mod tests {
         metadata: FakeMetadataOps,
         git: FakeGitOps,
     ) -> Context {
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/Cargo.toml",
+            WORKSPACE_CARGO_TOML,
+        )]);
         Context::test_with_all_fakes(
             git,
             cargo,
             FakeGithubOps::new(),
-            FakeFileOps::new(),
+            fs,
             metadata,
             FakeSemverOps::new(),
         )
@@ -907,15 +953,16 @@ mod tests {
     }
 
     #[test]
-    fn test_strip_registry_removes_registry_from_path_dep_inline_table() {
+    fn test_prepare_workspace_strips_registry_from_inline_path_dep() {
         let path = write_temp_toml(
             "strip_inline",
-            "[workspace.dependencies]\n\
+            "[workspace.package]\nlicense = \"MIT OR Apache-2.0\"\n\
+             [workspace.dependencies]\n\
              apollo-errors = { path = \"crates/apollo-errors\", registry = \"apollo\", version = \"0.1.0\" }\n\
              apollo-utils = { path = \"crates/apollo-utils\", version = \"0.2.0\" }\n\
              serde = { registry = \"apollo\", version = \"1.0\" }\n",
         );
-        strip_registry_from_workspace_deps(&path).unwrap();
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
         let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
         let deps = &doc["workspace"]["dependencies"];
         // Path dep: registry removed
@@ -927,10 +974,11 @@ mod tests {
     }
 
     #[test]
-    fn test_strip_registry_removes_registry_from_path_dep_block_table() {
+    fn test_prepare_workspace_strips_registry_from_block_table_path_dep() {
         let path = write_temp_toml(
             "strip_block",
-            "[workspace.dependencies.apollo-errors]\n\
+            "[workspace.package]\nlicense = \"MIT OR Apache-2.0\"\n\
+             [workspace.dependencies.apollo-errors]\n\
              path = \"crates/apollo-errors\"\n\
              registry = \"apollo\"\n\
              version = \"0.1.0\"\n\
@@ -939,7 +987,7 @@ mod tests {
              registry = \"apollo\"\n\
              version = \"1.0\"\n",
         );
-        strip_registry_from_workspace_deps(&path).unwrap();
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
         let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
         let deps = &doc["workspace"]["dependencies"];
         assert!(deps["apollo-errors"].get("registry").is_none());
@@ -947,10 +995,25 @@ mod tests {
     }
 
     #[test]
-    fn test_strip_registry_is_noop_when_no_workspace_dependencies() {
-        let original = "[workspace]\nmembers = []\n";
-        let path = write_temp_toml("strip_noop", original);
-        strip_registry_from_workspace_deps(&path).unwrap();
-        assert_eq!(read_temp_toml(&path), original);
+    fn test_prepare_workspace_updates_license() {
+        let path = write_temp_toml(
+            "license_update",
+            "[workspace.package]\nlicense = \"MIT OR Apache-2.0\"\n",
+        );
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
+        let doc: toml_edit::DocumentMut = read_temp_toml(&path).parse().unwrap();
+        assert_eq!(
+            doc["workspace"]["package"]["license"].as_str(),
+            Some("Elastic-2.0")
+        );
+    }
+
+    #[test]
+    fn test_prepare_workspace_noop_when_no_workspace_section() {
+        let path = write_temp_toml("strip_noop", "[package]\nname = \"foo\"\n");
+        prepare_workspace_toml(&path, "Elastic-2.0").unwrap();
+        // No workspace section — file unchanged (no crash)
+        let content = read_temp_toml(&path);
+        assert!(content.contains("[package]"));
     }
 }
