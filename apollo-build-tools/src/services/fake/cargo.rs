@@ -99,13 +99,11 @@ impl CargoOps for FakeCargoOps {
         Ok(())
     }
 
-    fn publish_crates_io(&self, crate_name: &str, dry_run: bool) -> Result<()> {
-        if !dry_run {
-            self.state
-                .borrow_mut()
-                .published_crates_io
-                .push(crate_name.to_string());
-        }
+    fn publish_crates_io(&self, crate_name: &str, _dry_run: bool) -> Result<()> {
+        self.state
+            .borrow_mut()
+            .published_crates_io
+            .push(crate_name.to_string());
         Ok(())
     }
 
@@ -117,13 +115,11 @@ impl CargoOps for FakeCargoOps {
         Ok(())
     }
 
-    fn publish_crates_io_at_path(&self, manifest_path: &Path, dry_run: bool) -> Result<()> {
-        if !dry_run {
-            self.state
-                .borrow_mut()
-                .published_crates_io_at_path
-                .push(manifest_path.to_path_buf());
-        }
+    fn publish_crates_io_at_path(&self, manifest_path: &Path, _dry_run: bool) -> Result<()> {
+        self.state
+            .borrow_mut()
+            .published_crates_io_at_path
+            .push(manifest_path.to_path_buf());
         Ok(())
     }
 

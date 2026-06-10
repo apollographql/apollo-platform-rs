@@ -240,39 +240,43 @@ impl MigrateToCratesIoCmd {
             return Ok(());
         }
 
-        println!(
-            "{}",
-            if self.dry_run {
-                "Validating (dry run)..."
-            } else {
-                "Publishing..."
+        if self.dry_run {
+            // cargo publish --dry-run validates that all dependencies already
+            // exist on crates.io, which is never true mid-migration. Skip the
+            // cargo call and just show the resolved publish plan.
+            println!("{}", "Would publish (in order):".bold());
+            for target in &to_publish {
+                match &target.source_tag {
+                    Some(tag) => println!(
+                        "  {} v{} {}",
+                        target.name.cyan(),
+                        target.version,
+                        format!("(worktree at {})", tag).dimmed()
+                    ),
+                    None => println!("  {} v{}", target.name.cyan(), target.version),
+                }
             }
-            .bold()
-        );
+            println!();
+            println!("{}", "Dry run complete — nothing was published.".yellow());
+            return Ok(());
+        }
+
+        println!("{}", "Publishing...".bold());
         for target in &to_publish {
             print!("  {} v{}... ", target.name.cyan(), target.version);
             match &target.source_tag {
                 Some(tag) => {
-                    publish_from_tag(ctx, &target.name, tag, &target.crate_path, self.dry_run)?;
+                    publish_from_tag(ctx, &target.name, tag, &target.crate_path)?;
                 }
                 None => {
-                    ctx.cargo.publish_crates_io(&target.name, self.dry_run)?;
+                    ctx.cargo.publish_crates_io(&target.name, false)?;
                 }
             }
             println!("{}", "done".green());
         }
 
         println!();
-        println!(
-            "{}",
-            if self.dry_run {
-                "Dry run complete — no crates were published."
-                    .yellow()
-                    .bold()
-            } else {
-                "Migration complete.".green().bold()
-            }
-        );
+        println!("{}", "Migration complete.".green().bold());
 
         Ok(())
     }
@@ -281,13 +285,7 @@ impl MigrateToCratesIoCmd {
 /// Publish a crate at the version captured in `tag` by creating a temporary
 /// git worktree, stripping private registry references from workspace
 /// dependencies, then running `cargo publish` from the worktree.
-fn publish_from_tag(
-    ctx: &Context,
-    crate_name: &str,
-    tag: &str,
-    crate_path: &Path,
-    dry_run: bool,
-) -> Result<()> {
+fn publish_from_tag(ctx: &Context, crate_name: &str, tag: &str, crate_path: &Path) -> Result<()> {
     let worktree = std::env::temp_dir().join(format!(
         "apollo-migrate-{}-{}",
         crate_name,
@@ -306,7 +304,7 @@ fn publish_from_tag(
     }
 
     let manifest_path = worktree.join(crate_path).join("Cargo.toml");
-    let result = ctx.cargo.publish_crates_io_at_path(&manifest_path, dry_run);
+    let result = ctx.cargo.publish_crates_io_at_path(&manifest_path, false);
 
     // Always remove the worktree even if publish failed.
     let _ = ctx.git.worktree_remove(&worktree);
