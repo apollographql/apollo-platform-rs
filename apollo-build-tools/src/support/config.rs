@@ -17,12 +17,17 @@ pub(crate) struct StrategyConfig {
     pub publish: PublishStrategy,
 }
 
+/// `[crates_io]` section of `.release.toml`
+#[derive(Debug, Deserialize)]
+struct CratesIoConfig {
+    owner: Option<String>,
+}
+
 /// Release configuration from `.release.toml`
 #[derive(Debug, Deserialize)]
 struct ReleaseConfigFile {
     strategy: Option<StrategyConfig>,
-    /// crates.io owner to add after publishing (e.g. `github:org:team`)
-    crates_io_owner: Option<String>,
+    crates_io: Option<CratesIoConfig>,
 }
 
 /// Resolved release configuration
@@ -103,7 +108,7 @@ pub(crate) fn read_crates_io_owner(
     }
     let content = fs.read(&config_path)?;
     let file: ReleaseConfigFile = toml::from_str(&content).into_diagnostic()?;
-    Ok(file.crates_io_owner)
+    Ok(file.crates_io.and_then(|c| c.owner))
 }
 
 #[cfg(test)]
@@ -185,7 +190,7 @@ publish = "crates-io"
     fn test_read_crates_io_owner_from_file() {
         let fs = FakeFileOps::with_files([(
             "/workspace/.release.toml",
-            "crates_io_owner = \"github:org:team\"\n",
+            "[crates_io]\nowner = \"github:org:team\"\n",
         )]);
         let owner = read_crates_io_owner(&workspace(), &fs).unwrap();
         assert_eq!(owner, Some("github:org:team".to_string()));
