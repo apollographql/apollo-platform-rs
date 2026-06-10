@@ -198,6 +198,30 @@ impl MigrateToCratesIoCmd {
 
             let expanded_set: HashSet<String> = expanded.into_iter().collect();
             to_publish.retain(|t| expanded_set.contains(&t.name));
+
+            if to_publish.is_empty() {
+                println!("{}", "No crates selected.".yellow());
+                return Ok(());
+            }
+
+            println!("{}", "Will publish:".bold());
+            for target in &to_publish {
+                println!("  {} v{}", target.name.cyan(), target.version);
+            }
+            println!();
+
+            let confirmed = cliclack::confirm(format!(
+                "Publish {} crate{}?",
+                to_publish.len(),
+                if to_publish.len() == 1 { "" } else { "s" }
+            ))
+            .interact()
+            .into_diagnostic()?;
+
+            if !confirmed {
+                println!("{}", "Aborted.".yellow());
+                return Ok(());
+            }
         } else {
             println!("{}", "To publish:".bold());
             for target in &to_publish {
@@ -218,7 +242,12 @@ impl MigrateToCratesIoCmd {
 
         println!(
             "{}",
-            if self.dry_run { "Validating (dry run)..." } else { "Publishing..." }.bold()
+            if self.dry_run {
+                "Validating (dry run)..."
+            } else {
+                "Publishing..."
+            }
+            .bold()
         );
         for target in &to_publish {
             print!("  {} v{}... ", target.name.cyan(), target.version);
@@ -237,7 +266,9 @@ impl MigrateToCratesIoCmd {
         println!(
             "{}",
             if self.dry_run {
-                "Dry run complete — no crates were published.".yellow().bold()
+                "Dry run complete — no crates were published."
+                    .yellow()
+                    .bold()
             } else {
                 "Migration complete.".green().bold()
             }
