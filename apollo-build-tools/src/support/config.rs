@@ -21,6 +21,7 @@ pub(crate) struct StrategyConfig {
 #[derive(Debug, Deserialize)]
 struct CratesIoConfig {
     owner: Option<String>,
+    license: Option<String>,
 }
 
 /// Release configuration from `.release.toml`
@@ -94,21 +95,37 @@ impl ReleaseConfig {
     }
 }
 
-/// Read `crates_io_owner` from `.release.toml` without requiring a publish
-/// strategy to be configured.
+fn read_release_toml(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<ReleaseConfigFile>> {
+    let config_path = workspace_root.join(".release.toml");
+    if !fs.exists(&config_path) {
+        return Ok(None);
+    }
+    let content = fs.read(&config_path)?;
+    Ok(Some(toml::from_str(&content).into_diagnostic()?))
+}
+
+/// Read `[crates_io] owner` from `.release.toml`.
 ///
 /// Returns `None` if the file is absent or the field is not set.
 pub(crate) fn read_crates_io_owner(
     workspace_root: &Path,
     fs: &dyn FileOps,
 ) -> Result<Option<String>> {
-    let config_path = workspace_root.join(".release.toml");
-    if !fs.exists(&config_path) {
-        return Ok(None);
-    }
-    let content = fs.read(&config_path)?;
-    let file: ReleaseConfigFile = toml::from_str(&content).into_diagnostic()?;
-    Ok(file.crates_io.and_then(|c| c.owner))
+    Ok(read_release_toml(workspace_root, fs)?
+        .and_then(|f| f.crates_io)
+        .and_then(|c| c.owner))
+}
+
+/// Read `[crates_io] license` from `.release.toml`.
+///
+/// Returns `None` if the file is absent or the field is not set.
+pub(crate) fn read_crates_io_license(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<Option<String>> {
+    Ok(read_release_toml(workspace_root, fs)?
+        .and_then(|f| f.crates_io)
+        .and_then(|c| c.license))
 }
 
 #[cfg(test)]
@@ -210,6 +227,32 @@ publish = "crates-io"
     fn test_read_crates_io_owner_absent_when_no_file() {
         let owner = read_crates_io_owner(&workspace(), &FakeFileOps::new()).unwrap();
         assert_eq!(owner, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_license_from_file() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nlicense = \"Elastic-2.0\"\n",
+        )]);
+        let license = read_crates_io_license(&workspace(), &fs).unwrap();
+        assert_eq!(license, Some("Elastic-2.0".to_string()));
+    }
+
+    #[test]
+    fn test_read_crates_io_license_absent_when_not_set() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nowner = \"github:org:team\"\n",
+        )]);
+        let license = read_crates_io_license(&workspace(), &fs).unwrap();
+        assert_eq!(license, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_license_absent_when_no_file() {
+        let license = read_crates_io_license(&workspace(), &FakeFileOps::new()).unwrap();
+        assert_eq!(license, None);
     }
 
     #[test]
