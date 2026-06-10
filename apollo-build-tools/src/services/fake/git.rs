@@ -1,7 +1,7 @@
 //! Fake git operations for testing
 
 use crate::services::GitOps;
-use miette::{Result, miette};
+use miette::{IntoDiagnostic, Result, miette};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -415,6 +415,24 @@ impl GitOps for FakeGitOps {
 
     fn delete_remote_branch(&self, name: &str, _dry_run: bool) -> Result<()> {
         self.state.borrow_mut().remote_branches.remove(name);
+        Ok(())
+    }
+
+    fn worktree_add(&self, path: &Path, _ref_name: &str) -> Result<()> {
+        // Create a real directory with a minimal workspace Cargo.toml so that
+        // strip_registry_from_workspace_deps can run against it in tests.
+        if path.exists() {
+            std::fs::remove_dir_all(path).into_diagnostic()?;
+        }
+        std::fs::create_dir_all(path).into_diagnostic()?;
+        std::fs::write(path.join("Cargo.toml"), "[workspace]\n").into_diagnostic()?;
+        Ok(())
+    }
+
+    fn worktree_remove(&self, path: &Path) -> Result<()> {
+        if path.exists() {
+            std::fs::remove_dir_all(path).into_diagnostic()?;
+        }
         Ok(())
     }
 }

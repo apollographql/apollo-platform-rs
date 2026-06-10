@@ -4,13 +4,14 @@ use crate::services::CargoOps;
 use miette::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Default)]
 struct FakeCargoState {
     published: Vec<(String, String)>,
     published_crates_io: Vec<String>,
+    published_crates_io_at_path: Vec<PathBuf>,
     lockfile_updated: bool,
     search_results: HashMap<String, Vec<String>>,
     crates_io_search_results: HashMap<String, Vec<String>>,
@@ -77,6 +78,11 @@ impl FakeCargoOps {
     pub fn published_crates_io(&self) -> Vec<String> {
         self.state.borrow().published_crates_io.clone()
     }
+
+    /// Returns manifest paths passed to `publish_crates_io_at_path`, in order.
+    pub fn published_crates_io_at_path(&self) -> Vec<PathBuf> {
+        self.state.borrow().published_crates_io_at_path.clone()
+    }
 }
 
 impl CargoOps for FakeCargoOps {
@@ -106,6 +112,14 @@ impl CargoOps for FakeCargoOps {
             .borrow_mut()
             .published
             .push(("from_path".to_string(), registry.to_string()));
+        Ok(())
+    }
+
+    fn publish_crates_io_at_path(&self, manifest_path: &Path, _dry_run: bool) -> Result<()> {
+        self.state
+            .borrow_mut()
+            .published_crates_io_at_path
+            .push(manifest_path.to_path_buf());
         Ok(())
     }
 

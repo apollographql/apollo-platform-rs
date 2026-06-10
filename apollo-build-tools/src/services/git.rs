@@ -134,4 +134,10 @@ pub(crate) trait GitOps {
 
     /// Delete remote branch
     fn delete_remote_branch(&self, name: &str, dry_run: bool) -> Result<()>;
+
+    /// Create a linked worktree at `path` checked out at `ref_name` (branch or tag)
+    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()>;
+
+    /// Remove a linked worktree at `path`
+    fn worktree_remove(&self, path: &Path) -> Result<()>;
 }

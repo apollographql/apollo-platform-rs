@@ -1,7 +1,7 @@
 //! Publish all workspace crates to crates.io
 //!
 //! One-time migration command for moving from a private registry to crates.io.
-//! Publishes every publishable workspace crate at its current version in
+//! Publishes every publishable workspace crate at its last-tagged version in
 //! dependency order, skipping any already present on crates.io.
 
 use crate::services::Context;
@@ -11,12 +11,19 @@ use clap::Args;
 use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 /// Publish all workspace crates to crates.io (migration only)
 ///
-/// Publishes every non-binary, non-internal workspace crate at its current
-/// version in dependency order. Crates whose current version is already on
-/// crates.io are skipped, so this command is safe to re-run.
+/// Publishes every non-binary, non-internal workspace crate at its last-tagged
+/// version in dependency order. Crates whose version is already on crates.io
+/// are skipped, so this command is safe to re-run.
+///
+/// When the current workspace version has moved ahead of the last tag (e.g.
+/// main has been bumped since the last private-registry release), the crate is
+/// published from a temporary git worktree checked out at that tag. The
+/// `registry` field is stripped from workspace dependencies in the worktree
+/// before publishing so that the published crate declares plain crates.io deps.
 #[derive(Args)]
 pub(crate) struct MigrateToCratesIoCmd {
     /// Dry-run mode: show what would be published without publishing
@@ -26,6 +33,17 @@ pub(crate) struct MigrateToCratesIoCmd {
     /// Start from this crate in topological order, skipping all crates before it
     #[arg(long)]
     pub start_from: Option<String>,
+}
+
+/// A crate that needs to be published.
+struct PublishTarget {
+    name: String,
+    /// Version that will appear on crates.io (from last tag, or workspace if no tag).
+    version: String,
+    /// Git tag to check out for publishing, when the workspace has moved ahead of the tag.
+    source_tag: Option<String>,
+    /// Crate path relative to workspace root, used to locate the manifest in a worktree.
+    crate_path: PathBuf,
 }
 
 impl MigrateToCratesIoCmd {
@@ -86,27 +104,41 @@ impl MigrateToCratesIoCmd {
         println!("{}", "Checking crates.io for existing versions...".bold());
         println!();
 
-        let mut to_publish = Vec::new();
+        let mut to_publish: Vec<PublishTarget> = Vec::new();
         let mut already_published = Vec::new();
 
         for name in &ordered {
             let crate_info = workspace.get_crate(name).unwrap();
             let workspace_version = crate_info.version.to_string();
 
-            // Check crates.io using the last-tagged version when available: if the
-            // workspace has been bumped since the last release, the tag version is
-            // what was actually released to the internal registry.
-            let check_version = crate_info
-                .last_tag
-                .as_deref()
-                .and_then(|tag| tag.rsplit_once('@').map(|(_, v)| v.to_string()))
-                .unwrap_or_else(|| workspace_version.clone());
+            // Use the last-tagged version for the crates.io check. If main has been
+            // bumped since the last private-registry release, the tag version is what
+            // was actually released and what needs to land on crates.io.
+            let (check_version, source_tag) = match &crate_info.last_tag {
+                Some(tag) => {
+                    let tag_version = tag
+                        .rsplit_once('@')
+                        .map(|(_, v)| v.to_string())
+                        .unwrap_or_else(|| workspace_version.clone());
+                    if tag_version != workspace_version {
+                        (tag_version, Some(tag.clone()))
+                    } else {
+                        (workspace_version.clone(), None)
+                    }
+                }
+                None => (workspace_version.clone(), None),
+            };
 
             let existing = ctx.cargo.search_crates_io(name)?;
             if existing.iter().any(|v| v == &check_version) {
                 already_published.push((name.clone(), check_version));
             } else {
-                to_publish.push((name.clone(), workspace_version));
+                to_publish.push(PublishTarget {
+                    name: name.clone(),
+                    version: check_version,
+                    source_tag,
+                    crate_path: crate_info.path.clone(),
+                });
             }
         }
 
@@ -124,10 +156,11 @@ impl MigrateToCratesIoCmd {
         }
 
         if is_interactive() {
-            let all_names: Vec<String> = to_publish.iter().map(|(name, _)| name.clone()).collect();
+            let all_names: Vec<String> =
+                to_publish.iter().map(|t| t.name.clone()).collect();
             let mut ms = cliclack::multiselect("Select crates to publish:");
-            for (name, version) in &to_publish {
-                ms = ms.item(name.clone(), name, format!("v{}", version));
+            for target in &to_publish {
+                ms = ms.item(target.name.clone(), &target.name, format!("v{}", target.version));
             }
             let selected: Vec<String> = ms
                 .initial_values(all_names)
@@ -135,16 +168,18 @@ impl MigrateToCratesIoCmd {
                 .interact()
                 .into_diagnostic()?;
 
-            let (expanded, auto_added) = expand_with_deps(&selected, &to_publish, &workspace);
+            let publish_pairs: Vec<(String, String)> = to_publish
+                .iter()
+                .map(|t| (t.name.clone(), t.version.clone()))
+                .collect();
+            let (expanded, auto_added) = expand_with_deps(&selected, &publish_pairs, &workspace);
             if !auto_added.is_empty() {
-                let mut sorted_added = auto_added.clone();
-                sorted_added.sort();
                 println!(
                     "{}",
                     format!(
                         "Auto-including {} required {}:",
-                        sorted_added.len(),
-                        if sorted_added.len() == 1 {
+                        auto_added.len(),
+                        if auto_added.len() == 1 {
                             "dependency"
                         } else {
                             "dependencies"
@@ -152,18 +187,23 @@ impl MigrateToCratesIoCmd {
                     )
                     .dimmed()
                 );
-                for dep in &sorted_added {
+                for dep in &auto_added {
                     println!("  {}", dep.dimmed());
                 }
                 println!();
             }
 
             let expanded_set: HashSet<String> = expanded.into_iter().collect();
-            to_publish.retain(|(name, _)| expanded_set.contains(name));
+            to_publish.retain(|t| expanded_set.contains(&t.name));
         } else {
             println!("{}", "To publish:".bold());
-            for (name, version) in &to_publish {
-                println!("  {} v{}", name.cyan(), version);
+            for target in &to_publish {
+                let tag_note = if target.source_tag.is_some() {
+                    " (from tag)".dimmed().to_string()
+                } else {
+                    String::new()
+                };
+                println!("  {} v{}{}", target.name.cyan(), target.version, tag_note);
             }
             println!();
         }
@@ -179,9 +219,16 @@ impl MigrateToCratesIoCmd {
         }
 
         println!("{}", "Publishing...".bold());
-        for (name, version) in &to_publish {
-            print!("  {} v{}... ", name.cyan(), version);
-            ctx.cargo.publish_crates_io(name, false)?;
+        for target in &to_publish {
+            print!("  {} v{}... ", target.name.cyan(), target.version);
+            match &target.source_tag {
+                Some(tag) => {
+                    publish_from_tag(ctx, &target.name, tag, &target.crate_path)?;
+                }
+                None => {
+                    ctx.cargo.publish_crates_io(&target.name, false)?;
+                }
+            }
             println!("{}", "done".green());
         }
 
@@ -190,6 +237,71 @@ impl MigrateToCratesIoCmd {
 
         Ok(())
     }
+}
+
+/// Publish a crate at the version captured in `tag` by creating a temporary
+/// git worktree, stripping private registry references from workspace
+/// dependencies, then running `cargo publish` from the worktree.
+fn publish_from_tag(
+    ctx: &Context,
+    crate_name: &str,
+    tag: &str,
+    crate_path: &Path,
+) -> Result<()> {
+    let worktree =
+        std::env::temp_dir().join(format!("apollo-migrate-{}-{}", crate_name, std::process::id()));
+
+    ctx.git.worktree_add(&worktree, tag)?;
+
+    // Strip `registry = "..."` from path-based [workspace.dependencies] entries.
+    // By the time we publish this crate, its internal deps have already been
+    // published to crates.io (topological order), so they resolve without the
+    // private registry specifier.
+    let workspace_toml = worktree.join("Cargo.toml");
+    if workspace_toml.exists() {
+        strip_registry_from_workspace_deps(&workspace_toml)?;
+    }
+
+    let manifest_path = worktree.join(crate_path).join("Cargo.toml");
+    let result = ctx.cargo.publish_crates_io_at_path(&manifest_path, false);
+
+    // Always remove the worktree even if publish failed.
+    let _ = ctx.git.worktree_remove(&worktree);
+
+    result
+}
+
+/// Remove `registry = "..."` from entries in `[workspace.dependencies]` that
+/// have a `path` key (i.e. internal workspace crates). External crates never
+/// carry a private registry field so they are left untouched.
+fn strip_registry_from_workspace_deps(workspace_toml: &Path) -> Result<()> {
+    let content = std::fs::read_to_string(workspace_toml).into_diagnostic()?;
+    let mut doc: toml_edit::DocumentMut = content.parse().into_diagnostic()?;
+
+    let Some(workspace) = doc.get_mut("workspace") else {
+        return Ok(());
+    };
+    let Some(deps) = workspace.get_mut("dependencies") else {
+        return Ok(());
+    };
+    let Some(deps_table) = deps.as_table_mut() else {
+        return Ok(());
+    };
+
+    for (_, dep_value) in deps_table.iter_mut() {
+        let has_path = dep_value.get("path").is_some();
+        if !has_path {
+            continue;
+        }
+        if let Some(inline) = dep_value.as_inline_table_mut() {
+            inline.remove("registry");
+        } else if let Some(table) = dep_value.as_table_mut() {
+            table.remove("registry");
+        }
+    }
+
+    std::fs::write(workspace_toml, doc.to_string()).into_diagnostic()?;
+    Ok(())
 }
 
 /// Expand a crate selection to include all transitive internal dependencies
@@ -280,13 +392,9 @@ mod tests {
         let cargo = FakeCargoOps::new();
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd {
-            dry_run: false,
-            start_from: None,
-        };
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
         cmd.run(&ctx).unwrap();
 
-        // crate-a must come before crate-b
         let published = cargo.published_crates_io();
         assert_eq!(published, vec!["crate-a", "crate-b"]);
     }
@@ -301,10 +409,7 @@ mod tests {
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd {
-            dry_run: false,
-            start_from: None,
-        };
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
         cmd.run(&ctx).unwrap();
 
         assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
@@ -319,13 +424,11 @@ mod tests {
         let cargo = FakeCargoOps::new();
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd {
-            dry_run: true,
-            start_from: None,
-        };
+        let cmd = MigrateToCratesIoCmd { dry_run: true, start_from: None };
         cmd.run(&ctx).unwrap();
 
         assert!(cargo.published_crates_io().is_empty());
+        assert!(cargo.published_crates_io_at_path().is_empty());
     }
 
     #[test]
@@ -371,10 +474,7 @@ mod tests {
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         let ctx = test_context(cargo.clone(), metadata);
 
-        let cmd = MigrateToCratesIoCmd {
-            dry_run: false,
-            start_from: None,
-        };
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
         cmd.run(&ctx).unwrap();
 
         assert!(cargo.published_crates_io().is_empty());
@@ -393,14 +493,32 @@ mod tests {
         let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
         let ctx = test_context_with_git(cargo.clone(), metadata, git);
 
-        let cmd = MigrateToCratesIoCmd {
-            dry_run: false,
-            start_from: None,
-        };
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
         cmd.run(&ctx).unwrap();
 
         // crate-a already on crates.io at its tag version — only crate-b published
         assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
+        assert!(cargo.published_crates_io_at_path().is_empty());
+    }
+
+    #[test]
+    fn test_publishes_from_tag_worktree_when_main_has_moved() {
+        // crate-a: workspace 0.2.0, last tag 0.1.0, not yet on crates.io.
+        // Should publish 0.1.0 from a worktree checked out at that tag.
+        let metadata = FakeMetadataOps::new().with_crate(meta("crate-a", "0.2.0"));
+
+        let cargo = FakeCargoOps::new();
+        let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
+        let ctx = test_context_with_git(cargo.clone(), metadata, git);
+
+        let cmd = MigrateToCratesIoCmd { dry_run: false, start_from: None };
+        cmd.run(&ctx).unwrap();
+
+        // Normal publish not called — worktree path used instead
+        assert!(cargo.published_crates_io().is_empty());
+        let at_path = cargo.published_crates_io_at_path();
+        assert_eq!(at_path.len(), 1);
+        assert!(at_path[0].ends_with("crates/crate-a/Cargo.toml"));
     }
 
     #[test]
@@ -426,7 +544,6 @@ mod tests {
             ("crate-b".to_string(), "0.2.0".to_string()),
         ];
 
-        // User only selects crate-b; crate-a should be auto-added as a dependency
         let (expanded, auto_added) =
             expand_with_deps(&["crate-b".to_string()], &to_publish, &workspace);
 
@@ -492,7 +609,6 @@ mod tests {
             ("crate-c".to_string(), "0.1.0".to_string()),
         ];
 
-        // Selecting only crate-c should pull in crate-b and crate-a transitively
         let (expanded, auto_added) =
             expand_with_deps(&["crate-c".to_string()], &to_publish, &workspace);
 
