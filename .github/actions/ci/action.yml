@@ -17,15 +17,24 @@ runs:
 
     - name: Check formatting
       shell: bash
-      run: just fmt-check
+      run: |
+        echo "=== GITHUB_OUTPUT before fmt-check ===" && cat "$GITHUB_OUTPUT" || true
+        just fmt-check
+        echo "=== GITHUB_OUTPUT after fmt-check ===" && cat "$GITHUB_OUTPUT" || true
 
     - name: Run clippy
       shell: bash
-      run: just lint
+      run: |
+        echo "=== GITHUB_OUTPUT before clippy ===" && cat "$GITHUB_OUTPUT" || true
+        just lint
+        echo "=== GITHUB_OUTPUT after clippy ===" && cat "$GITHUB_OUTPUT" || true
 
     - name: Run tests
       shell: bash
-      run: just test-all
+      run: |
+        echo "=== GITHUB_OUTPUT before tests ===" && cat "$GITHUB_OUTPUT" || true
+        just test-all
+        echo "=== GITHUB_OUTPUT after tests ===" && cat "$GITHUB_OUTPUT" || true
 
     - name: Install cargo-llvm-cov
       if: inputs.codecov-token != '' && runner.os == 'Linux'
@@ -46,7 +55,10 @@ runs:
 
     - name: Build docs
       shell: bash
-      run: just doc
+      run: |
+        echo "=== GITHUB_OUTPUT before doc ===" && cat "$GITHUB_OUTPUT" || true
+        just doc
+        echo "=== GITHUB_OUTPUT after doc ===" && cat "$GITHUB_OUTPUT" || true
       env:
         RUSTDOCFLAGS: -D warnings
 
