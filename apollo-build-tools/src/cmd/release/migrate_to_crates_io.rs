@@ -5,7 +5,7 @@
 //! dependency order, skipping any already present on crates.io.
 
 use crate::services::{Context, FileOps};
-use crate::support::config::read_crates_io_owner;
+use crate::support::config::{read_crates_io_license, read_crates_io_owner};
 use crate::support::interactive::is_interactive;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -152,8 +152,11 @@ impl MigrateToCratesIoCmd {
             println!();
         }
 
-        let workspace_license =
-            read_workspace_license(&ctx.workspace_root().join("Cargo.toml"), &*ctx.fs)?;
+        let workspace_license = read_crates_io_license(&ctx.workspace_root(), &*ctx.fs)?
+            .map(Ok)
+            .unwrap_or_else(|| {
+                read_workspace_license(&ctx.workspace_root().join("Cargo.toml"), &*ctx.fs)
+            })?;
 
         // Priority: --owner flag > .release.toml > interactive prompt
         let owner: Option<String> = if let Some(o) = &self.owner {
@@ -562,8 +565,10 @@ mod tests {
     };
     use crate::services::{Context, CrateMeta};
 
-    const WORKSPACE_CARGO_TOML: &str =
-        "[workspace.package]\nlicense = \"Elastic-2.0\"\n";
+    const WORKSPACE_CARGO_TOML: &str = "[workspace.package]\nlicense = \"Elastic-2.0\"\n";
+    const RELEASE_TOML: &str = "[crates_io]\nlicense = \"Elastic-2.0\"\n";
+    const RELEASE_TOML_WITH_OWNER: &str =
+        "[crates_io]\nlicense = \"Elastic-2.0\"\nowner = \"github:org:team\"\n";
 
     /// Build a test context, automatically seeding `name@version` git tags for
     /// every crate in `metadata` so they pass the "has been released" gate.
@@ -574,10 +579,10 @@ mod tests {
             .map(|c| format!("{}@{}", c.name, c.version))
             .collect();
         let git = FakeGitOps::new().with_tags(tags);
-        let fs = FakeFileOps::with_files([(
-            "/test/workspace/Cargo.toml",
-            WORKSPACE_CARGO_TOML,
-        )]);
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/Cargo.toml", WORKSPACE_CARGO_TOML),
+            ("/test/workspace/.release.toml", RELEASE_TOML),
+        ]);
         Context::test_with_all_fakes(
             git,
             cargo,
@@ -593,10 +598,10 @@ mod tests {
         metadata: FakeMetadataOps,
         git: FakeGitOps,
     ) -> Context {
-        let fs = FakeFileOps::with_files([(
-            "/test/workspace/Cargo.toml",
-            WORKSPACE_CARGO_TOML,
-        )]);
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/Cargo.toml", WORKSPACE_CARGO_TOML),
+            ("/test/workspace/.release.toml", RELEASE_TOML),
+        ]);
         Context::test_with_all_fakes(
             git,
             cargo,

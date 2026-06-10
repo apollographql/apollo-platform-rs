@@ -2,6 +2,7 @@
 
 [crates_io]
 owner = "github:apollographql:runtime-readiness"
+license = "Elastic-2.0"
 
 [strategy]
 publish = "crates-io"
