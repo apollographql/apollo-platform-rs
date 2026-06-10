@@ -8,7 +8,7 @@ runs:
       uses: jdx/mise-action@v4
       with:
         install: true
-        cache: false
+        cache: true
 
     - name: Configure cargo for private git repos
       shell: bash
@@ -67,7 +67,6 @@ runs:
       shell: bash
       run: echo "$HOME/.local/apollo-build-tools" >> $GITHUB_PATH
 
-    # The mise cache feature does not work with rust components so these always need to be installed
     - name: Install components
       shell: bash
       run: rustup component add rustfmt clippy
