@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "apollo-blocking/crates/*",
-    "apollo-clients/crates/*",
     "apollo-configuration/crates/*",
     "apollo-cors/crates/*",
     "apollo-errors/crates/*",
@@ -139,8 +138,6 @@ apollo-http-server = { path = "apollo-http/crates/apollo-http-server" , version 
 apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.1.1"}
 apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.1.0"}
 
-# Internal crates - apollo-clients
-apollo-clients = { path = "apollo-clients/crates/apollo-clients" }
 apollo-redis-client = { path = "apollo-redis-client" , version = "0.1.0"}
 
 # Internal crates - apollo-errors
