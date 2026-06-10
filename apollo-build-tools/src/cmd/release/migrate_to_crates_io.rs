@@ -13,6 +13,83 @@ use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+/// Abstraction over the side-effecting operations performed during migration.
+///
+/// `LiveMigrateOps` delegates to real git/cargo subprocesses; `DryRunMigrateOps`
+/// prints the equivalent shell commands instead of executing them.
+trait MigrateOps {
+    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()>;
+    fn worktree_remove(&self, path: &Path) -> Result<()>;
+    fn strip_registry(&self, workspace_toml: &Path) -> Result<()>;
+    fn publish_crates_io(&self, name: &str) -> Result<()>;
+    fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()>;
+}
+
+struct LiveMigrateOps<'a>(&'a Context);
+
+impl MigrateOps for LiveMigrateOps<'_> {
+    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()> {
+        self.0.git.worktree_add(path, ref_name)
+    }
+    fn worktree_remove(&self, path: &Path) -> Result<()> {
+        self.0.git.worktree_remove(path)
+    }
+    fn strip_registry(&self, workspace_toml: &Path) -> Result<()> {
+        strip_registry_from_workspace_deps(workspace_toml)
+    }
+    fn publish_crates_io(&self, name: &str) -> Result<()> {
+        self.0.cargo.publish_crates_io(name, false)
+    }
+    fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()> {
+        self.0.cargo.publish_crates_io_at_path(manifest_path, false)
+    }
+}
+
+struct DryRunMigrateOps;
+
+impl MigrateOps for DryRunMigrateOps {
+    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()> {
+        println!(
+            "    {}",
+            format!("git worktree add --detach {} {}", path.display(), ref_name).dimmed()
+        );
+        Ok(())
+    }
+    fn worktree_remove(&self, path: &Path) -> Result<()> {
+        println!(
+            "    {}",
+            format!("git worktree remove --force {}", path.display()).dimmed()
+        );
+        Ok(())
+    }
+    fn strip_registry(&self, workspace_toml: &Path) -> Result<()> {
+        println!(
+            "    {}",
+            format!(
+                "# strip registry from {} [workspace.dependencies]",
+                workspace_toml.display()
+            )
+            .dimmed()
+        );
+        Ok(())
+    }
+    fn publish_crates_io(&self, name: &str) -> Result<()> {
+        println!("    {}", format!("cargo publish -p {}", name).dimmed());
+        Ok(())
+    }
+    fn publish_crates_io_at_path(&self, manifest_path: &Path) -> Result<()> {
+        println!(
+            "    {}",
+            format!(
+                "cargo publish --manifest-path {} --allow-dirty",
+                manifest_path.display()
+            )
+            .dimmed()
+        );
+        Ok(())
+    }
+}
+
 /// Publish all workspace crates to crates.io (migration only)
 ///
 /// Publishes every non-binary, non-internal workspace crate at its last-tagged
@@ -233,17 +310,19 @@ impl MigrateToCratesIoCmd {
             }
             println!();
 
-            let confirmed = cliclack::confirm(format!(
-                "Publish {} crate{}?",
-                to_publish.len(),
-                if to_publish.len() == 1 { "" } else { "s" }
-            ))
-            .interact()
-            .into_diagnostic()?;
+            if !self.dry_run {
+                let confirmed = cliclack::confirm(format!(
+                    "Publish {} crate{}?",
+                    to_publish.len(),
+                    if to_publish.len() == 1 { "" } else { "s" }
+                ))
+                .interact()
+                .into_diagnostic()?;
 
-            if !confirmed {
-                println!("{}", "Aborted.".yellow());
-                return Ok(());
+                if !confirmed {
+                    println!("{}", "Aborted.".yellow());
+                    return Ok(());
+                }
             }
         } else {
             println!("{}", "To publish:".bold());
@@ -263,74 +342,44 @@ impl MigrateToCratesIoCmd {
             return Ok(());
         }
 
-        if self.dry_run {
-            // cargo publish --dry-run validates that all declared dependencies
-            // exist on crates.io, which is never true mid-migration. Show the
-            // exact commands that would run instead.
-            let pid = std::process::id();
-            println!("{}", "Would run (in order):".bold());
-            for target in &to_publish {
-                println!("\n  {} v{}", target.name.cyan().bold(), target.version);
-                match &target.source_tag {
-                    Some(tag) => {
-                        let worktree = std::env::temp_dir()
-                            .join(format!("apollo-migrate-{}-{}", target.name, pid));
-                        let manifest = worktree.join(&target.crate_path).join("Cargo.toml");
-                        println!(
-                            "    {}",
-                            format!("git worktree add --detach {} {}", worktree.display(), tag)
-                                .dimmed()
-                        );
-                        println!(
-                            "    {}",
-                            format!(
-                                "# strip registry from {}/Cargo.toml [workspace.dependencies]",
-                                worktree.display()
-                            )
-                            .dimmed()
-                        );
-                        println!(
-                            "    {}",
-                            format!(
-                                "cargo publish --manifest-path {} --allow-dirty",
-                                manifest.display()
-                            )
-                            .dimmed()
-                        );
-                        println!(
-                            "    {}",
-                            format!("git worktree remove --force {}", worktree.display()).dimmed()
-                        );
-                    }
-                    None => {
-                        println!(
-                            "    {}",
-                            format!("cargo publish -p {}", target.name).dimmed()
-                        );
-                    }
-                }
-            }
-            println!();
-            println!("{}", "Dry run complete — nothing was published.".yellow());
-            return Ok(());
-        }
+        let ops: Box<dyn MigrateOps> = if self.dry_run {
+            Box::new(DryRunMigrateOps)
+        } else {
+            Box::new(LiveMigrateOps(ctx))
+        };
 
-        println!("{}", "Publishing...".bold());
-        for target in &to_publish {
-            print!("  {} v{}... ", target.name.cyan(), target.version);
-            match &target.source_tag {
-                Some(tag) => {
-                    publish_from_tag(ctx, &target.name, tag, &target.crate_path)?;
-                }
-                None => {
-                    ctx.cargo.publish_crates_io(&target.name, false)?;
-                }
+        println!(
+            "{}",
+            if self.dry_run {
+                "Would run (in order):"
+            } else {
+                "Publishing..."
             }
-            println!("{}", "done".green());
+            .bold()
+        );
+
+        for target in &to_publish {
+            if self.dry_run {
+                println!();
+                println!("  {} v{}", target.name.cyan().bold(), target.version);
+            } else {
+                print!("  {} v{}... ", target.name.cyan(), target.version);
+            }
+            match &target.source_tag {
+                Some(tag) => publish_from_tag(&*ops, &target.name, tag, &target.crate_path)?,
+                None => ops.publish_crates_io(&target.name)?,
+            }
+            if !self.dry_run {
+                println!("{}", "done".green());
+            }
         }
 
         println!();
-        println!("{}", "Migration complete.".green().bold());
+        if self.dry_run {
+            println!("{}", "Dry run complete — nothing was published.".yellow());
+        } else {
+            println!("{}", "Migration complete.".green().bold());
+        }
 
         Ok(())
     }
@@ -339,29 +388,26 @@ impl MigrateToCratesIoCmd {
 /// Publish a crate at the version captured in `tag` by creating a temporary
 /// git worktree, stripping private registry references from workspace
 /// dependencies, then running `cargo publish` from the worktree.
-fn publish_from_tag(ctx: &Context, crate_name: &str, tag: &str, crate_path: &Path) -> Result<()> {
+fn publish_from_tag(
+    ops: &dyn MigrateOps,
+    crate_name: &str,
+    tag: &str,
+    crate_path: &Path,
+) -> Result<()> {
     let worktree = std::env::temp_dir().join(format!(
         "apollo-migrate-{}-{}",
         crate_name,
         std::process::id()
     ));
 
-    ctx.git.worktree_add(&worktree, tag)?;
-
-    // Strip `registry = "..."` from path-based [workspace.dependencies] entries.
-    // By the time we publish this crate, its internal deps have already been
-    // published to crates.io (topological order), so they resolve without the
-    // private registry specifier.
-    let workspace_toml = worktree.join("Cargo.toml");
-    if workspace_toml.exists() {
-        strip_registry_from_workspace_deps(&workspace_toml)?;
-    }
+    ops.worktree_add(&worktree, tag)?;
+    ops.strip_registry(&worktree.join("Cargo.toml"))?;
 
     let manifest_path = worktree.join(crate_path).join("Cargo.toml");
-    let result = ctx.cargo.publish_crates_io_at_path(&manifest_path, false);
+    let result = ops.publish_crates_io_at_path(&manifest_path);
 
     // Always remove the worktree even if publish failed.
-    let _ = ctx.git.worktree_remove(&worktree);
+    let _ = ops.worktree_remove(&worktree);
 
     result
 }
