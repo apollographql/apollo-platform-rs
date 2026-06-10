@@ -156,15 +156,43 @@ impl MigrateToCratesIoCmd {
         }
 
         if is_interactive() {
+            let needs_pub_set: HashSet<&str> = to_publish.iter().map(|t| t.name.as_str()).collect();
+            let version_map: std::collections::HashMap<&str, &str> = to_publish
+                .iter()
+                .map(|t| (t.name.as_str(), t.version.as_str()))
+                .chain(
+                    already_published
+                        .iter()
+                        .map(|(n, v)| (n.as_str(), v.as_str())),
+                )
+                .collect();
+            let mixed = !already_published.is_empty();
+
             let mut ms = cliclack::multiselect("Select crates to publish:");
-            for target in &to_publish {
-                ms = ms.item(
-                    target.name.clone(),
-                    &target.name,
-                    format!("v{}", target.version),
-                );
+            for name in &ordered {
+                let Some(&version) = version_map.get(name.as_str()) else {
+                    continue;
+                };
+                let needs = needs_pub_set.contains(name.as_str());
+                let label = if mixed && needs {
+                    format!("{}  v{}  ·", name, version)
+                } else {
+                    format!("{}  v{}", name, version)
+                };
+                let hint = if needs {
+                    "needs publishing"
+                } else {
+                    "already on crates.io"
+                };
+                ms = ms.item(name.clone(), label, hint);
             }
             let selected: Vec<String> = ms.required(false).interact().into_diagnostic()?;
+
+            // Drop any already-published crates the user may have selected.
+            let selected: Vec<String> = selected
+                .into_iter()
+                .filter(|n| needs_pub_set.contains(n.as_str()))
+                .collect();
 
             let publish_pairs: Vec<(String, String)> = to_publish
                 .iter()
