@@ -196,7 +196,8 @@ fn publish_to_crates_io(
 }
 
 /// Check that the workspace `LICENSE` file is present and every crate being
-/// published has an effective license that matches `expected`.
+/// published has an effective license that matches `expected` and its own
+/// `LICENSE` file at the crate root.
 fn validate_licenses(
     releases: &[ManifestEntry],
     workspace: &Workspace,
@@ -219,7 +220,17 @@ fn validate_licenses(
 
     for entry in releases {
         let crate_license = if let Some(info) = workspace.get_crate(&entry.name) {
-            let crate_toml = workspace_root.join(&info.path).join("Cargo.toml");
+            let crate_root = workspace_root.join(&info.path);
+
+            let crate_license_file = crate_root.join("LICENSE");
+            if !fs.exists(&crate_license_file) {
+                return Err(miette::miette!(
+                    "LICENSE file not found at {}",
+                    crate_license_file.display()
+                ));
+            }
+
+            let crate_toml = crate_root.join("Cargo.toml");
             effective_crate_license(&crate_toml, &workspace_license, fs)?
         } else {
             workspace_license.clone()
@@ -468,6 +479,7 @@ mod tests {
                 "/ws/Cargo.toml",
                 "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
             ),
+            ("/ws/crates/crate-a/LICENSE", "Elastic License 2.0 text"),
             (
                 "/ws/crates/crate-a/Cargo.toml",
                 "[package]\nname = \"crate-a\"\nlicense = { workspace = true }\n",
@@ -480,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_licenses_fails_when_license_file_missing() {
+    fn test_validate_licenses_fails_when_workspace_license_file_missing() {
         let workspace = workspace_with_crate("crate-a", "crates/crate-a");
         let fs = FakeFileOps::with_files([(
             "/ws/Cargo.toml",
@@ -493,6 +505,28 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_licenses_fails_when_crate_license_file_missing() {
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([
+            ("/ws/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/ws/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            (
+                "/ws/crates/crate-a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\nlicense = { workspace = true }\n",
+            ),
+            // No /ws/crates/crate-a/LICENSE
+        ]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let err = validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
+            .unwrap_err();
+        assert!(err.to_string().contains("LICENSE file not found"));
+        assert!(err.to_string().contains("crates/crate-a"));
+    }
+
+    #[test]
     fn test_validate_licenses_fails_when_crate_license_mismatches() {
         let workspace = workspace_with_crate("crate-a", "crates/crate-a");
         let fs = FakeFileOps::with_files([
@@ -501,6 +535,7 @@ mod tests {
                 "/ws/Cargo.toml",
                 "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
             ),
+            ("/ws/crates/crate-a/LICENSE", "Elastic License 2.0 text"),
             (
                 "/ws/crates/crate-a/Cargo.toml",
                 "[package]\nname = \"crate-a\"\nlicense = \"MIT\"\n",
@@ -523,6 +558,7 @@ mod tests {
                 "/ws/Cargo.toml",
                 "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
             ),
+            ("/ws/crates/crate-a/LICENSE", "text"),
             (
                 "/ws/crates/crate-a/Cargo.toml",
                 "[package]\nname = \"crate-a\"\n[package.license]\nworkspace = true\n",
