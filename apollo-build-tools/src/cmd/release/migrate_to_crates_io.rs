@@ -9,8 +9,7 @@ use crate::support::interactive::is_interactive;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use dialoguer::MultiSelect;
-use miette::{Result, bail};
+use miette::{IntoDiagnostic, Result, bail};
 
 /// Publish all workspace crates to crates.io (migration only)
 ///
@@ -106,19 +105,17 @@ impl MigrateToCratesIoCmd {
         }
 
         if is_interactive() {
-            let items: Vec<String> = to_publish
-                .iter()
-                .map(|(name, version)| format!("{} v{}", name, version))
-                .collect();
-            let defaults = vec![true; items.len()];
-            let selected = MultiSelect::new()
-                .with_prompt("Select crates to publish (space to toggle, enter to confirm)")
-                .items(&items)
-                .defaults(&defaults)
+            let all_names: Vec<String> = to_publish.iter().map(|(name, _)| name.clone()).collect();
+            let mut ms = cliclack::multiselect("Select crates to publish:");
+            for (name, version) in &to_publish {
+                ms = ms.item(name.clone(), name, format!("v{}", version));
+            }
+            let selected: Vec<String> = ms
+                .initial_values(all_names)
+                .required(false)
                 .interact()
-                .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
-            to_publish = selected.into_iter().map(|i| to_publish[i].clone()).collect();
-            println!();
+                .into_diagnostic()?;
+            to_publish.retain(|(name, _)| selected.contains(name));
         } else {
             println!("{}", "To publish:".bold());
             for (name, version) in &to_publish {
