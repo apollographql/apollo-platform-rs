@@ -224,22 +224,17 @@ impl MigrateToCratesIoCmd {
             let crate_info = workspace.get_crate(name).unwrap();
             let workspace_version = crate_info.version.to_string();
 
-            // Use the last-tagged version for the crates.io check and always
-            // publish via a worktree at that tag. The worktree path strips
-            // `registry = "..."` from [workspace.dependencies] before publishing,
-            // which is required even when the tag version matches the workspace
-            // version because the tag's Cargo.toml still carries the private
-            // registry reference.
-            let (check_version, source_tag) = match &crate_info.last_tag {
-                Some(tag) => {
-                    let tag_version = tag
-                        .rsplit_once('@')
-                        .map(|(_, v)| v.to_string())
-                        .unwrap_or_else(|| workspace_version.clone());
-                    (tag_version, Some(tag.clone()))
-                }
-                None => (workspace_version.clone(), None),
+            // Only migrate crates that have been released via the private registry
+            // (indicated by a release tag). A crate with no tag has never been
+            // published and should not be migrated.
+            let Some(tag) = &crate_info.last_tag else {
+                continue;
             };
+            let check_version = tag
+                .rsplit_once('@')
+                .map(|(_, v)| v.to_string())
+                .unwrap_or_else(|| workspace_version.clone());
+            let source_tag = Some(tag.clone());
 
             let existing = ctx.cargo.search_crates_io(name)?;
             if existing.iter().any(|v| v == &check_version) {
@@ -433,9 +428,10 @@ fn publish_from_tag(
     crate_path: &Path,
 ) -> Result<()> {
     let worktree = std::env::temp_dir().join(format!(
-        "apollo-migrate-{}-{}",
+        "apollo-migrate-{}-{}-{:?}",
         crate_name,
-        std::process::id()
+        std::process::id(),
+        std::thread::current().id(),
     ));
 
     ops.worktree_add(&worktree, tag)?;
@@ -531,9 +527,17 @@ mod tests {
     };
     use crate::services::{Context, CrateMeta};
 
+    /// Build a test context, automatically seeding `name@version` git tags for
+    /// every crate in `metadata` so they pass the "has been released" gate.
     fn test_context(cargo: FakeCargoOps, metadata: FakeMetadataOps) -> Context {
+        let tags: Vec<String> = metadata
+            .crates()
+            .iter()
+            .map(|c| format!("{}@{}", c.name, c.version))
+            .collect();
+        let git = FakeGitOps::new().with_tags(tags);
         Context::test_with_all_fakes(
-            FakeGitOps::new(),
+            git,
             cargo,
             FakeGithubOps::new(),
             FakeFileOps::new(),
@@ -578,8 +582,7 @@ mod tests {
         };
         cmd.run(&ctx).unwrap();
 
-        let published = cargo.published_crates_io();
-        assert_eq!(published, vec!["crate-a", "crate-b"]);
+        assert_eq!(cargo.crates_io_publish_log(), vec!["crate-a", "crate-b"]);
     }
 
     #[test]
@@ -598,6 +601,7 @@ mod tests {
         };
         cmd.run(&ctx).unwrap();
 
+        assert_eq!(cargo.crates_io_publish_log(), vec!["crate-a", "crate-b"]);
         assert_eq!(
             cargo.owners_added(),
             vec![
@@ -641,7 +645,7 @@ mod tests {
         };
         cmd.run(&ctx).unwrap();
 
-        assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
+        assert_eq!(cargo.crates_io_publish_log(), vec!["crate-b"]);
     }
 
     #[test]
@@ -681,7 +685,7 @@ mod tests {
         };
         cmd.run(&ctx).unwrap();
 
-        let published = cargo.published_crates_io();
+        let published = cargo.crates_io_publish_log();
         assert!(!published.contains(&"crate-a".to_string()));
         assert_eq!(published, vec!["crate-b", "crate-c"]);
     }
@@ -721,15 +725,15 @@ mod tests {
 
     #[test]
     fn test_uses_tag_version_for_crates_io_check_when_main_has_moved() {
-        // Workspace has bumped crate-a to 0.2.0, but the last tag is 0.1.0.
-        // The migration should recognise 0.1.0 as already published and skip it.
+        // crate-a: workspace=0.2.0, tag=0.1.0, already published at 0.1.0 — skip.
+        // crate-b: workspace=0.2.0, tag=0.2.0, not on crates.io — publish from worktree.
         let metadata = FakeMetadataOps::new()
             .with_crate(meta("crate-a", "0.2.0"))
             .with_crate(meta("crate-b", "0.2.0"));
 
         let cargo =
             FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
-        let git = FakeGitOps::new().with_tags(["crate-a@0.1.0"]);
+        let git = FakeGitOps::new().with_tags(["crate-a@0.1.0", "crate-b@0.2.0"]);
         let ctx = test_context_with_git(cargo.clone(), metadata, git);
 
         let cmd = MigrateToCratesIoCmd {
@@ -739,9 +743,12 @@ mod tests {
         };
         cmd.run(&ctx).unwrap();
 
-        // crate-a already on crates.io at its tag version — only crate-b published
-        assert_eq!(cargo.published_crates_io(), vec!["crate-b"]);
-        assert!(cargo.published_crates_io_at_path().is_empty());
+        // crate-a already on crates.io at its tag version — skipped
+        assert!(cargo.published_crates_io().is_empty());
+        // crate-b published via worktree (tag version == workspace version)
+        let at_path = cargo.published_crates_io_at_path();
+        assert_eq!(at_path.len(), 1);
+        assert!(at_path[0].ends_with("crates/crate-b/Cargo.toml"));
     }
 
     #[test]
