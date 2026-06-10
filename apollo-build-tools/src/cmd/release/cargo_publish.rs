@@ -406,8 +406,8 @@ mod tests {
     #[test]
     fn test_publish_to_crates_io_no_owner_for_existing_crate_new_version() {
         let releases = entries(&[("crate-a", "0.2.0")]);
-        let cargo = FakeCargoOps::new()
-            .with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
+        let cargo =
+            FakeCargoOps::new().with_crates_io_search_results("crate-a", vec!["0.1.0".to_string()]);
         publish_to_crates_io(&releases, &cargo, Some("github:org:team")).unwrap();
 
         assert_eq!(cargo.published_crates_io(), vec!["crate-a"]);
@@ -457,11 +457,7 @@ mod tests {
         use crate::workspace::{CrateInfo, Workspace};
         Workspace::from_crates(
             "https://github.com/test/repo",
-            vec![CrateInfo::new(
-                name,
-                semver::Version::new(0, 2, 0),
-                path,
-            )],
+            vec![CrateInfo::new(name, semver::Version::new(0, 2, 0), path)],
         )
     }
 
@@ -481,8 +477,7 @@ mod tests {
         ]);
         let releases = entries(&[("crate-a", "0.2.0")]);
         assert!(
-            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
-                .is_ok()
+            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs).is_ok()
         );
     }
 
@@ -537,8 +532,7 @@ mod tests {
         ]);
         let releases = entries(&[("crate-a", "0.2.0")]);
         assert!(
-            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
-                .is_ok()
+            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs).is_ok()
         );
     }
 

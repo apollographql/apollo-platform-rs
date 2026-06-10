@@ -141,7 +141,9 @@ impl CargoOps for FakeCargoOps {
             .unwrap_or("unknown")
             .to_string();
         let mut state = self.state.borrow_mut();
-        state.published_crates_io_at_path.push(manifest_path.to_path_buf());
+        state
+            .published_crates_io_at_path
+            .push(manifest_path.to_path_buf());
         state.crates_io_publish_log.push(name);
         Ok(())
     }
