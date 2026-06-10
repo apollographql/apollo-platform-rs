@@ -120,6 +120,29 @@ impl CargoOps for RealCargoOps {
         Ok(())
     }
 
+    fn publish_crates_io_at_path(&self, manifest_path: &Path, dry_run: bool) -> Result<()> {
+        let mut cmd = Command::new("cargo");
+        cmd.args(["publish", "--manifest-path"])
+            .arg(manifest_path)
+            .arg("--allow-dirty");
+
+        if dry_run {
+            cmd.arg("--dry-run");
+        }
+
+        let output = cmd.output().into_diagnostic()?;
+
+        if !output.status.success() {
+            bail!(
+                "Failed to publish to crates.io from '{}': {}",
+                manifest_path.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        Ok(())
+    }
+
     fn search(&self, crate_name: &str, registry: &str) -> Result<Vec<String>> {
         let output = Command::new("cargo")
             .args([
