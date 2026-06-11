@@ -67,7 +67,6 @@ fn validate_open_duration(duration: &Duration, mut errors: ErrorCollector) {
 mod tests {
     use super::CircuitBreakerConfig;
     use apollo_configuration::ParseYamlOptions;
-    use indoc::indoc;
     use std::time::Duration;
 
     fn parse(yaml: &str) -> Result<CircuitBreakerConfig, apollo_configuration::ConfigError> {
@@ -85,12 +84,14 @@ mod tests {
 
     #[test]
     fn valid_full_config_parses() {
-        let config = parse(indoc! {r#"
+        let config = parse(
+            r#"
             failure_rate_threshold: 0.8
             min_requests: 20
             open_duration: 1m
             consecutive_failures: 3
-        "#})
+        "#,
+        )
         .expect("valid config should parse");
         assert_eq!(config.failure_rate_threshold, 0.8);
         assert_eq!(config.min_requests.get(), 20);
@@ -100,49 +101,31 @@ mod tests {
 
     #[test]
     fn failure_rate_threshold_at_upper_bound_is_valid() {
-        parse(indoc! {r#"
-            failure_rate_threshold: 1.0
-        "#})
-        .expect("threshold of 1.0 should be valid");
+        parse("failure_rate_threshold: 1.0").expect("threshold of 1.0 should be valid");
     }
 
     #[test]
     fn failure_rate_threshold_of_zero_is_rejected() {
-        parse(indoc! {r#"
-            failure_rate_threshold: 0.0
-        "#})
-        .expect_err("threshold of 0.0 should be rejected");
+        parse("failure_rate_threshold: 0.0").expect_err("threshold of 0.0 should be rejected");
     }
 
     #[test]
     fn failure_rate_threshold_above_one_is_rejected() {
-        parse(indoc! {r#"
-            failure_rate_threshold: 1.1
-        "#})
-        .expect_err("threshold above 1.0 should be rejected");
+        parse("failure_rate_threshold: 1.1").expect_err("threshold above 1.0 should be rejected");
     }
 
     #[test]
     fn min_requests_of_zero_is_rejected() {
-        parse(indoc! {r#"
-            min_requests: 0
-        "#})
-        .expect_err("min_requests of 0 should be rejected");
+        parse("min_requests: 0").expect_err("min_requests of 0 should be rejected");
     }
 
     #[test]
     fn open_duration_of_zero_is_rejected() {
-        parse(indoc! {r#"
-            open_duration: 0s
-        "#})
-        .expect_err("open_duration of 0s should be rejected");
+        parse("open_duration: 0s").expect_err("open_duration of 0s should be rejected");
     }
 
     #[test]
     fn consecutive_failures_of_zero_is_rejected() {
-        parse(indoc! {r#"
-            consecutive_failures: 0
-        "#})
-        .expect_err("consecutive_failures of 0 should be rejected");
+        parse("consecutive_failures: 0").expect_err("consecutive_failures of 0 should be rejected");
     }
 }
