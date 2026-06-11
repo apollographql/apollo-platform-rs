@@ -192,14 +192,13 @@ where
     }
 }
 
-/// Collect the request's headers into an `&str`-pair vector that
-/// `aws-sigv4` can consume. Non-ASCII header values are silently dropped —
-/// they can't appear in a SigV4 canonical request.
-fn signable_header_vec(headers: &http::HeaderMap) -> impl Iterator<Item = (&str, &str)> {
+/// Yields the request headers as `(&str, &str)` pairs that `aws-sigv4` can
+/// consume. Non-ASCII header values are silently dropped — they can't appear
+/// in a SigV4 canonical request.
+fn signable_headers(headers: &http::HeaderMap) -> impl Iterator<Item = (&str, &str)> {
     headers
         .iter()
         .filter_map(|(name, value)| value.to_str().ok().map(|v| (name.as_str(), v)))
-        .collect()
 }
 
 /// Buffered signing: drain the body, hash it, sign the canonical request,
@@ -243,7 +242,7 @@ where
     .into();
 
     let uri = parts.uri.to_string();
-    let header_vec = signable_header_vec(&parts.headers);
+    let headers = signable_headers(&parts.headers);
 
     let signable_body = if state.use_unsigned_payload {
         SignableBody::UnsignedPayload
@@ -253,7 +252,7 @@ where
     let signable_request = SignableRequest::new(
         parts.method.as_str(),
         uri,
-        header_vec.iter().copied(),
+        headers,
         signable_body,
     )
     .map_err(|source| SigV4SigningError::Signing { source })?;
