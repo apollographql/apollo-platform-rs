@@ -3,7 +3,7 @@ use std::sync::Arc;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::{ClientConfig, RootCertStore, crypto::ring as ring_crypto};
+use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs as aws_lc_rs_crypto};
 
 use crate::config::{ClientAuthentication, Protocol, TlsConfig};
 use crate::error::HttpClientError;
@@ -35,7 +35,7 @@ pub(crate) fn build_tls_config(
     protocol: Protocol,
     tls: &TlsConfig,
 ) -> Result<Arc<ClientConfig>, HttpClientError> {
-    let provider = Arc::new(ring_crypto::default_provider());
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
 
     let builder =
         ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions()?;

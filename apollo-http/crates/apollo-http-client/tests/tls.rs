@@ -18,7 +18,7 @@ use hyper_util::service::TowerToHyperService;
 use indoc::indoc;
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
 use rustls::ServerConfig;
-use rustls::crypto::ring as ring_crypto;
+use rustls::crypto::aws_lc_rs as aws_lc_rs_crypto;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
 
@@ -98,7 +98,7 @@ async fn spawn_tls_server_with_client_auth(
     key: rustls::pki_types::PrivateKeyDer<'static>,
     client_ca_pem: Option<&str>,
 ) -> SocketAddr {
-    let provider = Arc::new(ring_crypto::default_provider());
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
     let builder = ServerConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .unwrap();
@@ -464,7 +464,7 @@ async fn builder_with_tls_config_uses_injected_ca() {
     let addr = spawn_tls_server(pki.leaf_cert_der, pki.leaf_key_der).await;
 
     // Build a ClientConfig that trusts the private CA.
-    let provider = Arc::new(ring_crypto::default_provider());
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
     let mut root_store = rustls::RootCertStore::empty();
     for cert in rustls_pemfile::certs(&mut std::io::BufReader::new(pki.ca_pem.as_bytes())) {
         root_store.add(cert.unwrap()).unwrap();
