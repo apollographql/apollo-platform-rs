@@ -849,9 +849,9 @@ pub(crate) fn create_release_plan_from_git(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::fixtures;
-    use crate::workspace::fixtures::{feat, CrateBuilder};
     use crate::workspace::Workspace;
+    use crate::workspace::fixtures;
+    use crate::workspace::fixtures::{CrateBuilder, feat};
     use semver::Version;
 
     #[test]
