@@ -277,10 +277,11 @@ mod tests {
     use apollo_redaction::Redacted;
     use bytes::Bytes;
     use futures::stream;
-    use http::{HeaderName, Method, Request, Response, StatusCode};
+    use http::{HeaderName, Method, Request, Response};
     use http_body_util::{BodyExt as _, Empty, Full, StreamBody};
     use sha2::{Digest, Sha256};
-    use tower::{Service, ServiceBuilder, ServiceExt};
+    use tower::{ServiceBuilder, ServiceExt};
+    use tower_test::mock;
 
     use super::*;
     use crate::config::{Credentials, HardcodedCredentials, SigV4Config};
@@ -322,32 +323,13 @@ mod tests {
         .expect("layer builds")
     }
 
-    type CapturedRequest = std::sync::Arc<std::sync::Mutex<Option<Request<HttpBody>>>>;
-
-    fn capture_service() -> (
-        impl Service<
-            Request<HttpBody>,
-            Response = Response<Empty<Bytes>>,
-            Error = Infallible,
-            Future = impl Send,
-        > + Clone,
-        CapturedRequest,
+    /// Creates a mock inner service paired with a handle for inspecting the
+    /// signed request the layer forwards downstream.
+    fn mock_inner() -> (
+        mock::Mock<Request<HttpBody>, Response<Empty<Bytes>>>,
+        mock::Handle<Request<HttpBody>, Response<Empty<Bytes>>>,
     ) {
-        let slot: CapturedRequest = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let slot_clone = slot.clone();
-        let svc = tower::service_fn(move |req: Request<HttpBody>| {
-            let slot = slot_clone.clone();
-            async move {
-                *slot.lock().unwrap() = Some(req);
-                Ok::<_, Infallible>(
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .body(Empty::new())
-                        .unwrap(),
-                )
-            }
-        });
-        (svc, slot)
+        mock::pair()
     }
 
     fn post_request<B>(body: B) -> Request<B> {
@@ -367,14 +349,24 @@ mod tests {
     #[tokio::test]
     async fn signed_request_attaches_authorization_and_date() {
         let layer = signed_layer("exampleservice").await;
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let req = post_request(Full::new(Bytes::from_static(b"{\"hello\":\"world\"}")));
-        let _ = svc.oneshot(req).await.unwrap();
-
-        let signed = slot.lock().unwrap().take().expect("captured");
-        let auth = extract_header(&signed, "authorization").expect("authorization header present");
+        let (call_result, (auth, date, token)) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let auth = extract_header(&signed, "authorization")
+                    .expect("authorization header present");
+                let date =
+                    extract_header(&signed, "x-amz-date").expect("x-amz-date header present");
+                let token = extract_header(&signed, "x-amz-security-token");
+                send.send_response(Response::new(Empty::new()));
+                (auth, date, token)
+            }
+        );
+        call_result.unwrap();
         assert!(
             auth.starts_with("AWS4-HMAC-SHA256 "),
             "unexpected authorization prefix: {auth}"
@@ -385,12 +377,9 @@ mod tests {
             )),
             "credential scope missing from authorization: {auth}"
         );
-        assert_eq!(
-            extract_header(&signed, "x-amz-date").as_deref(),
-            Some("20250115T120000Z"),
-        );
+        assert_eq!(date, "20250115T120000Z");
         assert!(
-            extract_header(&signed, "x-amz-security-token").is_none(),
+            token.is_none(),
             "x-amz-security-token should be absent for permanent credentials"
         );
     }
@@ -416,68 +405,91 @@ mod tests {
             shared_fixed_time(),
         );
 
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let req = post_request(Full::new(Bytes::from_static(b"")));
-        let _ = svc.oneshot(req).await.unwrap();
-        let signed = slot.lock().unwrap().take().expect("captured");
-
-        assert_eq!(
-            extract_header(&signed, "x-amz-security-token").as_deref(),
-            Some("session-token-value"),
+        let (call_result, token) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let token = extract_header(&signed, "x-amz-security-token");
+                send.send_response(Response::new(Empty::new()));
+                token
+            }
         );
+        call_result.unwrap();
+        assert_eq!(token.as_deref(), Some("session-token-value"));
     }
 
     #[tokio::test]
     async fn appsync_includes_x_amz_content_sha256() {
         let layer = signed_layer("appsync").await;
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let body = Bytes::from_static(b"appsync-body");
         let req = post_request(Full::new(body.clone()));
-        let _ = svc.oneshot(req).await.unwrap();
-
-        let signed = slot.lock().unwrap().take().expect("captured");
-        let header = extract_header(&signed, "x-amz-content-sha256")
-            .expect("x-amz-content-sha256 must be present for appsync");
+        let (call_result, header) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let header = extract_header(&signed, "x-amz-content-sha256")
+                    .expect("x-amz-content-sha256 must be present for appsync");
+                send.send_response(Response::new(Empty::new()));
+                header
+            }
+        );
+        call_result.unwrap();
         assert_eq!(header, sha256_hex(&body));
     }
 
     #[tokio::test]
     async fn s3_includes_x_amz_content_sha256() {
         let layer = signed_layer("s3").await;
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let body = Bytes::from_static(b"s3-body");
         let req = post_request(Full::new(body.clone()));
-        let _ = svc.oneshot(req).await.unwrap();
-
-        let signed = slot.lock().unwrap().take().expect("captured");
-        let header = extract_header(&signed, "x-amz-content-sha256")
-            .expect("x-amz-content-sha256 must be present for s3");
+        let (call_result, header) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let header = extract_header(&signed, "x-amz-content-sha256")
+                    .expect("x-amz-content-sha256 must be present for s3");
+                send.send_response(Response::new(Empty::new()));
+                header
+            }
+        );
+        call_result.unwrap();
         assert_eq!(header, sha256_hex(&body));
     }
 
     #[tokio::test]
     async fn content_length_is_added_and_signed_when_caller_omits_it() {
         let layer = signed_layer("exampleservice").await;
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let body = Bytes::from_static(b"hello world"); // 11 bytes
         let req = post_request(Full::new(body));
-        let _ = svc.oneshot(req).await.unwrap();
-
-        let signed = slot.lock().unwrap().take().expect("captured");
+        let (call_result, (content_length, auth)) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let content_length = extract_header(&signed, "content-length");
+                let auth = extract_header(&signed, "authorization").expect("authorization present");
+                send.send_response(Response::new(Empty::new()));
+                (content_length, auth)
+            }
+        );
+        call_result.unwrap();
         assert_eq!(
-            extract_header(&signed, "content-length").as_deref(),
+            content_length.as_deref(),
             Some("11"),
             "Content-Length should be set from the buffered body size",
         );
-        let auth = extract_header(&signed, "authorization").expect("authorization present");
         assert!(
             auth.contains("content-length"),
             "content-length must appear in SignedHeaders, got: {auth}"
@@ -487,8 +499,8 @@ mod tests {
     #[tokio::test]
     async fn caller_supplied_content_length_is_preserved_and_signed() {
         let layer = signed_layer("exampleservice").await;
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let body = Bytes::from_static(b"hello world"); // 11 bytes
         let req = Request::builder()
@@ -497,15 +509,22 @@ mod tests {
             .header(http::header::CONTENT_LENGTH, "11")
             .body(Full::new(body))
             .unwrap();
-        let _ = svc.oneshot(req).await.unwrap();
-
-        let signed = slot.lock().unwrap().take().expect("captured");
+        let (call_result, (content_length, auth)) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let content_length = extract_header(&signed, "content-length");
+                let auth = extract_header(&signed, "authorization").expect("authorization present");
+                send.send_response(Response::new(Empty::new()));
+                (content_length, auth)
+            }
+        );
+        call_result.unwrap();
         assert_eq!(
-            extract_header(&signed, "content-length").as_deref(),
+            content_length.as_deref(),
             Some("11"),
             "caller-supplied Content-Length must be preserved",
         );
-        let auth = extract_header(&signed, "authorization").expect("authorization present");
         assert!(
             auth.contains("content-length"),
             "content-length must appear in SignedHeaders, got: {auth}"
@@ -515,15 +534,22 @@ mod tests {
     #[tokio::test]
     async fn default_service_omits_x_amz_content_sha256() {
         let layer = signed_layer("exampleservice").await;
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let req = post_request(Full::new(Bytes::from_static(b"payload")));
-        let _ = svc.oneshot(req).await.unwrap();
-
-        let signed = slot.lock().unwrap().take().expect("captured");
+        let (call_result, sha256_header) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let sha256_header = extract_header(&signed, "x-amz-content-sha256");
+                send.send_response(Response::new(Empty::new()));
+                sha256_header
+            }
+        );
+        call_result.unwrap();
         assert!(
-            extract_header(&signed, "x-amz-content-sha256").is_none(),
+            sha256_header.is_none(),
             "default services must not add x-amz-content-sha256",
         );
     }
@@ -532,16 +558,27 @@ mod tests {
     async fn vpc_lattice_treats_body_as_unsigned_payload() {
         async fn auth_for_body(body: &'static [u8]) -> String {
             let layer = signed_layer("vpc-lattice-svcs").await;
-            let (capture, slot) = capture_service();
-            let svc = ServiceBuilder::new().layer(layer).service(capture);
+            let (inner, mut handle) = mock_inner();
+            let svc = ServiceBuilder::new().layer(layer).service(inner);
             let req = post_request(Full::new(Bytes::from_static(body)));
-            let _ = svc.oneshot(req).await.unwrap();
-            let signed = slot.lock().unwrap().take().expect("captured");
+            let (call_result, (sha256_header, auth)) = tokio::join!(
+                svc.oneshot(req),
+                async move {
+                    let (signed, send) =
+                        handle.next_request().await.expect("inner service called");
+                    let sha256_header = extract_header(&signed, "x-amz-content-sha256");
+                    let auth =
+                        extract_header(&signed, "authorization").expect("authorization present");
+                    send.send_response(Response::new(Empty::new()));
+                    (sha256_header, auth)
+                }
+            );
+            call_result.unwrap();
             assert!(
-                extract_header(&signed, "x-amz-content-sha256").is_none(),
+                sha256_header.is_none(),
                 "vpc-lattice-svcs must not add x-amz-content-sha256",
             );
-            extract_header(&signed, "authorization").expect("authorization present")
+            auth
         }
 
         let auth_a = auth_for_body(b"AAAAAAA").await; // 7 bytes
@@ -555,8 +592,8 @@ mod tests {
     #[tokio::test]
     async fn streaming_body_with_known_size_is_materialised_and_forwarded_unchanged() {
         let layer = signed_layer("exampleservice").await;
-        let (capture, slot) = capture_service();
-        let svc = ServiceBuilder::new().layer(layer).service(capture);
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
 
         let body = SizedStreamBody::new(vec![
             Bytes::from_static(b"hello "),
@@ -567,10 +604,16 @@ mod tests {
             .uri("https://example.us-east-1.amazonaws.com/path")
             .body(body)
             .unwrap();
-        let _ = svc.oneshot(req).await.unwrap();
-
-        let signed = slot.lock().unwrap().take().expect("captured");
-        let received = signed.into_body().collect().await.unwrap().to_bytes();
+        let (call_result, received) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let received = signed.into_body().collect().await.unwrap().to_bytes();
+                send.send_response(Response::new(Empty::new()));
+                received
+            }
+        );
+        call_result.unwrap();
         assert_eq!(received.as_ref(), b"hello world");
     }
 

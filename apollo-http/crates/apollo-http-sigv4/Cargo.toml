@@ -39,3 +39,4 @@ indoc = "2"
 insta = { workspace = true, features = ["filters"] }
 sha2 = "0.10"
 tokio = { workspace = true, features = ["test-util", "time", "macros"] }
+tower-test = { workspace = true }
