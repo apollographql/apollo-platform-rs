@@ -79,6 +79,9 @@ impl<'a> WorkspaceLoader<'a> {
                     .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
             });
 
+            // publish = false is represented as Some([]) in cargo_metadata
+            let is_publishable = package.publish.as_deref() != Some(&[]);
+
             crates.push(CrateInfo {
                 name: package.name.clone(),
                 version,
@@ -89,6 +92,7 @@ impl<'a> WorkspaceLoader<'a> {
                 last_tag,
                 is_binary,
                 is_proc_macro,
+                is_publishable,
             });
         }
 
@@ -461,6 +465,7 @@ impl Workspace {
                     last_tag,
                     is_binary: meta.is_binary,
                     is_proc_macro: meta.is_proc_macro,
+                    is_publishable: meta.is_publishable,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

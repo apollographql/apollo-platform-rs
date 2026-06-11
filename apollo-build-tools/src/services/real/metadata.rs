@@ -109,6 +109,9 @@ impl MetadataOps for RealMetadataOps {
                     .any(|k| matches!(k, cargo_metadata::TargetKind::Bin))
             });
 
+            // publish = false is represented as Some([]) in cargo_metadata
+            let is_publishable = package.publish.as_deref() != Some(&[]);
+
             // Filter to internal dependencies only (exclude dev dependencies)
             let internal_deps: Vec<InternalDep> = package
                 .dependencies
@@ -127,6 +130,7 @@ impl MetadataOps for RealMetadataOps {
                 path,
                 is_proc_macro,
                 is_binary,
+                is_publishable,
                 internal_deps,
             });
         }

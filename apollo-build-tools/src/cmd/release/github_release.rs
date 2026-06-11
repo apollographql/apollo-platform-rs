@@ -207,6 +207,7 @@ mod tests {
                 path: crate_info.path.clone(),
                 is_binary: crate_info.is_binary,
                 is_proc_macro: crate_info.is_proc_macro,
+                is_publishable: crate_info.is_publishable,
                 internal_deps: Vec::new(),
             });
         }

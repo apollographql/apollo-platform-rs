@@ -60,10 +60,10 @@ pub(crate) fn create_release_plan_with_additions(
     // so users can get the updated dependency version
     let pre1_triggers = expand_for_pre1_minor_bumps(workspace, &mut release_set, primary_crate);
 
-    // Validate: binaries cannot have unpinned dependencies
+    // Validate: publishable binaries cannot have unpinned dependencies
     for name in &release_set {
         let crate_info = workspace.get_crate(name).unwrap();
-        if crate_info.is_binary {
+        if crate_info.is_binary && crate_info.is_publishable {
             let unpinned: Vec<_> = crate_info
                 .internal_deps
                 .iter()
@@ -244,9 +244,12 @@ fn expand_for_pre1_minor_bumps(
                 continue;
             }
 
-            // Find all crates that depend on this one and aren't already in the release set
+            // Find all publishable crates that depend on this one and aren't already in the release set
             for (other_name, other_info) in &workspace.crates {
                 if release_set.contains(other_name) {
+                    continue;
+                }
+                if !other_info.is_publishable {
                     continue;
                 }
                 if other_info.internal_deps.contains_key(crate_name) {
@@ -312,10 +315,14 @@ pub(crate) fn expand_plan_for_version_override(
     let mut crates_to_check: Vec<String> = vec![crate_name.to_string()];
 
     while let Some(trigger_crate) = crates_to_check.pop() {
-        // Find all workspace crates that depend on this crate
+        // Find all publishable workspace crates that depend on this crate
         for (other_name, other_info) in &workspace.crates {
             // Skip if already in the release set or already added
             if release_set.contains(other_name) || added_crates.contains(other_name) {
+                continue;
+            }
+
+            if !other_info.is_publishable {
                 continue;
             }
 
@@ -496,6 +503,11 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
     for (crate_name, crate_info) in &workspace.crates {
         // Skip crates that are being released
         if releasing.contains(crate_name.as_str()) {
+            continue;
+        }
+
+        // Non-publishable crates use workspace path deps and don't need repinning
+        if !crate_info.is_publishable {
             continue;
         }
 
@@ -837,7 +849,9 @@ pub(crate) fn create_release_plan_from_git(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workspace::Workspace;
     use crate::workspace::fixtures;
+    use crate::workspace::fixtures::{CrateBuilder, feat};
     use semver::Version;
 
     #[test]
@@ -906,6 +920,32 @@ mod tests {
         assert!(names.contains(&"crate-b"));
 
         // No repin actions needed - both are released
+        assert!(plan.repin_only.is_empty());
+    }
+
+    #[test]
+    fn test_non_publishable_crate_excluded_from_pre1_cascade() {
+        // A binary with publish=false depends on a library via an unpinned path dep.
+        // Releasing the library should not pull the binary into the release set,
+        // even when the library gets a pre-1.0 minor bump.
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+                CrateBuilder::new("app")
+                    .binary()
+                    .not_publishable()
+                    .unpinned_dep("crate-a")
+                    .build(),
+            ],
+        );
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only the library releases; the non-publishable binary is excluded
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+
+        // No repin actions for non-publishable crates
         assert!(plan.repin_only.is_empty());
     }
 
