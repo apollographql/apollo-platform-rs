@@ -71,11 +71,10 @@ pub enum SigV4SigningError {
 
     /// The request body does not report its size.
     ///
-    /// SigV4 requires the original body size to be known before the request
-    /// is sent (for the body hash in buffered mode or for
-    /// `x-amz-decoded-content-length` in chunked mode). For unknown-size
-    /// streams, use S3 multipart upload at the application layer instead of
-    /// trying to sign a single streaming request.
+    /// SigV4 requires the body size to be known before the request is sent —
+    /// for the body hash in buffered mode or for
+    /// `x-amz-decoded-content-length` in chunked mode. Supply a body whose
+    /// `size_hint().exact()` is non-`None`.
     #[error("request body must report a known size for SigV4 signing")]
     #[diagnostic(code(sigv4::unknown_body_size))]
     UnknownBodySize,

@@ -552,6 +552,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn wrong_caller_supplied_content_length_is_preserved_and_signed() {
+        // The layer must not override a caller-supplied Content-Length even if
+        // it disagrees with the actual body size. Detecting the mismatch is the
+        // server's responsibility; clamping it here would silently mutate a
+        // header the caller intentionally set.
+        let layer = signed_layer("exampleservice").await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let body = Bytes::from_static(b"hello world"); // 11 bytes, but caller says 99
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("https://example.us-east-1.amazonaws.com/path")
+            .header(http::header::CONTENT_LENGTH, "99")
+            .body(Full::new(body))
+            .unwrap();
+        let (call_result, content_length) = tokio::join!(
+            svc.oneshot(req),
+            async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let content_length = extract_header(&signed, "content-length");
+                send.send_response(Response::new(Empty::new()));
+                content_length
+            }
+        );
+        call_result.unwrap();
+        assert_eq!(
+            content_length.as_deref(),
+            Some("99"),
+            "wrong caller-supplied Content-Length must be forwarded unchanged",
+        );
+    }
+
+    #[tokio::test]
     async fn default_service_omits_x_amz_content_sha256() {
         let layer = signed_layer("exampleservice").await;
         let (inner, mut handle) = mock_inner();

@@ -60,11 +60,12 @@ use crate::credentials::AwsCredentialsProvider;
 /// let http_client = HttpClient::new(&HttpClientConfig::default())?;
 /// let sigv4 = SigV4SigningLayer::new(&config, http_client.clone()).await;
 ///
-/// // Body compression (for example `tower_http::compression::CompressionLayer`)
-/// // must be added as an outer layer so the signature covers the compressed
-/// // bytes. `sigv4` itself must wrap the HTTP client directly.
+/// // Compression must be the outermost layer so the signature covers the
+/// // compressed bytes. `sigv4` wraps the HTTP client directly.
+/// # let compression_layer = tower::layer::util::Identity::new();
 /// let _signed_client = ServiceBuilder::new()
-///     .layer(sigv4)
+///     .layer(compression_layer) // outer: compresses before signing
+///     .layer(sigv4)              // inner: signs the (compressed) bytes
 ///     .service(http_client);
 /// # Ok(())
 /// # }
