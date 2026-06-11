@@ -237,14 +237,17 @@ where
         .map_err(|e| SigV4SigningError::BodyRead { source: e.into() })?
         .to_bytes();
 
-    // Set Content-Length from the drained body so it's included in the
-    // canonical request and signed (matches the official AWS SDKs). A
-    // caller-supplied value is preserved — if it's wrong, hyper or the
-    // server will surface the mismatch.
+    // Always set Content-Length from the drained byte count so the signed
+    // value matches what is actually sent on the wire. AWS verifies
+    // Content-Length against the received bytes during signature
+    // verification, so a mismatch — even one set intentionally upstream —
+    // would cause the request to be rejected before it reaches the service.
     parts
         .headers
-        .entry(http::header::CONTENT_LENGTH)
-        .or_insert_with(|| http::HeaderValue::from(body_bytes.len() as u64));
+        .insert(
+            http::header::CONTENT_LENGTH,
+            http::HeaderValue::from(body_bytes.len() as u64),
+        );
 
     let identity = Identity::from(creds);
     let mut settings = SigningSettings::default();
@@ -552,11 +555,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wrong_caller_supplied_content_length_is_preserved_and_signed() {
-        // The layer must not override a caller-supplied Content-Length even if
-        // it disagrees with the actual body size. Detecting the mismatch is the
-        // server's responsibility; clamping it here would silently mutate a
-        // header the caller intentionally set.
+    async fn wrong_caller_supplied_content_length_is_corrected() {
+        // A caller-supplied Content-Length that disagrees with the actual body
+        // size must be overwritten with the real byte count. AWS verifies the
+        // signed Content-Length against the bytes it receives — signing the
+        // wrong value would cause the request to be rejected.
         let layer = signed_layer("exampleservice").await;
         let (inner, mut handle) = mock_inner();
         let svc = ServiceBuilder::new().layer(layer).service(inner);
@@ -580,8 +583,8 @@ mod tests {
         call_result.unwrap();
         assert_eq!(
             content_length.as_deref(),
-            Some("99"),
-            "wrong caller-supplied Content-Length must be forwarded unchanged",
+            Some("11"),
+            "Content-Length must be corrected to the actual body size",
         );
     }
 
