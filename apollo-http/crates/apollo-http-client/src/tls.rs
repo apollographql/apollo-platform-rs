@@ -8,6 +8,20 @@ use rustls::{ClientConfig, RootCertStore, crypto::ring as ring_crypto};
 use crate::config::{ClientAuthentication, Protocol, TlsConfig};
 use crate::error::HttpClientError;
 
+/// Returns a clone of `config` with ALPN protocols overwritten to match `protocol`.
+///
+/// Call this when injecting a pre-built [`ClientConfig`] via [`HttpClientBuilder`]
+/// so ALPN reflects the configured HTTP version.
+pub(crate) fn with_protocol_alpn(config: &ClientConfig, protocol: Protocol) -> ClientConfig {
+    let mut out = config.clone();
+    out.alpn_protocols = match protocol {
+        Protocol::Http1 => vec![b"http/1.1".to_vec()],
+        Protocol::Http2 => vec![b"h2".to_vec()],
+        Protocol::Alpn => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+    };
+    out
+}
+
 /// Builds a TLS [`ClientConfig`] for the given protocol and TLS settings.
 ///
 /// The ALPN protocols are set according to `protocol`:

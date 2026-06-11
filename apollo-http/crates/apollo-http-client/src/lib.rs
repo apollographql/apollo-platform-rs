@@ -87,6 +87,23 @@
 //! trust anchors all fail at [`HttpClient::new`] with a dedicated
 //! [`HttpClientError`] variant naming the offending field.
 //!
+//! To supply a pre-built [`rustls::ClientConfig`] instead, for example, a
+//! FIPS-compliant config or one backed by a custom certificate store, use
+//! [`HttpClient::builder`]:
+//!
+//! ```rust,no_run
+//! use std::sync::Arc;
+//! use apollo_http_client::{HttpClient, HttpClientConfig};
+//!
+//! # fn main() -> Result<(), apollo_http_client::HttpClientError> {
+//! let tls: Arc<rustls::ClientConfig> = todo!("build your ClientConfig");
+//! let client = HttpClient::builder(HttpClientConfig::default())
+//!     .with_tls_config(tls)
+//!     .build()?;
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! # Unix domain sockets
 //!
 //! On Unix targets, `unix://` URIs dispatch over Unix domain sockets. Build the
@@ -155,6 +172,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod builder;
 mod client;
 mod config;
 mod error;
@@ -165,6 +183,7 @@ mod spans;
 mod tls;
 
 pub use apollo_configuration::types::HeaderName;
+pub use builder::HttpClientBuilder;
 pub use client::HttpClient;
 pub use config::{
     ClientAuthentication, Http1Config, Http2Config, HttpClientConfig, MetricsConfig, Protocol,

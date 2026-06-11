@@ -5,34 +5,30 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use apollo_opentelemetry::metrics::Clock;
-use apollo_opentelemetry::tower::ServiceBuilderExt as _;
 use bytes::Bytes;
 use http_body::Body;
 use http_body_util::BodyExt as _;
 use http_body_util::combinators::UnsyncBoxBody;
-use hyper_util::client::legacy::connect::HttpConnector;
 use opentelemetry::{Context as OtelContext, KeyValue};
 use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::util::BoxCloneSyncService;
-use tower::{BoxError, Service, ServiceBuilder};
+use tower::{BoxError, Service};
 
-use crate::config::{HttpClientConfig, Protocol};
+use crate::builder::HttpClientBuilder;
+use crate::config::HttpClientConfig;
 use crate::error::HttpClientError;
 use crate::metrics::{HttpMetrics, RequestMetrics};
-use crate::protocol::h1::H1Connector;
-use crate::protocol::h2::H2Connector;
 use crate::protocol::{HostSender, HttpBody, Origin, ProtocolVersionCell};
 use crate::spans::HttpSpans;
-use crate::tls::build_https_connector;
 use apollo_http_shared::body::{BodySpanAttr, CountingBody};
 
 /// Mutable state shared across [`HttpClient`] clones.
-struct HttpClientState {
-    pools: HashMap<Origin, HostSender>,
+pub(crate) struct HttpClientState {
+    pub(crate) pools: HashMap<Origin, HostSender>,
     // `Sync` is required so `HttpClientState` (and transitively the
     // `BoxCloneSyncService` wrapping the dispatch service) satisfies
     // `Sync` — which is what makes `HttpClient: Sync`.
-    make_sender: Box<dyn Fn(Origin) -> HostSender + Send + Sync>,
+    pub(crate) make_sender: Box<dyn Fn(Origin) -> HostSender + Send + Sync>,
 }
 
 impl HttpClientState {
@@ -61,7 +57,7 @@ fn extract_pool_key(uri: &http::Uri) -> Result<Origin, HttpClientError> {
 /// Non-Unix stub for the `unix://` slot in [`HttpClientState::make_sender`].
 /// Every dispatched request fails with [`HttpClientError::UnsupportedScheme`].
 #[cfg(not(unix))]
-fn unsupported_scheme_sender() -> HostSender {
+pub(crate) fn unsupported_scheme_sender() -> HostSender {
     Arc::new(|req, _| {
         let scheme = req.uri().scheme_str().unwrap_or("").to_owned();
         Box::pin(async move { Err(HttpClientError::UnsupportedScheme { scheme }) })
@@ -77,11 +73,11 @@ struct ClientGuards {
 
 /// The inner service that handles connection pool dispatch, metrics, and span attribute recording.
 #[derive(Clone)]
-struct HttpClientDispatch {
-    state: Arc<Mutex<HttpClientState>>,
-    metrics: HttpMetrics,
-    spans: HttpSpans,
-    configured_protocol_version: http::Version,
+pub(crate) struct HttpClientDispatch {
+    pub(crate) state: Arc<Mutex<HttpClientState>>,
+    pub(crate) metrics: HttpMetrics,
+    pub(crate) spans: HttpSpans,
+    pub(crate) configured_protocol_version: http::Version,
 }
 
 type HttpClientDispatchFuture = Pin<
@@ -229,170 +225,44 @@ impl Clone for HttpClient {
 impl HttpClient {
     /// Creates a new [`HttpClient`].
     ///
-    /// Returns [`HttpClientError::Build`] if the TLS connector cannot be constructed.
+    /// Returns an error if the TLS connector cannot be constructed.
     pub fn new(config: &HttpClientConfig) -> Result<Self, HttpClientError> {
-        Self::with_clock(config, Clock::new())
+        HttpClientBuilder::new(config.clone()).build()
     }
 
     /// Creates a new [`HttpClient`] with a custom clock. For testing only.
     #[doc(hidden)]
     pub fn with_clock(config: &HttpClientConfig, clock: Clock) -> Result<Self, HttpClientError> {
-        // Re-run validation defensively so callers that bypass
-        // `apollo_configuration::parse_yaml` still get the same parse-time
-        // guarantees (well-formed proxy URL, supported scheme, …) the rest of
-        // this function relies on. `parse_yaml` already calls this; the cost is
-        // negligible and the result is a single source of truth for what a
-        // valid `HttpClientConfig` looks like.
-        apollo_configuration::validate(config.clone())
-            .map_err(|source| HttpClientError::InvalidConfig { source })?;
+        HttpClientBuilder::new(config.clone()).build_with_clock(clock)
+    }
 
-        let mut http = HttpConnector::new();
-        http.enforce_http(false);
-        http.set_nodelay(config.tcp.nodelay);
-        http.set_keepalive(Some(*config.tcp.keepalive));
+    /// Returns a builder for constructing an [`HttpClient`] with additional options.
+    ///
+    /// # Example
+    /// ```rust,no_run
+    /// use std::sync::Arc;
+    /// use apollo_http_client::{HttpClient, HttpClientConfig};
+    ///
+    /// # fn main() -> Result<(), apollo_http_client::HttpClientError> {
+    /// let tls: Arc<rustls::ClientConfig> = todo!("build your ClientConfig");
+    /// let client = HttpClient::builder(HttpClientConfig::default())
+    ///     .with_tls_config(tls)
+    ///     .build()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn builder(config: HttpClientConfig) -> HttpClientBuilder {
+        HttpClientBuilder::new(config)
+    }
 
-        let tls_config = crate::tls::build_tls_config(config.protocol, &config.tls)?;
-
-        let connect_timeout = *config.connect_timeout;
-
-        let configured_protocol_version = match config.protocol {
-            Protocol::Http2 => http::Version::HTTP_2,
-            Protocol::Http1 | Protocol::Alpn => http::Version::HTTP_11,
-        };
-        let metrics = HttpMetrics::new(
-            clock,
-            config.telemetry.metrics.request_body_size,
-            config.telemetry.metrics.response_body_size,
-            config.telemetry.metrics.url_scheme,
-        );
-        let conn_metrics = metrics.connection_metrics();
-        let h1_max_idle = config.http1.pool_max_idle_per_host.get();
-        let h1_idle_timeout = *config.http1.pool_idle_timeout;
-        let h2_idle_timeout = *config.http2.connection_idle_timeout;
-
-        #[cfg(unix)]
-        let unix_config = Arc::new(crate::protocol::unix::UnixSenderConfig {
-            protocol: config.protocol,
-            connect_timeout,
-            h1_max_idle,
-            h1_idle_timeout,
-            h2_idle_timeout,
-            keep_alive_interval: *config.http2.keep_alive_interval,
-            keep_alive_timeout: *config.http2.keep_alive_timeout,
-            keep_alive_while_idle: config.http2.keep_alive_while_idle,
-            conn_metrics: conn_metrics.clone(),
-        });
-
-        let tcp_make_sender: Box<dyn Fn(Origin) -> HostSender + Send + Sync> =
-            if let Some(proxy) = &config.proxy {
-                let proxy_url = proxy.url.unredact();
-                let proxy_host = proxy_url
-                    .host_str()
-                    .expect("validate above rejects URLs with no host")
-                    .to_string();
-                let proxy_port = proxy_url.port_or_known_default().expect(
-                    "validate above rejects non-http(s) schemes, both of which have default ports",
-                );
-                // Tag connection metrics with the proxy as `network.peer.*` so
-                // operators can tell from telemetry that traffic was proxied.
-                let conn_metrics = conn_metrics.with_peer(proxy_host.as_str(), proxy_port);
-                let proxy_config = Arc::new(crate::proxy::ProxySenderConfig {
-                    proxy_host,
-                    proxy_port,
-                    proxy_auth: crate::proxy::proxy_authorization(proxy_url),
-                    tls_config,
-                    protocol: config.protocol,
-                    connect_timeout,
-                    h1_max_idle,
-                    h1_idle_timeout,
-                    h2_idle_timeout,
-                    keep_alive_interval: *config.http2.keep_alive_interval,
-                    keep_alive_timeout: *config.http2.keep_alive_timeout,
-                    keep_alive_while_idle: config.http2.keep_alive_while_idle,
-                    conn_metrics,
-                });
-                Box::new(move |key| crate::proxy::new_sender(&proxy_config, key))
-            } else {
-                let https = build_https_connector(http, tls_config, config.protocol);
-                let h1_connector =
-                    H1Connector::new(https.clone(), conn_metrics.clone(), connect_timeout);
-                let h2_connector = H2Connector::new(
-                    https.clone(),
-                    conn_metrics.clone(),
-                    connect_timeout,
-                    *config.http2.keep_alive_interval,
-                    *config.http2.keep_alive_timeout,
-                    config.http2.keep_alive_while_idle,
-                );
-                match config.protocol {
-                    Protocol::Http2 => Box::new(move |key| {
-                        crate::protocol::h2::new_sender(
-                            h2_connector.clone(),
-                            h2_idle_timeout,
-                            key,
-                            |_| {},
-                        )
-                    }),
-                    Protocol::Http1 => Box::new(move |key| {
-                        crate::protocol::h1::new_sender(
-                            h1_connector.clone(),
-                            h1_max_idle,
-                            h1_idle_timeout,
-                            key,
-                            |_req| {},
-                        )
-                    }),
-                    Protocol::Alpn => Box::new(move |key| {
-                        crate::protocol::alpn::new_sender(
-                            h1_connector.clone(),
-                            h1_max_idle,
-                            h1_idle_timeout,
-                            h2_connector.clone(),
-                            h2_idle_timeout,
-                            key,
-                        )
-                    }),
-                }
-            };
-
-        // Route `unix://` keys through the Unix socket connector; everything else
-        // goes through the TCP/TLS path built above. Proxy configuration applies
-        // only to the TCP path.
-        let make_sender: Box<dyn Fn(Origin) -> HostSender + Send + Sync> = Box::new(move |key| {
-            if key.scheme.as_str() == "unix" {
-                #[cfg(unix)]
-                {
-                    crate::protocol::unix::new_sender(&unix_config, key)
-                }
-                #[cfg(not(unix))]
-                {
-                    unsupported_scheme_sender()
-                }
-            } else {
-                tcp_make_sender(key)
-            }
-        });
-
-        let spans = HttpSpans::new(config.telemetry.spans.clone());
-        let dispatch = HttpClientDispatch {
-            state: Arc::new(Mutex::new(HttpClientState {
-                pools: HashMap::new(),
-                make_sender,
-            })),
-            metrics,
-            spans: spans.clone(),
-            configured_protocol_version,
-        };
-        let service = ServiceBuilder::new()
-            .traced(
-                apollo_opentelemetry::default_instrumentation_scope!(),
-                spans,
-            )
-            .http_client_propagation()
-            .service(dispatch);
-        let inner = BoxCloneSyncService::new(service);
-
-        Ok(Self { inner })
+    pub(crate) fn from_service(
+        inner: BoxCloneSyncService<
+            http::Request<HttpBody>,
+            http::Response<UnsyncBoxBody<Bytes, BoxError>>,
+            HttpClientError,
+        >,
+    ) -> Self {
+        Self { inner }
     }
 }
 
