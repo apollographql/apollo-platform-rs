@@ -166,7 +166,10 @@ mod tls;
 
 pub use apollo_configuration::types::HeaderName;
 pub use client::HttpClient;
-pub use config::{HttpClientConfig, Protocol};
+pub use config::{
+    ClientAuthentication, Http1Config, Http2Config, HttpClientConfig, MetricsConfig, Protocol,
+    ProxyConfig, ProxyUrl, SpansConfig, TcpConfig, TelemetryConfig, TlsConfig,
+};
 pub use error::HttpClientError;
 pub use protocol::HttpBody;
 #[cfg(unix)]
