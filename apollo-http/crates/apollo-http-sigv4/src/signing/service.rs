@@ -286,7 +286,7 @@ mod tests {
     use super::*;
     use crate::config::{Credentials, HardcodedCredentials, SigV4Config};
     use crate::signing::SigV4SigningLayer;
-    use apollo_http_client::HttpClientConfig;
+    use apollo_http_client::{HttpClient, HttpClientConfig};
 
     const ACCESS_KEY_ID: &str = "AKIDEXAMPLE";
     const SECRET_KEY: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
@@ -313,14 +313,17 @@ mod tests {
         }
     }
 
+    fn test_http_client() -> HttpClient {
+        HttpClient::new(&HttpClientConfig::default()).expect("build test http client")
+    }
+
     async fn signed_layer(service_name: &str) -> SigV4SigningLayer {
         SigV4SigningLayer::with_fixed_time(
             &hardcoded_config(service_name),
-            &HttpClientConfig::default(),
+            test_http_client(),
             fixed_time(),
         )
         .await
-        .expect("layer builds")
     }
 
     /// Creates a mock inner service paired with a handle for inspecting the

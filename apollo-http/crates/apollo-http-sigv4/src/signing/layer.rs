@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use apollo_http_client::{HttpClientConfig, HttpClientError};
+use apollo_http_client::HttpClient;
 use aws_sigv4::http_request::PayloadChecksumKind;
 use aws_smithy_async::time::{SharedTimeSource, SystemTimeSource};
 use aws_types::region::Region;
@@ -58,7 +58,7 @@ use crate::credentials::AwsCredentialsProvider;
 /// )?;
 ///
 /// let http_client = HttpClient::new(&HttpClientConfig::default())?;
-/// let sigv4 = SigV4SigningLayer::new(&config, &HttpClientConfig::default()).await?;
+/// let sigv4 = SigV4SigningLayer::new(&config, http_client.clone()).await;
 ///
 /// // Body compression (for example `tower_http::compression::CompressionLayer`)
 /// // must be added as an outer layer so the signature covers the compressed
@@ -87,23 +87,15 @@ pub(super) struct LayerState {
 impl SigV4SigningLayer {
     /// Builds the signing layer from configuration.
     ///
-    /// `credential_http_config` configures the HTTP client used for
-    /// credential-resolution traffic (STS, IMDS, SSO). It is unused when
+    /// `credential_http_client` routes credential-resolution traffic (STS,
+    /// IMDS, SSO) through the caller's HTTP client. It is unused when
     /// `config.credentials` is [`Credentials::Hardcoded`].
     ///
-    /// # Errors
-    ///
-    /// Returns the underlying [`HttpClientError`] if the credential-resolution
-    /// HTTP client cannot be constructed.
-    ///
     /// [`Credentials::Hardcoded`]: crate::Credentials::Hardcoded
-    pub async fn new(
-        config: &SigV4Config,
-        credential_http_config: &HttpClientConfig,
-    ) -> Result<Self, HttpClientError> {
+    pub async fn new(config: &SigV4Config, credential_http_client: HttpClient) -> Self {
         Self::build(
             config,
-            credential_http_config,
+            credential_http_client,
             SharedTimeSource::new(SystemTimeSource::new()),
         )
         .await
@@ -114,12 +106,12 @@ impl SigV4SigningLayer {
     #[doc(hidden)]
     pub async fn with_fixed_time(
         config: &SigV4Config,
-        credential_http_config: &HttpClientConfig,
+        credential_http_client: HttpClient,
         time: SystemTime,
-    ) -> Result<Self, HttpClientError> {
+    ) -> Self {
         Self::build(
             config,
-            credential_http_config,
+            credential_http_client,
             SharedTimeSource::new(FixedTime(time)),
         )
         .await
@@ -127,19 +119,18 @@ impl SigV4SigningLayer {
 
     async fn build(
         config: &SigV4Config,
-        credential_http_config: &HttpClientConfig,
+        credential_http_client: HttpClient,
         time_source: SharedTimeSource,
-    ) -> Result<Self, HttpClientError> {
+    ) -> Self {
         let region = Region::new(config.region.clone());
         let provider =
-            AwsCredentialsProvider::new(&config.credentials, region, credential_http_config)
-                .await?;
-        Ok(Self::from_parts(
+            AwsCredentialsProvider::new(&config.credentials, region, credential_http_client).await;
+        Self::from_parts(
             provider,
             config.region.clone(),
             config.service_name.clone(),
             time_source,
-        ))
+        )
     }
 
     pub(super) fn from_parts(
