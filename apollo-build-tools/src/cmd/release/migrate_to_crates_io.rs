@@ -198,14 +198,13 @@ impl MigrateToCratesIoCmd {
 
         let workspace = Workspace::load_from_metadata(ctx)?;
 
-        // Collect publishable crates: exclude binaries and the demo crate
         let publishable: Vec<&str> = workspace
             .crates
             .keys()
             .filter(|name| {
                 workspace
                     .get_crate(name)
-                    .is_some_and(|c| !c.is_binary && name.as_str() != "apollo-platform-demo")
+                    .is_some_and(|c| c.is_publishable && !c.is_binary)
             })
             .map(|s| s.as_str())
             .collect();

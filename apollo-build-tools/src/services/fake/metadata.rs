@@ -79,6 +79,7 @@ impl CrateMeta {
             path: path.into(),
             is_proc_macro: false,
             is_binary: false,
+            is_publishable: true,
             internal_deps: Vec::new(),
         }
     }
@@ -91,6 +92,7 @@ impl CrateMeta {
             path: path.into(),
             is_proc_macro: true,
             is_binary: false,
+            is_publishable: true,
             internal_deps: Vec::new(),
         }
     }
