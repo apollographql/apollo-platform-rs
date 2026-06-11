@@ -56,6 +56,19 @@ pub enum SigV4SigningError {
         component: &'static str,
     },
 
+    /// A request header has a non-ASCII value that cannot be included in the
+    /// SigV4 canonical request.
+    ///
+    /// SigV4 signs the headers that will be sent on the wire. A header whose
+    /// value cannot be represented as ASCII cannot be signed, so the signing
+    /// layer rejects the request rather than forwarding an unsigned header.
+    #[error("header `{header_name}` has a non-ASCII value and cannot be signed")]
+    #[diagnostic(code(sigv4::non_ascii_header_value))]
+    NonAsciiHeaderValue {
+        /// The name of the header with the non-ASCII value.
+        header_name: String,
+    },
+
     /// The request body does not report its size.
     ///
     /// SigV4 requires the original body size to be known before the request

@@ -192,13 +192,30 @@ where
     }
 }
 
-/// Yields the request headers as `(&str, &str)` pairs that `aws-sigv4` can
-/// consume. Non-ASCII header values are silently dropped — they can't appear
-/// in a SigV4 canonical request.
-fn signable_headers(headers: &http::HeaderMap) -> impl Iterator<Item = (&str, &str)> {
+/// Collects the request headers as `(&str, &str)` pairs that `aws-sigv4` can
+/// consume.
+///
+/// # Errors
+///
+/// Returns [`SigV4SigningError::NonAsciiHeaderValue`] if any header value
+/// contains non-ASCII bytes. The signing layer must cover every header that
+/// will be sent on the wire; a header that cannot be represented as ASCII
+/// cannot be included in the canonical request, so the request is rejected
+/// rather than forwarded with an incomplete signature.
+fn signable_headers(
+    headers: &http::HeaderMap,
+) -> Result<Vec<(&str, &str)>, SigV4SigningError> {
     headers
         .iter()
-        .filter_map(|(name, value)| value.to_str().ok().map(|v| (name.as_str(), v)))
+        .map(|(name, value)| {
+            value
+                .to_str()
+                .map(|v| (name.as_str(), v))
+                .map_err(|_| SigV4SigningError::NonAsciiHeaderValue {
+                    header_name: name.to_string(),
+                })
+        })
+        .collect()
 }
 
 /// Buffered signing: drain the body, hash it, sign the canonical request,
@@ -242,7 +259,7 @@ where
     .into();
 
     let uri = parts.uri.to_string();
-    let headers = signable_headers(&parts.headers);
+    let headers = signable_headers(&parts.headers)?;
 
     let signable_body = if state.use_unsigned_payload {
         SignableBody::UnsignedPayload
@@ -252,7 +269,7 @@ where
     let signable_request = SignableRequest::new(
         parts.method.as_str(),
         uri,
-        headers,
+        headers.into_iter(),
         signable_body,
     )
     .map_err(|source| SigV4SigningError::Signing { source })?;
@@ -724,6 +741,44 @@ mod tests {
         assert!(
             matches!(*sigv4_err, SigV4SigningError::InvalidRequestUri { .. }),
             "expected invalid URI error, got {sigv4_err:?}",
+        );
+    }
+
+    #[tokio::test]
+    async fn non_ascii_header_value_is_rejected() {
+        let layer = signed_layer("exampleservice").await;
+        let inner = tower::service_fn(
+            async |_req: Request<HttpBody>| -> Result<Response<Empty<Bytes>>, Infallible> {
+                panic!("inner service must not be called when a header cannot be signed")
+            },
+        );
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("https://example.us-east-1.amazonaws.com/path")
+            // HeaderValue::from_bytes allows arbitrary byte sequences.
+            .header(
+                "x-custom",
+                http::HeaderValue::from_bytes(b"\xff\xfe non-ascii").unwrap(),
+            )
+            .body(Full::new(Bytes::from_static(b"")))
+            .unwrap();
+
+        let err = svc
+            .oneshot(req)
+            .await
+            .expect_err("non-ASCII header value must be rejected");
+        let sigv4_err = err
+            .downcast::<SigV4SigningError>()
+            .expect("error must be SigV4SigningError");
+        assert!(
+            matches!(
+                *sigv4_err,
+                SigV4SigningError::NonAsciiHeaderValue { ref header_name }
+                    if header_name == "x-custom"
+            ),
+            "expected non-ASCII header error for x-custom, got {sigv4_err:?}",
         );
     }
 
