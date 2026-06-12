@@ -47,32 +47,22 @@ Wrap any inner service with `HealthReporterLayer::new(signal, classifier)`. When
 
 Probe endpoints now respond with a JSON body that names each indicator and reports its state as `"healthy"` or `"unhealthy"`. Unhealthy indicators include the reason and the time they turned unhealthy. The startup latch is reported as `"pending"` until it turns healthy. Endpoints return status code 503 when any indicator is unhealthy, 200 otherwise.
 
-#### add HealthEndpoints builder and tower probe service ([#410](https://github.com/apollographql/apollo-platform-rs/pull/410)) by @DMallare
+#### Health endpoint service ([#408](https://github.com/apollographql/apollo-platform-rs/pull/408), [#409](https://github.com/apollographql/apollo-platform-rs/pull/409), [#410](https://github.com/apollographql/apollo-platform-rs/pull/410)) by @DMallare
 
-Introduces `HealthEndpoints`, `HealthEndpointsBuilder`, and `HealthService`.
-
-Build with `HealthEndpoints::builder(config)`, register indicators with `.liveness()`, `.readiness()`, and `.startup()`, then call `.into_service()` to get a `tower::Service` that handles the three probe endpoints:
+`HealthEndpoints` exposes liveness, readiness, and startup probe endpoints as a tower service. Register indicators with the builder and call `.into_service()`:
 
 ```rust
 let service = HealthEndpoints::builder(config)
-    .readiness(bp_indicator)
-    .liveness(lv_indicator)
-    .startup(st_indicator)
+    .readiness(readiness_signal)
+    .liveness(liveness_signal)
+    .startup(startup_latch)
     .build()
     .into_service();
 ```
 
-#### add ReadinessSignal, LivenessSignal, and StartupLatch write handles ([#409](https://github.com/apollographql/apollo-platform-rs/pull/409)) by @DMallare
+Drive indicator state through the write handles: `ReadinessSignal`, `LivenessSignal`, and `StartupLatch`.
 
-Introduces the public write-handle API for driving health indicator state.
-
-#### add HealthEndpointsConfig for YAML-driven probe configuration ([#408](https://github.com/apollographql/apollo-platform-rs/pull/408)) by @DMallare
-
-Services can now configure the health probe service via a `healthcheck:` YAML block.
-`HealthEndpointsConfig` exposes a `recovery_ttl` (how long a readiness indicator stays
-unhealthy before auto-recovering; human-readable, e.g. `30s`) and a `paths` section
-that controls the URL paths served by the three probe endpoints. All fields have
-sensible defaults and support `${env.VAR_NAME}` substitution.
+Configure paths and recovery TTL via a `healthcheck:` YAML block. `recovery_ttl` controls how long a readiness indicator stays unhealthy before auto-recovering (e.g. `30s`). All fields support `${env.VAR_NAME}` substitution.
 
 
 ### 🐛 Bug Fixes
