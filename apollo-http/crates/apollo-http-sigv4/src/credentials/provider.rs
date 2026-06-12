@@ -88,8 +88,7 @@ impl AwsCredentialsProvider {
                 external_id,
             }) => {
                 let base_config =
-                    build_base_config(region.clone(), time_source.clone(), None, http_client)
-                        .await;
+                    build_base_config(region.clone(), time_source.clone(), None, http_client).await;
                 let mut builder = AssumeRoleProvider::builder(role_arn.clone())
                     .session_name(session_name.clone())
                     .region(region);
