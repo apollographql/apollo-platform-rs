@@ -303,6 +303,9 @@ mod tests {
     use crate::signing::SigV4SigningLayer;
     use apollo_http_client::{HttpClient, HttpClientConfig};
 
+    type MockInner = mock::Mock<Request<HttpBody>, Response<Empty<Bytes>>>;
+    type MockHandle = mock::Handle<Request<HttpBody>, Response<Empty<Bytes>>>;
+
     const ACCESS_KEY_ID: &str = "AKIDEXAMPLE";
     const SECRET_KEY: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
 
@@ -343,10 +346,7 @@ mod tests {
 
     /// Creates a mock inner service paired with a handle for inspecting the
     /// signed request the layer forwards downstream.
-    fn mock_inner() -> (
-        mock::Mock<Request<HttpBody>, Response<Empty<Bytes>>>,
-        mock::Handle<Request<HttpBody>, Response<Empty<Bytes>>>,
-    ) {
+    fn mock_inner() -> (MockInner, MockHandle) {
         mock::pair()
     }
 
