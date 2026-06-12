@@ -30,16 +30,6 @@ futures with a span without forcing callers to compose a separate
 `TracedLayer` through `ServiceBuilder`.
 
 
-### 🔧 Other Changes
-
-#### inherit quanta from workspace dependencies ([#406](https://github.com/apollographql/apollo-platform-rs/pull/406)) by @DMallare
-
-No user-visible change. The `quanta` crate is now inherited from the workspace's
-centralized dependency entry rather than declared per-crate. Version and behaviour are
-unchanged.
-
-
-
 ## [0.7.0]
 
 ### 💥 Breaking Changes
