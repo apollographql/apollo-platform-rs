@@ -21,7 +21,6 @@ opentelemetry = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true, features = ["filter", "limit", "timeout"] }
 tower-http = "0.6.8"
-tower-resilience-circuitbreaker = { version = "0.10.0", features = ["tracing", "metrics"] }
 
 # Just for references in docs
 apollo-cors = { workspace = true, optional = true }
