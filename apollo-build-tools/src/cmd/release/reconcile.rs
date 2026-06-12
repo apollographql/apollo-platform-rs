@@ -80,7 +80,8 @@ impl ReconcileCmd {
         let manifest = ReleaseManifest::read(ctx)?.ok_or_else(|| {
             miette::miette!("No .release.json found on branch '{}'", info.branch_name)
         })?;
-        let full_info = ReleaseBranchInfo::from_manifest(&info.branch_name, &manifest)?;
+        let primary_crate = manifest.primary_crate.clone();
+        let version = manifest.version.clone();
 
         // Remove the release manifest before opening the reconciliation PR so
         // it doesn't land on main — it was only needed during the release.
@@ -106,10 +107,7 @@ impl ReconcileCmd {
 
         // Create the PR
         // Use chore(reconcile) prefix so PR checks skip validation
-        let title = format!(
-            "chore(reconcile): {} v{} release",
-            full_info.primary_crate, full_info.version
-        );
+        let title = format!("chore(reconcile): {} v{} release", primary_crate, version);
 
         let body = format!(
             r#"## Summary
@@ -125,7 +123,7 @@ This brings:
 
 This PR should be a fast-forward merge or have minimal conflicts.
 If there are conflicts, resolve them carefully to preserve both main and release changes."#,
-            full_info.version
+            version
         );
 
         let pr_url = ctx

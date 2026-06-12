@@ -104,14 +104,11 @@ impl TagCmd {
         let workspace = Workspace::load_from_metadata(ctx)?;
         let manifest = ReleaseManifest::read(ctx)?
             .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", base_branch))?;
-        let info = ReleaseBranchInfo::from_manifest(base_branch, &manifest)?;
+        let primary_crate = manifest.primary_crate.clone();
 
-        let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
+        let current_rc = self.get_current_rc_number(ctx, &workspace, &primary_crate)?;
 
-        println!(
-            "Tagging RC.{} for release '{}'...",
-            current_rc, info.branch_name
-        );
+        println!("Tagging RC.{} for release '{}'...", current_rc, base_branch);
         println!();
 
         let tags: Vec<String> = manifest
@@ -217,12 +214,12 @@ impl TagCmd {
         &self,
         ctx: &Context,
         workspace: &Workspace,
-        info: &ReleaseBranchInfo,
+        primary_crate: &str,
     ) -> Result<u32> {
         let workspace_root = ctx.workspace_root();
-        let crate_info = workspace.get_crate(&info.primary_crate).ok_or_else(|| {
-            miette::miette!("Crate '{}' not found in workspace", info.primary_crate)
-        })?;
+        let crate_info = workspace
+            .get_crate(primary_crate)
+            .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", primary_crate))?;
 
         let cargo_toml_path = workspace_root.join(&crate_info.path).join("Cargo.toml");
         let content = ctx.fs.read(&cargo_toml_path)?;

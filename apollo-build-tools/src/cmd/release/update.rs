@@ -194,31 +194,28 @@ impl UpdateCmd {
         let crate_list = crate_names.join(", ");
 
         // Build ReleaseBranchInfo for use in downstream steps
-        let info = if let Some(ref m) = existing_manifest {
-            ReleaseBranchInfo::from_manifest(&branch_name, m)?
-        } else {
-            let mut i = ReleaseBranchInfo::parse(&branch_name)
-                .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
-            i.primary_crate = primary_name.clone();
-            i.version = primary_version.clone();
-            i
-        };
+        let info = ReleaseBranchInfo::parse(&branch_name)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
+
+        // Build the canonical manifest for this update run. If one already exists
+        // (new-format branches), we reuse it; otherwise we construct one from the
+        // plan so the downstream methods always have a manifest to read from.
+        let manifest = existing_manifest.unwrap_or_else(|| {
+            ReleaseManifest::from_plan(
+                &branch_name,
+                &primary_name,
+                &primary_version.to_string(),
+                &plan,
+            )
+        });
 
         // On the initial run (before the final branch exists), write/update the
-        // manifest. For new-format branches the manifest already exists (written by
-        // `release start`); we still overwrite it so the plan computed here is
-        // authoritative.
+        // manifest so it's available on the branch for subsequent steps.
         if !self.dry_run {
             let final_branch = info.final_branch_name();
             let is_initial = !ctx.git.branch_exists(&final_branch)?
                 && !ctx.git.remote_branch_exists(&final_branch)?;
             if is_initial {
-                let manifest = ReleaseManifest::from_plan(
-                    &branch_name,
-                    &primary_name,
-                    &primary_version.to_string(),
-                    &plan,
-                );
                 manifest.write(ctx)?;
                 ctx.git.add_all()?;
                 ctx.git.commit("chore: add release manifest")?;
@@ -227,11 +224,11 @@ impl UpdateCmd {
         }
 
         // Update final branch (merge to preserve changelog curation)
-        self.update_final_branch(ctx, &info, &workspace, &plan, &crate_list)?;
+        self.update_final_branch(ctx, &info, &manifest, &workspace, &plan, &crate_list)?;
 
         // Create or update the PR if requested
         if self.create_pr {
-            self.create_or_update_pr(ctx, &info, &plan)?;
+            self.create_or_update_pr(ctx, &info, &manifest, &plan)?;
         }
 
         // Return to original branch
@@ -252,6 +249,7 @@ impl UpdateCmd {
         &self,
         ctx: &Context,
         info: &ReleaseBranchInfo,
+        manifest: &ReleaseManifest,
         plan: &crate::release_plan::ReleasePlan,
     ) -> Result<()> {
         let workspace_root = ctx.workspace_root();
@@ -261,8 +259,8 @@ impl UpdateCmd {
         println!("{}", "Managing final PR:".bold());
 
         // Generate the PR body
-        let pr_body = self.generate_pr_body(info, plan);
-        let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
+        let pr_body = self.generate_pr_body(manifest, plan);
+        let pr_title = format!("release: {} v{}", manifest.primary_crate, manifest.version);
 
         // Check if PR already exists
         if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)? {
@@ -329,7 +327,7 @@ impl UpdateCmd {
     /// Generate the PR body with release plan details
     fn generate_pr_body(
         &self,
-        info: &ReleaseBranchInfo,
+        manifest: &ReleaseManifest,
         plan: &crate::release_plan::ReleasePlan,
     ) -> String {
         // Build releases section (parseable by CI via RELEASES markers)
@@ -374,8 +372,8 @@ The Release Publish workflow will:
 
 ---
 *This PR was created by `apollo-build-tools release update`*"#,
-            info.primary_crate,
-            info.version,
+            manifest.primary_crate,
+            manifest.version,
             release_lines.join("\n")
         )
     }
@@ -385,6 +383,7 @@ The Release Publish workflow will:
         &self,
         ctx: &Context,
         info: &ReleaseBranchInfo,
+        manifest: &ReleaseManifest,
         workspace: &Workspace,
         plan: &crate::release_plan::ReleasePlan,
         crate_list: &str,
@@ -514,7 +513,7 @@ The Release Publish workflow will:
             }
 
             // Commit and push
-            let final_msg = format!("release: {} v{}", crate_list, info.version);
+            let final_msg = format!("release: {} v{}", crate_list, manifest.version);
             ctx.git.add_all()?;
             ctx.git.commit(&final_msg)?;
             ctx.git.push(self.dry_run)?;

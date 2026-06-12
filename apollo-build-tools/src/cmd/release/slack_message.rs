@@ -7,7 +7,6 @@
 use crate::cmd::info::extract_version_section;
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -56,26 +55,12 @@ impl SlackMessageCmd {
         let info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        // Load workspace and resolve releases.
-        // Prefer the manifest; fall back to git diff for pre-manifest branches.
+        // Load workspace and resolve releases from the manifest.
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let all_releases: Vec<ManifestEntry> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
-            manifest.releases
-        } else {
-            let plan = create_release_plan_from_git(
-                &workspace,
-                &info.primary_crate,
-                &*ctx.git,
-                "origin/main",
-            )?;
-            plan.releases
-                .into_iter()
-                .map(|r| ManifestEntry {
-                    name: r.name,
-                    version: r.new_version.to_string(),
-                })
-                .collect()
-        };
+        let manifest = ReleaseManifest::read(ctx)?.ok_or_else(|| {
+            miette::miette!("No .release.json found on branch '{}'", info.branch_name)
+        })?;
+        let all_releases: Vec<ManifestEntry> = manifest.releases;
 
         // Filter out proc macros
         let releases: Vec<_> = all_releases

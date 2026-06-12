@@ -70,15 +70,9 @@ impl RcCmd {
             return Ok(());
         }
 
-        let rc_number = info.next_rc_number(&*ctx.git)?;
-        sp.stop(format!("Found branch, this will be RC.{}", rc_number));
+        sp.stop("Found branch");
 
         if self.dry_run {
-            log::info(format!(
-                "[dry-run] Would trigger release-rc workflow for {}",
-                info.branch_name
-            ))
-            .into_diagnostic()?;
             outro("Dry run complete").into_diagnostic()?;
             return Ok(());
         }
@@ -99,12 +93,12 @@ impl RcCmd {
         let next_steps = format!(
             "The workflow will:\n\
              │\n\
-             │  1. Create RC branch with -rc.{} versions\n\
+             │  1. Create RC branch with bumped versions\n\
              │  2. Run CI on the RC branch\n\
              │  3. If CI passes, create and push RC tags\n\
              │\n\
              │  Monitor: {}",
-            rc_number, actions_url
+            actions_url
         );
 
         outro(next_steps).into_diagnostic()?;
@@ -130,14 +124,9 @@ impl RcCmd {
             );
         }
 
-        let rc_number = info.next_rc_number(&*ctx.git)?;
-        println!("Creating RC.{} for: {}", rc_number, info.branch_name);
+        println!("Triggering RC for: {}", info.branch_name);
 
         if self.dry_run {
-            println!(
-                "[dry-run] Would trigger release-rc workflow for {}",
-                info.branch_name
-            );
             return Ok(());
         }
 
@@ -172,29 +161,19 @@ impl RcCmd {
             bail!("No release branches found. Create one with: release start <CRATE>");
         }
 
-        // Get RC count for each release
-        let mut release_info: Vec<(String, u32)> = Vec::new();
-        for branch in &branches {
-            if let Some(info) = ReleaseBranchInfo::parse(branch) {
-                let next_rc = info.next_rc_number(&*ctx.git).unwrap_or(1);
-                let existing_rc_count = next_rc.saturating_sub(1);
-                release_info.push((branch.clone(), existing_rc_count));
-            }
-        }
+        let mut release_branches: Vec<String> = branches
+            .into_iter()
+            .filter(|b| ReleaseBranchInfo::parse(b).is_some())
+            .collect();
+        release_branches.sort();
 
-        release_info.sort_by(|a, b| a.0.cmp(&b.0));
-        sp.stop(format!("Found {} release branches", release_info.len()));
+        sp.stop(format!("Found {} release branches", release_branches.len()));
 
         // Build select options
         let mut selector = cliclack::select("Select a release to create RC");
 
-        for (branch, rc_count) in &release_info {
-            let hint = if *rc_count > 0 {
-                format!("RC.{} exists", rc_count)
-            } else {
-                "no RC yet".to_string()
-            };
-            selector = selector.item(branch.clone(), branch, hint);
+        for branch in &release_branches {
+            selector = selector.item(branch.clone(), branch, "");
         }
 
         let selected: String = selector.interact().into_diagnostic()?;
@@ -298,50 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn test_next_rc_number_first_rc() {
-        use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
-        let manifest = ReleaseManifest {
-            branch: "release/apollo-errors@0.2.0".to_string(),
-            primary_crate: "apollo-errors".to_string(),
-            version: "0.2.0".to_string(),
-            releases: vec![ManifestEntry {
-                name: "apollo-errors".to_string(),
-                version: "0.2.0".to_string(),
-            }],
-        };
-        let info =
-            ReleaseBranchInfo::from_manifest("release/apollo-errors@0.2.0", &manifest).unwrap();
-        let git = FakeGitOps::new();
-
-        let rc_num = info.next_rc_number(&git).unwrap();
-        assert_eq!(rc_num, 1);
-    }
-
-    #[test]
-    fn test_next_rc_number_increments() {
-        use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
-        let manifest = ReleaseManifest {
-            branch: "release/apollo-errors@0.2.0".to_string(),
-            primary_crate: "apollo-errors".to_string(),
-            version: "0.2.0".to_string(),
-            releases: vec![ManifestEntry {
-                name: "apollo-errors".to_string(),
-                version: "0.2.0".to_string(),
-            }],
-        };
-        let info =
-            ReleaseBranchInfo::from_manifest("release/apollo-errors@0.2.0", &manifest).unwrap();
-        let git = FakeGitOps::new()
-            .with_tags(vec!["apollo-errors@0.2.0-rc.1", "apollo-errors@0.2.0-rc.2"]);
-
-        let rc_num = info.next_rc_number(&git).unwrap();
-        assert_eq!(rc_num, 3);
-    }
-
-    #[test]
-    fn test_rc_second_run_increments_number() {
-        // Verifies that when an RC tag already exists, the next RC number is correctly
-        // detected. Tags use the {crate}@{version}-rc.N format produced by tag_name().
+    fn test_rc_dry_run_with_existing_tags() {
         let git = FakeGitOps::new()
             .with_remote_branches(vec!["release/apollo-errors@0.2.0"])
             .with_tags(vec!["apollo-errors@0.2.0-rc.1"]);
@@ -352,8 +288,6 @@ mod tests {
             dry_run: true,
         };
 
-        // dry_run so we don't try to trigger the workflow; we just need next_rc_number to
-        // return 2 without erroring
         assert!(cmd.run_non_interactive(&ctx).is_ok());
     }
 }

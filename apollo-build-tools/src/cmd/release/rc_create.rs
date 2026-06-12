@@ -7,7 +7,7 @@
 use super::github_output::write_github_output;
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
-use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::cmd::release::start::{ReleaseBranchInfo, next_rc_number};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::version::{
@@ -73,19 +73,20 @@ impl RcCreateCmd {
                 base_info.branch_name
             )
         })?;
-        let info = ReleaseBranchInfo::from_manifest(&base_info.branch_name, &manifest)?;
+        let version = Version::parse(&manifest.version)
+            .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
+        let rc_number = next_rc_number(&manifest.primary_crate, &version, &*ctx.git)?;
         let releases: Vec<ManifestEntry> = manifest.releases;
         let crate_names: Vec<String> = releases.iter().map(|e| e.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
         // Create/recreate RC branch
-        let rc_branch = info.rc_branch_name();
-        let rc_number = info.next_rc_number(&*ctx.git)?;
+        let rc_branch = base_info.rc_branch_name();
 
         println!(
             "Creating RC.{} branch for: {}",
             rc_number,
-            info.branch_name.cyan()
+            base_info.branch_name.cyan()
         );
         println!("  Crates: {}", crate_list);
         println!();
@@ -172,7 +173,7 @@ impl RcCreateCmd {
 
         // Commit and push RC branch
         println!("{}", "Committing and pushing...".bold());
-        let rc_msg = format!("release: {} v{}-rc.{}", crate_list, info.version, rc_number);
+        let rc_msg = format!("release: {} v{}-rc.{}", crate_list, version, rc_number);
         ctx.git.add_all()?;
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;

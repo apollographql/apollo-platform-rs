@@ -324,16 +324,6 @@ impl GitOps for FakeGitOps {
         Ok(self.state.borrow().changed_files.clone())
     }
 
-    fn show_file(&self, base_ref: &str, path: &str) -> Result<String> {
-        let key = format!("{}:{}", base_ref, path);
-        self.state
-            .borrow()
-            .file_contents
-            .get(&key)
-            .cloned()
-            .ok_or_else(|| miette!("File not found: {}", key))
-    }
-
     fn config_get(&self, key: &str) -> Result<Option<String>> {
         Ok(self.state.borrow().config.get(key).cloned())
     }
