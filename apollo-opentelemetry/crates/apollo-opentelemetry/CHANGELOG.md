@@ -5,6 +5,41 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0]
+
+### ✨ Features
+
+#### expose TracedFuture::new constructor and TracedFutureExt::traced combinator ([#413](https://github.com/apollographql/apollo-platform-rs/pull/413)) by @SharkBaitDLS
+
+`TracedFuture` now has a public constructor, and any future can be wrapped
+directly via the new `TracedFutureExt::traced` extension trait. Both forms
+create the span lazily on first poll, so a future that is dropped before
+being polled emits no span.
+
+```rust
+use apollo_opentelemetry::tower::TracedFutureExt;
+use opentelemetry::trace::SpanBuilder;
+
+let result = some_future
+    .traced(scope, SpanBuilder::from_name("work"))
+    .await;
+```
+
+This is the recommended way for tower layers to wrap their own response
+futures with a span without forcing callers to compose a separate
+`TracedLayer` through `ServiceBuilder`.
+
+
+### 🔧 Other Changes
+
+#### inherit quanta from workspace dependencies ([#406](https://github.com/apollographql/apollo-platform-rs/pull/406)) by @DMallare
+
+No user-visible change. The `quanta` crate is now inherited from the workspace's
+centralized dependency entry rather than declared per-crate. Version and behaviour are
+unchanged.
+
+
+
 ## [0.7.0]
 
 ### 💥 Breaking Changes
