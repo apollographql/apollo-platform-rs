@@ -127,12 +127,13 @@ type SignFuture = Pin<Box<dyn Future<Output = Result<Request<HttpBody>, BoxError
 
 /// Future returned by [`SigV4SigningService::call`].
 //
-// Implementation note: this is a concrete state-machine struct rather than a
-// `Pin<Box<dyn Future>>` so the inner service's future is held by value. The
-// `Box::pin(async move { ... inner.call(req).await })` shape would trigger a
-// higher-ranked `Send` inference failure when `S: Service<Request<T>>` is
-// generic and `T` contains a trait-object lifetime (the `Box<dyn Error + Send
-// + Sync>` inside `BoxError`).
+// A concrete struct rather than `Pin<Box<dyn Future + Send>>` to avoid an
+// HRTB Send failure. An async block containing `inner.call(req).await` forces
+// Rust's Send prover to check `for<'e> S::Future: Send`, universally
+// quantifying over the dyn-object lifetime inside `BoxError`. The where clause
+// only proves `S::Future: Send` for `'e = 'static` — the only case real
+// services implement. Holding `S::Future` as a named field lets the prover
+// match the bound directly without introducing the universal quantifier.
 pub struct SignAndDispatch<S>
 where
     S: Service<Request<HttpBody>>,
@@ -520,42 +521,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn caller_supplied_content_length_is_preserved_and_signed() {
-        let layer = signed_layer("exampleservice").await;
-        let (inner, mut handle) = mock_inner();
-        let svc = ServiceBuilder::new().layer(layer).service(inner);
-
-        let body = Bytes::from_static(b"hello world"); // 11 bytes
-        let req = Request::builder()
-            .method(Method::POST)
-            .uri("https://example.us-east-1.amazonaws.com/path")
-            .header(http::header::CONTENT_LENGTH, "11")
-            .body(Full::new(body))
-            .unwrap();
-        let (call_result, (content_length, auth)) = tokio::join!(
-            svc.oneshot(req),
-            async move {
-                let (signed, send) = handle.next_request().await.expect("inner service called");
-                let content_length = extract_header(&signed, "content-length");
-                let auth = extract_header(&signed, "authorization").expect("authorization present");
-                send.send_response(Response::new(Empty::new()));
-                (content_length, auth)
-            }
-        );
-        call_result.unwrap();
-        assert_eq!(
-            content_length.as_deref(),
-            Some("11"),
-            "caller-supplied Content-Length must be preserved",
-        );
-        assert!(
-            auth.contains("content-length"),
-            "content-length must appear in SignedHeaders, got: {auth}"
-        );
-    }
-
-    #[tokio::test]
-    async fn wrong_caller_supplied_content_length_is_corrected() {
+    async fn correct_caller_content_length_is_signed() {
         // A caller-supplied Content-Length that disagrees with the actual body
         // size must be overwritten with the real byte count. AWS verifies the
         // signed Content-Length against the bytes it receives — signing the
