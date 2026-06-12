@@ -33,6 +33,7 @@ impl<'a> WorkspaceLoader<'a> {
 
         let repository = self.get_repository_url(&metadata)?;
         let workspace_members = self.get_workspace_members(&metadata);
+        let publishable_members = self.get_publishable_members(&metadata);
 
         let mut crates = Vec::new();
 
@@ -53,8 +54,11 @@ impl<'a> WorkspaceLoader<'a> {
                 .to_path_buf();
 
             // Parse internal dependencies using cargo_metadata
-            let internal_deps =
-                self.parse_internal_dependencies(&package.dependencies, &workspace_members);
+            let internal_deps = self.parse_internal_dependencies(
+                &package.dependencies,
+                &workspace_members,
+                &publishable_members,
+            );
 
             // Parse external git dependencies that may need publishing
             let external_git_deps =
@@ -138,11 +142,23 @@ impl<'a> WorkspaceLoader<'a> {
             .collect()
     }
 
+    /// Get set of publishable workspace member names (excludes `publish = false` crates)
+    fn get_publishable_members(&self, metadata: &Metadata) -> HashSet<String> {
+        metadata
+            .workspace_members
+            .iter()
+            .filter_map(|id| metadata.packages.iter().find(|p| &p.id == id))
+            .filter(|p| p.publish.as_deref() != Some(&[]))
+            .map(|p| p.name.clone())
+            .collect()
+    }
+
     /// Parse internal dependencies from cargo_metadata
     fn parse_internal_dependencies(
         &self,
         dependencies: &[Dependency],
         workspace_members: &HashSet<String>,
+        publishable_members: &HashSet<String>,
     ) -> HashMap<String, DependencyState> {
         let mut deps = HashMap::new();
 
@@ -152,8 +168,12 @@ impl<'a> WorkspaceLoader<'a> {
                 continue;
             }
 
-            // Skip dev-dependencies - they don't affect release ordering
-            if dep.kind == cargo_metadata::DependencyKind::Development {
+            // Skip dev-dependencies unless the dep is publishable. Publishable
+            // dev-deps must exist on the registry before cargo will accept the
+            // publishing crate, so they must be released in the same batch.
+            if dep.kind == cargo_metadata::DependencyKind::Development
+                && !publishable_members.contains(&dep.name)
+            {
                 continue;
             }
 
