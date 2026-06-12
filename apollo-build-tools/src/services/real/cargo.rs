@@ -84,10 +84,14 @@ impl CargoOps for RealCargoOps {
             .into_diagnostic()?;
 
         if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("already exists on crates.io index") {
+                return Ok(());
+            }
             bail!(
                 "Failed to publish crate '{}' to crates.io: {}",
                 crate_name,
-                String::from_utf8_lossy(&output.stderr)
+                stderr
             );
         }
 
