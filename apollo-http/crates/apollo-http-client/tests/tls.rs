@@ -18,7 +18,7 @@ use hyper_util::service::TowerToHyperService;
 use indoc::indoc;
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
 use rustls::ServerConfig;
-use rustls::crypto::ring as ring_crypto;
+use rustls::crypto::aws_lc_rs as aws_lc_rs_crypto;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
 
@@ -98,7 +98,7 @@ async fn spawn_tls_server_with_client_auth(
     key: rustls::pki_types::PrivateKeyDer<'static>,
     client_ca_pem: Option<&str>,
 ) -> SocketAddr {
-    let provider = Arc::new(ring_crypto::default_provider());
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
     let builder = ServerConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .unwrap();
@@ -456,6 +456,40 @@ fn encrypted_client_key_returns_targeted_error() {
         matches!(err, HttpClientError::TlsClientKeyEncrypted),
         "expected TlsClientKeyEncrypted, got {err:?}"
     );
+}
+
+#[tokio::test]
+async fn builder_with_tls_config_uses_injected_ca() {
+    let pki = generate_server_pki();
+    let addr = spawn_tls_server(pki.leaf_cert_der, pki.leaf_key_der).await;
+
+    // Build a ClientConfig that trusts the private CA.
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
+    let mut root_store = rustls::RootCertStore::empty();
+    for cert in rustls_pemfile::certs(&mut std::io::BufReader::new(pki.ca_pem.as_bytes())) {
+        root_store.add(cert.unwrap()).unwrap();
+    }
+    let client_config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+
+    // Use a YAML config that would reject the server if consulted for TLS.
+    let config = parse_config(indoc! {"
+        tls:
+          use_native_certificate_store: false
+    "});
+
+    let client = HttpClient::builder(config)
+        .with_tls_config(Arc::new(client_config))
+        .build()
+        .expect("builder with injected TLS config succeeds");
+
+    let body = get_https(&client, addr)
+        .await
+        .expect("request succeeds with injected CA");
+    assert_eq!(body, "hello");
 }
 
 // ---------------------------------------------------------------------------

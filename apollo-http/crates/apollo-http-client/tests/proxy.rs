@@ -129,7 +129,7 @@ async fn spawn_tls_h1_server(router: Router) -> SocketAddr {
     use hyper_util::service::TowerToHyperService;
     use rcgen::{CertificateParams, KeyPair};
     use rustls::ServerConfig;
-    use rustls::crypto::ring as ring_crypto;
+    use rustls::crypto::aws_lc_rs as aws_lc_rs_crypto;
     use tokio_rustls::TlsAcceptor;
 
     let key_pair = KeyPair::generate().unwrap();
@@ -139,7 +139,7 @@ async fn spawn_tls_h1_server(router: Router) -> SocketAddr {
     let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(key_pair.serialize_der().into());
 
     let mut server_config =
-        ServerConfig::builder_with_provider(Arc::new(ring_crypto::default_provider()))
+        ServerConfig::builder_with_provider(Arc::new(aws_lc_rs_crypto::default_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()

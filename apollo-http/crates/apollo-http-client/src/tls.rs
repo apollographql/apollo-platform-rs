@@ -3,10 +3,24 @@ use std::sync::Arc;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::{ClientConfig, RootCertStore, crypto::ring as ring_crypto};
+use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs as aws_lc_rs_crypto};
 
 use crate::config::{ClientAuthentication, Protocol, TlsConfig};
 use crate::error::HttpClientError;
+
+/// Returns a clone of `config` with ALPN protocols overwritten to match `protocol`.
+///
+/// Call this when injecting a pre-built [`ClientConfig`] via [`HttpClientBuilder`]
+/// so ALPN reflects the configured HTTP version.
+pub(crate) fn with_protocol_alpn(config: &ClientConfig, protocol: Protocol) -> ClientConfig {
+    let mut out = config.clone();
+    out.alpn_protocols = match protocol {
+        Protocol::Http1 => vec![b"http/1.1".to_vec()],
+        Protocol::Http2 => vec![b"h2".to_vec()],
+        Protocol::Alpn => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+    };
+    out
+}
 
 /// Builds a TLS [`ClientConfig`] for the given protocol and TLS settings.
 ///
@@ -21,7 +35,7 @@ pub(crate) fn build_tls_config(
     protocol: Protocol,
     tls: &TlsConfig,
 ) -> Result<Arc<ClientConfig>, HttpClientError> {
-    let provider = Arc::new(ring_crypto::default_provider());
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
 
     let builder =
         ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions()?;
