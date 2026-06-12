@@ -158,7 +158,7 @@ jobs:
   # Notify Slack after successful release
   notify-slack:
     name: Notify Slack
-    needs: [publish-docs]
+    needs: [cargo-publish]
     runs-on: rust-8c
     steps:
       - name: Checkout repository
