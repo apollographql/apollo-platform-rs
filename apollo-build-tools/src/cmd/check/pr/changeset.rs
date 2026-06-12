@@ -3,7 +3,6 @@
 use crate::changelog_rollup::ChangelogCollector;
 use crate::cmd::release::ReleaseBranchInfo;
 use crate::cmd::release::manifest::ReleaseManifest;
-use crate::release_plan::create_release_plan;
 use crate::services::{Context, PrInfo};
 use crate::support::{changeset, ci, conventional, semver};
 use crate::workspace::Workspace;
@@ -394,21 +393,12 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
     // Load workspace
     let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
 
-    // Get the list of releasing crates from the manifest when available (new-format
-    // branches). Fall back to create_release_plan for old-format branches where the
-    // crate name is encoded in the branch string.
+    // Read crate list from manifest; without it we can't determine the release scope.
     let releasing_crates: Vec<String> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
         manifest.releases.into_iter().map(|e| e.name).collect()
     } else {
-        let branch_info = ReleaseBranchInfo::parse(branch_name).unwrap();
-        if branch_info.primary_crate.is_empty() {
-            println!(
-                "  No manifest found and branch name carries no crate info, skipping validation"
-            );
-            return Ok(());
-        }
-        let plan = create_release_plan(&workspace, &branch_info.primary_crate)?;
-        plan.releases.iter().map(|r| r.name.clone()).collect()
+        println!("  No manifest found, skipping unprocessed changeset check");
+        return Ok(());
     };
 
     // Check each releasing crate for unprocessed changesets

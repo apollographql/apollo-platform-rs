@@ -25,18 +25,11 @@ use std::io::IsTerminal;
 pub(crate) struct ReleaseBranchInfo {
     /// The full branch name (e.g., `release/jolly-farmer`)
     pub branch_name: String,
-    /// Primary crate name — populated from the manifest.
-    pub primary_crate: String,
-    /// Target version — populated from the manifest.
-    pub version: Version,
 }
 
 impl ReleaseBranchInfo {
-    /// Validate a release branch name and return a `ReleaseBranchInfo`.
-    ///
-    /// Accepts `release/{slug}` where `{slug}` does not end with `-rc` or
-    /// `-final`. `primary_crate` and `version` are not populated; use
-    /// [`from_manifest`](Self::from_manifest) when you need crate metadata.
+    /// Validates a `release/{slug}` branch name. Returns `None` if the name
+    /// has a `-rc` or `-final` suffix, or no `release/` prefix.
     pub(crate) fn parse(branch_name: &str) -> Option<Self> {
         let slug = branch_name.strip_prefix("release/")?;
         if slug.is_empty() || slug.ends_with("-rc") || slug.ends_with("-final") {
@@ -44,25 +37,12 @@ impl ReleaseBranchInfo {
         }
         Some(Self {
             branch_name: branch_name.to_string(),
-            primary_crate: String::new(),
-            version: Version::new(0, 0, 0),
         })
     }
 
-    /// Build a `ReleaseBranchInfo` from a manifest.
-    ///
-    /// Strips a `-rc` or `-final` suffix from `branch` before validating.
-    pub(crate) fn from_manifest(branch: &str, manifest: &ReleaseManifest) -> Result<Self> {
-        let base = Self::strip_rc_final(branch);
-        Self::parse(base)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
-        let version = Version::parse(&manifest.version)
-            .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
-        Ok(Self {
-            branch_name: base.to_string(),
-            primary_crate: manifest.primary_crate.clone(),
-            version,
-        })
+    /// Like [`parse`], but strips a trailing `-rc` or `-final` suffix first.
+    pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
+        Self::parse(Self::strip_rc_final(branch))
     }
 
     fn strip_rc_final(branch: &str) -> &str {
@@ -72,45 +52,38 @@ impl ReleaseBranchInfo {
             .unwrap_or(branch)
     }
 
-    /// Like [`parse`](Self::parse), but also accepts branches with a `-rc` or
-    /// `-final` suffix, stripping it before validation.
-    pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
-        Self::parse(Self::strip_rc_final(branch))
-    }
-
-    /// Get the RC branch name
     pub(crate) fn rc_branch_name(&self) -> String {
         format!("{}-rc", self.branch_name)
     }
 
-    /// Get the final branch name
     pub(crate) fn final_branch_name(&self) -> String {
         format!("{}-final", self.branch_name)
     }
+}
 
-    /// Find the next RC number by scanning existing RC tags
-    pub(crate) fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
-        let pattern = format!("{}@{}-rc.*", self.primary_crate, self.version);
-        let tags = git.tags(&pattern)?;
-
-        let mut max_rc = 0u32;
-        let rc_re = Regex::new(&format!(
-            r"^{}@{}-rc\.(\d+)$",
-            regex::escape(&self.primary_crate),
-            regex::escape(&self.version.to_string())
-        ))
-        .map_err(|e| miette::miette!("Invalid regex: {}", e))?;
-
-        for tag in tags {
-            if let Some(caps) = rc_re.captures(&tag)
-                && let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
-            {
-                max_rc = max_rc.max(num);
-            }
+/// Find the next RC number by scanning existing RC tags for `{primary_crate}@{version}-rc.*`.
+pub(crate) fn next_rc_number(
+    primary_crate: &str,
+    version: &Version,
+    git: &dyn GitOps,
+) -> Result<u32> {
+    let pattern = format!("{}@{}-rc.*", primary_crate, version);
+    let tags = git.tags(&pattern)?;
+    let mut max_rc = 0u32;
+    let rc_re = Regex::new(&format!(
+        r"^{}@{}-rc\.(\d+)$",
+        regex::escape(primary_crate),
+        regex::escape(&version.to_string())
+    ))
+    .map_err(|e| miette::miette!("Invalid regex: {}", e))?;
+    for tag in tags {
+        if let Some(caps) = rc_re.captures(&tag)
+            && let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
+        {
+            max_rc = max_rc.max(num);
         }
-
-        Ok(max_rc + 1)
     }
+    Ok(max_rc + 1)
 }
 
 /// Start a release
@@ -722,20 +695,7 @@ fn show_cascade_feedback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::release::manifest::ManifestEntry;
     use crate::services::fake::FakeGitOps;
-
-    fn test_manifest(primary_crate: &str, version: &str) -> ReleaseManifest {
-        ReleaseManifest {
-            branch: format!("release/jolly-{primary_crate}"),
-            primary_crate: primary_crate.to_string(),
-            version: version.to_string(),
-            releases: vec![ManifestEntry {
-                name: primary_crate.to_string(),
-                version: version.to_string(),
-            }],
-        }
-    }
 
     #[test]
     fn test_release_branch_info_parse_random_format() {
@@ -782,64 +742,37 @@ mod tests {
     }
 
     #[test]
-    fn test_from_manifest() {
-        let manifest = test_manifest("apollo-errors", "0.2.0");
-        let info = ReleaseBranchInfo::from_manifest("release/jolly-farmer", &manifest).unwrap();
-        assert_eq!(info.branch_name, "release/jolly-farmer");
-        assert_eq!(info.primary_crate, "apollo-errors");
-        assert_eq!(info.version, Version::new(0, 2, 0));
-    }
-
-    #[test]
-    fn test_from_manifest_strips_rc_suffix() {
-        let manifest = test_manifest("apollo-errors", "0.2.0");
-        let info = ReleaseBranchInfo::from_manifest("release/jolly-farmer-rc", &manifest).unwrap();
-        assert_eq!(info.branch_name, "release/jolly-farmer");
-    }
-
-    #[test]
-    fn test_from_manifest_strips_final_suffix() {
-        let manifest = test_manifest("apollo-errors", "0.2.0");
-        let info =
-            ReleaseBranchInfo::from_manifest("release/jolly-farmer-final", &manifest).unwrap();
-        assert_eq!(info.branch_name, "release/jolly-farmer");
-    }
-
-    #[test]
     fn test_next_rc_number_no_existing_tags() {
-        let manifest = test_manifest("apollo-errors", "0.2.0");
-        let info = ReleaseBranchInfo::from_manifest("release/jolly-farmer", &manifest).unwrap();
+        let version = Version::new(0, 2, 0);
         let git = FakeGitOps::new();
 
-        let rc_num = info.next_rc_number(&git).unwrap();
+        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
         assert_eq!(rc_num, 1);
     }
 
     #[test]
     fn test_next_rc_number_with_existing_tags() {
-        let manifest = test_manifest("apollo-errors", "0.2.0");
-        let info = ReleaseBranchInfo::from_manifest("release/jolly-farmer", &manifest).unwrap();
+        let version = Version::new(0, 2, 0);
         let git = FakeGitOps::new().with_tags(vec![
             "apollo-errors@0.2.0-rc.1".to_string(),
             "apollo-errors@0.2.0-rc.2".to_string(),
             "apollo-errors@0.2.0-rc.3".to_string(),
         ]);
 
-        let rc_num = info.next_rc_number(&git).unwrap();
+        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
         assert_eq!(rc_num, 4);
     }
 
     #[test]
     fn test_next_rc_number_ignores_other_crate_tags() {
-        let manifest = test_manifest("apollo-errors", "0.2.0");
-        let info = ReleaseBranchInfo::from_manifest("release/jolly-farmer", &manifest).unwrap();
+        let version = Version::new(0, 2, 0);
         let git = FakeGitOps::new().with_tags(vec![
             "apollo-errors@0.2.0-rc.1".to_string(),
             "other-crate@0.2.0-rc.5".to_string(),
             "apollo-errors@0.3.0-rc.10".to_string(),
         ]);
 
-        let rc_num = info.next_rc_number(&git).unwrap();
+        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
         assert_eq!(rc_num, 2);
     }
 

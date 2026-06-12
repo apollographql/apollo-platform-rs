@@ -44,11 +44,12 @@ impl PublishExternalDepsCmd {
 
         let manifest = ReleaseManifest::read(ctx)?
             .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", self.branch))?;
-        let info = ReleaseBranchInfo::from_manifest(&self.branch, &manifest)?;
+        let version = semver::Version::parse(&manifest.version)
+            .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
 
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
-        plan.override_primary_version(info.version.clone());
+        let mut plan = create_release_plan(&workspace, &manifest.primary_crate)?;
+        plan.override_primary_version(version);
 
         if plan.external_deps.is_empty() {
             println!("No external git dependencies to publish.");
