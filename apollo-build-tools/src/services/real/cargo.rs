@@ -133,10 +133,14 @@ impl CargoOps for RealCargoOps {
         let output = cmd.output().into_diagnostic()?;
 
         if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("already exists on crates.io index") {
+                return Ok(());
+            }
             bail!(
                 "Failed to publish to crates.io from '{}': {}",
                 manifest_path.display(),
-                String::from_utf8_lossy(&output.stderr)
+                stderr
             );
         }
 
@@ -189,11 +193,15 @@ impl CargoOps for RealCargoOps {
             .into_diagnostic()?;
 
         if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("is already an owner") {
+                return Ok(());
+            }
             bail!(
                 "Failed to add owner '{}' to '{}': {}",
                 owner,
                 crate_name,
-                String::from_utf8_lossy(&output.stderr)
+                stderr
             );
         }
 
