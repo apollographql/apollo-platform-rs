@@ -205,18 +205,6 @@ mod tests {
         )
     }
 
-    /// Set up fake git to show a version bump for a crate
-    fn setup_version_bump(git: FakeGitOps, crate_name: &str, old_version: &str) -> FakeGitOps {
-        // CrateBuilder uses path format "crates/{name}"
-        let cargo_path = format!("crates/{}/Cargo.toml", crate_name);
-        let old_cargo = format!(
-            "[package]\nname = \"{}\"\nversion = \"{}\"\n",
-            crate_name, old_version
-        );
-        git.with_changed_files(vec![cargo_path.clone()])
-            .with_file_content("origin/main", &cargo_path, &old_cargo)
-    }
-
     #[test]
     fn test_run_creates_release_for_single_crate() {
         let workspace = Workspace::from_crates(
