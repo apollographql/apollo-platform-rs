@@ -9,47 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ✨ Features
 
-#### emit OTel metrics and structured logs for indicator state transitions and probe requests ([#425](https://github.com/apollographql/apollo-platform-rs/pull/425)) by @DMallare
+#### introduce apollo-healthcheck ([#408](https://github.com/apollographql/apollo-platform-rs/pull/408), [#409](https://github.com/apollographql/apollo-platform-rs/pull/409), [#410](https://github.com/apollographql/apollo-platform-rs/pull/410), [#420](https://github.com/apollographql/apollo-platform-rs/pull/420), [#422](https://github.com/apollographql/apollo-platform-rs/pull/422), [#423](https://github.com/apollographql/apollo-platform-rs/pull/423), [#425](https://github.com/apollographql/apollo-platform-rs/pull/425)) by @DMallare
 
-Adds observability signals for health indicator state transitions and probe requests.
+`apollo-healthcheck` provides liveness, readiness, and startup probe endpoints as a tower service with YAML configuration and OTel observability.
 
-Counters added:
-
-- `apollo.health.indicator.transitions` — incremented on every state change, with `apollo.health.indicator.name`, `apollo.health.indicator.type`, `apollo.health.indicator.state.from`, and `apollo.health.indicator.state.to` attributes
-- `apollo.health.probe.requests` — incremented per probe request with attributes `apollo.health.probe.type` and `http.response.status_code`
-
-UpDownCounter added:
-
-- `apollo.health.indicator.states` — `1` while an indicator is in the named state, `0` otherwise; the `apollo.health.indicator.state` attribute carries the state name (`unhealthy`, `pending`)
-
-Logs added:
-
-- A `WARN` log (`"indicator unhealthy"`) is emitted on unhealthy transitions, with fields `apollo.health.indicator.name`, `apollo.health.indicator.type`, and `apollo.health.indicator.reason`
-- An `INFO` log (`"indicator recovered"`) is emitted on recovery, with fields `apollo.health.indicator.name`, `apollo.health.indicator.type`, and `apollo.health.indicator.recovery_method` (`ttl` or `explicit`)
-- An `INFO` log (`"startup latch fired"`) is emitted when a startup latch fires, with fields `apollo.health.indicator.name`, `apollo.health.indicator.type`, and `apollo.health.indicator.recovery_method` (`explicit`)
-
-#### add off-the-shelf classifiers for HealthReporterLayer ([#423](https://github.com/apollographql/apollo-platform-rs/pull/423)) by @DMallare
-
-Adds a `classifiers` module with two ready-made classifiers for `HealthReporterLayer`:
-
-- `classifiers::http_server_errors()` — marks unhealthy on any 5xx response
-- `classifiers::errors_only()` — always returns healthy, relying on the layer's built-in tower `Err` handling for unhealthy transitions
-
-Unhealthy reasons are formatted as `"HTTP {status} {reason_phrase}"` (e.g. `"HTTP 503 Service Unavailable"`).
-
-#### add HealthReporterLayer tower middleware ([#422](https://github.com/apollographql/apollo-platform-rs/pull/422)) by @DMallare
-
-Introduces `HealthReporterLayer`, `HealthClassifier`, and `HealthClassification` — a tower middleware that automatically drives a `ReadinessSignal` from observed response traffic.
-
-Wrap any inner service with `HealthReporterLayer::new(signal, classifier)`. When the classifier returns `Unhealthy(reason)`, the signal is marked unhealthy using the reason's `Display` representation. Inner service errors are always treated as unhealthy regardless of the classifier. TTL-based auto-recovery handles the transition back to healthy.
-
-#### probe endpoints return a structured JSON body ([#420](https://github.com/apollographql/apollo-platform-rs/pull/420)) by @DMallare
-
-Probe endpoints now respond with a JSON body that names each indicator and reports its state as `"healthy"` or `"unhealthy"`. Unhealthy indicators include the reason and the time they turned unhealthy. The startup latch is reported as `"pending"` until it turns healthy. Endpoints return status code 503 when any indicator is unhealthy, 200 otherwise.
-
-#### Health endpoint service ([#408](https://github.com/apollographql/apollo-platform-rs/pull/408), [#409](https://github.com/apollographql/apollo-platform-rs/pull/409), [#410](https://github.com/apollographql/apollo-platform-rs/pull/410)) by @DMallare
-
-`HealthEndpoints` exposes liveness, readiness, and startup probe endpoints as a tower service. Register indicators with the builder and call `.into_service()`:
+Register indicators with the builder and serve the three probe endpoints:
 
 ```rust
 let service = HealthEndpoints::builder(config)
@@ -60,16 +24,16 @@ let service = HealthEndpoints::builder(config)
     .into_service();
 ```
 
-Drive indicator state through the write handles: `ReadinessSignal`, `LivenessSignal`, and `StartupLatch`.
+Drive indicator state directly via write handles (`ReadinessSignal`, `LivenessSignal`, `StartupLatch`), or automatically from response traffic using `HealthReporterLayer` with a `HealthClassifier`. Built-in classifiers cover the common cases: `classifiers::http_server_errors()` marks unhealthy on any 5xx; `classifiers::errors_only()` relies on tower `Err` responses only.
 
-Configure paths and recovery TTL via a `healthcheck:` YAML block. `recovery_ttl` controls how long a readiness indicator stays unhealthy before auto-recovering (e.g. `30s`). All fields support `${env.VAR_NAME}` substitution.
+Probe responses are JSON listing each indicator's state (`"healthy"`, `"unhealthy"`, or `"pending"` for startup), with a reason and timestamp for unhealthy indicators. Endpoints return 503 when any indicator is unhealthy, 200 otherwise.
 
+Configure probe paths and `recovery_ttl` (how long a readiness indicator stays unhealthy before auto-recovering) via a `healthcheck:` YAML block. All fields support `${env.VAR_NAME}` substitution.
 
-### 🐛 Bug Fixes
+OTel metrics emitted:
 
-#### wire recovery_ttl config to readiness indicators in the builder ([#435](https://github.com/apollographql/apollo-platform-rs/pull/435)) by @DMallare
+- `apollo.health.indicator.transitions` — incremented on every state change with `from`/`to` attributes
+- `apollo.health.indicator.states` — `1` while an indicator is in the named state, `0` otherwise
+- `apollo.health.probe.requests` — incremented per probe request with type and status code
 
-`HealthEndpointsConfig::recovery_ttl` was parsed from config but never applied to
-readiness indicators. Indicators now auto-recover after the configured duration.
-
-
+Structured logs: `WARN` on unhealthy transitions, `INFO` on recovery and startup latch fire.
