@@ -40,7 +40,7 @@ impl ReleaseBranchInfo {
         })
     }
 
-    /// Like [`parse`], but strips a trailing `-rc` or `-final` suffix first.
+    /// Like [`Self::parse`], but strips a trailing `-rc` or `-final` suffix first.
     pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
         Self::parse(Self::strip_rc_final(branch))
     }
