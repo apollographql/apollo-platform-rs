@@ -14,13 +14,16 @@ pub(crate) const MANIFEST_FILENAME: &str = ".release.json";
 
 /// Metadata describing what a release branch is publishing.
 ///
-/// Written to `.release.json` at the workspace root by `release update` on the
-/// initial run, before the final branch is created. All subsequent commands
-/// (`rc-create`, `rc-tag`, `tag`, `cargo-publish`, `github-release`) read this
-/// file instead of re-deriving the crate list from git history or PR metadata.
+/// Written to `.release.json` at the workspace root when the release branch is
+/// created. All subsequent commands (`rc-create`, `rc-tag`, `tag`,
+/// `cargo-publish`, `github-release`) read this file instead of re-deriving
+/// the crate list from git history or PR metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReleaseManifest {
-    /// The primary crate driving the release (the one named in the branch).
+    /// The release branch name (e.g. `release/jolly-farmer`).
+    #[serde(default)]
+    pub branch: String,
+    /// The primary crate driving the release.
     pub primary_crate: String,
     /// The final release version (no `-rc` suffix).
     pub version: String,
@@ -36,8 +39,14 @@ pub(crate) struct ManifestEntry {
 
 impl ReleaseManifest {
     /// Build a manifest from a release plan.
-    pub(crate) fn from_plan(primary_crate: &str, version: &str, plan: &ReleasePlan) -> Self {
+    pub(crate) fn from_plan(
+        branch: &str,
+        primary_crate: &str,
+        version: &str,
+        plan: &ReleasePlan,
+    ) -> Self {
         Self {
+            branch: branch.to_string(),
             primary_crate: primary_crate.to_string(),
             version: version.to_string(),
             releases: plan

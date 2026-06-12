@@ -5,6 +5,7 @@
 //! external dependencies that haven't been published yet.
 
 use crate::cmd::publish_external::publish_external_dependency;
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::release_plan::create_release_plan;
 use crate::services::Context;
@@ -30,7 +31,7 @@ pub(crate) struct PublishExternalDepsCmd {
 
 impl PublishExternalDepsCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        let info = ReleaseBranchInfo::parse(&self.branch)
+        ReleaseBranchInfo::parse(&self.branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
 
         if self.dry_run {
@@ -41,12 +42,14 @@ impl PublishExternalDepsCmd {
             println!();
         }
 
-        // Load workspace and get release plan
-        // This is called during an ongoing release where the branch already exists,
-        // so we don't check primary_has_changes
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", self.branch))?;
+        let version = semver::Version::parse(&manifest.version)
+            .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
+
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let mut plan = create_release_plan(&workspace, &info.primary_crate)?;
-        plan.override_primary_version(info.version.clone());
+        let mut plan = create_release_plan(&workspace, &manifest.primary_crate)?;
+        plan.override_primary_version(version);
 
         if plan.external_deps.is_empty() {
             println!("No external git dependencies to publish.");
@@ -91,23 +94,32 @@ mod tests {
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 
-    fn test_context(metadata: FakeMetadataOps) -> Context {
+    fn test_context(metadata: FakeMetadataOps, fs: FakeFileOps) -> Context {
         Context::test_with_all_fakes(
             FakeGitOps::new(),
             FakeCargoOps::new(),
             FakeGithubOps::new(),
-            FakeFileOps::new(),
+            fs,
             metadata,
             FakeSemverOps::new(),
         )
     }
 
+    fn manifest_for(crate_name: &str, version: &str) -> String {
+        format!(
+            r#"{{"branch":"release/{name}@{v}","primary_crate":"{name}","version":"{v}","releases":[{{"name":"{name}","version":"{v}"}}]}}"#,
+            name = crate_name,
+            v = version
+        )
+    }
+
     #[test]
     fn test_publish_external_deps_no_deps_is_noop() {
-        // When the workspace has no external git deps, command exits early with Ok.
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"));
-        let ctx = test_context(metadata);
+        let manifest = manifest_for("my-crate", "1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = test_context(metadata, fs);
 
         let cmd = PublishExternalDepsCmd {
             branch: "release/my-crate@1.0.0".to_string(),
@@ -119,7 +131,7 @@ mod tests {
 
     #[test]
     fn test_publish_external_deps_invalid_branch_errors() {
-        let ctx = test_context(FakeMetadataOps::new());
+        let ctx = test_context(FakeMetadataOps::new(), FakeFileOps::new());
 
         let cmd = PublishExternalDepsCmd {
             branch: "not-a-release-branch".to_string(),
@@ -140,7 +152,9 @@ mod tests {
     fn test_publish_external_deps_dry_run_no_deps_is_noop() {
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"));
-        let ctx = test_context(metadata);
+        let manifest = manifest_for("my-crate", "1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = test_context(metadata, fs);
 
         let cmd = PublishExternalDepsCmd {
             branch: "release/my-crate@1.0.0".to_string(),

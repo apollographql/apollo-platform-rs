@@ -2,7 +2,7 @@
 
 use crate::changelog_rollup::ChangelogCollector;
 use crate::cmd::release::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan;
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::services::{Context, PrInfo};
 use crate::support::{changeset, ci, conventional, semver};
 use crate::workspace::Workspace;
@@ -382,24 +382,31 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
         return Ok(());
     }
 
-    // Parse the base branch to get release info
+    // Parse the base branch to validate it's a release branch
     let base_ref = pr_info.base_ref();
     let branch_name = base_ref.strip_prefix("origin/").unwrap_or(&base_ref);
-    let Some(info) = ReleaseBranchInfo::parse(branch_name) else {
+    if ReleaseBranchInfo::parse(branch_name).is_none() {
         println!("  Base branch is not a release branch, skipping validation");
         return Ok(());
-    };
+    }
 
-    // Load workspace and get release plan
+    // Load workspace
     let workspace = Workspace::load(workspace_root, &*ctx.fs)?;
-    let plan = create_release_plan(&workspace, &info.primary_crate)?;
+
+    // Read crate list from manifest; without it we can't determine the release scope.
+    let releasing_crates: Vec<String> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
+        manifest.releases.into_iter().map(|e| e.name).collect()
+    } else {
+        println!("  No manifest found, skipping unprocessed changeset check");
+        return Ok(());
+    };
 
     // Check each releasing crate for unprocessed changesets
     let collector = ChangelogCollector::with_context(ctx);
     let mut crates_with_changesets = Vec::new();
 
-    for release in &plan.releases {
-        let crate_info = workspace.get_crate(&release.name).unwrap();
+    for crate_name in &releasing_crates {
+        let crate_info = workspace.get_crate(crate_name).unwrap();
         let crate_path = workspace_root.join(&crate_info.path);
         let entries = collector.collect(&crate_path, &*ctx.fs)?;
 
@@ -414,7 +421,7 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
                         .to_string()
                 })
                 .collect();
-            crates_with_changesets.push((release.name.clone(), filenames));
+            crates_with_changesets.push((crate_name.clone(), filenames));
         }
     }
 

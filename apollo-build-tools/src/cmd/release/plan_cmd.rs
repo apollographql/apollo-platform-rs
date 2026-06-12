@@ -207,7 +207,7 @@ impl PlanCmd {
             self.show_diff(ctx, &workspace, &release_plan)?;
         }
 
-        outro(format!("Branch: {}", release_plan.branch_name())).into_diagnostic()?;
+        outro("Run `release start` to begin this release.").into_diagnostic()?;
 
         Ok(())
     }

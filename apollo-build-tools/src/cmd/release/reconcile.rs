@@ -76,6 +76,13 @@ impl ReconcileCmd {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
+        // Load manifest for primary_crate/version before deleting it.
+        let manifest = ReleaseManifest::read(ctx)?.ok_or_else(|| {
+            miette::miette!("No .release.json found on branch '{}'", info.branch_name)
+        })?;
+        let primary_crate = manifest.primary_crate.clone();
+        let version = manifest.version.clone();
+
         // Remove the release manifest before opening the reconciliation PR so
         // it doesn't land on main — it was only needed during the release.
         ReleaseManifest::delete(ctx)?;
@@ -100,10 +107,7 @@ impl ReconcileCmd {
 
         // Create the PR
         // Use chore(reconcile) prefix so PR checks skip validation
-        let title = format!(
-            "chore(reconcile): {} v{} release",
-            info.primary_crate, info.version
-        );
+        let title = format!("chore(reconcile): {} v{} release", primary_crate, version);
 
         let body = format!(
             r#"## Summary
@@ -119,7 +123,7 @@ This brings:
 
 This PR should be a fast-forward merge or have minimal conflicts.
 If there are conflicts, resolve them carefully to preserve both main and release changes."#,
-            info.version
+            version
         );
 
         let pr_url = ctx
@@ -153,6 +157,17 @@ mod tests {
             FakeCargoOps::new(),
             github,
             FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    fn test_context_with_fs(git: FakeGitOps, github: FakeGithubOps, fs: FakeFileOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            fs,
             FakeMetadataOps::new(),
             FakeSemverOps::new(),
         )
@@ -234,16 +249,16 @@ mod tests {
         let git = FakeGitOps::new()
             .with_current_branch("release/my-crate@1.0.0")
             .with_branches(["release/my-crate@1.0.0"]);
-        // No existing PR (default behavior - pr_list returns None)
         let github = FakeGithubOps::new();
-        let ctx = test_context(git, github);
+        let manifest_json = r#"{"branch":"release/my-crate@1.0.0","primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest_json)]);
+        let ctx = test_context_with_fs(git, github, fs);
 
         let cmd = ReconcileCmd {
             branch: None,
             dry_run: false,
         };
 
-        // Should complete the full flow: checkout, commit, push, create PR
         let result = cmd.run(&ctx);
         assert!(result.is_ok(), "PR creation should succeed: {:?}", result);
     }

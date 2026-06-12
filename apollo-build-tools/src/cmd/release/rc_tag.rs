@@ -5,7 +5,6 @@
 
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan;
 use crate::services::Context;
 use crate::support::git;
 use crate::version::tag_name;
@@ -36,10 +35,10 @@ impl RcTagCmd {
             None => ctx.git.current_branch()?,
         };
 
-        let info = ReleaseBranchInfo::from_any_branch(&branch)
+        let base_info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        let rc_branch = info.rc_branch_name();
+        let rc_branch = base_info.rc_branch_name();
 
         if self.dry_run {
             println!(
@@ -63,16 +62,15 @@ impl RcTagCmd {
         // Load workspace from RC branch (has RC versions in Cargo.toml)
         let workspace = Workspace::load_from_metadata(ctx)?;
 
-        // Get the crate list from the manifest if present; fall back to a
-        // workspace scan for branches created before manifests were introduced.
-        let crate_names: Vec<String> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
-            manifest.releases.into_iter().map(|e| e.name).collect()
-        } else {
-            let plan = create_release_plan(&workspace, &info.primary_crate)?;
-            plan.releases.into_iter().map(|r| r.name).collect()
-        };
+        let manifest = ReleaseManifest::read(ctx)?.ok_or_else(|| {
+            miette::miette!(
+                "No .release.json found on branch '{}'",
+                base_info.branch_name
+            )
+        })?;
+        let crate_names: Vec<String> = manifest.releases.into_iter().map(|e| e.name).collect();
 
-        println!("Creating RC tags for: {}", info.branch_name.cyan());
+        println!("Creating RC tags for: {}", base_info.branch_name.cyan());
         println!();
 
         if self.dry_run {
@@ -164,7 +162,7 @@ mod tests {
         };
 
         let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]

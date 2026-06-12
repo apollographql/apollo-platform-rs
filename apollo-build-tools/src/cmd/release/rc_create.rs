@@ -7,8 +7,7 @@
 use super::github_output::write_github_output;
 use crate::changelog_rollup::ChangelogRollup;
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
-use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan;
+use crate::cmd::release::start::{ReleaseBranchInfo, next_rc_number};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::version::{
@@ -45,7 +44,7 @@ impl RcCreateCmd {
             None => ctx.git.current_branch()?,
         };
 
-        let info = ReleaseBranchInfo::from_any_branch(&branch)
+        let base_info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         if self.dry_run {
@@ -57,41 +56,37 @@ impl RcCreateCmd {
         }
 
         // Ensure release branch exists
-        if !ctx.git.branch_exists(&info.branch_name)?
-            && !ctx.git.remote_branch_exists(&info.branch_name)?
+        if !ctx.git.branch_exists(&base_info.branch_name)?
+            && !ctx.git.remote_branch_exists(&base_info.branch_name)?
         {
-            bail!("Release branch '{}' does not exist.", info.branch_name);
+            bail!("Release branch '{}' does not exist.", base_info.branch_name);
         }
 
         // Checkout the release branch
-        ctx.git.checkout(&info.branch_name)?;
+        ctx.git.checkout(&base_info.branch_name)?;
 
-        // Load workspace and resolve releases.
-        // Prefer the manifest written to the release branch; fall back to a workspace scan.
+        // Load workspace and manifest; manifest provides primary_crate and version.
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let releases: Vec<ManifestEntry> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
-            manifest.releases
-        } else {
-            let plan = create_release_plan(&workspace, &info.primary_crate)?;
-            plan.releases
-                .iter()
-                .map(|r| ManifestEntry {
-                    name: r.name.clone(),
-                    version: r.new_version.to_string(),
-                })
-                .collect()
-        };
+        let manifest = ReleaseManifest::read(ctx)?.ok_or_else(|| {
+            miette::miette!(
+                "No .release.json found on branch '{}'",
+                base_info.branch_name
+            )
+        })?;
+        let version = Version::parse(&manifest.version)
+            .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
+        let rc_number = next_rc_number(&manifest.primary_crate, &version, &*ctx.git)?;
+        let releases: Vec<ManifestEntry> = manifest.releases;
         let crate_names: Vec<String> = releases.iter().map(|e| e.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
         // Create/recreate RC branch
-        let rc_branch = info.rc_branch_name();
-        let rc_number = info.next_rc_number(&*ctx.git)?;
+        let rc_branch = base_info.rc_branch_name();
 
         println!(
             "Creating RC.{} branch for: {}",
             rc_number,
-            info.branch_name.cyan()
+            base_info.branch_name.cyan()
         );
         println!("  Crates: {}", crate_list);
         println!();
@@ -178,7 +173,7 @@ impl RcCreateCmd {
 
         // Commit and push RC branch
         println!("{}", "Committing and pushing...".bold());
-        let rc_msg = format!("release: {} v{}-rc.{}", crate_list, info.version, rc_number);
+        let rc_msg = format!("release: {} v{}-rc.{}", crate_list, version, rc_number);
         ctx.git.add_all()?;
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;
@@ -280,7 +275,7 @@ mod tests {
         };
 
         let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]

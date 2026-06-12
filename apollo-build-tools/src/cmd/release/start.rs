@@ -1,8 +1,9 @@
 //! Start a release
 //!
 //! Creates the main release branch and pushes it to origin. CI will then
-//! automatically create the RC and final branches and open the PR.
+//! automatically create the final branch and open the PR.
 
+use crate::cmd::release::names;
 use crate::commits::BumpLevel;
 use crate::release_plan::{
     create_release_plan, create_release_plan_with_additions, expand_plan_for_version_override,
@@ -18,83 +19,70 @@ use semver::Version;
 use std::collections::{HashSet, VecDeque};
 use std::io::IsTerminal;
 
-/// Information parsed from a release branch name
+/// Information about a release branch.
 #[derive(Debug, Clone)]
 pub(crate) struct ReleaseBranchInfo {
-    /// The full branch name (e.g., "release/apollo-errors@0.2.0")
+    /// The full branch name (e.g., `release/jolly-farmer`)
     pub branch_name: String,
-    /// Primary crate name (e.g., "apollo-errors")
-    pub primary_crate: String,
-    /// Target version (e.g., "0.2.0")
-    pub version: Version,
 }
 
 impl ReleaseBranchInfo {
-    /// Parse a release branch name into its components
+    /// Validates a `release/{slug}` branch name. Returns `None` if the name
+    /// has a `-rc` or `-final` suffix, or no `release/` prefix.
     pub(crate) fn parse(branch_name: &str) -> Option<Self> {
-        // Match release/{crate}@{version} (base release branch, no -rc or -final suffix)
-        let re = Regex::new(r"^release/(.+)@(\d+\.\d+\.\d+)$").ok()?;
-        let caps = re.captures(branch_name)?;
-
-        let primary_crate = caps.get(1)?.as_str().to_string();
-        let version_str = caps.get(2)?.as_str();
-        let version = Version::parse(version_str).ok()?;
-
+        let slug = branch_name.strip_prefix("release/")?;
+        if slug.is_empty() || slug.ends_with("-rc") || slug.ends_with("-final") {
+            return None;
+        }
         Some(Self {
             branch_name: branch_name.to_string(),
-            primary_crate,
-            version,
         })
     }
 
-    /// Parse a branch name that may carry a `-rc` or `-final` suffix.
-    ///
-    /// Accepts `release/crate@version`, `release/crate@version-rc`, and
-    /// `release/crate@version-final`. Returns `None` if the stripped name
-    /// does not match the expected format.
+    /// Like [`Self::parse`], but strips a trailing `-rc` or `-final` suffix first.
     pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
-        let base = branch
-            .strip_suffix("-final")
-            .or_else(|| branch.strip_suffix("-rc"))
-            .unwrap_or(branch);
-        Self::parse(base)
+        Self::parse(Self::strip_rc_final(branch))
     }
 
-    /// Get the RC branch name (single ephemeral branch, reset on each push)
+    fn strip_rc_final(branch: &str) -> &str {
+        branch
+            .strip_suffix("-final")
+            .or_else(|| branch.strip_suffix("-rc"))
+            .unwrap_or(branch)
+    }
+
     pub(crate) fn rc_branch_name(&self) -> String {
         format!("{}-rc", self.branch_name)
     }
 
-    /// Get the final branch name
     pub(crate) fn final_branch_name(&self) -> String {
         format!("{}-final", self.branch_name)
     }
+}
 
-    /// Find the next RC number by scanning existing RC tags
-    pub(crate) fn next_rc_number(&self, git: &dyn GitOps) -> Result<u32> {
-        // Tags are created by tag_name(), which produces "{crate}@{version}".
-        // RC tags look like: apollo-errors@0.2.0-rc.1
-        let pattern = format!("{}@{}-rc.*", self.primary_crate, self.version);
-        let tags = git.tags(&pattern)?;
-
-        let mut max_rc = 0u32;
-        let rc_re = Regex::new(&format!(
-            r"^{}@{}-rc\.(\d+)$",
-            regex::escape(&self.primary_crate),
-            regex::escape(&self.version.to_string())
-        ))
-        .map_err(|e| miette::miette!("Invalid regex: {}", e))?;
-
-        for tag in tags {
-            if let Some(caps) = rc_re.captures(&tag)
-                && let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
-            {
-                max_rc = max_rc.max(num);
-            }
+/// Find the next RC number by scanning existing RC tags for `{primary_crate}@{version}-rc.*`.
+pub(crate) fn next_rc_number(
+    primary_crate: &str,
+    version: &Version,
+    git: &dyn GitOps,
+) -> Result<u32> {
+    let pattern = format!("{}@{}-rc.*", primary_crate, version);
+    let tags = git.tags(&pattern)?;
+    let mut max_rc = 0u32;
+    let rc_re = Regex::new(&format!(
+        r"^{}@{}-rc\.(\d+)$",
+        regex::escape(primary_crate),
+        regex::escape(&version.to_string())
+    ))
+    .map_err(|e| miette::miette!("Invalid regex: {}", e))?;
+    for tag in tags {
+        if let Some(caps) = rc_re.captures(&tag)
+            && let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
+        {
+            max_rc = max_rc.max(num);
         }
-
-        Ok(max_rc + 1)
     }
+    Ok(max_rc + 1)
 }
 
 /// Start a release
@@ -452,21 +440,6 @@ impl StartCmd {
             }
         }
 
-        // Check if release branch already exists
-        let release_branch = plan.branch_name();
-        if ctx.git.remote_branch_exists(&release_branch)? {
-            outro_cancel(format!(
-                "Release branch '{}' already exists",
-                release_branch
-            ))
-            .into_diagnostic()?;
-            return Ok(());
-        }
-
-        // Parse release info for display
-        let info = ReleaseBranchInfo::parse(&release_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", release_branch))?;
-
         // Display final release plan
         log::info("Final Release Plan").into_diagnostic()?;
         self.print_plan_table(&plan);
@@ -486,39 +459,42 @@ impl StartCmd {
             return Ok(());
         }
 
-        // Build releases list with crate@version pairs, primary crate first
-        // The workflow uses the first entry to name the release branch
-        let releases_list: Vec<String> = std::iter::once(&plan.primary_crate)
-            .chain(
-                plan.releases
-                    .iter()
-                    .map(|r| &r.name)
-                    .filter(|n| *n != &plan.primary_crate),
-            )
-            .filter_map(|name| {
-                plan.releases
-                    .iter()
-                    .find(|r| &r.name == name)
-                    .map(|r| format!("{}@{}", r.name, r.new_version))
-            })
-            .collect();
-        let releases_str = releases_list.join(",");
+        // Pick a unique branch name
+        let release_branch = generate_unique_branch_name(ctx)?;
+        let info = ReleaseBranchInfo::parse(&release_branch)
+            .ok_or_else(|| miette::miette!("Generated invalid branch name: {}", release_branch))?;
 
-        // Trigger workflow
+        let releases_input = plan
+            .releases
+            .iter()
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect::<Vec<_>>()
+            .join(",");
+
         if self.dry_run {
             log::warning(format!(
-                "[dry-run] Would trigger workflow:\n   Branch: {}\n   Source: {}\n   Releases: {}",
-                release_branch, self.git_ref, releases_str
+                "[dry-run] Would trigger workflow to create branch '{}' from '{}'",
+                release_branch, self.git_ref
             ))
             .into_diagnostic()?;
         } else {
             let sp = spinner();
-            sp.start("Triggering workflow...");
+            sp.start(format!(
+                "Triggering release workflow for {}...",
+                release_branch
+            ));
             ctx.github.workflow_run(
                 "release-branches.yml",
-                &[("releases", &releases_str), ("ref", &self.git_ref)],
+                &[
+                    ("branch_name", &release_branch),
+                    ("releases", &releases_input),
+                    ("ref", &self.git_ref),
+                ],
             )?;
-            sp.stop("Workflow triggered");
+            sp.stop(format!(
+                "Workflow triggered — branch {} will be created by CI",
+                release_branch
+            ));
         }
 
         // Show next steps
@@ -528,7 +504,7 @@ impl StartCmd {
         let next_steps = format!(
             "Next steps:\n\
              │\n\
-             │  1. Wait for CI to create branches and PR\n\
+             │  1. Wait for CI to create the final branch and PR\n\
              │  2. Review and approve the PR\n\
              │  3. Cherry-pick fixes if needed: git cherry-pick <commit> && git push\n\
              │  4. Create RC: apollo-build-tools release rc {}\n\
@@ -590,41 +566,32 @@ impl StartCmd {
             plan.override_primary_version(version);
         }
 
-        // Check if release branch already exists
-        let release_branch = plan.branch_name();
-        if ctx.git.remote_branch_exists(&release_branch)? {
-            bail!("Release branch '{}' already exists.", release_branch);
-        }
+        // Pick a unique branch name
+        let release_branch = generate_unique_branch_name(ctx)?;
 
-        // Build releases list with crate@version pairs, primary crate first
-        // The workflow uses the first entry to name the release branch
-        let releases_list: Vec<String> = std::iter::once(&plan.primary_crate)
-            .chain(
-                plan.releases
-                    .iter()
-                    .map(|r| &r.name)
-                    .filter(|n| *n != &plan.primary_crate),
-            )
-            .filter_map(|name| {
-                plan.releases
-                    .iter()
-                    .find(|r| &r.name == name)
-                    .map(|r| format!("{}@{}", r.name, r.new_version))
-            })
-            .collect();
-        let releases_str = releases_list.join(",");
+        let releases_input = plan
+            .releases
+            .iter()
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect::<Vec<_>>()
+            .join(",");
 
         if self.dry_run {
-            println!("[dry-run] Would trigger workflow:");
-            println!("  Branch: {}", release_branch);
+            println!(
+                "[dry-run] Would trigger workflow to create branch: {}",
+                release_branch
+            );
             println!("  Source: {}", self.git_ref);
-            println!("  Releases: {}", releases_str);
         } else {
             ctx.github.workflow_run(
                 "release-branches.yml",
-                &[("releases", &releases_str), ("ref", &self.git_ref)],
+                &[
+                    ("branch_name", &release_branch),
+                    ("releases", &releases_input),
+                    ("ref", &self.git_ref),
+                ],
             )?;
-            println!("Workflow triggered for {}", release_branch);
+            println!("Release workflow triggered: {}", release_branch);
         }
 
         Ok(())
@@ -673,9 +640,19 @@ impl StartCmd {
             println!();
         }
 
-        println!("   Branch: {}", plan.branch_name());
         println!();
     }
+}
+
+/// Generate a unique release branch name that doesn't yet exist on the remote.
+fn generate_unique_branch_name(ctx: &Context) -> Result<String> {
+    for _ in 0..20 {
+        let name = names::generate();
+        if !ctx.git.remote_branch_exists(&name)? {
+            return Ok(name);
+        }
+    }
+    bail!("Could not generate a unique release branch name after 20 attempts");
 }
 
 /// Show feedback about crates added due to pre-1.0 minor cascade
@@ -719,115 +696,100 @@ mod tests {
     use crate::services::fake::FakeGitOps;
 
     #[test]
-    fn test_release_branch_info_parse_valid() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
-        assert_eq!(info.primary_crate, "apollo-errors");
-        assert_eq!(info.version, Version::new(0, 2, 0));
+    fn test_release_branch_info_parse_random_format() {
+        let info = ReleaseBranchInfo::parse("release/jolly-farmer").unwrap();
+        assert_eq!(info.branch_name, "release/jolly-farmer");
     }
 
     #[test]
     fn test_release_branch_info_parse_with_dashes() {
-        let info = ReleaseBranchInfo::parse("release/my-cool-crate@1.0.0").unwrap();
-        assert_eq!(info.primary_crate, "my-cool-crate");
-    }
-
-    #[test]
-    fn test_release_branch_info_parse_invalid_no_version() {
-        assert!(ReleaseBranchInfo::parse("release/apollo-errors").is_none());
+        let info = ReleaseBranchInfo::parse("release/my-cool-branch").unwrap();
+        assert_eq!(info.branch_name, "release/my-cool-branch");
     }
 
     #[test]
     fn test_release_branch_info_parse_invalid_rc_suffix() {
-        // RC branches shouldn't match the base pattern
-        assert!(ReleaseBranchInfo::parse("release/apollo-errors@0.2.0-rc").is_none());
+        assert!(ReleaseBranchInfo::parse("release/jolly-farmer-rc").is_none());
     }
 
     #[test]
     fn test_release_branch_info_parse_invalid_final_suffix() {
-        // Final branches shouldn't match the base pattern
-        assert!(ReleaseBranchInfo::parse("release/apollo-errors@0.2.0-final").is_none());
+        assert!(ReleaseBranchInfo::parse("release/jolly-farmer-final").is_none());
     }
 
     #[test]
     fn test_release_branch_info_parse_invalid_prefix() {
-        assert!(ReleaseBranchInfo::parse("feature/apollo-errors@0.2.0").is_none());
+        assert!(ReleaseBranchInfo::parse("feature/jolly-farmer").is_none());
     }
 
     #[test]
-    fn test_release_branch_info_parse_invalid_version() {
-        assert!(ReleaseBranchInfo::parse("release/apollo-errors@invalid").is_none());
+    fn test_release_branch_info_parse_empty_slug() {
+        assert!(ReleaseBranchInfo::parse("release/").is_none());
     }
 
     #[test]
     fn test_rc_branch_name() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        assert_eq!(info.rc_branch_name(), "release/apollo-errors@0.2.0-rc");
+        let info = ReleaseBranchInfo::parse("release/jolly-farmer").unwrap();
+        assert_eq!(info.rc_branch_name(), "release/jolly-farmer-rc");
     }
 
     #[test]
     fn test_final_branch_name() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        assert_eq!(
-            info.final_branch_name(),
-            "release/apollo-errors@0.2.0-final"
-        );
+        let info = ReleaseBranchInfo::parse("release/jolly-farmer").unwrap();
+        assert_eq!(info.final_branch_name(), "release/jolly-farmer-final");
     }
 
     #[test]
     fn test_next_rc_number_no_existing_tags() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let version = Version::new(0, 2, 0);
         let git = FakeGitOps::new();
 
-        let rc_num = info.next_rc_number(&git).unwrap();
+        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
         assert_eq!(rc_num, 1);
     }
 
     #[test]
     fn test_next_rc_number_with_existing_tags() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let version = Version::new(0, 2, 0);
         let git = FakeGitOps::new().with_tags(vec![
             "apollo-errors@0.2.0-rc.1".to_string(),
             "apollo-errors@0.2.0-rc.2".to_string(),
             "apollo-errors@0.2.0-rc.3".to_string(),
         ]);
 
-        let rc_num = info.next_rc_number(&git).unwrap();
+        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
         assert_eq!(rc_num, 4);
     }
 
     #[test]
     fn test_next_rc_number_ignores_other_crate_tags() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        let version = Version::new(0, 2, 0);
         let git = FakeGitOps::new().with_tags(vec![
             "apollo-errors@0.2.0-rc.1".to_string(),
-            "other-crate@0.2.0-rc.5".to_string(), // different crate
-            "apollo-errors@0.3.0-rc.10".to_string(), // different version
+            "other-crate@0.2.0-rc.5".to_string(),
+            "apollo-errors@0.3.0-rc.10".to_string(),
         ]);
 
-        let rc_num = info.next_rc_number(&git).unwrap();
+        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
         assert_eq!(rc_num, 2);
     }
 
     #[test]
     fn test_from_any_branch_base_branch() {
-        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0").unwrap();
-        assert_eq!(info.primary_crate, "my-crate");
-        assert_eq!(info.version.to_string(), "1.0.0");
+        let info = ReleaseBranchInfo::from_any_branch("release/jolly-farmer").unwrap();
+        assert_eq!(info.branch_name, "release/jolly-farmer");
     }
 
     #[test]
     fn test_from_any_branch_rc_suffix() {
-        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0-rc").unwrap();
-        assert_eq!(info.primary_crate, "my-crate");
-        assert_eq!(info.version.to_string(), "1.0.0");
+        let info = ReleaseBranchInfo::from_any_branch("release/jolly-farmer-rc").unwrap();
+        assert_eq!(info.branch_name, "release/jolly-farmer");
     }
 
     #[test]
     fn test_from_any_branch_final_suffix() {
-        let info = ReleaseBranchInfo::from_any_branch("release/my-crate@1.0.0-final").unwrap();
-        assert_eq!(info.primary_crate, "my-crate");
-        assert_eq!(info.version.to_string(), "1.0.0");
+        let info = ReleaseBranchInfo::from_any_branch("release/jolly-farmer-final").unwrap();
+        assert_eq!(info.branch_name, "release/jolly-farmer");
     }
 
     #[test]

@@ -31,10 +31,10 @@ use std::process::Command;
 /// (preserving changelog curation).
 #[derive(Args)]
 pub(crate) struct UpdateCmd {
-    /// Crates to release (comma-separated crate@version, first is primary)
-    /// Example: apollo-errors@0.3.0,apollo-errors-derive@0.3.0
+    /// Crates to release (comma-separated crate@version, first is primary).
+    /// Optional when `.release.json` is present on the branch; required otherwise.
     #[arg(long, value_name = "RELEASES")]
-    pub releases: String,
+    pub releases: Option<String>,
 
     /// Dry-run mode: show what would happen without making changes
     #[arg(long)]
@@ -54,9 +54,9 @@ struct ReleaseEntry {
 
 impl UpdateCmd {
     /// Parse the releases string into a list of ReleaseEntry
-    fn parse_releases(&self) -> Result<Vec<ReleaseEntry>> {
+    fn parse_releases(releases_str: &str) -> Result<Vec<ReleaseEntry>> {
         let mut entries = Vec::new();
-        for part in self.releases.split(',') {
+        for part in releases_str.split(',') {
             let part = part.trim();
             if part.is_empty() {
                 continue;
@@ -79,17 +79,38 @@ impl UpdateCmd {
     }
 
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        // Parse releases from input
-        let releases = self.parse_releases()?;
-        let primary = &releases[0];
+        // Read manifest if present. On branches created by `release start` it is
+        // already there; on old-format branches it may be absent.
+        let existing_manifest = ReleaseManifest::read(ctx)?;
 
-        // Derive branch name from primary crate
-        let branch_name = format!("release/{}@{}", primary.name, primary.version);
-        let info = ReleaseBranchInfo::parse(&branch_name)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
+        // Determine the release branch name: prefer the manifest (authoritative),
+        // fall back to the current git branch for pre-manifest branches.
+        let branch_name = if let Some(ref m) = existing_manifest
+            && !m.branch.is_empty()
+        {
+            m.branch.clone()
+        } else {
+            ctx.git.current_branch()?
+        };
+
+        // Determine primary crate and version: prefer manifest, fall back to
+        // --releases arg for old-format branches.
+        let (primary_name, primary_version): (String, Version) =
+            if let Some(ref m) = existing_manifest {
+                let v = Version::parse(&m.version)
+                    .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
+                (m.primary_crate.clone(), v)
+            } else {
+                let releases_str = self.releases.as_deref().ok_or_else(|| {
+                    miette::miette!("--releases required when .release.json is absent")
+                })?;
+                let releases = Self::parse_releases(releases_str)?;
+                let p = &releases[0];
+                (p.name.clone(), p.version.clone())
+            };
 
         // Check if release is already complete (tag exists)
-        let release_tag = format!("{}@{}", primary.name, primary.version);
+        let release_tag = format!("{}@{}", primary_name, primary_version);
         if ctx.git.tag_exists(&release_tag)? {
             println!(
                 "{}",
@@ -102,10 +123,9 @@ impl UpdateCmd {
             return Ok(());
         }
 
-        // Check if the final PR has been merged by looking for the release commit in the release branch.
-        // The release commit has message "release: <crate> v<version>" and is created on the final branch.
-        // If it exists in the release branch, the final PR was merged.
-        let release_commit_pattern = format!("release: {} v{}", primary.name, primary.version);
+        // Check if the final PR has been merged by looking for the release commit
+        // in the release branch.
+        let release_commit_pattern = format!("release: {} v{}", primary_name, primary_version);
         if ctx.git.has_commit_matching(&release_commit_pattern)? {
             println!(
                 "{}",
@@ -136,45 +156,81 @@ impl UpdateCmd {
         // Ensure we're on the release branch
         ctx.git.checkout(&branch_name)?;
 
-        // Load workspace and get release plan
+        // Load workspace and build release plan
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let additional: Vec<String> = releases.iter().skip(1).map(|r| r.name.clone()).collect();
-        let mut plan = create_release_plan_with_additions(&workspace, &primary.name, &additional)?;
 
-        // Override versions with those specified in the releases input
-        for entry in &releases {
-            plan.override_crate_version(&entry.name, entry.version.clone());
+        let additional: Vec<String> = if let Some(ref m) = existing_manifest {
+            m.releases
+                .iter()
+                .filter(|e| e.name != primary_name)
+                .map(|e| e.name.clone())
+                .collect()
+        } else {
+            let releases_str = self.releases.as_deref().unwrap_or("");
+            Self::parse_releases(releases_str)
+                .unwrap_or_default()
+                .into_iter()
+                .skip(1)
+                .map(|r| r.name)
+                .collect()
+        };
+
+        let mut plan = create_release_plan_with_additions(&workspace, &primary_name, &additional)?;
+
+        // Override versions from manifest or --releases
+        if let Some(ref m) = existing_manifest {
+            for entry in &m.releases {
+                if let Ok(v) = Version::parse(&entry.version) {
+                    plan.override_crate_version(&entry.name, v);
+                }
+            }
+        } else if let Some(ref releases_str) = self.releases {
+            for entry in Self::parse_releases(releases_str).unwrap_or_default() {
+                plan.override_crate_version(&entry.name, entry.version);
+            }
         }
+
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
 
-        // On the initial run (before the final branch exists), write the manifest
-        // to the release branch as a separate commit. All downstream phases — RC
-        // commands, branch-releases, and publish-phase commands — can then read it
-        // without waiting for the final PR to merge.
+        // Build ReleaseBranchInfo for use in downstream steps
+        let info = ReleaseBranchInfo::parse(&branch_name)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
+
+        // Build the canonical manifest for this update run. If one already exists
+        // (new-format branches), we reuse it; otherwise we construct one from the
+        // plan so the downstream methods always have a manifest to read from.
+        let manifest = existing_manifest.unwrap_or_else(|| {
+            ReleaseManifest::from_plan(
+                &branch_name,
+                &primary_name,
+                &primary_version.to_string(),
+                &plan,
+            )
+        });
+
+        // On the initial run (before the final branch exists), write/update the
+        // manifest so it's available on the branch for subsequent steps.
         if !self.dry_run {
             let final_branch = info.final_branch_name();
             let is_initial = !ctx.git.branch_exists(&final_branch)?
                 && !ctx.git.remote_branch_exists(&final_branch)?;
             if is_initial {
-                let manifest = ReleaseManifest::from_plan(
-                    &info.primary_crate,
-                    &info.version.to_string(),
-                    &plan,
-                );
                 manifest.write(ctx)?;
-                ctx.git.add_all()?;
-                ctx.git.commit("chore: add release manifest")?;
-                ctx.git.push(false)?;
+                if git::has_uncommitted_changes(&*ctx.git)? {
+                    ctx.git.add_all()?;
+                    ctx.git.commit("chore: add release manifest")?;
+                    ctx.git.push(false)?;
+                }
             }
         }
 
         // Update final branch (merge to preserve changelog curation)
-        self.update_final_branch(ctx, &info, &workspace, &plan, &crate_list)?;
+        self.update_final_branch(ctx, &info, &manifest, &workspace, &plan, &crate_list)?;
 
         // Create or update the PR if requested
         if self.create_pr {
-            self.create_or_update_pr(ctx, &info, &plan)?;
+            self.create_or_update_pr(ctx, &info, &manifest, &plan)?;
         }
 
         // Return to original branch
@@ -195,6 +251,7 @@ impl UpdateCmd {
         &self,
         ctx: &Context,
         info: &ReleaseBranchInfo,
+        manifest: &ReleaseManifest,
         plan: &crate::release_plan::ReleasePlan,
     ) -> Result<()> {
         let workspace_root = ctx.workspace_root();
@@ -204,8 +261,8 @@ impl UpdateCmd {
         println!("{}", "Managing final PR:".bold());
 
         // Generate the PR body
-        let pr_body = self.generate_pr_body(info, plan);
-        let pr_title = format!("release: {} v{}", info.primary_crate, info.version);
+        let pr_body = self.generate_pr_body(manifest, plan);
+        let pr_title = format!("release: {} v{}", manifest.primary_crate, manifest.version);
 
         // Check if PR already exists
         if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)? {
@@ -272,7 +329,7 @@ impl UpdateCmd {
     /// Generate the PR body with release plan details
     fn generate_pr_body(
         &self,
-        info: &ReleaseBranchInfo,
+        manifest: &ReleaseManifest,
         plan: &crate::release_plan::ReleasePlan,
     ) -> String {
         // Build releases section (parseable by CI via RELEASES markers)
@@ -317,8 +374,8 @@ The Release Publish workflow will:
 
 ---
 *This PR was created by `apollo-build-tools release update`*"#,
-            info.primary_crate,
-            info.version,
+            manifest.primary_crate,
+            manifest.version,
             release_lines.join("\n")
         )
     }
@@ -328,6 +385,7 @@ The Release Publish workflow will:
         &self,
         ctx: &Context,
         info: &ReleaseBranchInfo,
+        manifest: &ReleaseManifest,
         workspace: &Workspace,
         plan: &crate::release_plan::ReleasePlan,
         crate_list: &str,
@@ -457,9 +515,11 @@ The Release Publish workflow will:
             }
 
             // Commit and push
-            let final_msg = format!("release: {} v{}", crate_list, info.version);
+            let final_msg = format!("release: {} v{}", crate_list, manifest.version);
             ctx.git.add_all()?;
-            ctx.git.commit(&final_msg)?;
+            if git::has_uncommitted_changes(&*ctx.git)? {
+                ctx.git.commit(&final_msg)?;
+            }
             ctx.git.push(self.dry_run)?;
         } else {
             // Branch exists (locally and/or remotely) - merge into it
@@ -597,7 +657,7 @@ mod tests {
         let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = UpdateCmd {
-            releases: "invalid-format".to_string(),
+            releases: Some("invalid-format".to_string()),
             dry_run: false,
             create_pr: false,
         };
@@ -618,7 +678,7 @@ mod tests {
         let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
         };
@@ -638,7 +698,7 @@ mod tests {
         let ctx = test_context(git, FakeGithubOps::new());
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
         };
@@ -650,12 +710,7 @@ mod tests {
 
     #[test]
     fn test_parse_releases_single() {
-        let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
-            dry_run: false,
-            create_pr: false,
-        };
-        let releases = cmd.parse_releases().unwrap();
+        let releases = UpdateCmd::parse_releases("my-crate@1.0.0").unwrap();
         assert_eq!(releases.len(), 1);
         assert_eq!(releases[0].name, "my-crate");
         assert_eq!(releases[0].version.to_string(), "1.0.0");
@@ -663,12 +718,8 @@ mod tests {
 
     #[test]
     fn test_parse_releases_multiple() {
-        let cmd = UpdateCmd {
-            releases: "apollo-errors@0.3.0,apollo-errors-derive@0.3.0".to_string(),
-            dry_run: false,
-            create_pr: false,
-        };
-        let releases = cmd.parse_releases().unwrap();
+        let releases =
+            UpdateCmd::parse_releases("apollo-errors@0.3.0,apollo-errors-derive@0.3.0").unwrap();
         assert_eq!(releases.len(), 2);
         assert_eq!(releases[0].name, "apollo-errors");
         assert_eq!(releases[0].version.to_string(), "0.3.0");
@@ -691,7 +742,7 @@ mod tests {
         );
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
         };
@@ -715,7 +766,7 @@ mod tests {
         );
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
         };
@@ -740,7 +791,7 @@ mod tests {
         );
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: true,
             create_pr: false,
         };
@@ -763,7 +814,7 @@ mod tests {
         );
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: true,
             create_pr: false,
         };
@@ -788,7 +839,7 @@ mod tests {
         );
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
         };
@@ -813,7 +864,7 @@ mod tests {
         let ctx = full_test_context(git, github, FakeFileOps::new(), single_crate_metadata());
 
         let cmd = UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: true,
         };

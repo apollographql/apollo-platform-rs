@@ -2,9 +2,8 @@
 //!
 //! This command is used by CI to tag releases after the final PR is merged.
 
-use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan_from_git;
 use crate::services::Context;
 use crate::support::git;
 use crate::version::tag_name;
@@ -13,6 +12,7 @@ use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
+use semver::Version;
 
 /// Create git tags for a release
 ///
@@ -59,7 +59,7 @@ impl TagCmd {
             .strip_suffix("-final")
             .ok_or_else(|| miette::miette!("Invalid final branch name: {}", branch))?;
 
-        let info = ReleaseBranchInfo::parse(base_branch)
+        ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
 
         if git::has_uncommitted_changes(&*ctx.git)? {
@@ -68,7 +68,13 @@ impl TagCmd {
 
         ctx.git.checkout(branch)?;
 
-        let tags = self.resolve_final_tags(ctx, &info)?;
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", base_branch))?;
+        let tags: Vec<String> = manifest
+            .releases
+            .iter()
+            .map(|e| format!("{}@{}", e.name, e.version))
+            .collect();
         self.handle_tags(ctx, &tags)
     }
 
@@ -78,7 +84,7 @@ impl TagCmd {
             .strip_suffix("-rc")
             .ok_or_else(|| miette::miette!("Invalid RC branch name: {}", branch))?;
 
-        let info = ReleaseBranchInfo::parse(base_branch)
+        ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
 
         if self.dry_run {
@@ -96,39 +102,21 @@ impl TagCmd {
         ctx.git.checkout(branch)?;
 
         let workspace = Workspace::load_from_metadata(ctx)?;
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", base_branch))?;
+        let primary_crate = manifest.primary_crate.clone();
 
-        // Resolve releases: prefer manifest, fall back to git diff.
-        let releases: Vec<ManifestEntry> = if let Some(manifest) = ReleaseManifest::read(ctx)? {
-            manifest.releases
-        } else {
-            let plan = create_release_plan_from_git(
-                &workspace,
-                &info.primary_crate,
-                &*ctx.git,
-                "origin/main",
-            )?;
-            plan.releases
-                .into_iter()
-                .map(|r| ManifestEntry {
-                    name: r.name,
-                    version: r.new_version.to_string(),
-                })
-                .collect()
-        };
+        let current_rc = self.get_current_rc_number(ctx, &workspace, &primary_crate)?;
 
-        let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
-
-        println!(
-            "Tagging RC.{} for release '{}'...",
-            current_rc, info.branch_name
-        );
+        println!("Tagging RC.{} for release '{}'...", current_rc, base_branch);
         println!();
 
-        let tags: Vec<String> = releases
+        let tags: Vec<String> = manifest
+            .releases
             .iter()
             .map(|entry| {
-                let final_version = semver::Version::parse(&entry.version)
-                    .unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+                let final_version =
+                    Version::parse(&entry.version).unwrap_or_else(|_| Version::new(0, 0, 0));
                 let rc_version = crate::version::make_rc_version(&final_version, current_rc);
                 tag_name(&entry.name, &rc_version)
             })
@@ -159,7 +147,13 @@ impl TagCmd {
         println!("Tagging final release for '{}'...", info.branch_name);
         println!();
 
-        let tags = self.resolve_final_tags(ctx, &info)?;
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", branch))?;
+        let tags: Vec<String> = manifest
+            .releases
+            .iter()
+            .map(|e| format!("{}@{}", e.name, e.version))
+            .collect();
         self.handle_tags(ctx, &tags)?;
 
         if self.push {
@@ -170,34 +164,6 @@ impl TagCmd {
         }
 
         Ok(())
-    }
-
-    /// Resolve the set of final tag names for a release.
-    ///
-    /// Reads `.release.json` when present (written by `release update`).
-    /// Falls back to comparing Cargo.toml versions against `origin/main` for
-    /// branches created before manifests were introduced.
-    fn resolve_final_tags(&self, ctx: &Context, info: &ReleaseBranchInfo) -> Result<Vec<String>> {
-        if let Some(manifest) = ReleaseManifest::read(ctx)? {
-            return Ok(manifest
-                .releases
-                .iter()
-                .map(|e| format!("{}@{}", e.name, e.version))
-                .collect());
-        }
-
-        let workspace = Workspace::load_from_metadata(ctx)?;
-        let plan = create_release_plan_from_git(
-            &workspace,
-            &info.primary_crate,
-            &*ctx.git,
-            "origin/main",
-        )?;
-        Ok(plan
-            .releases
-            .iter()
-            .map(|r| tag_name(&r.name, &r.new_version))
-            .collect())
     }
 
     /// Create or push tags, skipping any that already exist.
@@ -248,12 +214,12 @@ impl TagCmd {
         &self,
         ctx: &Context,
         workspace: &Workspace,
-        info: &ReleaseBranchInfo,
+        primary_crate: &str,
     ) -> Result<u32> {
         let workspace_root = ctx.workspace_root();
-        let crate_info = workspace.get_crate(&info.primary_crate).ok_or_else(|| {
-            miette::miette!("Crate '{}' not found in workspace", info.primary_crate)
-        })?;
+        let crate_info = workspace
+            .get_crate(primary_crate)
+            .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", primary_crate))?;
 
         let cargo_toml_path = workspace_root.join(&crate_info.path).join("Cargo.toml");
         let content = ctx.fs.read(&cargo_toml_path)?;
@@ -379,10 +345,19 @@ mod tests {
         assert!(result.unwrap_err().to_string().contains("Invalid"));
     }
 
+    fn manifest_for(version: &str) -> String {
+        format!(
+            r#"{{"branch":"release/my-crate@{v}","primary_crate":"my-crate","version":"{v}","releases":[{{"name":"my-crate","version":"{v}"}}]}}"#,
+            v = version
+        )
+    }
+
     #[test]
     fn test_tag_creates_local_tags_for_final_release() {
         let git = git_with_bumped_crate("release/my-crate@1.0.0");
-        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
 
         let result = TagCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
@@ -396,7 +371,9 @@ mod tests {
     #[test]
     fn test_tag_skips_already_existing_tag() {
         let git = git_with_bumped_crate("release/my-crate@1.0.0").with_tags(["my-crate@1.0.0"]);
-        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
 
         assert!(
             TagCmd {
@@ -412,7 +389,9 @@ mod tests {
     #[test]
     fn test_tag_push_pushes_tags_to_remote() {
         let git = git_with_bumped_crate("release/my-crate@1.0.0");
-        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
 
         let result = TagCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
@@ -427,8 +406,11 @@ mod tests {
     fn test_tag_rc_creates_rc_tags() {
         let git = git_with_bumped_crate("release/my-crate@1.0.0-rc");
         let cargo_toml = "[package]\nname = \"my-crate\"\nversion = \"1.0.0-rc.1\"\n";
-        let fs =
-            FakeFileOps::with_files([("/test/workspace/crates/my-crate/Cargo.toml", cargo_toml)]);
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/crates/my-crate/Cargo.toml", cargo_toml),
+            ("/test/workspace/.release.json", manifest.as_str()),
+        ]);
 
         let ctx = full_test_context(git, fs, metadata_at("1.0.0-rc.1"));
 
@@ -442,12 +424,10 @@ mod tests {
     }
 
     #[test]
-    fn test_tag_fails_when_no_version_bumps_found() {
-        // No manifest and no Cargo.toml changes → error from git-diff path.
+    fn test_tag_fails_when_no_manifest_found() {
         let git = FakeGitOps::new()
             .with_current_branch("release/my-crate@1.0.0")
-            .with_branches(["release/my-crate@1.0.0"])
-            .with_changed_files(["src/lib.rs"]);
+            .with_branches(["release/my-crate@1.0.0"]);
         let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
 
         let result = TagCmd {
@@ -458,10 +438,8 @@ mod tests {
         .run(&ctx);
         assert!(result.is_err());
         assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("No version bumps found")
+            result.unwrap_err().to_string().contains("No .release.json"),
+            "expected manifest error"
         );
     }
 
