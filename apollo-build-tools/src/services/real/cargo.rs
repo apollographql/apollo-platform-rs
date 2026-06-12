@@ -189,11 +189,15 @@ impl CargoOps for RealCargoOps {
             .into_diagnostic()?;
 
         if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("is already an owner") {
+                return Ok(());
+            }
             bail!(
                 "Failed to add owner '{}' to '{}': {}",
                 owner,
                 crate_name,
-                String::from_utf8_lossy(&output.stderr)
+                stderr
             );
         }
 
