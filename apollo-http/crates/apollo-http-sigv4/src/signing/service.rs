@@ -127,13 +127,12 @@ type SignFuture = Pin<Box<dyn Future<Output = Result<Request<HttpBody>, BoxError
 
 /// Future returned by [`SigV4SigningService::call`].
 //
-// A concrete struct rather than `Pin<Box<dyn Future + Send>>` to avoid an
-// HRTB Send failure. An async block containing `inner.call(req).await` forces
-// Rust's Send prover to check `for<'e> S::Future: Send`, universally
-// quantifying over the dyn-object lifetime inside `BoxError`. The where clause
-// only proves `S::Future: Send` for `'e = 'static` — the only case real
-// services implement. Holding `S::Future` as a named field lets the prover
-// match the bound directly without introducing the universal quantifier.
+// A concrete struct rather than an async block so that Rust can prove this
+// future is `Send`. The auto-trait prover cannot verify that an async block
+// holding `inner.call(req).await` is `Send` when the request type contains a
+// `Box<dyn Trait>` — it introduces a universal lifetime `'0` over the
+// dyn-object and then cannot match our `S::Future: Send` bound, which only
+// covers `'static`. See https://github.com/rust-lang/rust/issues/64552.
 pub struct SignAndDispatch<S>
 where
     S: Service<Request<HttpBody>>,
