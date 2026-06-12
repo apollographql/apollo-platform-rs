@@ -217,9 +217,11 @@ impl UpdateCmd {
                 && !ctx.git.remote_branch_exists(&final_branch)?;
             if is_initial {
                 manifest.write(ctx)?;
-                ctx.git.add_all()?;
-                ctx.git.commit("chore: add release manifest")?;
-                ctx.git.push(false)?;
+                if git::has_uncommitted_changes(&*ctx.git)? {
+                    ctx.git.add_all()?;
+                    ctx.git.commit("chore: add release manifest")?;
+                    ctx.git.push(false)?;
+                }
             }
         }
 
@@ -515,7 +517,9 @@ The Release Publish workflow will:
             // Commit and push
             let final_msg = format!("release: {} v{}", crate_list, manifest.version);
             ctx.git.add_all()?;
-            ctx.git.commit(&final_msg)?;
+            if git::has_uncommitted_changes(&*ctx.git)? {
+                ctx.git.commit(&final_msg)?;
+            }
             ctx.git.push(self.dry_run)?;
         } else {
             // Branch exists (locally and/or remotely) - merge into it
