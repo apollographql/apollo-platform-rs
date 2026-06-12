@@ -1,7 +1,15 @@
----
-type: feat
-description: add Tower middleware for AWS SigV4 request signing
----
+# Changelog
+
+All notable changes to **apollo-http-sigv4** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0]
+
+### ✨ Features
+
+#### add Tower middleware for AWS SigV4 request signing ([#451](https://github.com/apollographql/apollo-platform-rs/pull/451)) by @BrynCooke
 
 `SigV4SigningLayer` signs outbound HTTP requests with AWS SigV4 so callers can
 authenticate to AppSync, API Gateway, Lambda function URLs, VPC Lattice and
@@ -29,3 +37,5 @@ header, and all other services use the default. Signing must be the innermost
 middleware in the Tower stack — any header or body modification after signing
 invalidates the signature — and compression layers must run outside (before)
 signing so the signature covers the compressed bytes.
+
+
