@@ -52,6 +52,10 @@
       "version": "0.2.0"
     },
     {
+      "name": "apollo-http-sigv4",
+      "version": "0.1.0"
+    },
+    {
       "name": "apollo-healthcheck",
       "version": "0.1.1"
     },
