@@ -126,6 +126,7 @@ aws-config = { version = "1.8", default-features = false, features = [
     "sso",
 ] }
 aws-credential-types = "1.2"
+aws-sigv4 = "1.4"
 aws-smithy-async = "1.2"
 aws-smithy-runtime-api = { version = "1.12", features = ["client", "http-1x"] }
 aws-smithy-types = { version = "1.4", features = ["http-body-1-x"] }
