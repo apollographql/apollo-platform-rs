@@ -479,7 +479,10 @@ impl StartCmd {
             .into_diagnostic()?;
         } else {
             let sp = spinner();
-            sp.start(format!("Triggering release workflow for {}...", release_branch));
+            sp.start(format!(
+                "Triggering release workflow for {}...",
+                release_branch
+            ));
             ctx.github.workflow_run(
                 "release-branches.yml",
                 &[
@@ -488,7 +491,10 @@ impl StartCmd {
                     ("ref", &self.git_ref),
                 ],
             )?;
-            sp.stop(format!("Workflow triggered — branch {} will be created by CI", release_branch));
+            sp.stop(format!(
+                "Workflow triggered — branch {} will be created by CI",
+                release_branch
+            ));
         }
 
         // Show next steps
@@ -571,7 +577,10 @@ impl StartCmd {
             .join(",");
 
         if self.dry_run {
-            println!("[dry-run] Would trigger workflow to create branch: {}", release_branch);
+            println!(
+                "[dry-run] Would trigger workflow to create branch: {}",
+                release_branch
+            );
             println!("  Source: {}", self.git_ref);
         } else {
             ctx.github.workflow_run(
