@@ -49,7 +49,7 @@ pub(crate) struct SpanConfig {
 /// # Example
 ///
 /// ```
-/// use apollo_http_server::HttpRoute;
+/// use apollo_http_server_telemetry::HttpRoute;
 /// use http::Request;
 ///
 /// let mut request = Request::new(());
@@ -71,7 +71,7 @@ pub struct HttpRoute(pub String);
 ///
 /// ```no_run
 /// use std::net::SocketAddr;
-/// use apollo_http_server::HttpConnectionInfo;
+/// use apollo_http_server_telemetry::HttpConnectionInfo;
 /// use http::Request;
 ///
 /// fn add_connection_info(peer: SocketAddr, req: &mut Request<()>) {

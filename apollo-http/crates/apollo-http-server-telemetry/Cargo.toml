@@ -1,5 +1,5 @@
 [package]
-name = "apollo-http-server"
+name = "apollo-http-server-telemetry"
 version = "0.1.2"
 edition = { workspace = true }
 license = { workspace = true }
