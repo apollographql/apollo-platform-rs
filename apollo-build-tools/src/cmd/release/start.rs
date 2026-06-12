@@ -3,7 +3,6 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the final branch and open the PR.
 
-use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::names;
 use crate::commits::BumpLevel;
 use crate::release_plan::{
@@ -465,36 +464,31 @@ impl StartCmd {
         let info = ReleaseBranchInfo::parse(&release_branch)
             .ok_or_else(|| miette::miette!("Generated invalid branch name: {}", release_branch))?;
 
-        // Determine the primary version
-        let primary_version = plan
+        let releases_input = plan
             .releases
             .iter()
-            .find(|r| r.name == plan.primary_crate)
-            .map(|r| r.new_version.to_string())
-            .ok_or_else(|| miette::miette!("Primary crate not found in release plan"))?;
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect::<Vec<_>>()
+            .join(",");
 
         if self.dry_run {
             log::warning(format!(
-                "[dry-run] Would create branch '{}' from '{}' and push",
+                "[dry-run] Would trigger workflow to create branch '{}' from '{}'",
                 release_branch, self.git_ref
             ))
             .into_diagnostic()?;
         } else {
             let sp = spinner();
-            sp.start(format!("Creating release branch {}...", release_branch));
-            ctx.git.checkout(&self.git_ref)?;
-            ctx.git.create_branch(&release_branch)?;
-            let manifest = ReleaseManifest::from_plan(
-                &release_branch,
-                &plan.primary_crate,
-                &primary_version,
-                &plan,
-            );
-            manifest.write(ctx)?;
-            ctx.git.add_all()?;
-            ctx.git.commit("chore: add release manifest")?;
-            ctx.git.push(false)?;
-            sp.stop(format!("Branch {} created and pushed", release_branch));
+            sp.start(format!("Triggering release workflow for {}...", release_branch));
+            ctx.github.workflow_run(
+                "release-branches.yml",
+                &[
+                    ("branch_name", &release_branch),
+                    ("releases", &releases_input),
+                    ("ref", &self.git_ref),
+                ],
+            )?;
+            sp.stop(format!("Workflow triggered — branch {} will be created by CI", release_branch));
         }
 
         // Show next steps
@@ -569,31 +563,26 @@ impl StartCmd {
         // Pick a unique branch name
         let release_branch = generate_unique_branch_name(ctx)?;
 
-        // Determine the primary version
-        let primary_version = plan
+        let releases_input = plan
             .releases
             .iter()
-            .find(|r| r.name == plan.primary_crate)
-            .map(|r| r.new_version.to_string())
-            .ok_or_else(|| miette::miette!("Primary crate not found in release plan"))?;
+            .map(|r| format!("{}@{}", r.name, r.new_version))
+            .collect::<Vec<_>>()
+            .join(",");
 
         if self.dry_run {
-            println!("[dry-run] Would create branch: {}", release_branch);
+            println!("[dry-run] Would trigger workflow to create branch: {}", release_branch);
             println!("  Source: {}", self.git_ref);
         } else {
-            ctx.git.checkout(&self.git_ref)?;
-            ctx.git.create_branch(&release_branch)?;
-            let manifest = ReleaseManifest::from_plan(
-                &release_branch,
-                &plan.primary_crate,
-                &primary_version,
-                &plan,
-            );
-            manifest.write(ctx)?;
-            ctx.git.add_all()?;
-            ctx.git.commit("chore: add release manifest")?;
-            ctx.git.push(false)?;
-            println!("Release branch created: {}", release_branch);
+            ctx.github.workflow_run(
+                "release-branches.yml",
+                &[
+                    ("branch_name", &release_branch),
+                    ("releases", &releases_input),
+                    ("ref", &self.git_ref),
+                ],
+            )?;
+            println!("Release workflow triggered: {}", release_branch);
         }
 
         Ok(())

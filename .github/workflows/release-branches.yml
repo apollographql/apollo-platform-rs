@@ -1,12 +1,30 @@
 name: Release Branches
-run-name: "Release Branches: ${{ github.ref_name }}"
+run-name: "Release Branches: ${{ inputs.branch_name || github.ref_name }}"
 
-# Triggered by pushes to release branches (created by `release start`).
-# Keeps the final branch and PR up to date as commits land on the release branch.
+# Two triggers:
+# - workflow_dispatch: triggered by `release start`; creates the release branch,
+#   final branch, and PR under the bot token (which can bypass branch protection).
+# - push: triggered by subsequent commits to a release branch; keeps the final
+#   branch and PR up to date.
 #
 # See RELEASING.md for the full release flow.
 
 on:
+  workflow_dispatch:
+    inputs:
+      branch_name:
+        description: 'Release branch name (e.g. release/jolly-farmer)'
+        required: true
+        type: string
+      releases:
+        description: 'Crates to release (comma-separated crate@version, first is primary)'
+        required: true
+        type: string
+      ref:
+        description: 'Git ref to branch from (default: main)'
+        required: false
+        default: 'main'
+        type: string
   push:
     branches:
       - 'release/**'
@@ -15,16 +33,58 @@ on:
       - '!main'
 
 jobs:
+  create-release-branch:
+    name: Create Release Branch
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout source ref
+        uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Create release branch and PR
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git checkout -b "${{ inputs.branch_name }}"
+          apollo-build-tools release update --create-pr --releases "${{ inputs.releases }}"
+
   update-final-branch:
     name: Update Final Branch
     runs-on: ubuntu-latest
-    # Skip if this push was from CI itself (avoid infinite loops)
-    if: github.actor != 'github-actions[bot]'
+    # Only runs on push events; skip pushes from the bot to avoid loops
+    if: github.event_name == 'push' && github.actor != 'github-actions[bot]'
 
     permissions:
-      actions: write  # Trigger workflows
-      contents: write  # Push commits, tags, branches
-      pull-requests: write  # Create PRs
+      actions: write
+      contents: write
+      pull-requests: write
 
     steps:
       - name: Generate app token
