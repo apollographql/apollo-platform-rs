@@ -1,7 +1,15 @@
----
-type: feat
-description: introduce apollo-blocking
----
+# Changelog
+
+All notable changes to **apollo-blocking** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.1]
+
+### ✨ Features
+
+#### introduce apollo-blocking ([#390](https://github.com/apollographql/apollo-platform-rs/pull/390)) by @BrynCooke
 
 A new platform library crate for moving CPU-bound work — query planning, query
 parsing, anything that holds a worker thread for more than a few microseconds —
@@ -35,3 +43,5 @@ let svc = ServiceBuilder::new()
         plan(req)
     });
 ```
+
+

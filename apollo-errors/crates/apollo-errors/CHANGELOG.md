@@ -5,6 +5,120 @@ All notable changes to **apollo-errors** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0]
+
+### 💥 Breaking Changes
+
+#### per-renderer format defaults and NegotiationConfig::with_format_config API ([#388](https://github.com/apollographql/apollo-platform-rs/pull/388)) by @DMallare
+
+`Renderer::GraphQL` now automatically applies `CamelCase` fields and `ScreamingSnakeCase` codes — no configuration required. All other renderers continue to use `SnakeCase` fields and `Default` codes.
+
+**Breaking:** `NegotiationConfig::with_format_config(FormatConfig)` is replaced by `with_format_config(Renderer, FormatConfig)`, which overrides the built-in default for a specific renderer.
+
+```rust
+// Before
+NegotiationConfig::new()
+    .with_format_config(FormatConfig {
+        field_case: FieldCase::CamelCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    });
+
+// After — applies only to the JSON renderer
+NegotiationConfig::new()
+    .with_format_config(Renderer::Json, FormatConfig {
+        field_case: FieldCase::CamelCase,
+        code_case: CodeCase::ScreamingSnakeCase,
+    });
+```
+
+**Breaking:** Services using `Renderer::GraphQL` without an explicit format override will now produce `camelCase` extension field names and `SCREAMING_SNAKE_CASE` error codes.
+
+#### render methods now accept &FormatConfig to control field name casing and error code format ([#384](https://github.com/apollographql/apollo-platform-rs/pull/384)) by @DMallare
+
+- `to_json`, `to_graphql`, `to_html`, `to_text`, and `to_jsonrpc` on
+`Error`, `ErrorExt`, and `HeapErrorExt` now take `&FormatConfig`
+- Updated all call sites by adding `&FormatConfig::default()` to preserve existing behavior.
+
+#### add FieldCase, CodeCase, FormatConfig and pre-computed case variants to metadata ([#383](https://github.com/apollographql/apollo-platform-rs/pull/383)) by @DMallare
+
+`FieldMetadata` and `RegularVariantMetadata` now carry pre-computed `&'static str`
+case variants for field names and error codes, with `name_for(FieldCase)` and
+`code_for(CodeCase)` accessors. `#[extension]` gains an optional `rename = "..."`
+argument as an absolute override for all cases.
+
+
+### ✨ Features
+
+#### support StatusCode::* named constants in ([#394](https://github.com/apollographql/apollo-platform-rs/pull/394)) by @DMallare
+
+`#[http_status(...)]` now accepts `http::StatusCode` path expressions in addition to integer literals.
+
+```rust
+// Before — integer literal only
+#[http_status(404)]
+NotFound,
+
+// After — named constant also accepted
+#[http_status(StatusCode::NOT_FOUND)]
+NotFound,
+```
+
+Named constants are emitted verbatim in the generated `http_status()` body, bypassing `http_status_from_u16` entirely. Invalid paths (e.g `StatusCode::MADE_UP`) produce a rustc compile error. Integer literals continue to work unchanged.
+
+#### error catalog exposes all code case variants as CodeMetadata ([#393](https://github.com/apollographql/apollo-platform-rs/pull/393)) by @DMallare
+
+`ErrorVariantMetadata.code` is now a `CodeMetadata` struct instead of `&'static str`, exposing all five pre-computed case variants alongside the original form.
+
+**Breaking:** The `code` field on `ErrorVariantMetadata` (returned by `error_catalog()`) changed type. Update any code that reads it directly:
+
+```rust
+// Before
+let code: &str = variant.code;
+
+// After
+let code: &str = variant.code.default;  // original form, e.g. "config::invalid_port"
+// or use a specific variant:
+let screaming: &str = variant.code.screaming_snake; // "CONFIG_INVALID_PORT"
+let camel: &str = variant.code.camel;               // "configInvalidPort"
+let pascal: &str = variant.code.pascal;             // "ConfigInvalidPort"
+let kebab: &str = variant.code.kebab;               // "config-invalid-port"
+```
+
+The JSON representation of the catalog also changes: `"code"` is now an object with `default`, `screamingSnake`, `camel`, `pascal`, and `kebab` keys.
+
+#### change http_status() return type from u16 to http::StatusCode ([#385](https://github.com/apollographql/apollo-platform-rs/pull/385)) by @DMallare
+
+`Error::http_status()` now returns `http::StatusCode` instead of `u16`, removing
+the need for callers to convert at every use site. Invalid `#[http_status(...)]`
+values (outside the 100–999 range) are now rejected at derive macro expansion time with a compile error.
+
+
+### 📚 Documentation
+
+#### document configurable error formatting, per-renderer format defaults, and rename override behavior ([#395](https://github.com/apollographql/apollo-platform-rs/pull/395)) by @DMallare
+
+`FieldCase` and `CodeCase` variants now include concrete before/after output examples in
+rustdoc (e.g. `"config_file"` → `"configFile"` for `CamelCase`,
+`"config::invalid_port"` → `"CONFIG_INVALID_PORT"` for `ScreamingSnakeCase`).
+
+`NegotiationConfig::with_format_config` now documents the built-in format defaults for
+every renderer and that overrides take precedence over those defaults.
+
+The `tower.md` book chapter now covers:
+
+- **Format defaults table** — field name and error code defaults for each renderer
+- **End-to-end example** — the same error type rendered under JSON and GraphQL `Accept`
+headers with default `ErrorLayer` configuration, showing the difference in field casing
+and error code format
+- **Custom configuration examples** — `with_mapping` and `with_format_config` with
+rendered output for each
+
+The `error-types.md` chapter clarifies that `#[extension(rename = "...")]` is the
+canonical word used for all runtime case transformations — the Rust field name is never
+used in output when a rename is present.
+
+
+
 ## [0.6.0]
 
 ### ✨ Features
