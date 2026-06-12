@@ -4,6 +4,8 @@
 //!
 //! - [BodySizeLimitLayer] caps the byte size of incoming request bodies, protecting the service
 //!   against excessive memory usage and decompression bombs
+//! - [CircuitBreakerLayer] stops sending requests to a failing downstream, preventing cascading
+//!   failures
 //! - [ConcurrencyLimitLayer] protects the service against excessive request volume
 //! - [RateLimitLayer] prevents abusive request volumes by individual clients
 //! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
@@ -65,6 +67,7 @@
 //! ```
 //!
 //! [BodySizeLimitLayer]: crate::body_size::BodySizeLimitLayer
+//! [CircuitBreakerLayer]: crate::circuit_breaker::CircuitBreakerLayer
 //! [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 //! [RateLimitLayer]: crate::rate_limit::RateLimitLayer
 //! [TimeoutLayer]: crate::timeout::TimeoutLayer
@@ -77,7 +80,7 @@ use std::num::NonZeroUsize;
 use apollo_configuration::configuration;
 
 pub mod body_size;
-pub(crate) mod circuit_breaker;
+pub mod circuit_breaker;
 pub mod concurrency_limit;
 mod error;
 mod metrics;
