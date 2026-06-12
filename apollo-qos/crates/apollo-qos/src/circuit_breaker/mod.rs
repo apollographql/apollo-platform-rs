@@ -18,8 +18,9 @@ use std::num::NonZeroU32;
 /// consecutive_failures: 5
 /// ```
 #[allow(dead_code)]
+#[non_exhaustive]
 #[configuration]
-pub(crate) struct CircuitBreakerConfig {
+pub struct CircuitBreakerConfig {
     /// Fraction of requests that must fail before the circuit opens.
     ///
     /// Evaluated only once the window holds at least `min_requests`. Must be in the range
