@@ -5,6 +5,18 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### ✨ Features
+
+#### impl `AsRef<str>` for `Url` ([#386](https://github.com/apollographql/apollo-platform-rs/pull/386)) by @BrynCooke
+
+Mirrors the impl on the underlying `url::Url`, allowing `Url` values to be passed
+to APIs that accept `&str` borrows (for example, redaction strategies bounded on
+`T: AsRef<str>`).
+
+
+
 ## [0.3.0]
 
 ### ✨ Features

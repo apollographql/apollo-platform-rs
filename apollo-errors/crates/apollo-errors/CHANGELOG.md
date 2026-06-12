@@ -5,6 +5,86 @@ All notable changes to **apollo-errors** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0]
+
+### 💥 Breaking Changes
+
+#### Configurable error formatting ([#383](https://github.com/apollographql/apollo-platform-rs/pull/383), [#384](https://github.com/apollographql/apollo-platform-rs/pull/384), [#388](https://github.com/apollographql/apollo-platform-rs/pull/388)) by @DMallare
+
+Render methods (`to_json`, `to_graphql`, `to_html`, `to_text`, `to_jsonrpc`) on `Error`, `ErrorExt`, and `HeapErrorExt` now accept `&FormatConfig`, controlling field name casing and error code format. Add `&FormatConfig::default()` to existing call sites to preserve prior behavior.
+
+`Renderer::GraphQL` now defaults to `CamelCase` field names and `ScreamingSnakeCase` error codes. Services using `Renderer::GraphQL` will see different field names and error codes in responses unless an explicit override is set:
+
+```rust
+// Restore previous casing for GraphQL
+NegotiationConfig::new()
+    .with_format_config(Renderer::GraphQL, FormatConfig::default())
+```
+
+`NegotiationConfig::with_format_config` now takes a `(Renderer, FormatConfig)` pair to override the built-in default for a specific renderer:
+
+```rust
+// Before
+config.with_format_config(FormatConfig {
+    field_case: FieldCase::CamelCase,
+    code_case: CodeCase::ScreamingSnakeCase,
+})
+
+// After
+config.with_format_config(Renderer::Json, FormatConfig {
+    field_case: FieldCase::CamelCase,
+    code_case: CodeCase::ScreamingSnakeCase,
+})
+```
+
+`FieldMetadata` and `RegularVariantMetadata` now carry pre-computed `&'static str` case variants via `name_for(FieldCase)` and `code_for(CodeCase)` accessors. `#[extension]` gains an optional `rename = "..."` argument as an absolute override for all cases.
+
+#### Error catalog `code` field changed to `CodeMetadata` ([#393](https://github.com/apollographql/apollo-platform-rs/pull/393)) by @DMallare
+
+`ErrorVariantMetadata.code` is now `CodeMetadata` instead of `&'static str`, exposing all five pre-computed case variants:
+
+```rust
+// Before
+let code: &str = variant.code;
+
+// After
+let code: &str = variant.code.default;            // original form, e.g. "config::invalid_port"
+let screaming: &str = variant.code.screaming_snake; // "CONFIG_INVALID_PORT"
+let camel: &str = variant.code.camel;               // "configInvalidPort"
+let pascal: &str = variant.code.pascal;             // "ConfigInvalidPort"
+let kebab: &str = variant.code.kebab;               // "config-invalid-port"
+```
+
+The JSON catalog representation changes accordingly: `"code"` is now an object with `default`, `screamingSnake`, `camel`, `pascal`, and `kebab` keys.
+
+### ✨ Features
+
+#### `#[http_status(...)]` accepts `http::StatusCode` path expressions ([#394](https://github.com/apollographql/apollo-platform-rs/pull/394)) by @DMallare
+
+```rust
+// Before — integer literal only
+#[http_status(404)]
+NotFound,
+
+// After — named constant also accepted
+#[http_status(StatusCode::NOT_FOUND)]
+NotFound,
+```
+
+Invalid paths (e.g. `StatusCode::MADE_UP`) produce a compile error. Integer literals continue to work unchanged.
+
+#### `http_status()` returns `http::StatusCode` ([#385](https://github.com/apollographql/apollo-platform-rs/pull/385)) by @DMallare
+
+`Error::http_status()` now returns `http::StatusCode`. Invalid `#[http_status(...)]` values (outside the 100-999 range) are rejected at derive macro expansion time.
+
+### 📚 Documentation
+
+#### Configurable formatting guide ([#395](https://github.com/apollographql/apollo-platform-rs/pull/395)) by @DMallare
+
+`FieldCase` and `CodeCase` variants now include concrete before/after output examples in rustdoc. `NegotiationConfig::with_format_config` documents the built-in format defaults for each renderer. The book's `tower.md` chapter includes an end-to-end example rendering the same error type under JSON and GraphQL with default configuration.
+
+
+
 ## [0.6.0]
 
 ### ✨ Features
