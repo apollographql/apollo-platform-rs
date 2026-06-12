@@ -77,6 +77,7 @@ use std::num::NonZeroUsize;
 use apollo_configuration::configuration;
 
 pub mod body_size;
+pub(crate) mod circuit_breaker;
 pub mod concurrency_limit;
 mod error;
 mod metrics;
