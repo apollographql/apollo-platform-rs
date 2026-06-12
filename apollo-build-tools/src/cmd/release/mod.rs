@@ -11,6 +11,7 @@ mod github_output;
 mod github_release;
 pub(crate) mod manifest;
 mod migrate_to_crates_io;
+pub(crate) mod names;
 mod plan_cmd;
 mod publish_external_deps;
 mod rc;

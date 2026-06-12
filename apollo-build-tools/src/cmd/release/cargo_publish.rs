@@ -4,7 +4,6 @@
 
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan_from_git;
 use crate::services::{CargoOps, Context, FileOps};
 use crate::support::config::{ReleaseConfig, read_crates_io_license, read_crates_io_owner};
 use crate::version::ResolvedPublish;
@@ -44,14 +43,17 @@ impl CargoPublishCmd {
             None => ctx.git.current_branch()?,
         };
 
-        let info = ReleaseBranchInfo::from_any_branch(&branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
+        let branch_name = ReleaseBranchInfo::from_any_branch(&branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?
+            .branch_name;
 
-        // Resolve which crates to publish: prefer the manifest, fall back to git diff.
-        let releases = self.resolve_releases(ctx, &info)?;
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", branch_name))?;
+        let releases = manifest.releases;
+        let primary_crate = manifest.primary_crate;
         let workspace = Workspace::load_from_metadata(ctx)?;
 
-        print_plan(&info.primary_crate, &releases, &workspace);
+        print_plan(&primary_crate, &releases, &workspace);
 
         if self.dry_run {
             println!(
@@ -94,36 +96,6 @@ impl CargoPublishCmd {
         }
 
         Ok(())
-    }
-
-    /// Resolve the crates to publish.
-    ///
-    /// Reads `.release.json` when present; falls back to comparing Cargo.toml
-    /// versions against `origin/main` for branches without a manifest.
-    fn resolve_releases(
-        &self,
-        ctx: &Context,
-        info: &ReleaseBranchInfo,
-    ) -> Result<Vec<ManifestEntry>> {
-        if let Some(manifest) = ReleaseManifest::read(ctx)? {
-            return Ok(manifest.releases);
-        }
-
-        let workspace = Workspace::load_from_metadata(ctx)?;
-        let plan = create_release_plan_from_git(
-            &workspace,
-            &info.primary_crate,
-            &*ctx.git,
-            "origin/main",
-        )?;
-        Ok(plan
-            .releases
-            .into_iter()
-            .map(|r| ManifestEntry {
-                name: r.name,
-                version: r.new_version.to_string(),
-            })
-            .collect())
     }
 }
 
@@ -322,22 +294,20 @@ mod tests {
         "[strategy]\npublish = \"registry\"\n"
     }
 
+    const MANIFEST_JSON: &str = r#"{"branch":"release/my-crate@0.2.0","primary_crate":"my-crate","version":"0.2.0","releases":[{"name":"my-crate","version":"0.2.0"}]}"#;
+
     /// Build a Context wired up for cargo-publish tests.
     fn test_context(
         cargo: FakeCargoOps,
         release_toml: &str,
         publish_config: PublishConfig,
     ) -> Context {
-        let git = FakeGitOps::new()
-            .with_current_branch("release/my-crate@0.2.0")
-            .with_changed_files(["crates/my-crate/Cargo.toml"])
-            .with_file_content(
-                "origin/main",
-                "crates/my-crate/Cargo.toml",
-                "[package]\nname = \"my-crate\"\nversion = \"0.1.0\"\n",
-            );
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
 
-        let fs = FakeFileOps::with_files([("/test/workspace/.release.toml", release_toml)]);
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/.release.toml", release_toml),
+            ("/test/workspace/.release.json", MANIFEST_JSON),
+        ]);
 
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("0.2.0"));
@@ -645,11 +615,8 @@ mod tests {
     }
 
     #[test]
-    fn test_run_no_version_bump_fails() {
-        let git = FakeGitOps::new()
-            .with_current_branch("release/my-crate@0.2.0")
-            .with_changed_files([] as [&str; 0]);
-
+    fn test_run_no_manifest_fails() {
+        let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
         let fs =
             FakeFileOps::with_files([("/test/workspace/.release.toml", release_toml_crates_io())]);
 
@@ -677,8 +644,8 @@ mod tests {
         let result = cmd.run(&ctx);
         assert!(result.is_err());
         assert!(
-            result.unwrap_err().to_string().contains("No version bumps"),
-            "error should mention no version bumps"
+            result.unwrap_err().to_string().contains("No .release.json"),
+            "error should mention missing manifest"
         );
     }
 }

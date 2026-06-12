@@ -139,6 +139,7 @@ dependencies = [
  "insta",
  "markdown",
  "miette",
+ "rand 0.10.1",
  "regex",
  "semver",
  "serde",

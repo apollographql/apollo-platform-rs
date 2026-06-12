@@ -24,6 +24,8 @@ mod tests {
     const OLD_TOML: &str = "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n";
     const MANIFEST_PATH: &str = "/test/workspace/.release.json";
 
+    const MANIFEST_JSON: &str = r#"{"branch":"release/my-crate@1.0.0","primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
+
     fn workspace_files() -> FakeFileOps {
         FakeFileOps::with_files([
             (
@@ -39,6 +41,7 @@ mod tests {
                 "/test/workspace/crates/my-crate/CHANGELOG.md",
                 "## 1.0.0\n\n### Features\n\n- initial release\n",
             ),
+            (MANIFEST_PATH, MANIFEST_JSON),
         ])
     }
 
@@ -232,6 +235,7 @@ mod tests {
                 "/test/workspace/crates/my-crate/CHANGELOG.md",
                 "## 1.0.0-rc.2\n\n### Features\n\n- initial release\n",
             ),
+            (MANIFEST_PATH, MANIFEST_JSON),
         ]);
 
         let git = FakeGitOps::new()
@@ -293,7 +297,7 @@ mod tests {
         );
 
         UpdateCmd {
-            releases: "my-crate@1.0.0".to_string(),
+            releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
         }
@@ -563,31 +567,5 @@ mod tests {
         }
         .run(&ctx)
         .expect("branch_releases should succeed when manifest is present");
-    }
-
-    /// Reconcile is a no-op for branches that predate manifests.
-    #[test]
-    fn test_reconcile_without_manifest_succeeds() {
-        let git = FakeGitOps::new()
-            .with_current_branch(RELEASE_BRANCH)
-            .with_branches([RELEASE_BRANCH]);
-
-        let ctx = Context::test_with_all_fakes(
-            git,
-            FakeCargoOps::new(),
-            FakeGithubOps::new(),
-            FakeFileOps::new(), // no manifest
-            FakeMetadataOps::new(),
-            FakeSemverOps::new(),
-        );
-
-        assert!(
-            ReconcileCmd {
-                branch: Some(RELEASE_BRANCH.into()),
-                dry_run: false
-            }
-            .run(&ctx)
-            .is_ok()
-        );
     }
 }

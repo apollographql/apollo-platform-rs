@@ -1,9 +1,8 @@
 name: Release Branches
-run-name: "Release Branches: ${{ inputs.releases || github.ref_name }}"
+run-name: "Release Branches: ${{ github.ref_name }}"
 
-# Manages the release branch lifecycle:
-# - workflow_dispatch: initial setup triggered by `release start` (creates final branch + PR)
-# - push to release/**:  keeps the final branch and PR up to date as cherry-picks land
+# Triggered by pushes to release branches (created by `release start`).
+# Keeps the final branch and PR up to date as commits land on the release branch.
 #
 # See RELEASING.md for the full release flow.
 
@@ -14,17 +13,6 @@ on:
       - '!release/**-rc'
       - '!release/**-final'
       - '!main'
-  workflow_dispatch:
-    inputs:
-      releases:
-        description: 'Crates to release (comma-separated crate@version, first is primary)'
-        required: true
-        type: string
-      ref:
-        description: 'Git ref to create release from (default: main)'
-        required: false
-        default: 'main'
-        type: string
 
 jobs:
   update-final-branch:
@@ -46,42 +34,11 @@ jobs:
           client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
-      - name: Set release context
-        id: release
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            FIRST=$(echo "${{ inputs.releases }}" | cut -d',' -f1 | xargs)
-            {
-              echo "branch=release/${FIRST}"
-              echo "releases=${{ inputs.releases }}"
-              echo "source_ref=${{ inputs.ref }}"
-              echo "is_initial=true"
-            } >> "$GITHUB_OUTPUT"
-          else
-            {
-              echo "branch=${{ github.ref_name }}"
-              echo "is_initial=false"
-            } >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Checkout source ref
-        if: steps.release.outputs.is_initial == 'true'
-        uses: actions/checkout@v4
-        with:
-          token: ${{ steps.app_token.outputs.token }}
-          ref: ${{ steps.release.outputs.source_ref }}
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Create release branch
-        if: steps.release.outputs.is_initial == 'true'
-        run: git push origin HEAD:refs/heads/${{ steps.release.outputs.branch }}
-
       - name: Checkout release branch
         uses: actions/checkout@v4
         with:
           token: ${{ steps.app_token.outputs.token }}
-          ref: ${{ steps.release.outputs.branch }}
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -93,20 +50,19 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Get releases from final PR
+      - name: Get releases from manifest
         id: pr-releases
-        if: steps.release.outputs.is_initial != 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
-        run: apollo-build-tools release branch-releases "${{ steps.release.outputs.branch }}"
+        run: apollo-build-tools release branch-releases "${{ github.ref_name }}"
 
       - name: Publish external dependencies
         if: steps.pr-releases.outputs.skip != 'true'
-        run: apollo-build-tools release publish-external-deps "${{ steps.release.outputs.branch }}"
+        run: apollo-build-tools release publish-external-deps "${{ github.ref_name }}"
 
       - name: Update final branch and create PR
         if: steps.pr-releases.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-        run: apollo-build-tools release update --releases "${{ steps.release.outputs.releases || steps.pr-releases.outputs.releases }}" --create-pr
+        run: apollo-build-tools release update --create-pr

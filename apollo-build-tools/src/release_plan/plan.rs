@@ -863,7 +863,8 @@ mod tests {
         assert_eq!(plan.releases[0].name, "my-crate");
         assert_eq!(plan.releases[0].new_version, Version::new(0, 2, 0)); // feat = minor
         assert!(plan.repin_only.is_empty());
-        assert_eq!(plan.branch_name(), "release/my-crate@0.2.0");
+        assert_eq!(plan.primary_crate, "my-crate");
+        assert_eq!(plan.primary_version, Version::new(0, 2, 0));
     }
 
     #[test]
