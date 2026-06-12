@@ -277,8 +277,7 @@ mod tests {
         };
 
         let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
-        assert_eq!(info.version, semver::Version::new(0, 2, 0));
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]
@@ -288,7 +287,7 @@ mod tests {
         assert_eq!(base_branch, "release/apollo-errors@0.2.0");
 
         let info = ReleaseBranchInfo::parse(base_branch).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]
@@ -300,7 +299,18 @@ mod tests {
 
     #[test]
     fn test_next_rc_number_first_rc() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
+        let manifest = ReleaseManifest {
+            branch: "release/apollo-errors@0.2.0".to_string(),
+            primary_crate: "apollo-errors".to_string(),
+            version: "0.2.0".to_string(),
+            releases: vec![ManifestEntry {
+                name: "apollo-errors".to_string(),
+                version: "0.2.0".to_string(),
+            }],
+        };
+        let info =
+            ReleaseBranchInfo::from_manifest("release/apollo-errors@0.2.0", &manifest).unwrap();
         let git = FakeGitOps::new();
 
         let rc_num = info.next_rc_number(&git).unwrap();
@@ -309,7 +319,18 @@ mod tests {
 
     #[test]
     fn test_next_rc_number_increments() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
+        use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
+        let manifest = ReleaseManifest {
+            branch: "release/apollo-errors@0.2.0".to_string(),
+            primary_crate: "apollo-errors".to_string(),
+            version: "0.2.0".to_string(),
+            releases: vec![ManifestEntry {
+                name: "apollo-errors".to_string(),
+                version: "0.2.0".to_string(),
+            }],
+        };
+        let info =
+            ReleaseBranchInfo::from_manifest("release/apollo-errors@0.2.0", &manifest).unwrap();
         let git = FakeGitOps::new()
             .with_tags(vec!["apollo-errors@0.2.0-rc.1", "apollo-errors@0.2.0-rc.2"]);
 

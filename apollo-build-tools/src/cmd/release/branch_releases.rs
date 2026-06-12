@@ -25,6 +25,7 @@ impl BranchReleasesCmd {
             let releases_str = releases.join(",");
             eprintln!("Found releases from manifest: {releases_str}");
             write_github_output(&ctx.ci, &*ctx.fs, "releases", &releases_str)?;
+            write_github_output(&ctx.ci, &*ctx.fs, "branch", &manifest.branch)?;
             return Ok(());
         }
 

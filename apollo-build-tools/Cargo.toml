@@ -24,6 +24,9 @@ toml_edit = "0.23"
 # Markdown parsing
 markdown = "1.0"
 
+# Random name generation
+rand = "0.10"
+
 # Semver
 semver = "1.0"
 
