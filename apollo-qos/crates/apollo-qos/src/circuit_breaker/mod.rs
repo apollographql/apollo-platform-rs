@@ -1,7 +1,12 @@
+//! Provides a circuit breaking tower layer.
+
+use std::num::NonZeroU32;
+
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
-use std::num::NonZeroU32;
+
+pub(crate) mod state;
 
 /// Configuration for circuit breaking.
 ///
