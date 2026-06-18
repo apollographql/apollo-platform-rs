@@ -64,6 +64,42 @@ impl LimitCounter {
     }
 }
 
+/// Lightweight span-only instrumenter for tower layers that do not need a request counter.
+///
+/// Prefer [`LimitCounter`] when a layer also needs to track request counts. Use this type
+/// when only span creation is required.
+#[derive(Clone, Debug)]
+pub(crate) struct SpanInstrumenter {
+    name: Arc<str>,
+}
+
+impl SpanInstrumenter {
+    pub(crate) fn new(name: &str) -> Self {
+        Self {
+            name: Arc::from(name),
+        }
+    }
+
+    /// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`
+    /// tagged with the layer's name under `name_attr`, plus any caller-supplied attributes.
+    pub(crate) fn instrument<F, I>(
+        &self,
+        response: F,
+        span_name: &'static str,
+        name_attr: &'static str,
+        extra_attrs: I,
+    ) -> TracedFuture<F>
+    where
+        F: Future,
+        I: IntoIterator<Item = KeyValue>,
+    {
+        let span = SpanBuilder::from_name(span_name).with_attributes(
+            std::iter::once(KeyValue::new(name_attr, self.name.clone())).chain(extra_attrs),
+        );
+        response.traced(default_instrumentation_scope!(), span)
+    }
+}
+
 /// A handle that, on drop, increments the counter, recording the status as an attribute.
 ///
 /// By using this, all exit paths from a limiting layer's `call()` function are guaranteed to

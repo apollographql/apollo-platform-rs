@@ -26,6 +26,14 @@ pub(crate) enum QosError {
     #[http_status(503)]
     Overloaded,
 
+    #[error("Service unavailable")]
+    #[diagnostic(code(qos::circuit_open))]
+    #[http_status(503)]
+    CircuitOpen {
+        #[http_header("Retry-After")]
+        retry_after: u64,
+    },
+
     #[error("Request body too large")]
     #[diagnostic(code(qos::body_too_large))]
     #[http_status(413)]

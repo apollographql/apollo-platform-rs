@@ -6,7 +6,10 @@ use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
 
+mod layer;
 pub(crate) mod state;
+
+pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 
 /// Configuration for circuit breaking.
 ///
@@ -22,7 +25,6 @@ pub(crate) mod state;
 /// open_duration: 30s
 /// consecutive_failures: 5
 /// ```
-#[allow(dead_code)]
 #[non_exhaustive]
 #[configuration]
 pub struct CircuitBreakerConfig {
@@ -71,7 +73,7 @@ fn validate_open_duration(duration: &Duration, mut errors: ErrorCollector) {
 
 #[cfg(test)]
 mod tests {
-    use super::CircuitBreakerConfig;
+    use super::*;
     use apollo_configuration::ParseYamlOptions;
     use std::time::Duration;
 
