@@ -19,6 +19,7 @@ use indoc::indoc;
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
 use rustls::ServerConfig;
 use rustls::crypto::aws_lc_rs as aws_lc_rs_crypto;
+use rustls_pki_types::pem::PemObject;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
 
@@ -106,9 +107,8 @@ async fn spawn_tls_server_with_client_auth(
     let builder = match client_ca_pem {
         None => builder.with_no_client_auth(),
         Some(pem) => {
-            let mut reader = std::io::BufReader::new(pem.as_bytes());
             let mut roots = rustls::RootCertStore::empty();
-            for cert in rustls_pemfile::certs(&mut reader) {
+            for cert in rustls::pki_types::CertificateDer::pem_slice_iter(pem.as_bytes()) {
                 roots.add(cert.unwrap()).unwrap();
             }
             let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
@@ -281,9 +281,8 @@ async fn bundle_only_rejects_server_signed_by_native_ca() {
 // ---------------------------------------------------------------------------
 
 /// Garbage in `certificate_authorities` fails at client construction. Both
-/// non-PEM input and PEM with only non-certificate blocks are caught by
-/// `rustls_pemfile` as "no certificates" — the exact distinction is not
-/// load-bearing for the caller.
+/// non-PEM input and PEM with only non-certificate blocks produce an empty
+/// iterator — the exact distinction is not load-bearing for the caller.
 #[test]
 fn invalid_pem_returns_error_at_construction() {
     let config = parse_config(indoc! {"
@@ -466,7 +465,7 @@ async fn builder_with_tls_config_uses_injected_ca() {
     // Build a ClientConfig that trusts the private CA.
     let provider = Arc::new(aws_lc_rs_crypto::default_provider());
     let mut root_store = rustls::RootCertStore::empty();
-    for cert in rustls_pemfile::certs(&mut std::io::BufReader::new(pki.ca_pem.as_bytes())) {
+    for cert in rustls::pki_types::CertificateDer::pem_slice_iter(pki.ca_pem.as_bytes()) {
         root_store.add(cert.unwrap()).unwrap();
     }
     let client_config = rustls::ClientConfig::builder_with_provider(provider)

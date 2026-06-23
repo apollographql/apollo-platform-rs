@@ -21,7 +21,7 @@ pub enum HttpClientError {
     TlsCertificateAuthoritiesInvalid {
         /// The underlying error.
         #[source]
-        source: std::io::Error,
+        source: rustls_pki_types::pem::Error,
     },
 
     /// `tls.certificate_authorities` contained no PEM certificate blocks.
@@ -44,7 +44,7 @@ pub enum HttpClientError {
     TlsClientCertificateChainInvalid {
         /// The underlying error.
         #[source]
-        source: std::io::Error,
+        source: rustls_pki_types::pem::Error,
     },
 
     /// `tls.client_authentication.certificate_chain` contained no certificates.
@@ -58,7 +58,7 @@ pub enum HttpClientError {
     TlsClientKeyInvalid {
         /// The underlying error.
         #[source]
-        source: std::io::Error,
+        source: rustls_pki_types::pem::Error,
     },
 
     /// `tls.client_authentication.key` contained no recognised private key block.
