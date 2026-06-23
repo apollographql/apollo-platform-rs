@@ -36,7 +36,7 @@ pub enum SigV4SigningError {
         source: SigningParamsBuildError,
     },
 
-    /// The request body could not be read in full before signing.
+    /// The request body could not be read during signing.
     #[error("failed to read request body for signing")]
     #[diagnostic(code(sigv4::body_read_error))]
     BodyRead {

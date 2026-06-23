@@ -15,6 +15,7 @@ use http_body_util::{BodyExt as _, Full};
 use tower::{BoxError, Service};
 
 use super::build_v4_signing_params;
+use super::chunked::{ChunkedBody, ChunkedBodyConfig, framed_content_length};
 use super::error::SigV4SigningError;
 use super::layer::LayerState;
 
@@ -24,8 +25,9 @@ use super::layer::LayerState;
 pub(super) type HttpBody = BoxBody<Bytes, BoxError>;
 
 /// Tower [`Service`] that signs requests with AWS SigV4 and forwards the
-/// signed request to the inner service. See [`SigV4SigningLayer`](super::SigV4SigningLayer)
-/// for layer-ordering constraints.
+/// signed request to the inner service. See
+/// [`SigV4SigningLayer`](super::SigV4SigningLayer) for the auto-selected
+/// buffered vs chunked behaviour and layer-ordering constraints.
 pub struct SigV4SigningService<S> {
     inner: S,
     state: Arc<LayerState>,
@@ -74,6 +76,8 @@ where
     }
 
     fn call(&mut self, req: Request<B>) -> Self::Future {
+        // Clone the inner service to move into the future; the just-readied
+        // clone is exchanged with a not-ready replica, per Tower convention.
         let not_ready_replica = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, not_ready_replica);
         let state = self.state.clone();
@@ -97,10 +101,25 @@ where
                 .into());
             }
 
-            // SigV4 requires a knowable body size to hash upfront. Bodies that
-            // can't self-report a size aren't signable in a single request, so
-            // reject before draining.
-            body.size_hint()
+            // Both signing modes require knowing the exact body size before the
+            // request is sent. In buffered mode the whole body is hashed; in
+            // chunked mode two headers that are covered by the signature must
+            // be set before the first byte is streamed:
+            //
+            //   x-amz-decoded-content-length — the original unframed size
+            //   Content-Length               — the total framed wire size
+            //
+            // The framed Content-Length is not simply N plus a fixed overhead.
+            // Each chunk's framing prefix encodes the chunk's size in hex, and
+            // the number of hex digits (`hex_len`) varies with the value. Using
+            // a fixed `chunk_size` makes that overhead deterministic: the
+            // framed length can be computed from N and chunk_size alone (see
+            // `framed_content_length`). Natural body-frame boundaries have
+            // variable, unknowable sizes, so the framed Content-Length could
+            // not be computed without first buffering the entire body — which
+            // would defeat the purpose of chunked signing.
+            let body_size = body
+                .size_hint()
                 .exact()
                 .ok_or(SigV4SigningError::UnknownBodySize)?;
 
@@ -111,7 +130,16 @@ where
                 .map_err(|source| SigV4SigningError::Credential { source })?;
             let signing_time = state.time_source.now();
 
-            buffered_sign(parts, body, &state, creds, signing_time).await
+            // Mode selection. Unsigned-payload services (e.g. vpc-lattice-svcs)
+            // always go through the buffered path since chunked signing doesn't
+            // apply when the body isn't part of the signature.
+            let use_chunked = !state.use_unsigned_payload && body_size > state.buffered_threshold;
+
+            if use_chunked {
+                chunked_sign(parts, body, body_size, &state, creds, signing_time).await
+            } else {
+                buffered_sign(parts, body, &state, creds, signing_time).await
+            }
         });
 
         SignAndDispatch {
@@ -158,6 +186,8 @@ where
     type Output = Result<S::Response, BoxError>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // `Self` is `Unpin`: all fields are themselves `Unpin` (`Pin<Box<...>>`
+        // is always `Unpin`; `S: Unpin` is required by the bound).
         let this = self.get_mut();
         loop {
             match &mut this.state {
@@ -284,6 +314,87 @@ where
     Ok(signed_req)
 }
 
+/// Chunked signing: sign the request with `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`,
+/// extract the seed signature, wrap the body in a [`ChunkedBody`] that
+/// re-frames the stream into per-chunk-signed segments.
+async fn chunked_sign<B>(
+    mut parts: http::request::Parts,
+    body: B,
+    body_size: u64,
+    state: &LayerState,
+    creds: AwsCredentials,
+    signing_time: std::time::SystemTime,
+) -> Result<Request<HttpBody>, BoxError>
+where
+    B: Body<Data = Bytes> + Send + Sync + Unpin + 'static,
+    B::Error: Into<BoxError> + Send + Sync + 'static,
+{
+    let framed_size = framed_content_length(body_size, state.chunk_size);
+
+    // Headers required by the SigV4 streaming spec. Must be set before we
+    // build the canonical request so they're included in SignedHeaders.
+    parts.headers.insert(
+        http::HeaderName::from_static("x-amz-content-sha256"),
+        http::HeaderValue::from_static("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
+    );
+    parts.headers.insert(
+        http::header::CONTENT_ENCODING,
+        http::HeaderValue::from_static("aws-chunked"),
+    );
+    parts.headers.insert(
+        http::HeaderName::from_static("x-amz-decoded-content-length"),
+        http::HeaderValue::from(body_size),
+    );
+    parts.headers.insert(
+        http::header::CONTENT_LENGTH,
+        http::HeaderValue::from(framed_size),
+    );
+
+    let identity = Identity::from(creds.clone());
+    let signing_params = build_v4_signing_params(
+        &identity,
+        &state.region,
+        &state.service_name,
+        signing_time,
+        SigningSettings::default(),
+    )?
+    .into();
+
+    let uri = parts.uri.to_string();
+    let headers = signable_headers(&parts.headers)?;
+
+    let signable_request = SignableRequest::new(
+        parts.method.as_str(),
+        uri,
+        headers.into_iter(),
+        SignableBody::Precomputed("STREAMING-AWS4-HMAC-SHA256-PAYLOAD".to_string()),
+    )
+    .map_err(|source| SigV4SigningError::Signing { source })?;
+
+    let signing_output = sigv4_sign(signable_request, &signing_params)
+        .map_err(|source| SigV4SigningError::Signing { source })?;
+    let seed_signature = signing_output.signature().to_string();
+    let (signing_instructions, _) = signing_output.into_parts();
+
+    let chunked_body = ChunkedBody::new(
+        body,
+        ChunkedBodyConfig {
+            chunk_size: state.chunk_size as usize,
+            region: state.region.clone(),
+            service_name: state.service_name.clone(),
+            time: signing_time,
+            credentials: creds,
+            seed_signature,
+            decoded_content_length: body_size,
+        },
+    );
+    let wrapped: HttpBody = chunked_body.boxed();
+
+    let mut signed_req = Request::from_parts(parts, wrapped);
+    signing_instructions.apply_to_request_http1x(&mut signed_req);
+    Ok(signed_req)
+}
+
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
@@ -344,8 +455,23 @@ mod tests {
         .await
     }
 
-    /// Creates a mock inner service paired with a handle for inspecting the
-    /// signed request the layer forwards downstream.
+    /// A signing layer with a low `buffered_threshold` so the chunked path
+    /// fires for modest body sizes in tests.
+    async fn chunking_layer(
+        service_name: &str,
+        threshold: u64,
+        chunk_size: u64,
+    ) -> SigV4SigningLayer {
+        SigV4SigningLayer::with_fixed_time_and_thresholds(
+            &hardcoded_config(service_name),
+            test_http_client(),
+            fixed_time(),
+            threshold,
+            chunk_size,
+        )
+        .await
+    }
+
     fn mock_inner() -> (MockInner, MockHandle) {
         mock::pair()
     }
@@ -417,6 +543,8 @@ mod tests {
             "us-east-1".into(),
             "exampleservice".into(),
             shared_fixed_time(),
+            crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
+            crate::signing::layer::DEFAULT_CHUNK_SIZE,
         );
 
         let (inner, mut handle) = mock_inner();
@@ -630,6 +758,8 @@ mod tests {
             "us-east-1".into(),
             "exampleservice".into(),
             shared_fixed_time(),
+            crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
+            crate::signing::layer::DEFAULT_CHUNK_SIZE,
         );
 
         let inner = tower::service_fn(
@@ -746,6 +876,196 @@ mod tests {
                     if header_name == "x-custom"
             ),
             "expected non-ASCII header error for x-custom, got {sigv4_err:?}",
+        );
+    }
+
+    // ── chunked-mode tests ──────────────────────────────────────────────
+
+    fn chunking_body(repeat_byte: u8, total_size: usize) -> Bytes {
+        Bytes::copy_from_slice(&vec![repeat_byte; total_size])
+    }
+
+    #[tokio::test]
+    async fn chunked_mode_sets_streaming_payload_marker_and_headers() {
+        // Threshold 10 KiB, chunk 8 KiB; body 24 KiB → three 8 KiB chunks.
+        let layer = chunking_layer("exampleservice", 10 * 1024, 8 * 1024).await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let body = chunking_body(b'A', 24 * 1024);
+        let req = post_request(Full::new(body));
+        let (call_result, (sha256, encoding, decoded_len, content_len, auth)) =
+            tokio::join!(svc.oneshot(req), async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let sha256 = extract_header(&signed, "x-amz-content-sha256");
+                let encoding = extract_header(&signed, "content-encoding");
+                let decoded_len = extract_header(&signed, "x-amz-decoded-content-length");
+                let content_len = extract_header(&signed, "content-length");
+                let auth = extract_header(&signed, "authorization");
+                send.send_response(Response::new(Empty::new()));
+                (sha256, encoding, decoded_len, content_len, auth)
+            });
+        call_result.unwrap();
+
+        assert_eq!(
+            sha256.as_deref(),
+            Some("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
+        );
+        assert_eq!(encoding.as_deref(), Some("aws-chunked"));
+        assert_eq!(
+            decoded_len.as_deref(),
+            Some((24 * 1024).to_string().as_str()),
+        );
+        // Content-Length is the framed size (original + per-chunk overhead + terminal chunk).
+        let cl: u64 = content_len.unwrap().parse().unwrap();
+        assert!(
+            cl > (24 * 1024),
+            "framed Content-Length {cl} must exceed the decoded length"
+        );
+
+        // The signed headers list must include the streaming-specific headers.
+        let auth = auth.expect("authorization header present");
+        assert!(auth.contains("content-encoding"));
+        assert!(auth.contains("content-length"));
+        assert!(auth.contains("x-amz-decoded-content-length"));
+        assert!(auth.contains("x-amz-content-sha256"));
+    }
+
+    #[tokio::test]
+    async fn chunked_mode_emits_framed_chunks_and_terminal() {
+        let layer = chunking_layer("exampleservice", 10 * 1024, 8 * 1024).await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        // 24 KiB body → three 8 KiB chunks + terminal.
+        let body = chunking_body(b'B', 24 * 1024);
+        let req = post_request(Full::new(body));
+        let (call_result, wire) = tokio::join!(svc.oneshot(req), async move {
+            let (signed, send) = handle.next_request().await.expect("inner service called");
+            let wire = signed.into_body().collect().await.unwrap().to_bytes();
+            send.send_response(Response::new(Empty::new()));
+            wire
+        });
+        call_result.unwrap();
+
+        // Three full data chunks (8 KiB = 0x2000 hex) each prefixed with
+        // their hex size and a chunk-signature header.
+        let count_2000 = wire
+            .windows(b"2000;chunk-signature=".len())
+            .filter(|w| *w == b"2000;chunk-signature=")
+            .count();
+        assert_eq!(
+            count_2000,
+            3,
+            "expected 3 framed data chunks, wire = {} bytes",
+            wire.len()
+        );
+
+        // Terminal zero-length chunk.
+        let count_terminal = wire
+            .windows(b"0;chunk-signature=".len())
+            .filter(|w| *w == b"0;chunk-signature=")
+            .count();
+        assert!(
+            count_terminal >= 1,
+            "expected at least one terminal chunk in wire body"
+        );
+
+        // Wire body must end with the terminal CRLF CRLF.
+        assert!(
+            wire.ends_with(b"\r\n\r\n"),
+            "wire body must end with terminal CRLF CRLF"
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_mode_uses_streaming_payload_in_signature() {
+        // Same method/URI/headers, different bodies of the SAME size: the
+        // Authorization header (seed signature) depends only on headers, so
+        // both match; but the on-wire chunk signatures differ because each
+        // chunk is signed over its data bytes.
+        async fn run_for(body_byte: u8) -> (String, Bytes) {
+            let layer = chunking_layer("exampleservice", 1024, 8 * 1024).await;
+            let (inner, mut handle) = mock_inner();
+            let svc = ServiceBuilder::new().layer(layer).service(inner);
+            let req = post_request(Full::new(chunking_body(body_byte, 16 * 1024)));
+            let (call_result, (auth, wire)) = tokio::join!(svc.oneshot(req), async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let auth = extract_header(&signed, "authorization").unwrap();
+                let wire = signed.into_body().collect().await.unwrap().to_bytes();
+                send.send_response(Response::new(Empty::new()));
+                (auth, wire)
+            });
+            call_result.unwrap();
+            (auth, wire)
+        }
+
+        let (auth_a, wire_a) = run_for(b'A').await;
+        let (auth_b, wire_b) = run_for(b'B').await;
+        assert_eq!(
+            auth_a, auth_b,
+            "seed signature depends on headers only — should match for same-sized bodies"
+        );
+        assert_ne!(
+            wire_a, wire_b,
+            "per-chunk signatures sign the data — wires must differ for different bodies"
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_body_read_error_surfaces_as_sigv4_error() {
+        // Body that succeeds on the first frame and fails on the second, while
+        // reporting a fixed total size so chunked mode fires. Exercises the
+        // error-propagation path in ChunkedBody::poll_frame.
+        struct FailingBody {
+            frame_count: u32,
+        }
+
+        impl http_body::Body for FailingBody {
+            type Data = Bytes;
+            type Error = BoxError;
+
+            fn poll_frame(
+                mut self: std::pin::Pin<&mut Self>,
+                _cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, BoxError>>> {
+                self.frame_count += 1;
+                if self.frame_count == 1 {
+                    std::task::Poll::Ready(Some(Ok(http_body::Frame::data(chunking_body(
+                        b'X',
+                        8 * 1024,
+                    )))))
+                } else {
+                    std::task::Poll::Ready(Some(Err("synthetic read error".into())))
+                }
+            }
+
+            fn size_hint(&self) -> http_body::SizeHint {
+                // 24 KiB — above the 10 KiB threshold, so chunked mode fires.
+                http_body::SizeHint::with_exact(24 * 1024)
+            }
+        }
+
+        let layer = chunking_layer("exampleservice", 10 * 1024, 8 * 1024).await;
+        let inner = tower::service_fn(async |req: Request<HttpBody>| {
+            req.into_body()
+                .collect()
+                .await
+                .map(|_| Response::new(Empty::<Bytes>::new()))
+        });
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = post_request(FailingBody { frame_count: 0 });
+        let err = svc
+            .oneshot(req)
+            .await
+            .expect_err("body read error must surface to the caller");
+
+        assert!(
+            err.downcast_ref::<SigV4SigningError>()
+                .map(|e| matches!(e, SigV4SigningError::BodyRead { .. }))
+                .unwrap_or(false),
+            "expected SigV4SigningError::BodyRead, got {err:?}",
         );
     }
 
