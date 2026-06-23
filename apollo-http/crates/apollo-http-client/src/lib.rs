@@ -28,9 +28,9 @@
 //! # Protocol selection
 //!
 //! HTTP/1.1 is the default. Set `protocol: http2` when the server requires
-//! HTTP/2, such as gRPC endpoints. Set `protocol: alpn` to let the TLS
-//! handshake select the version; over plain HTTP and `unix://`, ALPN has no
-//! TLS to negotiate and the connection uses HTTP/1.1.
+//! HTTP/2, such as gRPC endpoints. Set `protocol: alpn` to negotiate the
+//! version via the TLS handshake. Plain HTTP and `unix://` connections have
+//! no TLS and always use HTTP/1.1.
 //!
 //! Unlike reqwest, which negotiates HTTP/1.1 or HTTP/2 automatically under
 //! HTTPS, this client defaults to HTTP/1.1 and requires an explicit
@@ -133,10 +133,9 @@
 //!
 //! For `unix://` requests, `server.address` carries the socket path.
 //!
-//! Connection-state metrics (`http.client.open_connections`,
+//! When a proxy is configured, connection-state metrics (`http.client.open_connections`,
 //! `http.client.connection.duration`) also include `network.peer.address` and
-//! `network.peer.port` when a proxy is configured — set to the proxy host and
-//! port.
+//! `network.peer.port`, set to the proxy host and port.
 //!
 //! All metrics also include `url.scheme` when `telemetry.metrics.url_scheme` is enabled.
 //!
