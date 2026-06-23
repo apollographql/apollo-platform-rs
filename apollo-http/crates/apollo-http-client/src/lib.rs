@@ -1,63 +1,40 @@
 //! HTTP client for Apollo platform services.
 //!
 //! [`HttpClient`] is a Tower [`Service`]: HTTP/1.1 and HTTP/2 over TCP and Unix
-//! domain sockets, with ALPN version negotiation on TCP. Configure via
-//! [`HttpClientConfig`].
+//! domain sockets. Configure via [`HttpClientConfig`].
 //!
-//! # Metrics
+//! # Example
 //!
-//! Every request emits the following OpenTelemetry metrics:
+//! ```rust,no_run
+//! use apollo_http_client::{HttpClient, HttpClientConfig};
+//! use http_body_util::Full;
+//! use bytes::Bytes;
+//! use tower::ServiceExt;
 //!
-//! | Metric | Description | Key attributes |
-//! |---|---|---|
-//! | `http.client.active_requests` | In-flight request count | method, server.address, server.port |
-//! | `http.client.request.duration` | Request latency | method, server.address, server.port, protocol.version, status or error.type |
-//! | `http.client.request.body.size` | Bytes sent (opt-in) | method, server.address, server.port, protocol.version, status |
-//! | `http.client.response.body.size` | Bytes received (opt-in) | method, server.address, server.port, status |
-//! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
-//! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
+//! # #[tokio::main]
+//! # async fn main() {
+//! let client = HttpClient::new(&HttpClientConfig::default()).expect("valid config");
 //!
-//! For `unix://` requests `server.address` carries the socket path and
-//! `server.port` is omitted from every metric.
+//! let req = http::Request::builder()
+//!     .method("POST")
+//!     .uri("https://api.example.com/")
+//!     .body(Full::new(Bytes::from_static(b"payload")))
+//!     .unwrap();
 //!
-//! Connection-state metrics (`http.client.open_connections`,
-//! `http.client.connection.duration`) also include `network.peer.address` and
-//! `network.peer.port` when a proxy is configured — set to the proxy host and
-//! port. They are omitted when no proxy is in the path.
+//! let _resp = client.oneshot(req).await.expect("request ok");
+//! # }
+//! ```
 //!
-//! All metrics also include `url.scheme` when `telemetry.metrics.url_scheme` is enabled.
+//! # Protocol selection
 //!
-//! # Span attributes
+//! HTTP/1.1 is the default. Set `protocol: http2` when the server requires
+//! HTTP/2, such as gRPC endpoints. Set `protocol: alpn` to let the TLS
+//! handshake select the version; over plain HTTP and `unix://`, ALPN has no
+//! TLS to negotiate and the connection uses HTTP/1.1.
 //!
-//! Follows the [OTel HTTP client span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
-//!
-//! **Always recorded:**
-//!
-//! - `http.request.method` — `_OTHER` for non-standard methods, with the original verb
-//!   preserved in `http.request.method_original`
-//! - `url.full`
-//! - `server.address`
-//! - `server.port` — absent for `unix://`
-//! - `http.response.status_code`
-//! - `network.protocol.version`
-//! - `error.type` — 4xx/5xx/transport
-//!
-//! **Opt-in** (disabled by default, configure under `telemetry.spans`):
-//!
-//! | Attribute | Setting |
-//! |-----------|---------|
-//! | `url.scheme` | `url_scheme` |
-//! | `http.request.body.size` | `request_body_size` |
-//! | `http.response.body.size` | `response_body_size` |
-//! | `user_agent.original` | `user_agent` |
-//! | `network.transport` | `network_transport` (always `"tcp"`) |
-//! | `network.local.address` | `network_local_address` (static value, set at startup) |
-//! | `network.local.port` | `network_local_port` (static value, set at startup) |
-//! | `http.request.header.<name>` | `request_headers` |
-//! | `http.response.header.<name>` | `response_headers` |
-//!
-//! **Not supported:** `url.template`, `http.request.size`, `http.response.size`,
-//! `network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.
+//! Unlike reqwest, which negotiates HTTP/1.1 or HTTP/2 automatically under
+//! HTTPS, this client defaults to HTTP/1.1 and requires an explicit
+//! [`Protocol`] setting for HTTP/2 or negotiation.
 //!
 //! # TLS
 //!
@@ -141,31 +118,59 @@
 //! On non-Unix targets, [`HttpClient::new`] still builds; sending a `unix://`
 //! request returns [`HttpClientError::UnsupportedScheme`].
 //!
-//! # Example
-//! ```rust,no_run
-//! use apollo_http_client::{HttpClient, HttpClientConfig};
-//! use apollo_configuration::parse_yaml;
-//! use http_body_util::Full;
-//! use bytes::Bytes;
-//! use tower::ServiceExt;
+//! # Metrics
 //!
-//! # #[tokio::main]
-//! # async fn main() {
-//! let config: HttpClientConfig = parse_yaml(
-//!     "protocol: alpn\nconnect_timeout: 5s",
-//!     &Default::default(),
-//! ).expect("valid config");
-//! let client = HttpClient::new(&config).expect("valid config");
+//! Every request emits the following OpenTelemetry metrics:
 //!
-//! let req = http::Request::builder()
-//!     .method("POST")
-//!     .uri("https://api.example.com/")
-//!     .body(Full::new(Bytes::from_static(b"payload")))
-//!     .unwrap();
+//! | Metric | Description | Key attributes |
+//! |---|---|---|
+//! | `http.client.active_requests` | In-flight request count | method, server.address, server.port |
+//! | `http.client.request.duration` | Request latency | method, server.address, server.port, protocol.version, status or error.type |
+//! | `http.client.request.body.size` | Bytes sent (opt-in) | method, server.address, server.port, protocol.version, status |
+//! | `http.client.response.body.size` | Bytes received (opt-in) | method, server.address, server.port, status |
+//! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
+//! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
 //!
-//! let _resp = client.oneshot(req).await.expect("request ok");
-//! # }
-//! ```
+//! For `unix://` requests, `server.address` carries the socket path.
+//!
+//! Connection-state metrics (`http.client.open_connections`,
+//! `http.client.connection.duration`) also include `network.peer.address` and
+//! `network.peer.port` when a proxy is configured — set to the proxy host and
+//! port.
+//!
+//! All metrics also include `url.scheme` when `telemetry.metrics.url_scheme` is enabled.
+//!
+//! # Span attributes
+//!
+//! Follows the [OTel HTTP client span semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
+//!
+//! **Always recorded:**
+//!
+//! - `http.request.method` — `_OTHER` for non-standard methods, with the original verb
+//!   preserved in `http.request.method_original`
+//! - `url.full`
+//! - `server.address`
+//! - `server.port` — absent for `unix://`
+//! - `http.response.status_code`
+//! - `network.protocol.version`
+//! - `error.type` — 4xx/5xx/transport
+//!
+//! **Opt-in** (disabled by default, configure under `telemetry.spans`):
+//!
+//! | Attribute | Setting |
+//! |-----------|---------|
+//! | `url.scheme` | `url_scheme` |
+//! | `http.request.body.size` | `request_body_size` |
+//! | `http.response.body.size` | `response_body_size` |
+//! | `user_agent.original` | `user_agent` |
+//! | `network.transport` | `network_transport` (always `"tcp"`) |
+//! | `network.local.address` | `network_local_address` (static value, set at startup) |
+//! | `network.local.port` | `network_local_port` (static value, set at startup) |
+//! | `http.request.header.<name>` | `request_headers` |
+//! | `http.response.header.<name>` | `response_headers` |
+//!
+//! **Not supported:** `url.template`, `http.request.size`, `http.response.size`,
+//! `network.peer.address`, `network.peer.port`, `user_agent.synthetic.type`.
 //!
 //! [`Service`]: tower::Service
 
