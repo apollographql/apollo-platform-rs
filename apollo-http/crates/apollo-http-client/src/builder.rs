@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex};
 
 use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry::tower::ServiceBuilderExt as _;
-use hyper_util::client::legacy::connect::HttpConnector;
 use rustls::ClientConfig;
 use tower::ServiceBuilder;
 use tower::util::BoxCloneSyncService;
@@ -66,7 +65,8 @@ impl HttpClientBuilder {
         apollo_configuration::validate(config.clone())
             .map_err(|source| HttpClientError::InvalidConfig { source })?;
 
-        let mut http = HttpConnector::new();
+        let mut http = crate::dns::new_connector(config.dns_resolution_strategy)
+            .map_err(|source| HttpClientError::DnsResolverBuildFailed { source })?;
         http.enforce_http(false);
         http.set_nodelay(config.tcp.nodelay);
         http.set_keepalive(Some(*config.tcp.keepalive));

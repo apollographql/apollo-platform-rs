@@ -10,7 +10,8 @@ use apollo_opentelemetry::metrics::{
 };
 use hyper::client::conn::http1;
 use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::connect::HttpConnector;
+
+use crate::dns::TcpConnector;
 use hyper_util::client::pool;
 use hyper_util::rt::TokioExecutor;
 use opentelemetry::KeyValue;
@@ -165,14 +166,14 @@ impl Service<http::Request<HttpBody>> for H1Connection {
 /// Each call performs a TCP/TLS handshake and returns an [`H1Connection`] ready for use.
 #[derive(Clone)]
 pub(crate) struct H1Connector {
-    inner: HttpsConnector<HttpConnector>,
+    inner: HttpsConnector<TcpConnector>,
     metrics: ConnectionMetrics,
     connect_timeout: std::time::Duration,
 }
 
 impl H1Connector {
     pub(crate) fn new(
-        inner: HttpsConnector<HttpConnector>,
+        inner: HttpsConnector<TcpConnector>,
         metrics: ConnectionMetrics,
         connect_timeout: std::time::Duration,
     ) -> Self {
@@ -190,7 +191,7 @@ impl H1Connector {
     pub(crate) fn into_parts(
         self,
     ) -> (
-        HttpsConnector<HttpConnector>,
+        HttpsConnector<TcpConnector>,
         ConnectionMetrics,
         std::time::Duration,
     ) {

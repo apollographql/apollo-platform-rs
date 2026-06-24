@@ -281,6 +281,27 @@ pub struct ClientAuthentication {
     pub key: Redacted<String>,
 }
 
+/// Controls which DNS record types are queried when resolving hostnames.
+///
+/// In dual-stack (IPv4 + IPv6) environments a hostname may resolve to both
+/// `A` and `AAAA` records. This setting controls which are tried and in what order.
+#[non_exhaustive]
+#[configuration]
+#[derive(Copy, PartialEq, Eq)]
+pub enum DnsResolutionStrategy {
+    /// Only query A (IPv4) records.
+    Ipv4Only,
+    /// Only query AAAA (IPv6) records.
+    Ipv6Only,
+    /// Query A and AAAA records in parallel.
+    Ipv4AndIpv6,
+    /// Try AAAA (IPv6) first; fall back to A (IPv4) on failure.
+    Ipv6ThenIpv4,
+    /// Try A (IPv4) first; fall back to AAAA (IPv6) on failure.
+    #[config(default)]
+    Ipv4ThenIpv6,
+}
+
 /// HTTP client configuration.
 ///
 /// Controls the protocol, connection pool, timeouts, and opt-in OTel telemetry.
@@ -315,4 +336,11 @@ pub struct HttpClientConfig {
     ///
     /// When absent (the default), TCP connections are made directly to the target.
     pub proxy: Option<ProxyConfig>,
+
+    /// Controls which DNS record types are queried when resolving hostnames.
+    ///
+    /// Defaults to `ipv4_then_ipv6` (try IPv4 first, fall back to IPv6).
+    /// Set to `ipv6_only` or `ipv6_then_ipv4` in IPv6-only or IPv6-preferred
+    /// environments.
+    pub dns_resolution_strategy: DnsResolutionStrategy,
 }

@@ -92,6 +92,15 @@ pub enum HttpClientError {
         source: rustls::Error,
     },
 
+    /// The DNS resolver could not be built from the system configuration.
+    #[error("failed to build DNS resolver")]
+    #[diagnostic(code(http_client::dns_resolver_build_failed))]
+    DnsResolverBuildFailed {
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+
     /// The request URI could not be constructed from its components.
     #[error("invalid request URI")]
     #[diagnostic(code(http_client::invalid_uri))]

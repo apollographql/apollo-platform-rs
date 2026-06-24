@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::client::legacy::connect::HttpConnector;
+
+use crate::dns::TcpConnector;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs as aws_lc_rs_crypto};
 
@@ -165,13 +166,13 @@ fn parse_client_key(pem: &[u8]) -> Result<PrivateKeyDer<'static>, HttpClientErro
         .ok_or(HttpClientError::TlsClientKeyMissing)
 }
 
-/// Wraps a [`ClientConfig`] and an [`HttpConnector`] into an HTTPS connector
+/// Wraps a [`ClientConfig`] and a [`TcpConnector`] into an HTTPS connector
 /// that handles both plain HTTP and HTTPS connections.
 pub(crate) fn build_https_connector(
-    http: HttpConnector,
+    http: TcpConnector,
     tls_config: Arc<ClientConfig>,
     protocol: Protocol,
-) -> HttpsConnector<HttpConnector> {
+) -> HttpsConnector<TcpConnector> {
     // hyper-rustls sets ALPN itself via enable_http1 / enable_http2 / enable_all_versions;
     // it panics if the config already has ALPN protocols. Strip them from the clone so the
     // original Arc<ClientConfig> (with ALPN) can still be used for proxy CONNECT tunnels.
