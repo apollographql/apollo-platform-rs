@@ -135,7 +135,7 @@ sync_wrapper = "1.0"
 # Internal crates - apollo-http
 apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" , version = "0.1.2"}
 apollo-http-server-telemetry = { path = "apollo-http/crates/apollo-http-server-telemetry" , version = "0.1.2"}
-apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.2.0"}
+apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.3.0"}
 apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.1.0"}
 
 apollo-redis-client = { path = "apollo-redis-client" , version = "0.2.0"}
