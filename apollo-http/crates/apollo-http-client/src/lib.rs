@@ -179,6 +179,7 @@
 mod builder;
 mod client;
 mod config;
+mod dns;
 mod error;
 mod metrics;
 mod protocol;

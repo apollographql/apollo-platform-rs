@@ -5,8 +5,6 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use apollo_opentelemetry::metrics::UpDownCounterExt;
-use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -34,14 +32,14 @@ use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 /// Use [`Protocol::Http2`](crate::Protocol::Http2) for HTTP/2 cleartext.
 #[derive(Clone)]
 struct TlsConnector {
-    inner: HttpsConnector<HttpConnector>,
+    inner: crate::tls::TlsConnector,
     metrics: ConnectionMetrics,
     connect_timeout: Duration,
 }
 
 impl TlsConnector {
     fn new(
-        inner: HttpsConnector<HttpConnector>,
+        inner: crate::tls::TlsConnector,
         metrics: ConnectionMetrics,
         connect_timeout: Duration,
     ) -> Self {
@@ -54,7 +52,7 @@ impl TlsConnector {
 }
 
 impl Service<Origin> for TlsConnector {
-    type Response = <HttpsConnector<HttpConnector> as Service<http::Uri>>::Response;
+    type Response = <crate::tls::TlsConnector as Service<http::Uri>>::Response;
     type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
