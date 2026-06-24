@@ -311,7 +311,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
     },
     "dns_resolution_strategy": {
       "$ref": "#/$defs/DnsResolutionStrategy",
-      "description": "Controls which DNS record types are queried when resolving hostnames.\n\nDefaults to `ipv4_then_ipv6` (try IPv4 first, fall back to IPv6).\nSet to `ipv6_only` or `ipv6_then_ipv4` in IPv6-only or IPv6-preferred\nenvironments."
+      "description": "Defaults to [`Ipv4ThenIpv6`](DnsResolutionStrategy::Ipv4ThenIpv6).\nUse `ipv6_only` or `ipv6_then_ipv4` in IPv6-preferred environments."
     },
     "http1": {
       "$ref": "#/$defs/Http1Config",

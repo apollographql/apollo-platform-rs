@@ -1,7 +1,6 @@
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
-use std::net::ToSocketAddrs;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -51,11 +50,8 @@ impl Service<Name> for AsyncHyperResolver {
                 .await
                 .map_err(io::Error::other)?
                 .iter()
-                .map(|addr| (addr, 0_u16).to_socket_addrs())
-                .try_fold(Vec::new(), |mut acc, s| {
-                    acc.extend(s?);
-                    Ok::<_, io::Error>(acc)
-                })?
+                .map(|addr| SocketAddr::new(addr, 0))
+                .collect::<Vec<_>>()
                 .into_iter())
         })
     }

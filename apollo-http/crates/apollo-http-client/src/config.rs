@@ -337,10 +337,7 @@ pub struct HttpClientConfig {
     /// When absent (the default), TCP connections are made directly to the target.
     pub proxy: Option<ProxyConfig>,
 
-    /// Controls which DNS record types are queried when resolving hostnames.
-    ///
-    /// Defaults to `ipv4_then_ipv6` (try IPv4 first, fall back to IPv6).
-    /// Set to `ipv6_only` or `ipv6_then_ipv4` in IPv6-only or IPv6-preferred
-    /// environments.
+    /// Defaults to [`Ipv4ThenIpv6`](DnsResolutionStrategy::Ipv4ThenIpv6).
+    /// Use `ipv6_only` or `ipv6_then_ipv4` in IPv6-preferred environments.
     pub dns_resolution_strategy: DnsResolutionStrategy,
 }

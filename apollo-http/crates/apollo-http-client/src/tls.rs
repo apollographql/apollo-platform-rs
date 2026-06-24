@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-
-use crate::dns::TcpConnector;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs as aws_lc_rs_crypto};
 
 use crate::config::{ClientAuthentication, Protocol, TlsConfig};
+use crate::dns::TcpConnector;
 use crate::error::HttpClientError;
 
 /// Returns a clone of `config` with ALPN protocols overwritten to match `protocol`.

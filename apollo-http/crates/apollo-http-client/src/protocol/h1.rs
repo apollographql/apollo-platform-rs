@@ -10,8 +10,6 @@ use apollo_opentelemetry::metrics::{
 };
 use hyper::client::conn::http1;
 use hyper_rustls::HttpsConnector;
-
-use crate::dns::TcpConnector;
 use hyper_util::client::pool;
 use hyper_util::rt::TokioExecutor;
 use opentelemetry::KeyValue;
@@ -26,6 +24,7 @@ use super::{
     HostSender, HttpBody, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
 };
+use crate::dns::TcpConnector;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
 

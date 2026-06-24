@@ -6,8 +6,6 @@ use std::time::Duration;
 
 use apollo_opentelemetry::metrics::UpDownCounterExt;
 use hyper_rustls::HttpsConnector;
-
-use crate::dns::TcpConnector;
 use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -24,6 +22,7 @@ use super::{
     HostSender, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
 };
+use crate::dns::TcpConnector;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 
