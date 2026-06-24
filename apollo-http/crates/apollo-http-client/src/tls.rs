@@ -4,6 +4,7 @@ use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs as aws_lc_rs_crypto};
+use rustls_pki_types::pem::{Error as PemError, PemObject};
 
 use crate::config::{ClientAuthentication, Protocol, TlsConfig};
 use crate::error::HttpClientError;
@@ -96,8 +97,8 @@ fn build_root_cert_store(tls: &TlsConfig) -> Result<RootCertStore, HttpClientErr
 }
 
 /// Parses a PEM bundle into certificate DER bytes. Non-certificate PEM blocks
-/// in the bundle are silently skipped. Returns `invalid_err(io_error)` if the
-/// bundle is not valid PEM and `empty_err` if it contains no certificate
+/// in the bundle are silently skipped. Returns `invalid_err(e)` if the bundle
+/// contains malformed PEM and `empty_err` if it contains no certificate
 /// blocks — these vary per field so callers can attribute the error to the
 /// originating config key.
 fn parse_pem_chain<F>(
@@ -106,10 +107,9 @@ fn parse_pem_chain<F>(
     empty_err: HttpClientError,
 ) -> Result<Vec<CertificateDer<'static>>, HttpClientError>
 where
-    F: FnOnce(std::io::Error) -> HttpClientError,
+    F: FnOnce(PemError) -> HttpClientError,
 {
-    let mut reader = std::io::BufReader::new(pem);
-    let certs: Vec<_> = rustls_pemfile::certs(&mut reader)
+    let certs: Vec<_> = CertificateDer::pem_slice_iter(pem)
         .collect::<Result<_, _>>()
         .map_err(invalid_err)?;
 
@@ -149,9 +149,9 @@ fn parse_client_identity(
     Ok((chain, key))
 }
 
-/// `rustls_pemfile::private_key` only recognises unencrypted PKCS#1, PKCS#8,
-/// and SEC1 blocks, so encrypted keys would surface as "no key found". Detect
-/// them up front and emit a dedicated error pointing at the actual problem.
+/// `rustls-pki-types` only recognises unencrypted PKCS#1, PKCS#8, and SEC1
+/// blocks, so encrypted keys would surface as "no key found". Detect them up
+/// front and emit a dedicated error pointing at the actual problem.
 const ENCRYPTED_KEY_HEADER: &str = "-----BEGIN ENCRYPTED PRIVATE KEY-----";
 
 fn parse_client_key(pem: &[u8]) -> Result<PrivateKeyDer<'static>, HttpClientError> {
@@ -159,10 +159,10 @@ fn parse_client_key(pem: &[u8]) -> Result<PrivateKeyDer<'static>, HttpClientErro
         return Err(HttpClientError::TlsClientKeyEncrypted);
     }
 
-    let mut reader = std::io::BufReader::new(pem);
-    rustls_pemfile::private_key(&mut reader)
-        .map_err(|source| HttpClientError::TlsClientKeyInvalid { source })?
-        .ok_or(HttpClientError::TlsClientKeyMissing)
+    PrivateKeyDer::from_pem_slice(pem).map_err(|e| match e {
+        PemError::NoItemsFound => HttpClientError::TlsClientKeyMissing,
+        e => HttpClientError::TlsClientKeyInvalid { source: e },
+    })
 }
 
 /// Wraps a [`ClientConfig`] and an [`HttpConnector`] into an HTTPS connector
