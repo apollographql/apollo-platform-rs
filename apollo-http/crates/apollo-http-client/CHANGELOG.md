@@ -5,6 +5,19 @@ All notable changes to **apollo-http-client** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0]
+
+### 💥 Breaking Changes
+
+#### replace deprecated rustls-pemfile with rustls-pki-types ([#479](https://github.com/apollographql/apollo-platform-rs/pull/479)) by @SharkBaitDLS
+
+`rustls-pemfile` is deprecated; PEM parsing is now done via `rustls-pki-types`
+directly. The `source` field on `HttpClientError::TlsCertificateAuthoritiesInvalid`,
+`TlsClientCertificateChainInvalid`, and `TlsClientKeyInvalid` has changed type from
+`std::io::Error` to `rustls_pki_types::pem::Error`.
+
+
+
 ## [0.2.0]
 
 ### 💥 Breaking Changes
