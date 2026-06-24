@@ -23,6 +23,17 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       ],
       "type": "object"
     },
+    "DnsConfig": {
+      "additionalProperties": false,
+      "description": "DNS resolution settings.",
+      "properties": {
+        "resolution_strategy": {
+          "$ref": "#/$defs/ResolutionStrategy",
+          "description": "Which IP address families to use when connecting.\n\n```yaml\ndns:\n  # auto (default): races IPv4 and IPv6 via Happy Eyeballs (both families, whichever connects first).\n  # ipv4_only: A records only; AAAA records ignored.\n  # ipv6_only: AAAA records only; A records ignored.\n  # ipv4_then_ipv6: IPv4 first, falls back to IPv6.\n  # ipv6_then_ipv4: IPv6 first, falls back to IPv4.\n  resolution_strategy: auto\n```"
+        }
+      },
+      "type": "object"
+    },
     "Duration": {
       "type": "string"
     },
@@ -130,6 +141,36 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         "url"
       ],
       "type": "object"
+    },
+    "ResolutionStrategy": {
+      "description": "Controls which IP address families to use when connecting.\n\nIn dual-stack (IPv4 + IPv6) environments a hostname may resolve to both\nA and AAAA records. This setting controls which are used for connection\nattempts and in what order.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Use both IPv4 and IPv6 addresses, racing them via Happy Eyeballs; use whichever connects first (default).",
+          "type": "string"
+        },
+        {
+          "const": "ipv4_only",
+          "description": "Use only A (IPv4) records. Connections to hosts with no A records fail.",
+          "type": "string"
+        },
+        {
+          "const": "ipv6_only",
+          "description": "Use only AAAA (IPv6) records. Connections to hosts with no AAAA records fail.",
+          "type": "string"
+        },
+        {
+          "const": "ipv4_then_ipv6",
+          "description": "Try A (IPv4) addresses first, fall back to AAAA (IPv6) on failure.",
+          "type": "string"
+        },
+        {
+          "const": "ipv6_then_ipv4",
+          "description": "Try AAAA (IPv6) addresses first, fall back to A (IPv4) on failure.",
+          "type": "string"
+        }
+      ]
     },
     "SpansConfig": {
       "additionalProperties": false,
@@ -278,6 +319,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "$ref": "#/$defs/Duration",
       "default": "10s",
       "description": "Connection timeout covering both the TCP dial and TLS handshake."
+    },
+    "dns": {
+      "$ref": "#/$defs/DnsConfig",
+      "description": "DNS resolution settings."
     },
     "http1": {
       "$ref": "#/$defs/Http1Config",

@@ -190,8 +190,9 @@ pub use apollo_configuration::types::HeaderName;
 pub use builder::HttpClientBuilder;
 pub use client::HttpClient;
 pub use config::{
-    ClientAuthentication, Http1Config, Http2Config, HttpClientConfig, MetricsConfig, Protocol,
-    ProxyConfig, ProxyUrl, SpansConfig, TcpConfig, TelemetryConfig, TlsConfig,
+    ClientAuthentication, DnsConfig, Http1Config, Http2Config, HttpClientConfig, MetricsConfig,
+    Protocol, ProxyConfig, ProxyUrl, ResolutionStrategy, SpansConfig, TcpConfig, TelemetryConfig,
+    TlsConfig,
 };
 pub use error::HttpClientError;
 pub use protocol::HttpBody;
