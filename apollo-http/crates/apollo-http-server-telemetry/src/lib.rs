@@ -28,7 +28,7 @@
 //! # Example
 //!
 //! ```no_run
-//! use apollo_http_server::{HttpServerTelemetryConfig, ServiceBuilderExt};
+//! use apollo_http_server_telemetry::{HttpServerTelemetryConfig, ServiceBuilderExt};
 //! # use apollo_http_shared::body::CountingBody;
 //! use bytes::Bytes;
 //! use http_body_util::Empty;
@@ -54,7 +54,7 @@
 //! in the span name:
 //!
 //! ```no_run
-//! use apollo_http_server::HttpRoute;
+//! use apollo_http_server_telemetry::HttpRoute;
 //! use http::Request;
 //!
 //! let mut request = Request::new(());
@@ -72,7 +72,7 @@
 //!
 //! ```ignore
 //! use std::net::SocketAddr;
-//! use apollo_http_server::HttpConnectionInfo;
+//! use apollo_http_server_telemetry::HttpConnectionInfo;
 //! use axum::extract::{ConnectInfo, Request};
 //! use axum::middleware::Next;
 //! use axum::response::Response;
@@ -125,7 +125,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// # Example
     ///
     /// ```no_run
-    /// use apollo_http_server::{HttpServerTelemetryConfig, ServiceBuilderExt};
+    /// use apollo_http_server_telemetry::{HttpServerTelemetryConfig, ServiceBuilderExt};
     /// use apollo_http_shared::body::CountingBody;
     /// use bytes::Bytes;
     /// use http_body_util::Empty;

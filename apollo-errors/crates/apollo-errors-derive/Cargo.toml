@@ -4,7 +4,7 @@ edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Proc macro for deriving apollo-errors::Error trait"
-version = "0.4.0"
+version = "0.5.0"
 
 [lib]
 proc-macro = true
