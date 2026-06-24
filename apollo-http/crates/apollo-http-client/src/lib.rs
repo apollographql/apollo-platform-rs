@@ -317,73 +317,77 @@ tls:
         assert!(debug.contains("REDACTED"), "expected REDACTED in {debug}");
     }
 
-    #[test]
-    fn dns_resolution_strategy_default_is_ipv4_then_ipv6() {
-        let config = HttpClientConfig::default();
-        assert_eq!(
-            config.dns_resolution_strategy,
-            DnsResolutionStrategy::Ipv4ThenIpv6
-        );
-    }
+    mod dns_resolution_strategy {
+        use super::*;
 
-    #[test]
-    fn dns_resolution_strategy_parses_ipv4_only() {
-        let config: HttpClientConfig = apollo_configuration::parse_yaml(
-            "dns_resolution_strategy: ipv4_only",
-            &Default::default(),
-        )
-        .expect("should parse");
-        assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv4Only);
-    }
+        #[test]
+        fn default_is_ipv4_then_ipv6() {
+            let config = HttpClientConfig::default();
+            assert_eq!(
+                config.dns_resolution_strategy,
+                DnsResolutionStrategy::Ipv4ThenIpv6
+            );
+        }
 
-    #[test]
-    fn dns_resolution_strategy_parses_ipv6_only() {
-        let config: HttpClientConfig = apollo_configuration::parse_yaml(
-            "dns_resolution_strategy: ipv6_only",
-            &Default::default(),
-        )
-        .expect("should parse");
-        assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv6Only);
-    }
+        #[test]
+        fn omitted_uses_default() {
+            let config: HttpClientConfig =
+                apollo_configuration::parse_yaml("{}", &Default::default()).expect("empty config");
+            assert_eq!(
+                config.dns_resolution_strategy,
+                DnsResolutionStrategy::Ipv4ThenIpv6
+            );
+        }
 
-    #[test]
-    fn dns_resolution_strategy_parses_ipv4_and_ipv6() {
-        let config: HttpClientConfig = apollo_configuration::parse_yaml(
-            "dns_resolution_strategy: ipv4_and_ipv6",
-            &Default::default(),
-        )
-        .expect("should parse");
-        assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv4AndIpv6);
-    }
+        #[test]
+        fn parses_ipv4_only() {
+            let config: HttpClientConfig = apollo_configuration::parse_yaml(
+                "dns_resolution_strategy: ipv4_only",
+                &Default::default(),
+            )
+            .expect("should parse");
+            assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv4Only);
+        }
 
-    #[test]
-    fn dns_resolution_strategy_parses_ipv6_then_ipv4() {
-        let config: HttpClientConfig = apollo_configuration::parse_yaml(
-            "dns_resolution_strategy: ipv6_then_ipv4",
-            &Default::default(),
-        )
-        .expect("should parse");
-        assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv6ThenIpv4);
-    }
+        #[test]
+        fn parses_ipv6_only() {
+            let config: HttpClientConfig = apollo_configuration::parse_yaml(
+                "dns_resolution_strategy: ipv6_only",
+                &Default::default(),
+            )
+            .expect("should parse");
+            assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv6Only);
+        }
 
-    #[test]
-    fn dns_resolution_strategy_parses_ipv4_then_ipv6() {
-        let config: HttpClientConfig = apollo_configuration::parse_yaml(
-            "dns_resolution_strategy: ipv4_then_ipv6",
-            &Default::default(),
-        )
-        .expect("should parse");
-        assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv4ThenIpv6);
-    }
+        #[test]
+        fn parses_ipv4_and_ipv6() {
+            let config: HttpClientConfig = apollo_configuration::parse_yaml(
+                "dns_resolution_strategy: ipv4_and_ipv6",
+                &Default::default(),
+            )
+            .expect("should parse");
+            assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv4AndIpv6);
+        }
 
-    #[test]
-    fn dns_resolution_strategy_omitted_uses_default() {
-        let config: HttpClientConfig =
-            apollo_configuration::parse_yaml("{}", &Default::default()).expect("empty config");
-        assert_eq!(
-            config.dns_resolution_strategy,
-            DnsResolutionStrategy::Ipv4ThenIpv6
-        );
+        #[test]
+        fn parses_ipv6_then_ipv4() {
+            let config: HttpClientConfig = apollo_configuration::parse_yaml(
+                "dns_resolution_strategy: ipv6_then_ipv4",
+                &Default::default(),
+            )
+            .expect("should parse");
+            assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv6ThenIpv4);
+        }
+
+        #[test]
+        fn parses_ipv4_then_ipv6() {
+            let config: HttpClientConfig = apollo_configuration::parse_yaml(
+                "dns_resolution_strategy: ipv4_then_ipv6",
+                &Default::default(),
+            )
+            .expect("should parse");
+            assert_eq!(config.dns_resolution_strategy, DnsResolutionStrategy::Ipv4ThenIpv6);
+        }
     }
 
     #[test]
