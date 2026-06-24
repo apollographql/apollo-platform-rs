@@ -1,0 +1,15 @@
+{
+  "branch": "release/early-sparrow",
+  "primary_crate": "apollo-http-client",
+  "version": "0.3.0",
+  "releases": [
+    {
+      "name": "apollo-http-client",
+      "version": "0.3.0"
+    },
+    {
+      "name": "apollo-http-sigv4",
+      "version": "0.1.0"
+    }
+  ]
+}
