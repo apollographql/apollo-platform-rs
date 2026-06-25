@@ -26,7 +26,8 @@ const SIGNATURE_HEX_LEN: u64 = 64;
 /// Build the Content-Length the wire body will produce when the original
 /// `decoded_size` is split into `chunk_size` pieces and re-framed as SigV4
 /// chunks.
-pub(super) fn framed_content_length(decoded_size: u64, chunk_size: u64) -> u64 {
+pub(super) fn framed_content_length(decoded_size: u64, chunk_size: usize) -> u64 {
+    let chunk_size = chunk_size as u64;
     let full_chunks = decoded_size / chunk_size;
     let remainder = decoded_size % chunk_size;
 
@@ -91,7 +92,7 @@ impl<B> ChunkedBody<B> {
     /// SigV4 chunks, each signed by chaining from `seed_signature`.
     pub(super) fn new(inner: B, cfg: ChunkedBodyConfig) -> Self {
         let framed_length =
-            framed_content_length(cfg.decoded_content_length, cfg.chunk_size as u64);
+            framed_content_length(cfg.decoded_content_length, cfg.chunk_size);
         Self {
             inner,
             chunk_size: cfg.chunk_size,

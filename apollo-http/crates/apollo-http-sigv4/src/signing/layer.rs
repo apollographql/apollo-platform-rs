@@ -35,9 +35,9 @@ pub const MIN_CHUNK_SIZE: u64 = 8 * 1024;
 ///   body on the wire as a series of per-chunk-signed segments. The body
 ///   bytes are never held in memory in full.
 ///
-/// The boundary between the two modes is set at construction time via
-/// [`SigV4SigningLayer::with_thresholds`] (or [`DEFAULT_BUFFERED_THRESHOLD`]
-/// for [`SigV4SigningLayer::new`]). Requests whose body can't self-report a
+/// The threshold between the two modes and the chunk size are configured via
+/// `buffered_threshold` and `chunk_size` in [`SigV4Config`], which default to
+/// 1 MiB and 64 KiB respectively. Requests whose body can't self-report a
 /// size (`Body::size_hint().exact()` is `None`) are rejected: both modes
 /// require the exact body size before the request is sent — buffered mode to
 /// hash the body, and chunked mode to set `x-amz-decoded-content-length` and
@@ -112,12 +112,11 @@ pub(super) struct LayerState {
     pub(super) use_unsigned_payload: bool,
     pub(super) time_source: SharedTimeSource,
     pub(super) buffered_threshold: u64,
-    pub(super) chunk_size: u64,
+    pub(super) chunk_size: usize,
 }
 
 impl SigV4SigningLayer {
-    /// Builds the signing layer from configuration. Buffered/chunked thresholds
-    /// use [`DEFAULT_BUFFERED_THRESHOLD`] and [`DEFAULT_CHUNK_SIZE`].
+    /// Builds the signing layer from configuration.
     ///
     /// `credential_http_client` routes credential-resolution traffic (STS,
     /// IMDS, SSO) through the caller's HTTP client. It is unused when
@@ -129,35 +128,6 @@ impl SigV4SigningLayer {
             config,
             credential_http_client,
             SharedTimeSource::new(SystemTimeSource::new()),
-            DEFAULT_BUFFERED_THRESHOLD,
-            DEFAULT_CHUNK_SIZE,
-        )
-        .await
-    }
-
-    /// Builds the signing layer with explicit buffered/chunked thresholds.
-    ///
-    /// `buffered_threshold` is the body-size boundary in bytes — at or below
-    /// the threshold the layer uses buffered signing, above it the layer
-    /// switches to chunked. `chunk_size` is the byte count used to partition
-    /// the body in chunked mode and must be at least [`MIN_CHUNK_SIZE`] (8
-    /// KiB) per the SigV4 chunked-upload spec.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `chunk_size < MIN_CHUNK_SIZE`.
-    pub async fn with_thresholds(
-        config: &SigV4Config,
-        credential_http_client: HttpClient,
-        buffered_threshold: u64,
-        chunk_size: u64,
-    ) -> Self {
-        Self::build(
-            config,
-            credential_http_client,
-            SharedTimeSource::new(SystemTimeSource::new()),
-            buffered_threshold,
-            chunk_size,
         )
         .await
     }
@@ -174,28 +144,6 @@ impl SigV4SigningLayer {
             config,
             credential_http_client,
             SharedTimeSource::new(FixedTime(time)),
-            DEFAULT_BUFFERED_THRESHOLD,
-            DEFAULT_CHUNK_SIZE,
-        )
-        .await
-    }
-
-    /// Builds the signing layer with a fixed signing time and explicit
-    /// buffered/chunked thresholds. Test-only.
-    #[doc(hidden)]
-    pub async fn with_fixed_time_and_thresholds(
-        config: &SigV4Config,
-        credential_http_client: HttpClient,
-        time: SystemTime,
-        buffered_threshold: u64,
-        chunk_size: u64,
-    ) -> Self {
-        Self::build(
-            config,
-            credential_http_client,
-            SharedTimeSource::new(FixedTime(time)),
-            buffered_threshold,
-            chunk_size,
         )
         .await
     }
@@ -204,13 +152,7 @@ impl SigV4SigningLayer {
         config: &SigV4Config,
         credential_http_client: HttpClient,
         time_source: SharedTimeSource,
-        buffered_threshold: u64,
-        chunk_size: u64,
     ) -> Self {
-        assert!(
-            chunk_size >= MIN_CHUNK_SIZE,
-            "chunk_size must be at least {MIN_CHUNK_SIZE} bytes per the SigV4 streaming spec",
-        );
         let region = Region::new(config.region.clone());
         let provider =
             AwsCredentialsProvider::new(&config.credentials, region, credential_http_client).await;
@@ -219,8 +161,9 @@ impl SigV4SigningLayer {
             config.region.clone(),
             config.service_name.clone(),
             time_source,
-            buffered_threshold,
-            chunk_size,
+            config.buffered_threshold,
+            // Safe: config validation guarantees chunk_size <= usize::MAX.
+            config.chunk_size as usize,
         )
     }
 
@@ -230,7 +173,7 @@ impl SigV4SigningLayer {
         service_name: String,
         time_source: SharedTimeSource,
         buffered_threshold: u64,
-        chunk_size: u64,
+        chunk_size: usize,
     ) -> Self {
         let (payload_checksum_kind, use_unsigned_payload) =
             payload_settings_for_service(&service_name);

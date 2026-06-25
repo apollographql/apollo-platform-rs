@@ -369,7 +369,7 @@ where
     let chunked_body = ChunkedBody::new(
         body,
         ChunkedBodyConfig {
-            chunk_size: state.chunk_size as usize,
+            chunk_size: state.chunk_size,
             region: state.region.clone(),
             service_name: state.service_name.clone(),
             time: signing_time,
@@ -429,6 +429,8 @@ mod tests {
                 access_key_id: ACCESS_KEY_ID.into(),
                 secret_access_key: Redacted::new(SECRET_KEY.into()),
             }),
+            buffered_threshold: crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
+            chunk_size: crate::signing::layer::DEFAULT_CHUNK_SIZE,
         }
     }
 
@@ -452,14 +454,12 @@ mod tests {
         threshold: u64,
         chunk_size: u64,
     ) -> SigV4SigningLayer {
-        SigV4SigningLayer::with_fixed_time_and_thresholds(
-            &hardcoded_config(service_name),
-            test_http_client(),
-            fixed_time(),
-            threshold,
+        let config = SigV4Config {
+            buffered_threshold: threshold,
             chunk_size,
-        )
-        .await
+            ..hardcoded_config(service_name)
+        };
+        SigV4SigningLayer::with_fixed_time(&config, test_http_client(), fixed_time()).await
     }
 
     fn mock_inner() -> (MockInner, MockHandle) {
@@ -534,7 +534,7 @@ mod tests {
             "exampleservice".into(),
             shared_fixed_time(),
             crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
-            crate::signing::layer::DEFAULT_CHUNK_SIZE,
+            crate::signing::layer::DEFAULT_CHUNK_SIZE as usize,
         );
 
         let (inner, mut handle) = mock_inner();
@@ -780,7 +780,7 @@ mod tests {
             "exampleservice".into(),
             shared_fixed_time(),
             crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
-            crate::signing::layer::DEFAULT_CHUNK_SIZE,
+            crate::signing::layer::DEFAULT_CHUNK_SIZE as usize,
         );
 
         let inner = tower::service_fn(

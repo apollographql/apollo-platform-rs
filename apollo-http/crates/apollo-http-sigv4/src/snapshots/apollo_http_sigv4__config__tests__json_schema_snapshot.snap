@@ -114,6 +114,20 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
   "additionalProperties": false,
   "description": "Configuration for the SigV4 signing layer.\n\n```yaml\nregion: us-east-1\nservice_name: appsync\ncredentials:\n  hardcoded:\n    access_key_id: \"AKIAIOSFODNN7EXAMPLE\"\n    secret_access_key: \"wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY\"\n```",
   "properties": {
+    "buffered_threshold": {
+      "default": 1048576,
+      "description": "Body size threshold in bytes above which chunked signing is used.\nBodies at or below this threshold are buffered in memory and hashed;\nbodies above it stream as per-chunk-signed segments without full\nmaterialisation.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "chunk_size": {
+      "default": 65536,
+      "description": "Chunk size in bytes for chunked signing mode. Must be at least 8 KiB\nper the SigV4 streaming specification and no larger than\n`buffered_threshold`.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
     "credentials": {
       "$ref": "#/$defs/Credentials",
       "description": "How credentials are resolved."

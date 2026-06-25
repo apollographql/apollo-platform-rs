@@ -15,7 +15,7 @@ use apollo_redaction::Redacted;
 ///     secret_access_key: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
 /// ```
 #[non_exhaustive]
-#[configuration]
+#[configuration(validate = validate_thresholds)]
 pub struct SigV4Config {
     /// AWS region the signed request targets (for example `us-east-1`).
     #[config(required, validate = validate_non_empty_string)]
@@ -34,6 +34,19 @@ pub struct SigV4Config {
     /// How credentials are resolved.
     #[config(required)]
     pub(crate) credentials: Credentials,
+
+    /// Body size threshold in bytes above which chunked signing is used.
+    /// Bodies at or below this threshold are buffered in memory and hashed;
+    /// bodies above it stream as per-chunk-signed segments without full
+    /// materialisation.
+    #[config(default = 1_048_576)]
+    pub(crate) buffered_threshold: u64,
+
+    /// Chunk size in bytes for chunked signing mode. Must be at least 8 KiB
+    /// per the SigV4 streaming specification and no larger than
+    /// `buffered_threshold`.
+    #[config(default = 65_536)]
+    pub(crate) chunk_size: u64,
 }
 
 /// AWS credential source.
@@ -134,6 +147,34 @@ fn validate_role_arn(value: &str, mut errors: ErrorCollector<'_>) {
         errors.report_simple(format!(
             "must be a valid AWS IAM role ARN of the form \
              `arn:partition:iam::account-id:role/name`, got `{value}`"
+        ));
+    }
+}
+
+fn validate_thresholds(config: &SigV4Config, mut errors: ErrorCollector<'_>) {
+    // 8 KiB is the minimum chunk size per the SigV4 streaming specification
+    // (AWS S3 rejects smaller chunks). Must equal MIN_CHUNK_SIZE in the
+    // signing layer.
+    const MIN_CHUNK: u64 = 8 * 1024;
+
+    if config.chunk_size < MIN_CHUNK {
+        errors.report_simple(format!(
+            "chunk_size must be at least {MIN_CHUNK} bytes (8 KiB) per the SigV4 streaming spec"
+        ));
+    }
+    if config.buffered_threshold < config.chunk_size {
+        errors.report_simple(format!(
+            "buffered_threshold ({}) must be at least chunk_size ({})",
+            config.buffered_threshold, config.chunk_size
+        ));
+    }
+    // The signing layer uses chunk_size as a buffer capacity (usize). Reject
+    // values that would truncate on this platform.
+    if config.chunk_size > usize::MAX as u64 {
+        errors.report_simple(format!(
+            "chunk_size ({}) exceeds the maximum supported value on this platform ({})",
+            config.chunk_size,
+            usize::MAX,
         ));
     }
 }
@@ -448,6 +489,50 @@ mod tests {
                 external_id: ""
         "#};
         expect_validation_error(yaml, "external_id");
+    }
+
+    #[test]
+    fn chunk_size_below_minimum_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            chunk_size: 4096
+        "#};
+        expect_validation_error(yaml, "chunk_size");
+    }
+
+    #[test]
+    fn buffered_threshold_below_chunk_size_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            chunk_size: 65536
+            buffered_threshold: 8192
+        "#};
+        expect_validation_error(yaml, "buffered_threshold");
+    }
+
+    #[test]
+    fn threshold_defaults_are_applied_when_omitted() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+        "#};
+        let config = parse(yaml);
+        assert_eq!(config.buffered_threshold, 1_048_576);
+        assert_eq!(config.chunk_size, 65_536);
     }
 
     #[test]
