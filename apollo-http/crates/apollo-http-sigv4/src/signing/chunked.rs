@@ -6,7 +6,6 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::SystemTime;
 
-use aws_credential_types::Credentials as AwsCredentials;
 use aws_sigv4::http_request::SigningSettings;
 use aws_sigv4::sign::v4;
 use aws_smithy_runtime_api::client::identity::Identity;
@@ -66,7 +65,7 @@ pub(super) struct ChunkedBody<B> {
     region: String,
     service_name: String,
     time: SystemTime,
-    credentials: AwsCredentials,
+    credentials: Identity,
     accumulator: BytesMut,
     running_signature: String,
     framed_length: u64,
@@ -82,7 +81,7 @@ pub(super) struct ChunkedBodyConfig {
     pub(super) region: String,
     pub(super) service_name: String,
     pub(super) time: SystemTime,
-    pub(super) credentials: AwsCredentials,
+    pub(super) credentials: Identity,
     pub(super) seed_signature: String,
     pub(super) decoded_content_length: u64,
 }
@@ -118,9 +117,8 @@ impl<B> ChunkedBody<B> {
     /// is just this with `chunk_data` empty — the same `0` size and CRLF CRLF
     /// trailer fall out of the formula.
     fn sign_chunk(&mut self, chunk_data: Bytes) -> Result<Bytes, SigV4SigningError> {
-        let identity = Identity::from(self.credentials.clone());
         let params = build_v4_signing_params(
-            &identity,
+            &self.credentials,
             &self.region,
             &self.service_name,
             self.time,

@@ -340,7 +340,7 @@ where
         http::HeaderValue::from(framed_size),
     );
 
-    let identity = Identity::from(creds.clone());
+    let identity = Identity::from(creds);
     let signing_params = build_v4_signing_params(
         &identity,
         &state.region,
@@ -373,7 +373,7 @@ where
             region: state.region.clone(),
             service_name: state.service_name.clone(),
             time: signing_time,
-            credentials: creds,
+            credentials: identity,
             seed_signature,
             decoded_content_length: body_size,
         },
