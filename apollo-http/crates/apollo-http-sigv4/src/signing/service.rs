@@ -187,7 +187,6 @@ where
                             return Poll::Ready(Err(e));
                         }
                     };
-                    // Take owned access to the variant so `inner` moves out.
                     let DispatchState::Signing { mut inner, .. } =
                         std::mem::replace(&mut this.state, DispatchState::Done)
                     else {
