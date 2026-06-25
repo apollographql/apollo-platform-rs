@@ -201,16 +201,16 @@ pub struct TelemetryConfig {
 #[serde(rename_all = "snake_case")]
 pub enum ResolutionStrategy {
     /// Query both A (IPv4) and AAAA (IPv6) records in parallel (default).
-    /// All returned addresses are tried in DNS response order.
+    /// Addresses are tried IPv4-first: hickory returns A records before AAAA records.
     #[default]
     Auto,
     /// Use only A (IPv4) records. Connections to hosts with no A records fail.
     Ipv4Only,
     /// Use only AAAA (IPv6) records. Connections to hosts with no AAAA records fail.
     Ipv6Only,
-    /// Try A (IPv4) addresses first, fall back to AAAA (IPv6) on failure.
+    /// Query A (IPv4) records; query AAAA (IPv6) only if no A records are returned.
     Ipv4ThenIpv6,
-    /// Try AAAA (IPv6) addresses first, fall back to A (IPv4) on failure.
+    /// Query AAAA (IPv6) records; query A (IPv4) only if no AAAA records are returned.
     Ipv6ThenIpv4,
 }
 

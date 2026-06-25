@@ -147,7 +147,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "oneOf": [
         {
           "const": "auto",
-          "description": "Query both A (IPv4) and AAAA (IPv6) records in parallel (default).\nAll returned addresses are tried in DNS response order.",
+          "description": "Query both A (IPv4) and AAAA (IPv6) records in parallel (default).\nAddresses are tried IPv4-first: hickory returns A records before AAAA records.",
           "type": "string"
         },
         {
@@ -162,12 +162,12 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         },
         {
           "const": "ipv4_then_ipv6",
-          "description": "Try A (IPv4) addresses first, fall back to AAAA (IPv6) on failure.",
+          "description": "Query A (IPv4) records; query AAAA (IPv6) only if no A records are returned.",
           "type": "string"
         },
         {
           "const": "ipv6_then_ipv4",
-          "description": "Try AAAA (IPv6) addresses first, fall back to A (IPv4) on failure.",
+          "description": "Query AAAA (IPv6) records; query A (IPv4) only if no AAAA records are returned.",
           "type": "string"
         }
       ]

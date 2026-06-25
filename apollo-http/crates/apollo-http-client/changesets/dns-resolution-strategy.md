@@ -9,10 +9,10 @@ DNS resolution now uses `hickory-resolver` instead of the system `getaddrinfo` c
 
 A new `dns.resolution_strategy` field in `HttpClientConfig` controls which IP address families are used for connection attempts:
 
-- `auto` (default): queries both A and AAAA records; addresses tried in DNS response order
+- `auto` (default): queries both A and AAAA records in parallel; addresses tried IPv4-first
 - `ipv4_only`: A records only
 - `ipv6_only`: AAAA records only
-- `ipv4_then_ipv6`: IPv4 preferred, falls back to IPv6
-- `ipv6_then_ipv4`: IPv6 preferred, falls back to IPv4
+- `ipv4_then_ipv6`: A records only; AAAA queried only when no A records exist
+- `ipv6_then_ipv4`: AAAA records only; A queried only when no AAAA records exist
 
 Use `ipv4_only` or `ipv6_only` in environments where one address family is non-functional to eliminate unnecessary connection attempts.
