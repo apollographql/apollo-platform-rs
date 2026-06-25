@@ -93,3 +93,14 @@ coverage crate="":
 # Run test coverage and open HTML report (interactive if not specified)
 coverage-html crate="":
     cargo llvm-cov --package {{ if crate != "" { crate } else { `cargo run -q -p apollo-build-tools -- info select` } }} --html --open
+
+# Run cargo clean in all worktrees under .worktrees/
+clean-worktrees:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for worktree in .worktrees/*/; do
+        if [ -f "${worktree}Cargo.toml" ]; then
+            echo "Cleaning ${worktree}..."
+            cargo clean --manifest-path "${worktree}Cargo.toml"
+        fi
+    done
