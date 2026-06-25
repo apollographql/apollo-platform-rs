@@ -191,6 +191,49 @@ pub struct TelemetryConfig {
     pub spans: SpansConfig,
 }
 
+/// Controls which IP address families to use when connecting.
+///
+/// In dual-stack (IPv4 + IPv6) environments a hostname may resolve to both
+/// A and AAAA records. This setting controls which are used for connection
+/// attempts and in what order.
+#[non_exhaustive]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ResolutionStrategy {
+    /// Query both A (IPv4) and AAAA (IPv6) records in parallel (default).
+    /// Addresses are tried IPv4-first: hickory returns A records before AAAA records.
+    #[default]
+    Auto,
+    /// Use only A (IPv4) records. Connections to hosts with no A records fail.
+    Ipv4Only,
+    /// Use only AAAA (IPv6) records. Connections to hosts with no AAAA records fail.
+    Ipv6Only,
+    /// Query A (IPv4) records; query AAAA (IPv6) only if no A records are returned.
+    Ipv4ThenIpv6,
+    /// Query AAAA (IPv6) records; query A (IPv4) only if no AAAA records are returned.
+    Ipv6ThenIpv4,
+}
+
+impl Validate for ResolutionStrategy {}
+
+/// DNS resolution settings.
+#[non_exhaustive]
+#[configuration]
+pub struct DnsConfig {
+    /// Which IP address families to use when connecting.
+    ///
+    /// ```yaml
+    /// dns:
+    ///   # auto (default): queries both A and AAAA records; addresses tried in DNS response order.
+    ///   # ipv4_only: A records only; AAAA records ignored.
+    ///   # ipv6_only: AAAA records only; A records ignored.
+    ///   # ipv4_then_ipv6: IPv4 first, falls back to IPv6.
+    ///   # ipv6_then_ipv4: IPv6 first, falls back to IPv4.
+    ///   resolution_strategy: auto
+    /// ```
+    pub resolution_strategy: ResolutionStrategy,
+}
+
 /// Proxy server configuration.
 ///
 /// Routes outbound `http://` and `https://` requests through a proxy server.
@@ -290,6 +333,9 @@ pub struct HttpClientConfig {
     /// Connection timeout covering both the TCP dial and TLS handshake.
     #[config(default = Duration::from(StdDuration::from_secs(10)))]
     pub connect_timeout: Duration,
+
+    /// DNS resolution settings.
+    pub dns: DnsConfig,
 
     /// HTTP/1.1 connection pool settings.
     pub http1: Http1Config,

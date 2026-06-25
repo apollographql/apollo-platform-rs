@@ -179,6 +179,7 @@
 mod builder;
 mod client;
 mod config;
+mod dns;
 mod error;
 mod metrics;
 mod protocol;
@@ -190,8 +191,9 @@ pub use apollo_configuration::types::HeaderName;
 pub use builder::HttpClientBuilder;
 pub use client::HttpClient;
 pub use config::{
-    ClientAuthentication, Http1Config, Http2Config, HttpClientConfig, MetricsConfig, Protocol,
-    ProxyConfig, ProxyUrl, SpansConfig, TcpConfig, TelemetryConfig, TlsConfig,
+    ClientAuthentication, DnsConfig, Http1Config, Http2Config, HttpClientConfig, MetricsConfig,
+    Protocol, ProxyConfig, ProxyUrl, ResolutionStrategy, SpansConfig, TcpConfig, TelemetryConfig,
+    TlsConfig,
 };
 pub use error::HttpClientError;
 pub use protocol::HttpBody;
@@ -219,6 +221,8 @@ mod tests {
               keepalive: 30s
             tls:
               danger_accept_invalid_certs: false
+            dns:
+              resolution_strategy: ipv4_only
             "#,
             &Default::default(),
         )
@@ -242,6 +246,7 @@ mod tests {
         assert!(!config.tcp.nodelay);
         assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(30));
         assert!(!config.tls.danger_accept_invalid_certs);
+        assert_eq!(config.dns.resolution_strategy, ResolutionStrategy::Ipv4Only,);
     }
 
     #[test]
@@ -265,6 +270,7 @@ mod tests {
         assert!(config.tcp.nodelay);
         assert_eq!(*config.tcp.keepalive, std::time::Duration::from_secs(60));
         assert!(!config.tls.danger_accept_invalid_certs);
+        assert_eq!(config.dns.resolution_strategy, ResolutionStrategy::Auto,);
     }
 
     #[test]

@@ -15,6 +15,15 @@ pub enum HttpClientError {
         source: rustls::Error,
     },
 
+    /// The DNS resolver could not be initialised from the system configuration.
+    #[error("failed to initialise DNS resolver")]
+    #[diagnostic(code(http_client::dns_setup_failed))]
+    DnsSetup {
+        /// The underlying error.
+        #[source]
+        source: BoxError,
+    },
+
     /// `tls.certificate_authorities` could not be parsed as PEM.
     #[error("failed to parse `tls.certificate_authorities` as PEM")]
     #[diagnostic(code(http_client::tls_certificate_authorities_invalid))]

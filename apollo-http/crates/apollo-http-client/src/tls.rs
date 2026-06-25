@@ -7,7 +7,11 @@ use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs as aws_lc_rs_crypto}
 use rustls_pki_types::pem::{Error as PemError, PemObject};
 
 use crate::config::{ClientAuthentication, Protocol, TlsConfig};
+use crate::dns::HickoryResolver;
 use crate::error::HttpClientError;
+
+/// HTTPS connector used throughout this crate for all TCP/TLS connections.
+pub(crate) type TlsConnector = HttpsConnector<HttpConnector<HickoryResolver>>;
 
 /// Returns a clone of `config` with ALPN protocols overwritten to match `protocol`.
 ///
@@ -168,10 +172,10 @@ fn parse_client_key(pem: &[u8]) -> Result<PrivateKeyDer<'static>, HttpClientErro
 /// Wraps a [`ClientConfig`] and an [`HttpConnector`] into an HTTPS connector
 /// that handles both plain HTTP and HTTPS connections.
 pub(crate) fn build_https_connector(
-    http: HttpConnector,
+    http: HttpConnector<HickoryResolver>,
     tls_config: Arc<ClientConfig>,
     protocol: Protocol,
-) -> HttpsConnector<HttpConnector> {
+) -> TlsConnector {
     // hyper-rustls sets ALPN itself via enable_http1 / enable_http2 / enable_all_versions;
     // it panics if the config already has ALPN protocols. Strip them from the clone so the
     // original Arc<ClientConfig> (with ALPN) can still be used for proxy CONNECT tunnels.

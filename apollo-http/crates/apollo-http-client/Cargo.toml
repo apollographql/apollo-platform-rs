@@ -23,6 +23,7 @@ http = { workspace = true }
 http-body = { workspace = true }
 log = { workspace = true, features = ["kv"] }
 http-body-util = { workspace = true }
+hickory-resolver = { workspace = true }
 hyper = { workspace = true }
 hyper-rustls = { workspace = true }
 hyper-util = { workspace = true }

@@ -10,8 +10,6 @@ use apollo_opentelemetry::metrics::{
     FutureExt, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
 };
 use hyper::client::conn::http2;
-use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool::singleton::Singleton;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::UpDownCounter;
@@ -27,6 +25,7 @@ use super::{
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
+use crate::tls::TlsConnector;
 
 // ---- Connection state -------------------------------------------------------
 
@@ -158,7 +157,7 @@ impl Service<http::Request<HttpBody>> for H2Connection {
 /// Establishes HTTP/2 connections to a given [`Origin`].
 #[derive(Clone)]
 pub(crate) struct H2Connector {
-    inner: HttpsConnector<HttpConnector>,
+    inner: TlsConnector,
     metrics: ConnectionMetrics,
     connect_timeout: Duration,
     keep_alive_interval: Duration,
@@ -168,7 +167,7 @@ pub(crate) struct H2Connector {
 
 impl H2Connector {
     pub(crate) fn new(
-        inner: HttpsConnector<HttpConnector>,
+        inner: TlsConnector,
         metrics: ConnectionMetrics,
         connect_timeout: Duration,
         keep_alive_interval: Duration,

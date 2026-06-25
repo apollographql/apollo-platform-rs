@@ -10,6 +10,7 @@ use tower::util::BoxCloneSyncService;
 
 use crate::client::{HttpClient, HttpClientDispatch, HttpClientState};
 use crate::config::{HttpClientConfig, Protocol};
+use crate::dns::HickoryResolver;
 use crate::error::HttpClientError;
 use crate::metrics::HttpMetrics;
 use crate::protocol::h1::H1Connector;
@@ -66,7 +67,11 @@ impl HttpClientBuilder {
         apollo_configuration::validate(config.clone())
             .map_err(|source| HttpClientError::InvalidConfig { source })?;
 
-        let mut http = HttpConnector::new();
+        let resolver =
+            HickoryResolver::new(&config.dns).map_err(|e: hickory_resolver::net::NetError| {
+                HttpClientError::DnsSetup { source: e.into() }
+            })?;
+        let mut http = HttpConnector::new_with_resolver(resolver);
         http.enforce_http(false);
         http.set_nodelay(config.tcp.nodelay);
         http.set_keepalive(Some(*config.tcp.keepalive));
