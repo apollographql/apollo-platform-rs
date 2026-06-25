@@ -983,7 +983,10 @@ mod tests {
             .filter(|w| *w == b"2000;chunk-signature=")
             .count();
         assert_eq!(chunk_count, 3, "expected 3 framed data chunks");
-        assert!(wire.ends_with(b"\r\n\r\n"), "wire must end with terminal CRLF CRLF");
+        assert!(
+            wire.ends_with(b"\r\n\r\n"),
+            "wire must end with terminal CRLF CRLF"
+        );
     }
 
     fn chunking_body(repeat_byte: u8, total_size: usize) -> Bytes {

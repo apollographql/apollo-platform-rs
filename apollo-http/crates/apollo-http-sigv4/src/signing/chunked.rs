@@ -91,8 +91,7 @@ impl<B> ChunkedBody<B> {
     /// Wraps `inner` so its data frames are accumulated into `chunk_size`-byte
     /// SigV4 chunks, each signed by chaining from `seed_signature`.
     pub(super) fn new(inner: B, cfg: ChunkedBodyConfig) -> Self {
-        let framed_length =
-            framed_content_length(cfg.decoded_content_length, cfg.chunk_size);
+        let framed_length = framed_content_length(cfg.decoded_content_length, cfg.chunk_size);
         Self {
             inner,
             chunk_size: cfg.chunk_size,
