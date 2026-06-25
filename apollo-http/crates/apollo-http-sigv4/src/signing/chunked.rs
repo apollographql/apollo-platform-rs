@@ -163,13 +163,12 @@ where
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         loop {
-            // 1. Drain anything already queued.
             if let Some(bytes) = self.queue.pop_front() {
                 return Poll::Ready(Some(Ok(Frame::data(bytes))));
             }
 
-            // 2. If inner is exhausted and accumulator is empty, emit the
-            //    terminal chunk (once) and then end the stream.
+            // If inner is exhausted and accumulator is empty, emit the
+            // terminal chunk (once) and then end the stream.
             if self.inner_done && self.accumulator.is_empty() {
                 if !self.terminal_emitted {
                     let terminal = self.sign_chunk(Bytes::new()).map_err(BoxError::from)?;
@@ -179,8 +178,8 @@ where
                 return Poll::Ready(None);
             }
 
-            // 3. If inner is done but the accumulator still has data, flush
-            //    the last data chunk before the terminal.
+            // If inner is done but the accumulator still has data, flush
+            // the last partial chunk before emitting the terminal.
             if self.inner_done {
                 let remaining = self.accumulator.split().freeze();
                 let framed = self.sign_chunk(remaining).map_err(BoxError::from)?;
@@ -188,7 +187,6 @@ where
                 continue;
             }
 
-            // 4. Pull from inner.
             match Pin::new(&mut self.inner).poll_frame(cx) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(None) => {
