@@ -25,6 +25,7 @@ use super::{
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
+use crate::tls::TlsConnector;
 
 // ---- Connection state -------------------------------------------------------
 
@@ -156,7 +157,7 @@ impl Service<http::Request<HttpBody>> for H2Connection {
 /// Establishes HTTP/2 connections to a given [`Origin`].
 #[derive(Clone)]
 pub(crate) struct H2Connector {
-    inner: crate::tls::TlsConnector,
+    inner: TlsConnector,
     metrics: ConnectionMetrics,
     connect_timeout: Duration,
     keep_alive_interval: Duration,
@@ -166,7 +167,7 @@ pub(crate) struct H2Connector {
 
 impl H2Connector {
     pub(crate) fn new(
-        inner: crate::tls::TlsConnector,
+        inner: TlsConnector,
         metrics: ConnectionMetrics,
         connect_timeout: Duration,
         keep_alive_interval: Duration,

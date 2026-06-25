@@ -101,9 +101,13 @@ impl From<ResolutionStrategy> for LookupIpStrategy {
 
 #[cfg(test)]
 mod tests {
-    use hickory_resolver::config::LookupIpStrategy;
+    use std::str::FromStr as _;
 
-    use super::ResolutionStrategy;
+    use hickory_resolver::config::LookupIpStrategy;
+    use hyper_util::client::legacy::connect::dns::Name;
+    use tower::Service as _;
+
+    use super::{DnsConfig, HickoryResolver, ResolutionStrategy};
 
     #[test]
     fn auto_maps_to_ipv4_and_ipv6() {
@@ -142,6 +146,27 @@ mod tests {
         assert_eq!(
             LookupIpStrategy::from(ResolutionStrategy::Ipv6ThenIpv4),
             LookupIpStrategy::Ipv6thenIpv4,
+        );
+    }
+
+    #[tokio::test]
+    async fn resolver_returns_addresses_and_caches_ttl() {
+        let mut resolver =
+            HickoryResolver::new(&DnsConfig::default()).expect("resolver builds from system DNS");
+
+        let addrs: Vec<_> = resolver
+            .call(Name::from_str("example.com").unwrap())
+            .await
+            .expect("example.com resolves")
+            .collect();
+
+        assert!(
+            !addrs.is_empty(),
+            "expected at least one address for example.com"
+        );
+        assert!(
+            resolver.cached_ttl("example.com").is_some(),
+            "TTL should be cached after a successful lookup"
         );
     }
 }

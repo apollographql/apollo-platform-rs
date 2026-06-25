@@ -23,6 +23,7 @@ use super::{
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
+use crate::tls::TlsConnector as HttpsTlsConnector;
 
 // ---- TLS connector ----------------------------------------------------------
 
@@ -32,14 +33,14 @@ use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 /// Use [`Protocol::Http2`](crate::Protocol::Http2) for HTTP/2 cleartext.
 #[derive(Clone)]
 struct TlsConnector {
-    inner: crate::tls::TlsConnector,
+    inner: HttpsTlsConnector,
     metrics: ConnectionMetrics,
     connect_timeout: Duration,
 }
 
 impl TlsConnector {
     fn new(
-        inner: crate::tls::TlsConnector,
+        inner: HttpsTlsConnector,
         metrics: ConnectionMetrics,
         connect_timeout: Duration,
     ) -> Self {
@@ -52,7 +53,7 @@ impl TlsConnector {
 }
 
 impl Service<Origin> for TlsConnector {
-    type Response = <crate::tls::TlsConnector as Service<http::Uri>>::Response;
+    type Response = <HttpsTlsConnector as Service<http::Uri>>::Response;
     type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 

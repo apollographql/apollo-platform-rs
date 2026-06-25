@@ -25,6 +25,7 @@ use super::{
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
+use crate::tls::TlsConnector;
 
 // ---- Connection state -------------------------------------------------------
 
@@ -163,14 +164,14 @@ impl Service<http::Request<HttpBody>> for H1Connection {
 /// Each call performs a TCP/TLS handshake and returns an [`H1Connection`] ready for use.
 #[derive(Clone)]
 pub(crate) struct H1Connector {
-    inner: crate::tls::TlsConnector,
+    inner: TlsConnector,
     metrics: ConnectionMetrics,
     connect_timeout: std::time::Duration,
 }
 
 impl H1Connector {
     pub(crate) fn new(
-        inner: crate::tls::TlsConnector,
+        inner: TlsConnector,
         metrics: ConnectionMetrics,
         connect_timeout: std::time::Duration,
     ) -> Self {
@@ -185,13 +186,7 @@ impl H1Connector {
     ///
     /// Used by the ALPN connector, which builds its own lower-level connection pipeline
     /// from these parts rather than using `H1Connector` as a service.
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        crate::tls::TlsConnector,
-        ConnectionMetrics,
-        std::time::Duration,
-    ) {
+    pub(crate) fn into_parts(self) -> (TlsConnector, ConnectionMetrics, std::time::Duration) {
         (self.inner, self.metrics, self.connect_timeout)
     }
 }
