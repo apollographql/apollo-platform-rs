@@ -101,23 +101,12 @@ where
                 .into());
             }
 
-            // Both signing modes require knowing the exact body size before the
-            // request is sent. In buffered mode the whole body is hashed; in
-            // chunked mode two headers that are covered by the signature must
-            // be set before the first byte is streamed:
-            //
-            //   x-amz-decoded-content-length — the original unframed size
-            //   Content-Length               — the total framed wire size
-            //
-            // The framed Content-Length is not simply N plus a fixed overhead.
-            // Each chunk's framing prefix encodes the chunk's size in hex, and
-            // the number of hex digits (`hex_len`) varies with the value. Using
-            // a fixed `chunk_size` makes that overhead deterministic: the
-            // framed length can be computed from N and chunk_size alone (see
-            // `framed_content_length`). Natural body-frame boundaries have
-            // variable, unknowable sizes, so the framed Content-Length could
-            // not be computed without first buffering the entire body — which
-            // would defeat the purpose of chunked signing.
+            // Both signing modes require knowing the exact body size before
+            // sending. In buffered mode the whole body is hashed; in chunked
+            // mode `x-amz-decoded-content-length` and the framed
+            // `Content-Length` must be set before the canonical request is
+            // signed. See `framed_content_length` for how the framed size is
+            // derived from the decoded size and `chunk_size`.
             let body_size = body
                 .size_hint()
                 .exact()
@@ -136,7 +125,7 @@ where
             let use_chunked = !state.use_unsigned_payload && body_size > state.buffered_threshold;
 
             if use_chunked {
-                chunked_sign(parts, body, body_size, &state, creds, signing_time).await
+                chunked_sign(parts, body, body_size, &state, creds, signing_time)
             } else {
                 buffered_sign(parts, body, &state, creds, signing_time).await
             }
@@ -186,8 +175,6 @@ where
     type Output = Result<S::Response, BoxError>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // `Self` is `Unpin`: all fields are themselves `Unpin` (`Pin<Box<...>>`
-        // is always `Unpin`; `S: Unpin` is required by the bound).
         let this = self.get_mut();
         loop {
             match &mut this.state {
@@ -317,7 +304,7 @@ where
 /// Chunked signing: sign the request with `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`,
 /// extract the seed signature, wrap the body in a [`ChunkedBody`] that
 /// re-frames the stream into per-chunk-signed segments.
-async fn chunked_sign<B>(
+fn chunked_sign<B>(
     mut parts: http::request::Parts,
     body: B,
     body_size: u64,
@@ -345,6 +332,9 @@ where
         http::HeaderName::from_static("x-amz-decoded-content-length"),
         http::HeaderValue::from(body_size),
     );
+    // Overwrite any caller-supplied Content-Length with the framed wire size.
+    // AWS verifies Content-Length against the bytes it receives, so the signed
+    // value must match what actually goes on the wire.
     parts.headers.insert(
         http::header::CONTENT_LENGTH,
         http::HeaderValue::from(framed_size),
@@ -678,6 +668,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn vpc_lattice_above_threshold_stays_buffered() {
+        // Bodies above `buffered_threshold` normally go chunked, but
+        // `vpc-lattice-svcs` uses unsigned payload regardless of size and must
+        // always take the buffered path.
+        let layer = chunking_layer("vpc-lattice-svcs", 1024, 8 * 1024).await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        // 4 KiB — above the 1 KiB threshold.
+        let body = chunking_body(b'A', 4 * 1024);
+        let req = post_request(Full::new(body));
+        let (call_result, (sha256, encoding)) = tokio::join!(svc.oneshot(req), async move {
+            let (signed, send) = handle.next_request().await.expect("inner service called");
+            let sha256 = extract_header(&signed, "x-amz-content-sha256");
+            let encoding = extract_header(&signed, "content-encoding");
+            send.send_response(Response::new(Empty::new()));
+            (sha256, encoding)
+        });
+        call_result.unwrap();
+
+        assert!(
+            sha256.is_none(),
+            "vpc-lattice-svcs must not add x-amz-content-sha256 even above threshold"
+        );
+        assert!(
+            encoding.is_none(),
+            "vpc-lattice-svcs must not set Content-Encoding: aws-chunked"
+        );
+    }
+
+    #[tokio::test]
     async fn vpc_lattice_treats_body_as_unsigned_payload() {
         async fn auth_for_body(body: &'static [u8]) -> String {
             let layer = signed_layer("vpc-lattice-svcs").await;
@@ -880,6 +901,91 @@ mod tests {
     }
 
     // ── chunked-mode tests ──────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn threshold_boundary_selects_correct_mode() {
+        // At exactly `buffered_threshold` the layer uses buffered signing;
+        // one byte above it switches to chunked.
+        const THRESHOLD: u64 = 10 * 1024;
+        const CHUNK: u64 = 8 * 1024;
+
+        async fn sha256_header_for(layer: SigV4SigningLayer, size: usize) -> Option<String> {
+            let (inner, mut handle) = mock_inner();
+            let svc = ServiceBuilder::new().layer(layer).service(inner);
+            let body = chunking_body(b'T', size);
+            let req = post_request(Full::new(body));
+            let (call_result, header) = tokio::join!(svc.oneshot(req), async move {
+                let (signed, send) = handle.next_request().await.expect("inner service called");
+                let header = extract_header(&signed, "x-amz-content-sha256");
+                send.send_response(Response::new(Empty::new()));
+                header
+            });
+            call_result.unwrap();
+            header
+        }
+
+        // At threshold: buffered — no streaming sha256 header.
+        let at = sha256_header_for(
+            chunking_layer("exampleservice", THRESHOLD, CHUNK).await,
+            THRESHOLD as usize,
+        )
+        .await;
+        assert!(
+            at.as_deref() != Some("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
+            "body at threshold must use buffered signing"
+        );
+
+        // One byte over: chunked — streaming sha256 header present.
+        let over = sha256_header_for(
+            chunking_layer("exampleservice", THRESHOLD, CHUNK).await,
+            THRESHOLD as usize + 1,
+        )
+        .await;
+        assert_eq!(
+            over.as_deref(),
+            Some("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
+            "body one byte above threshold must use chunked signing"
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_mode_handles_multi_frame_input() {
+        // Uses `SizedStreamBody` (multiple frames) to confirm that
+        // `ChunkedBody` accumulates across natural frame boundaries correctly.
+        let layer = chunking_layer("exampleservice", 10 * 1024, 8 * 1024).await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        // Three 8 KiB frames → 24 KiB body delivered as separate frames.
+        let frames = vec![
+            chunking_body(b'A', 8 * 1024),
+            chunking_body(b'B', 8 * 1024),
+            chunking_body(b'C', 8 * 1024),
+        ];
+        let body = SizedStreamBody::new(frames);
+        let req = post_request(body);
+        let (call_result, (sha256, wire)) = tokio::join!(svc.oneshot(req), async move {
+            let (signed, send) = handle.next_request().await.expect("inner service called");
+            let sha256 = extract_header(&signed, "x-amz-content-sha256");
+            let wire = signed.into_body().collect().await.unwrap().to_bytes();
+            send.send_response(Response::new(Empty::new()));
+            (sha256, wire)
+        });
+        call_result.unwrap();
+
+        assert_eq!(
+            sha256.as_deref(),
+            Some("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
+            "multi-frame body above threshold must use chunked signing"
+        );
+        // Three data chunks plus the terminal zero-length chunk.
+        let chunk_count = wire
+            .windows(b"2000;chunk-signature=".len())
+            .filter(|w| *w == b"2000;chunk-signature=")
+            .count();
+        assert_eq!(chunk_count, 3, "expected 3 framed data chunks");
+        assert!(wire.ends_with(b"\r\n\r\n"), "wire must end with terminal CRLF CRLF");
+    }
 
     fn chunking_body(repeat_byte: u8, total_size: usize) -> Bytes {
         Bytes::copy_from_slice(&vec![repeat_byte; total_size])

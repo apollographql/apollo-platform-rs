@@ -240,6 +240,8 @@ mod tests {
         assert_eq!(hex_len(256), 3);
         assert_eq!(hex_len(65535), 4);
         assert_eq!(hex_len(65536), 5);
+        assert_eq!(hex_len(0xFFFF_FFFF), 8);
+        assert_eq!(hex_len(0x1_0000_0000), 9);
     }
 
     #[test]
