@@ -12,17 +12,12 @@ use hickory_resolver::TokioResolver;
 use hickory_resolver::config::LookupIpStrategy;
 use hickory_resolver::net::NetError;
 use hyper_util::client::legacy::connect::dns::Name;
+use tower::BoxError;
 use tower::Service;
 
 use crate::config::{DnsConfig, ResolutionStrategy};
 
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
-
 /// DNS resolver for [`HttpConnector`][hyper_util::client::legacy::connect::HttpConnector].
-///
-/// Backed by hickory's `TokioResolver`. The [`ResolutionStrategy`] is applied at
-/// construction time via hickory's native `ip_strategy` option so address filtering
-/// and ordering happen inside the resolver rather than as a post-processing step.
 #[derive(Clone)]
 pub(crate) struct HickoryResolver {
     inner: Arc<HickoryResolverInner>,

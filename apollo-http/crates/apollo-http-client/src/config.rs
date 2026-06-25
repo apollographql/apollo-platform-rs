@@ -200,7 +200,8 @@ pub struct TelemetryConfig {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ResolutionStrategy {
-    /// Use both IPv4 and IPv6 addresses, racing them via Happy Eyeballs; use whichever connects first (default).
+    /// Query both A (IPv4) and AAAA (IPv6) records in parallel (default).
+    /// All returned addresses are tried in DNS response order.
     #[default]
     Auto,
     /// Use only A (IPv4) records. Connections to hosts with no A records fail.
@@ -223,7 +224,7 @@ pub struct DnsConfig {
     ///
     /// ```yaml
     /// dns:
-    ///   # auto (default): races IPv4 and IPv6 via Happy Eyeballs (both families, whichever connects first).
+    ///   # auto (default): queries both A and AAAA records; addresses tried in DNS response order.
     ///   # ipv4_only: A records only; AAAA records ignored.
     ///   # ipv6_only: AAAA records only; A records ignored.
     ///   # ipv4_then_ipv6: IPv4 first, falls back to IPv6.
