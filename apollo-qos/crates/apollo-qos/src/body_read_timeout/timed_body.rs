@@ -77,7 +77,6 @@ impl<B> TimedBody<B> {
     /// Both `per_chunk` and `total` are optional. When neither is `Some`, the body streams
     /// with no additional timeout. When both are `Some`, whichever fires first terminates
     /// the read.
-    #[expect(dead_code)]
     pub(super) fn new(
         inner: B,
         per_chunk: Option<Duration>,
@@ -202,7 +201,6 @@ impl<B> ResponseTimedBody<B> {
     /// Both `per_chunk` and `total` are optional. When neither is `Some`, the body streams
     /// with no additional timeout. When both are `Some`, whichever fires first terminates
     /// the read.
-    #[expect(dead_code)]
     pub(super) fn new(
         inner: B,
         per_chunk: Option<Duration>,
