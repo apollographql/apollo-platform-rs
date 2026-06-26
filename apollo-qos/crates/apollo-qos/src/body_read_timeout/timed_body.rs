@@ -382,7 +382,7 @@ mod tests {
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         // First poll arms the per-chunk timer.
         assert!(matches!(
@@ -409,7 +409,7 @@ mod tests {
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         assert!(matches!(
             timed_body.as_mut().poll_frame(&mut cx),
@@ -439,7 +439,7 @@ mod tests {
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         assert!(matches!(
             timed_body.as_mut().poll_frame(&mut cx),
@@ -467,7 +467,7 @@ mod tests {
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         // Receive the frame; per-chunk timer resets.
         assert!(matches!(
@@ -486,7 +486,7 @@ mod tests {
         let waker2 = Waker::noop();
         let mut obs = std::pin::pin!(observer);
         assert!(matches!(
-            obs.as_mut().poll(&mut Context::from_waker(&waker2)),
+            obs.as_mut().poll(&mut Context::from_waker(waker2)),
             Poll::Pending
         ));
 
@@ -527,7 +527,7 @@ mod tests {
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         // Arm and fire the timer.
         assert!(matches!(
@@ -568,7 +568,7 @@ mod tests {
         let mut body = std::pin::pin!(body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
 
@@ -594,7 +594,7 @@ mod tests {
         let mut body = std::pin::pin!(body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
 
@@ -620,7 +620,7 @@ mod tests {
         let mut body = std::pin::pin!(body);
 
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
         tokio::time::advance(Duration::from_secs(6)).await;
@@ -659,7 +659,7 @@ mod tests {
         let body = ResponseTimedBody::new(ErrorBody, Some(Duration::from_secs(5)), None);
         let mut body = std::pin::pin!(body);
         let waker = Waker::noop();
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(waker);
 
         let result = body.as_mut().poll_frame(&mut cx);
         let err = match result {
