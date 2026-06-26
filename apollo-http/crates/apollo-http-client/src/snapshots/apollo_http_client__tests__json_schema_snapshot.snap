@@ -30,6 +30,18 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         "resolution_strategy": {
           "$ref": "#/$defs/ResolutionStrategy",
           "description": "Which IP address families to use when connecting.\n\n```yaml\ndns:\n  # auto (default): queries both A and AAAA records; addresses tried in DNS response order.\n  # ipv4_only: A records only; AAAA records ignored.\n  # ipv6_only: AAAA records only; A records ignored.\n  # ipv4_then_ipv6: IPv4 first, falls back to IPv6.\n  # ipv6_then_ipv4: IPv6 first, falls back to IPv4.\n  resolution_strategy: auto\n```"
+        },
+        "ttl_override": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Overrides the DNS TTL when scheduling connection re-resolution checks.\n\nWhen omitted, the minimum TTL across all DNS records from the last\nresolution is used. Set this if your DNS TTL is unusually short (causing\nexcessive re-resolution) or unusually long (causing slow detection of IP\nchanges after a deployment or scaling event).\n\n```yaml\ndns:\n  ttl_override: 5m\n```"
         }
       },
       "type": "object"
