@@ -76,6 +76,7 @@ use std::num::NonZeroUsize;
 
 use apollo_configuration::configuration;
 
+pub mod body_read_timeout;
 pub mod body_size;
 pub mod concurrency_limit;
 mod error;
