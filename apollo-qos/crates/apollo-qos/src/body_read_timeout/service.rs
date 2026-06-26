@@ -485,10 +485,7 @@ mod tests {
         ));
 
         let req = Request::get("/").body(Full::new(Bytes::new())).unwrap();
-        let resp = service
-            .oneshot(req)
-            .await
-            .expect("service should succeed");
+        let resp = service.oneshot(req).await.expect("service should succeed");
 
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(bytes, b"ok".as_slice());
@@ -498,12 +495,13 @@ mod tests {
     async fn response_body_per_chunk_timeout_propagates_error() {
         tokio::time::pause();
 
-        let service = ResponseBodyReadTimeoutLayer::new(Some(Duration::from_secs(5)), None)
-            .layer(tower::service_fn(
+        let service = ResponseBodyReadTimeoutLayer::new(Some(Duration::from_secs(5)), None).layer(
+            tower::service_fn(
                 async |_req: Request<Full<Bytes>>| -> Result<Response<StallBody>, Infallible> {
                     Ok(Response::new(StallBody))
                 },
-            ));
+            ),
+        );
 
         let req = Request::get("/").body(Full::new(Bytes::new())).unwrap();
         let resp = service.oneshot(req).await.expect("service should succeed");
@@ -534,12 +532,13 @@ mod tests {
     async fn response_body_total_timeout_propagates_error() {
         tokio::time::pause();
 
-        let service = ResponseBodyReadTimeoutLayer::new(None, Some(Duration::from_secs(30)))
-            .layer(tower::service_fn(
+        let service = ResponseBodyReadTimeoutLayer::new(None, Some(Duration::from_secs(30))).layer(
+            tower::service_fn(
                 async |_req: Request<Full<Bytes>>| -> Result<Response<StallBody>, Infallible> {
                     Ok(Response::new(StallBody))
                 },
-            ));
+            ),
+        );
 
         let req = Request::get("/").body(Full::new(Bytes::new())).unwrap();
         let resp = service.oneshot(req).await.expect("service should succeed");

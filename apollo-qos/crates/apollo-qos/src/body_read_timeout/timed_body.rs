@@ -201,11 +201,7 @@ impl<B> ResponseTimedBody<B> {
     /// Both `per_chunk` and `total` are optional. When neither is `Some`, the body streams
     /// with no additional timeout. When both are `Some`, whichever fires first terminates
     /// the read.
-    pub(super) fn new(
-        inner: B,
-        per_chunk: Option<Duration>,
-        total: Option<Duration>,
-    ) -> Self {
+    pub(super) fn new(inner: B, per_chunk: Option<Duration>, total: Option<Duration>) -> Self {
         Self {
             inner,
             total_deadline: total.map(|d| Box::pin(tokio::time::sleep(d))),
@@ -382,23 +378,25 @@ mod tests {
     async fn per_chunk_timeout_fires_when_no_data_arrives() {
         tokio::time::pause();
 
-        let (timed_body, observer) = TimedBody::new(
-            NeverBody,
-            Some(Duration::from_secs(5)),
-            None,
-        );
+        let (timed_body, observer) = TimedBody::new(NeverBody, Some(Duration::from_secs(5)), None);
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
         let mut cx = Context::from_waker(&waker);
 
         // First poll arms the per-chunk timer.
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         tokio::time::advance(Duration::from_secs(6)).await;
 
         // Second poll detects the expired timer and fires the signal.
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         assert_eq!(observer.await, TimeoutOutcome::Fired(TimeoutKind::PerChunk));
     }
@@ -407,21 +405,23 @@ mod tests {
     async fn total_timeout_fires_when_no_data_arrives() {
         tokio::time::pause();
 
-        let (timed_body, observer) = TimedBody::new(
-            NeverBody,
-            None,
-            Some(Duration::from_secs(30)),
-        );
+        let (timed_body, observer) = TimedBody::new(NeverBody, None, Some(Duration::from_secs(30)));
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
         let mut cx = Context::from_waker(&waker);
 
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         tokio::time::advance(Duration::from_secs(31)).await;
 
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         assert_eq!(observer.await, TimeoutOutcome::Fired(TimeoutKind::Total));
     }
@@ -441,11 +441,17 @@ mod tests {
         let waker = Waker::noop();
         let mut cx = Context::from_waker(&waker);
 
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         tokio::time::advance(Duration::from_secs(6)).await;
 
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         assert_eq!(observer.await, TimeoutOutcome::Fired(TimeoutKind::Total));
     }
@@ -464,11 +470,17 @@ mod tests {
         let mut cx = Context::from_waker(&waker);
 
         // Receive the frame; per-chunk timer resets.
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Ready(Some(Ok(_)))));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Ready(Some(Ok(_)))
+        ));
 
         // Advance to t=4s — inside the reset window, timer must not fire.
         tokio::time::advance(Duration::from_secs(4)).await;
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         // The observer must not have resolved yet.
         let waker2 = Waker::noop();
@@ -482,12 +494,12 @@ mod tests {
         // so new deadline = 5s from t=0 still since advance is cumulative with pause).
         // Actually with tokio::time::pause, t is now at 4s; advance to 6s total = another 2s.
         tokio::time::advance(Duration::from_secs(2)).await;
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
-        assert_eq!(
-            obs.await,
-            TimeoutOutcome::Fired(TimeoutKind::PerChunk)
-        );
+        assert_eq!(obs.await, TimeoutOutcome::Fired(TimeoutKind::PerChunk));
     }
 
     #[tokio::test]
@@ -511,24 +523,32 @@ mod tests {
     async fn body_pauses_permanently_after_deadline_fires() {
         tokio::time::pause();
 
-        let (timed_body, _observer) = TimedBody::new(
-            NeverBody,
-            Some(Duration::from_secs(5)),
-            None,
-        );
+        let (timed_body, _observer) = TimedBody::new(NeverBody, Some(Duration::from_secs(5)), None);
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
         let mut cx = Context::from_waker(&waker);
 
         // Arm and fire the timer.
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
         tokio::time::advance(Duration::from_secs(6)).await;
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
 
         // All subsequent polls also return Pending.
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
-        assert!(matches!(timed_body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
+        assert!(matches!(
+            timed_body.as_mut().poll_frame(&mut cx),
+            Poll::Pending
+        ));
     }
 
     #[tokio::test]
@@ -560,7 +580,9 @@ mod tests {
             other => panic!("expected error, got {other:?}"),
         };
 
-        let timeout_err = err.downcast::<ReadTimeoutError>().expect("ReadTimeoutError");
+        let timeout_err = err
+            .downcast::<ReadTimeoutError>()
+            .expect("ReadTimeoutError");
         assert!(matches!(*timeout_err, ReadTimeoutError::PerChunk));
     }
 
@@ -584,7 +606,9 @@ mod tests {
             other => panic!("expected error, got {other:?}"),
         };
 
-        let timeout_err = err.downcast::<ReadTimeoutError>().expect("ReadTimeoutError");
+        let timeout_err = err
+            .downcast::<ReadTimeoutError>()
+            .expect("ReadTimeoutError");
         assert!(matches!(*timeout_err, ReadTimeoutError::Total));
     }
 
@@ -602,10 +626,16 @@ mod tests {
         tokio::time::advance(Duration::from_secs(6)).await;
 
         // Fire the timeout.
-        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Ready(Some(Err(_)))));
+        assert!(matches!(
+            body.as_mut().poll_frame(&mut cx),
+            Poll::Ready(Some(Err(_)))
+        ));
 
         // Subsequent polls keep returning the same error.
-        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Ready(Some(Err(_)))));
+        assert!(matches!(
+            body.as_mut().poll_frame(&mut cx),
+            Poll::Ready(Some(Err(_)))
+        ));
     }
 
     #[tokio::test]
