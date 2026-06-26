@@ -192,6 +192,7 @@ fn new_h2_sender(config: &Arc<UnixSenderConfig>, origin: Origin) -> HostSender {
         config.h2_idle_timeout,
         (),
         rewrite_authority_to_localhost,
+        None,
     )
 }
 

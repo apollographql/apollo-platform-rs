@@ -2,8 +2,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
+use tokio::time::{Instant, sleep_until};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
@@ -13,6 +13,7 @@ use tower::BoxError;
 pub(crate) use apollo_http_shared::method::normalize_method;
 pub(crate) use apollo_http_shared::protocol::{ProtocolVersionCell, version_str};
 
+use crate::dns::DnsEviction;
 use crate::error::HttpClientError;
 
 pub(crate) mod alpn;
@@ -174,6 +175,80 @@ pub(crate) fn into_http_client_error(e: BoxError) -> HttpClientError {
     match e.downcast::<HttpClientError>() {
         Ok(http_err) => *http_err,
         Err(other) => HttpClientError::Transport { source: other },
+    }
+}
+
+// ---- DNS eviction helper -----------------------------------------------------
+
+/// Retry interval used when no TTL information is available (e.g. DNS was
+/// unreachable at task startup). Long enough to avoid hammering a broken DNS
+/// server; short enough to recover within a reasonable time once it comes back.
+const DNS_RETRY_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Spawns a background task that re-resolves DNS after each TTL expiry and calls
+/// `evict` when the resolved address set changes.
+///
+/// Returns a guard that cancels the task when dropped.
+pub(super) fn spawn_dns_eviction_task(
+    eviction: DnsEviction,
+    evict: impl Fn() + Send + 'static,
+) -> DropGuard {
+    let cancel = CancellationToken::new();
+    tokio::spawn({
+        let cancel = cancel.clone();
+        async move {
+            tokio::select! {
+                _ = cancel.cancelled() => {}
+                _ = dns_eviction_loop(eviction, evict) => {}
+            }
+        }
+    });
+    cancel.drop_guard()
+}
+
+async fn dns_eviction_loop(eviction: DnsEviction, evict: impl Fn()) {
+    let DnsEviction {
+        resolver,
+        ttl_override,
+        hostname,
+    } = eviction;
+
+    // Seed the baseline address set. By the time this task starts, the connection
+    // is already established, so hickory's internal cache almost always has the
+    // answer. If the lookup fails we start with no baseline — the first successful
+    // re-resolution seeds it, and eviction only fires on confirmed changes after that.
+    let mut prev_addrs = resolver.lookup_addresses(&hostname).await.ok();
+
+    loop {
+        // Suspend until the TTL expires. `sleep_until` registers a wakeup with
+        // Tokio's timer wheel — no thread is blocked and no CPU is consumed while
+        // the task waits.
+        let wake_at = match ttl_override {
+            // Operator-supplied override: use a fixed interval from now.
+            Some(d) => Instant::now() + d,
+            // No override: use the TTL expiry recorded by the last resolution.
+            None => match resolver.cached_expiry(&hostname) {
+                Some(expiry) => Instant::from_std(expiry),
+                // Expiry absent (e.g. DNS was unreachable at startup) — wait
+                // before retrying rather than spinning.
+                None => Instant::now() + DNS_RETRY_INTERVAL,
+            },
+        };
+        sleep_until(wake_at).await;
+
+        let new_addrs = match resolver.lookup_addresses(&hostname).await {
+            Ok(addrs) => addrs,
+            // Re-resolution failed — keep the existing connection and retry next cycle.
+            Err(_) => continue,
+        };
+
+        // Only evict when we have a confirmed baseline to compare against and the
+        // full address set (A + AAAA) has changed. A change in any record triggers
+        // recycling so the next request connects to the updated addresses.
+        if prev_addrs.as_ref().is_some_and(|prev| *prev != new_addrs) {
+            evict();
+        }
+        prev_addrs = Some(new_addrs);
     }
 }
 

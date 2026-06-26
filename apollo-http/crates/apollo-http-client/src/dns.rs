@@ -29,6 +29,17 @@ const DNS_LOOKUP_DURATION_BOUNDARIES: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0,
 ];
 
+/// Parameters for DNS-driven connection eviction.
+///
+/// Pass to `new_sender` for a direct (non-proxy) host to enable re-resolution
+/// after each DNS TTL expires, evicting the connection when the address set changes.
+pub(crate) struct DnsEviction {
+    pub(crate) resolver: HickoryResolver,
+    /// Fixed re-resolution interval. When `None`, the DNS response TTL is used.
+    pub(crate) ttl_override: Option<std::time::Duration>,
+    pub(crate) hostname: String,
+}
+
 /// DNS resolver for [`HttpConnector`][hyper_util::client::legacy::connect::HttpConnector].
 #[derive(Clone)]
 pub(crate) struct HickoryResolver {
