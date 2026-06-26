@@ -79,6 +79,25 @@ impl HickoryResolver {
     pub(crate) fn cached_ttl(&self, host: &str) -> Option<Duration> {
         self.inner.ttl_cache.lock().unwrap().get(host).copied()
     }
+
+    #[cfg(test)]
+    fn from_resolver(resolver: TokioResolver) -> Self {
+        let meter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
+        let lookup_duration = meter
+            .f64_histogram(metric_semconv::DNS_LOOKUP_DURATION)
+            .with_description("Measures the time taken to perform a DNS lookup.")
+            .with_unit("s")
+            .with_boundaries(DNS_LOOKUP_DURATION_BOUNDARIES.to_vec())
+            .build();
+        Self {
+            inner: Arc::new(HickoryResolverInner {
+                resolver,
+                ttl_cache: Mutex::new(HashMap::new()),
+                lookup_duration,
+            }),
+        }
+    }
 }
 
 impl Service<Name> for HickoryResolver {
@@ -148,14 +167,52 @@ impl From<ResolutionStrategy> for LookupIpStrategy {
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv4Addr;
     use std::str::FromStr as _;
+    use std::sync::Arc;
 
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
-    use hickory_resolver::config::LookupIpStrategy;
-    use hyper_util::client::legacy::connect::dns::Name;
+    use hickory_resolver::Hosts;
+    use hickory_resolver::TokioResolver;
+    use hickory_resolver::config::{LookupIpStrategy, ResolverConfig};
+    use hickory_resolver::lookup::Lookup;
+    use hickory_resolver::net::runtime::TokioRuntimeProvider;
+    use hickory_resolver::proto::op::Query;
+    use hickory_resolver::proto::rr::{Name, RData, RecordType};
+    use hyper_util::client::legacy::connect::dns::Name as HyperName;
     use tower::Service as _;
 
     use super::{DnsConfig, HickoryResolver, ResolutionStrategy};
+
+    /// Builds a [`TokioResolver`] that resolves `host` to `addr` from an in-memory
+    /// table without making any network calls. Any other hostname fails immediately.
+    fn stub_resolver(host: &str, addr: Ipv4Addr) -> TokioResolver {
+        let mut resolver = TokioResolver::builder_with_config(
+            ResolverConfig::from_parts(None, vec![], vec![]),
+            TokioRuntimeProvider::default(),
+        )
+        .build()
+        .unwrap();
+
+        let name = Name::from_ascii(format!("{host}.")).unwrap();
+        let query = Query::query(name.clone(), RecordType::A);
+        let lookup = Lookup::from_rdata(query, RData::from(addr));
+        let mut hosts = Hosts::default();
+        hosts.insert(name, RecordType::A, lookup);
+        resolver.set_hosts(Arc::new(hosts));
+        resolver
+    }
+
+    /// Builds a [`TokioResolver`] with no nameservers and an empty hosts table.
+    /// Every lookup fails immediately.
+    fn empty_resolver() -> TokioResolver {
+        TokioResolver::builder_with_config(
+            ResolverConfig::from_parts(None, vec![], vec![]),
+            TokioRuntimeProvider::default(),
+        )
+        .build()
+        .unwrap()
+    }
 
     #[test]
     fn auto_maps_to_ipv4_and_ipv6() {
@@ -198,12 +255,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolver_returns_addresses_and_caches_ttl() {
+    async fn successful_lookup_records_duration_without_error_type() {
+        let ctx = TelemetryContext::new();
+        let mut resolver =
+            HickoryResolver::from_resolver(stub_resolver("stub-host", Ipv4Addr::LOCALHOST));
+
+        resolver
+            .call(HyperName::from_str("stub-host").unwrap())
+            .await
+            .expect("stub-host resolves");
+
+        assert_metric!(
+            ctx,
+            "dns.lookup.duration",
+            count: 1,
+            "dns.question.name" = "stub-host",
+            !"error.type",
+        );
+
+        resolver
+            .call(HyperName::from_str("stub-host").unwrap())
+            .await
+            .expect("stub-host resolves");
+        resolver
+            .call(HyperName::from_str("stub-host").unwrap())
+            .await
+            .expect("stub-host resolves");
+        assert_metric!(
+            ctx,
+            "dns.lookup.duration",
+            count: 3,
+            "dns.question.name" = "stub-host",
+            !"error.type",
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_lookup_records_duration_with_error_type() {
+        let ctx = TelemetryContext::new();
+        let mut resolver = HickoryResolver::from_resolver(empty_resolver());
+
+        resolver
+            .call(HyperName::from_str("unknown-host").unwrap())
+            .await
+            .expect_err("lookup should fail with no nameservers");
+
+        assert_metric!(
+            ctx,
+            "dns.lookup.duration",
+            count: 1,
+            "dns.question.name" = "unknown-host",
+            "error.type" = "_OTHER",
+        );
+    }
+
+    // --- Live DNS tests (require network) ------------------------------------
+
+    #[tokio::test]
+    async fn live_resolver_returns_addresses_and_caches_ttl() {
         let mut resolver =
             HickoryResolver::new(&DnsConfig::default()).expect("resolver builds from system DNS");
 
         let addrs: Vec<_> = resolver
-            .call(Name::from_str("example.com").unwrap())
+            .call(HyperName::from_str("example.com").unwrap())
             .await
             .expect("example.com resolves")
             .collect();
@@ -215,62 +329,6 @@ mod tests {
         assert!(
             resolver.cached_ttl("example.com").is_some(),
             "TTL should be cached after a successful lookup"
-        );
-    }
-
-    #[tokio::test]
-    async fn successful_lookup_records_duration_without_error_type() {
-        let ctx = TelemetryContext::new();
-        let mut resolver =
-            HickoryResolver::new(&DnsConfig::default()).expect("resolver builds from system DNS");
-
-        resolver
-            .call(Name::from_str("example.com").unwrap())
-            .await
-            .expect("example.com resolves");
-
-        assert_metric!(
-            ctx,
-            "dns.lookup.duration",
-            count: 1,
-            "dns.question.name" = "example.com",
-            !"error.type",
-        );
-
-        resolver
-            .call(Name::from_str("example.com").unwrap())
-            .await
-            .expect("example.com resolves");
-        resolver
-            .call(Name::from_str("example.com").unwrap())
-            .await
-            .expect("example.com resolves");
-        assert_metric!(
-            ctx,
-            "dns.lookup.duration",
-            count: 3,
-            "dns.question.name" = "example.com",
-            !"error.type",
-        );
-    }
-
-    #[tokio::test]
-    async fn failed_lookup_records_duration_with_error_type() {
-        let ctx = TelemetryContext::new();
-        let mut resolver =
-            HickoryResolver::new(&DnsConfig::default()).expect("resolver builds from system DNS");
-
-        resolver
-            .call(Name::from_str("this-host-does-not-exist.invalid").unwrap())
-            .await
-            .expect_err("lookup should fail for .invalid TLD");
-
-        assert_metric!(
-            ctx,
-            "dns.lookup.duration",
-            count: 1,
-            "dns.question.name" = "this-host-does-not-exist.invalid",
-            "error.type" = "host_not_found",
         );
     }
 }
