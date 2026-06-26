@@ -4,6 +4,8 @@
 //!
 //! - [BodySizeLimitLayer] caps the byte size of incoming request bodies, protecting the service
 //!   against excessive memory usage and decompression bombs
+//! - [RequestBodyReadTimeoutLayer] detects stalled request body uploads and responds with 408
+//! - [ResponseBodyReadTimeoutLayer] detects stalled response body downloads from an upstream
 //! - [ConcurrencyLimitLayer] protects the service against excessive request volume
 //! - [RateLimitLayer] prevents abusive request volumes by individual clients
 //! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
@@ -65,6 +67,8 @@
 //! ```
 //!
 //! [BodySizeLimitLayer]: crate::body_size::BodySizeLimitLayer
+//! [RequestBodyReadTimeoutLayer]: crate::body_read_timeout::RequestBodyReadTimeoutLayer
+//! [ResponseBodyReadTimeoutLayer]: crate::body_read_timeout::ResponseBodyReadTimeoutLayer
 //! [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 //! [RateLimitLayer]: crate::rate_limit::RateLimitLayer
 //! [TimeoutLayer]: crate::timeout::TimeoutLayer
@@ -107,6 +111,14 @@ pub struct QosConfig {
     /// The byte count is the inclusive upper bound: a body of exactly this size is allowed,
     /// one byte more is rejected.
     pub body_size_limit: Option<u64>,
+
+    /// Enforce read deadlines on incoming request bodies, responding with `408 Request Timeout`
+    /// when a deadline fires.
+    pub request_read_timeout: Option<body_read_timeout::ReadTimeoutConfig>,
+
+    /// Enforce read deadlines on response bodies from an upstream, returning an error from
+    /// the body when a deadline fires.
+    pub response_read_timeout: Option<body_read_timeout::ReadTimeoutConfig>,
 
     /// Enforce a timeout on requests. If requests take longer than this time to process, they will
     /// be cancelled.

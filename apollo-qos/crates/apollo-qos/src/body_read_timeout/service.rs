@@ -5,6 +5,7 @@ use std::task::Context;
 use std::task::Poll;
 use std::time::Duration;
 
+use apollo_configuration::configuration;
 use http::Request;
 use http::Response;
 use http_body::Body;
@@ -17,6 +18,26 @@ use crate::body_read_timeout::timed_body::TimedBody;
 use crate::body_read_timeout::timed_body::TimeoutObserver;
 use crate::body_read_timeout::timed_body::TimeoutOutcome;
 use crate::error::QosError;
+
+/// Configuration for per-chunk and total body read deadlines.
+///
+/// Both fields are optional. Omitting a field disables that deadline mode. When both are set,
+/// whichever fires first terminates the body read.
+///
+/// # Example
+///
+/// ```yaml
+/// per_chunk: 5s
+/// total: 60s
+/// ```
+#[configuration]
+pub struct ReadTimeoutConfig {
+    /// Maximum idle time between consecutive body chunks. Resets after each chunk arrives.
+    pub per_chunk: Option<apollo_configuration::types::Duration>,
+
+    /// Maximum total time to stream the full body.
+    pub total: Option<apollo_configuration::types::Duration>,
+}
 
 /// A layer that enforces per-chunk and total read deadlines on incoming request bodies.
 ///
@@ -43,7 +64,6 @@ impl RequestBodyReadTimeoutLayer {
     ///
     /// Both arguments are optional. When neither is `Some`, the layer has no effect. When both
     /// are `Some`, whichever fires first terminates the read.
-    #[expect(dead_code)]
     pub fn new(per_chunk: Option<Duration>, total: Option<Duration>) -> Self {
         Self { per_chunk, total }
     }
@@ -167,7 +187,6 @@ impl ResponseBodyReadTimeoutLayer {
     ///
     /// Both arguments are optional. When neither is `Some`, the layer has no effect. When both
     /// are `Some`, whichever fires first terminates the read.
-    #[expect(dead_code)]
     pub fn new(per_chunk: Option<Duration>, total: Option<Duration>) -> Self {
         Self { per_chunk, total }
     }

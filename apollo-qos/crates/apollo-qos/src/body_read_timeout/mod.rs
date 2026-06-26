@@ -21,3 +21,12 @@
 
 mod service;
 mod timed_body;
+
+pub use service::ReadTimeoutConfig;
+pub use service::RequestBodyReadTimeoutLayer;
+pub use service::RequestBodyReadTimeoutService;
+pub use service::ResponseBodyReadTimeoutLayer;
+pub use service::ResponseBodyReadTimeoutService;
+pub use timed_body::ReadTimeoutError;
+pub use timed_body::ResponseTimedBody;
+pub use timed_body::TimedBody;
