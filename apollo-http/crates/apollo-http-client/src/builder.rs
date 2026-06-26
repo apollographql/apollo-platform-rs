@@ -168,13 +168,19 @@ impl HttpClientBuilder {
                             }),
                         )
                     }),
-                    Protocol::Http1 => Box::new(move |key| {
+                    Protocol::Http1 => Box::new(move |key: Origin| {
+                        let hostname = key.authority.host().to_owned();
                         crate::protocol::h1::new_sender(
                             h1_connector.clone(),
                             h1_max_idle,
                             h1_idle_timeout,
                             key,
                             |_req| {},
+                            Some(DnsEviction {
+                                resolver: resolver.clone(),
+                                ttl_override,
+                                hostname,
+                            }),
                         )
                     }),
                     Protocol::Alpn => Box::new(move |key| {

@@ -354,6 +354,7 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender 
                     .or_insert_with(|| auth.clone());
             }
         },
+        None,
     )
 }
 
