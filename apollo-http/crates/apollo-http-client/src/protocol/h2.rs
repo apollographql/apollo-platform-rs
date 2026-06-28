@@ -266,9 +266,12 @@ where
         s.retain(|conn| retain_predicate(conn.idle_since(), idle_timeout, now, &mut idle_count, 1));
     });
     let eviction_guard = eviction.map(|e| {
-        let singleton = singleton.clone();
+        // Weak so the task does not prevent the pool from being freed when the sender drops.
+        let weak = Arc::downgrade(&singleton);
         spawn_dns_eviction_task(e, move || {
-            singleton.lock().unwrap().retain(|_| false);
+            if let Some(s) = weak.upgrade() {
+                s.lock().unwrap().retain(|_| false);
+            }
         })
     });
     Arc::new(move |mut req, version: ProtocolVersionCell| {

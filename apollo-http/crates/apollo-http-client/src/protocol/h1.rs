@@ -263,13 +263,13 @@ where
             )
         });
     });
-    // When the DNS address set changes, evict all idle connections so the next
-    // request establishes a fresh connection to the updated addresses. In-flight
-    // connections are held by their callers and are unaffected.
     let eviction_guard = eviction.map(|e| {
-        let cache = cache.clone();
+        // Weak so the task does not prevent the pool from being freed when the sender drops.
+        let weak = Arc::downgrade(&cache);
         spawn_dns_eviction_task(e, move || {
-            cache.lock().unwrap().retain(|_| false);
+            if let Some(c) = weak.upgrade() {
+                c.lock().unwrap().retain(|_| false);
+            }
         })
     });
     Arc::new(move |mut req, version: ProtocolVersionCell| {
