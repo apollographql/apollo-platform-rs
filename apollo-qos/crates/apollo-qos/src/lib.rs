@@ -18,6 +18,8 @@
 //! ```rust
 //! // Use the provided shared configuration that supports all security layers
 //! use apollo_qos::QosConfig;
+//! use apollo_qos::body_read_timeout::RequestBodyReadTimeoutLayer;
+//! use apollo_qos::body_read_timeout::TimedBody;
 //! use apollo_qos::body_size::BodySizeLimitLayer;
 //! use apollo_qos::body_size::LimitedBody;
 //! use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
@@ -27,16 +29,19 @@
 //! use bytes::Bytes;
 //! use http_body_util::Full;
 //!
-//! // A simple example service to protect. The outermost layer wraps the incoming body in
-//! // a `LimitedBody`, so the inner service receives `Request<LimitedBody<_>>`.
+//! // A simple example service to protect. The outermost layers wrap the body, so the inner
+//! // service receives `Request<TimedBody<LimitedBody<_>>>`.
 //! let service = tower::service_fn(
-//!     async |_req: http::Request<LimitedBody<Full<Bytes>>>| {
+//!     async |_req: http::Request<TimedBody<LimitedBody<Full<Bytes>>>>| {
 //!         Ok::<_, tower::BoxError>(http::Response::new("example".to_string()))
 //!     },
 //! );
 //!
 //! let config: QosConfig = apollo_configuration::parse_yaml(r#"
 //!     body_size_limit: 1048576 # 1 MiB
+//!     request_read_timeout:
+//!       per_chunk: 5s
+//!       total: 60s
 //!     timeout: 30s
 //!     concurrency: 500
 //!     rate_limit:
@@ -50,13 +55,19 @@
 //!         config.body_size_limit.map(|config| BodySizeLimitLayer::new("server", config)),
 //!     )
 //!     .option_layer(
+//!         config.request_read_timeout.map(|config| RequestBodyReadTimeoutLayer::new(
+//!             config.per_chunk.as_deref().copied(),
+//!             config.total.as_deref().copied(),
+//!         )),
+//!     )
+//!     .option_layer(
 //!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
 //!     )
 //!     .option_layer(
 //!         config.concurrency.map(|config| ConcurrencyLimitLayer::new("server", config)),
 //!     )
 //!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
-//!     .layer(RateLimitKey::provide(|req: &http::Request<LimitedBody<Full<Bytes>>>| {
+//!     .layer(RateLimitKey::provide(|req: &http::Request<TimedBody<LimitedBody<Full<Bytes>>>>| {
 //!         client_ip::rightmost_x_forwarded_for(req.headers())
 //!             .map(|ip| ip.to_string())
 //!     }))
