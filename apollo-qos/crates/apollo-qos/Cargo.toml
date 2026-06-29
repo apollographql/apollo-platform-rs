@@ -17,6 +17,7 @@ governor = "0.10.0"
 http = { workspace = true }
 http-body = { workspace = true }
 pin-project-lite = "0.2"
+thiserror = { workspace = true }
 opentelemetry = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true, features = ["filter", "limit", "timeout"] }

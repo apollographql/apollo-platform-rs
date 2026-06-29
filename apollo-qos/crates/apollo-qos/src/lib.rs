@@ -4,6 +4,8 @@
 //!
 //! - [BodySizeLimitLayer] caps the byte size of incoming request bodies, protecting the service
 //!   against excessive memory usage and decompression bombs
+//! - [RequestBodyReadTimeoutLayer] detects stalled request body uploads and responds with 408
+//! - [ResponseBodyReadTimeoutLayer] detects stalled response body downloads from an upstream
 //! - [ConcurrencyLimitLayer] protects the service against excessive request volume
 //! - [RateLimitLayer] prevents abusive request volumes by individual clients
 //! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
@@ -16,6 +18,8 @@
 //! ```rust
 //! // Use the provided shared configuration that supports all security layers
 //! use apollo_qos::QosConfig;
+//! use apollo_qos::body_read_timeout::RequestBodyReadTimeoutLayer;
+//! use apollo_qos::body_read_timeout::TimedBody;
 //! use apollo_qos::body_size::BodySizeLimitLayer;
 //! use apollo_qos::body_size::LimitedBody;
 //! use apollo_qos::concurrency_limit::ConcurrencyLimitLayer;
@@ -25,16 +29,19 @@
 //! use bytes::Bytes;
 //! use http_body_util::Full;
 //!
-//! // A simple example service to protect. The outermost layer wraps the incoming body in
-//! // a `LimitedBody`, so the inner service receives `Request<LimitedBody<_>>`.
+//! // A simple example service to protect. The outermost layers wrap the body, so the inner
+//! // service receives `Request<TimedBody<LimitedBody<_>>>`.
 //! let service = tower::service_fn(
-//!     async |_req: http::Request<LimitedBody<Full<Bytes>>>| {
+//!     async |_req: http::Request<TimedBody<LimitedBody<Full<Bytes>>>>| {
 //!         Ok::<_, tower::BoxError>(http::Response::new("example".to_string()))
 //!     },
 //! );
 //!
 //! let config: QosConfig = apollo_configuration::parse_yaml(r#"
 //!     body_size_limit: 1048576 # 1 MiB
+//!     request_read_timeout:
+//!       per_chunk: 5s
+//!       total: 60s
 //!     timeout: 30s
 //!     concurrency: 500
 //!     rate_limit:
@@ -48,13 +55,19 @@
 //!         config.body_size_limit.map(|config| BodySizeLimitLayer::new("server", config)),
 //!     )
 //!     .option_layer(
+//!         config.request_read_timeout.map(|config| RequestBodyReadTimeoutLayer::new(
+//!             config.per_chunk.as_deref().copied(),
+//!             config.total.as_deref().copied(),
+//!         )),
+//!     )
+//!     .option_layer(
 //!         config.timeout.as_deref().cloned().map(TimeoutLayer::new),
 //!     )
 //!     .option_layer(
 //!         config.concurrency.map(|config| ConcurrencyLimitLayer::new("server", config)),
 //!     )
 //!     // Add a rate limiting key to request extensions, required for RateLimitLayer to work
-//!     .layer(RateLimitKey::provide(|req: &http::Request<LimitedBody<Full<Bytes>>>| {
+//!     .layer(RateLimitKey::provide(|req: &http::Request<TimedBody<LimitedBody<Full<Bytes>>>>| {
 //!         client_ip::rightmost_x_forwarded_for(req.headers())
 //!             .map(|ip| ip.to_string())
 //!     }))
@@ -65,6 +78,8 @@
 //! ```
 //!
 //! [BodySizeLimitLayer]: crate::body_size::BodySizeLimitLayer
+//! [RequestBodyReadTimeoutLayer]: crate::body_read_timeout::RequestBodyReadTimeoutLayer
+//! [ResponseBodyReadTimeoutLayer]: crate::body_read_timeout::ResponseBodyReadTimeoutLayer
 //! [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 //! [RateLimitLayer]: crate::rate_limit::RateLimitLayer
 //! [TimeoutLayer]: crate::timeout::TimeoutLayer
@@ -76,6 +91,7 @@ use std::num::NonZeroUsize;
 
 use apollo_configuration::configuration;
 
+pub mod body_read_timeout;
 pub mod body_size;
 pub mod concurrency_limit;
 mod error;
@@ -106,6 +122,14 @@ pub struct QosConfig {
     /// The byte count is the inclusive upper bound: a body of exactly this size is allowed,
     /// one byte more is rejected.
     pub body_size_limit: Option<u64>,
+
+    /// Enforce read deadlines on incoming request bodies, responding with `408 Request Timeout`
+    /// when a deadline fires.
+    pub request_read_timeout: Option<body_read_timeout::ReadTimeoutConfig>,
+
+    /// Enforce read deadlines on response bodies from an upstream, returning an error from
+    /// the body when a deadline fires.
+    pub response_read_timeout: Option<body_read_timeout::ReadTimeoutConfig>,
 
     /// Enforce a timeout on requests. If requests take longer than this time to process, they will
     /// be cancelled.
