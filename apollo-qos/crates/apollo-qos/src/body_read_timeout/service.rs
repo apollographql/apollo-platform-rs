@@ -433,9 +433,8 @@ mod tests {
 
     #[tokio::test]
     async fn request_timeout_short_circuits_while_inner_blocked_on_body() {
-        // Verifies the double-check pattern: the timeout fires while the inner future is
-        // executing (reading the body), but the outer future still resolves with 408 immediately
-        // rather than waiting for the inner future to notice the body has paused.
+        // The timeout fires between outer polls; the pre-inner-poll check catches it and returns
+        // 408 without polling the stalled inner service again.
         tokio::time::pause();
 
         let service = RequestBodyReadTimeoutLayer::new(Some(Duration::from_secs(5)), None).layer(
@@ -552,7 +551,15 @@ mod tests {
         tokio::time::advance(Duration::from_secs(31)).await;
 
         let result = body.as_mut().poll_frame(&mut cx);
-        assert!(matches!(result, Poll::Ready(Some(Err(_)))));
+        let err = match result {
+            Poll::Ready(Some(Err(e))) => e,
+            other => panic!("expected timeout error, got {other:?}"),
+        };
+
+        assert!(
+            err.downcast::<ReadTimeoutError>().is_ok(),
+            "error should be ReadTimeoutError"
+        );
     }
 
     #[tokio::test]

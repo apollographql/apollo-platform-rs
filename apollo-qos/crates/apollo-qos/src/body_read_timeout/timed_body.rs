@@ -15,27 +15,27 @@ use tower::BoxError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TimeoutKind {
     /// The gap between consecutive chunks exceeded the per-chunk deadline.
-    PerChunk,
+    PerChunk(Duration),
     /// The total time to stream the body exceeded the total deadline.
-    Total,
+    Total(Duration),
 }
 
 /// Error returned by [`ResponseTimedBody`] when a read deadline fires.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadTimeoutError {
     /// The gap between consecutive chunks exceeded the per-chunk deadline.
-    #[error("body read stalled: no chunk arrived within the per-chunk deadline")]
-    PerChunk,
+    #[error("body read stalled: no chunk arrived within {0:?}")]
+    PerChunk(Duration),
     /// The total time to stream the body exceeded the total deadline.
-    #[error("body read timed out: total deadline exceeded")]
-    Total,
+    #[error("body read timed out: total deadline of {0:?} exceeded")]
+    Total(Duration),
 }
 
 impl From<TimeoutKind> for ReadTimeoutError {
     fn from(kind: TimeoutKind) -> Self {
         match kind {
-            TimeoutKind::PerChunk => Self::PerChunk,
-            TimeoutKind::Total => Self::Total,
+            TimeoutKind::PerChunk(d) => Self::PerChunk(d),
+            TimeoutKind::Total(d) => Self::Total(d),
         }
     }
 }
@@ -63,6 +63,7 @@ pin_project_lite::pin_project! {
         #[pin]
         inner: B,
         total_deadline: Option<Pin<Box<tokio::time::Sleep>>>,
+        total_duration: Option<Duration>,
         per_chunk_sleep: Option<Pin<Box<tokio::time::Sleep>>>,
         per_chunk_duration: Option<Duration>,
         // `Some` until a deadline fires or the body completes. Dropping without sending
@@ -87,6 +88,7 @@ impl<B> TimedBody<B> {
             Self {
                 inner,
                 total_deadline: total.map(|d| Box::pin(tokio::time::sleep(d))),
+                total_duration: total,
                 per_chunk_sleep: per_chunk.map(|d| Box::pin(tokio::time::sleep(d))),
                 per_chunk_duration: per_chunk,
                 signal: Some(tx),
@@ -123,7 +125,13 @@ impl<B: Body> Body for TimedBody<B> {
             // End-of-stream or inner body error — propagate as-is.
             Poll::Ready(other) => Poll::Ready(other),
             Poll::Pending => {
-                if let Some(kind) = check_timers(this.total_deadline, this.per_chunk_sleep, cx) {
+                if let Some(kind) = check_timers(
+                    this.total_deadline,
+                    *this.total_duration,
+                    this.per_chunk_sleep,
+                    *this.per_chunk_duration,
+                    cx,
+                ) {
                     fire_signal(this.signal, kind);
                 }
                 Poll::Pending
@@ -146,17 +154,6 @@ impl<B: Body> Body for TimedBody<B> {
 
 /// A future that resolves when the [`TimedBody`] it observes hits a deadline or the body
 /// completes.
-///
-/// # Example
-///
-/// ```ignore
-/// let (body, observer) = TimedBody::new(inner, per_chunk, total);
-/// // …race `observer` against the inner service's response future…
-/// match observer.await {
-///     TimeoutOutcome::Fired(kind) => { /* return 408 */ }
-///     TimeoutOutcome::NotFired => { /* body finished in time */ }
-/// }
-/// ```
 #[must_use = "TimeoutObserver must be polled to detect deadline expiry"]
 pub(crate) struct TimeoutObserver {
     rx: oneshot::Receiver<TimeoutKind>,
@@ -189,6 +186,7 @@ pin_project_lite::pin_project! {
         #[pin]
         inner: B,
         total_deadline: Option<Pin<Box<tokio::time::Sleep>>>,
+        total_duration: Option<Duration>,
         per_chunk_sleep: Option<Pin<Box<tokio::time::Sleep>>>,
         per_chunk_duration: Option<Duration>,
         timed_out: Option<TimeoutKind>,
@@ -205,6 +203,7 @@ impl<B> ResponseTimedBody<B> {
         Self {
             inner,
             total_deadline: total.map(|d| Box::pin(tokio::time::sleep(d))),
+            total_duration: total,
             per_chunk_sleep: per_chunk.map(|d| Box::pin(tokio::time::sleep(d))),
             per_chunk_duration: per_chunk,
             timed_out: None,
@@ -240,7 +239,13 @@ where
             Poll::Ready(Some(Err(e))) => Poll::Ready(Some(Err(e.into()))),
             Poll::Ready(None) => Poll::Ready(None),
             Poll::Pending => {
-                if let Some(kind) = check_timers(this.total_deadline, this.per_chunk_sleep, cx) {
+                if let Some(kind) = check_timers(
+                    this.total_deadline,
+                    *this.total_duration,
+                    this.per_chunk_sleep,
+                    *this.per_chunk_duration,
+                    cx,
+                ) {
                     *this.timed_out = Some(kind);
                     return Poll::Ready(Some(Err(Box::new(ReadTimeoutError::from(kind)))));
                 }
@@ -265,29 +270,33 @@ where
 /// Polls `total` then `per_chunk`; returns the kind of whichever fires first, or `None`.
 fn check_timers(
     total: &mut Option<Pin<Box<tokio::time::Sleep>>>,
+    total_duration: Option<Duration>,
     per_chunk: &mut Option<Pin<Box<tokio::time::Sleep>>>,
+    per_chunk_duration: Option<Duration>,
     cx: &mut Context<'_>,
 ) -> Option<TimeoutKind> {
     if let Some(sleep) = total.as_mut()
         && sleep.as_mut().poll(cx).is_ready()
     {
-        return Some(TimeoutKind::Total);
+        return Some(TimeoutKind::Total(total_duration.unwrap()));
     }
     if let Some(sleep) = per_chunk.as_mut()
         && sleep.as_mut().poll(cx).is_ready()
     {
-        return Some(TimeoutKind::PerChunk);
+        return Some(TimeoutKind::PerChunk(per_chunk_duration.unwrap()));
     }
     None
 }
 
-/// Resets `per_chunk_sleep` to a fresh sleep of `per_chunk_duration`.
+/// Resets the per-chunk sleep deadline in-place.
 fn reset_per_chunk(
     per_chunk_sleep: &mut Option<Pin<Box<tokio::time::Sleep>>>,
     per_chunk_duration: Option<Duration>,
 ) {
-    if let Some(dur) = per_chunk_duration {
-        *per_chunk_sleep = Some(Box::pin(tokio::time::sleep(dur)));
+    if let Some(dur) = per_chunk_duration
+        && let Some(sleep) = per_chunk_sleep
+    {
+        sleep.as_mut().reset(tokio::time::Instant::now() + dur);
     }
 }
 
@@ -398,7 +407,10 @@ mod tests {
             Poll::Pending
         ));
 
-        assert_eq!(observer.await, TimeoutOutcome::Fired(TimeoutKind::PerChunk));
+        assert!(matches!(
+            observer.await,
+            TimeoutOutcome::Fired(TimeoutKind::PerChunk(_))
+        ));
     }
 
     #[tokio::test]
@@ -423,7 +435,10 @@ mod tests {
             Poll::Pending
         ));
 
-        assert_eq!(observer.await, TimeoutOutcome::Fired(TimeoutKind::Total));
+        assert!(matches!(
+            observer.await,
+            TimeoutOutcome::Fired(TimeoutKind::Total(_))
+        ));
     }
 
     #[tokio::test]
@@ -453,7 +468,10 @@ mod tests {
             Poll::Pending
         ));
 
-        assert_eq!(observer.await, TimeoutOutcome::Fired(TimeoutKind::Total));
+        assert!(matches!(
+            observer.await,
+            TimeoutOutcome::Fired(TimeoutKind::Total(_))
+        ));
     }
 
     #[tokio::test]
@@ -482,7 +500,8 @@ mod tests {
             Poll::Pending
         ));
 
-        // The observer must not have resolved yet.
+        // Observer must still be pending — the per-chunk timer resets on each data frame, so it
+        // has not fired yet at t=4s.
         let waker2 = Waker::noop();
         let mut obs = std::pin::pin!(observer);
         assert!(matches!(
@@ -490,16 +509,17 @@ mod tests {
             Poll::Pending
         ));
 
-        // Advance past the reset deadline (t=6s > original 5s from t=0, but timer reset at t=0,
-        // so new deadline = 5s from t=0 still since advance is cumulative with pause).
-        // Actually with tokio::time::pause, t is now at 4s; advance to 6s total = another 2s.
+        // Advance to t=6s; the per-chunk timer was reset when the frame arrived at t=0, so it fires at t=5s.
         tokio::time::advance(Duration::from_secs(2)).await;
         assert!(matches!(
             timed_body.as_mut().poll_frame(&mut cx),
             Poll::Pending
         ));
 
-        assert_eq!(obs.await, TimeoutOutcome::Fired(TimeoutKind::PerChunk));
+        assert!(matches!(
+            obs.await,
+            TimeoutOutcome::Fired(TimeoutKind::PerChunk(_))
+        ));
     }
 
     #[tokio::test]
@@ -583,7 +603,7 @@ mod tests {
         let timeout_err = err
             .downcast::<ReadTimeoutError>()
             .expect("ReadTimeoutError");
-        assert!(matches!(*timeout_err, ReadTimeoutError::PerChunk));
+        assert!(matches!(*timeout_err, ReadTimeoutError::PerChunk(_)));
     }
 
     #[tokio::test]
@@ -609,7 +629,7 @@ mod tests {
         let timeout_err = err
             .downcast::<ReadTimeoutError>()
             .expect("ReadTimeoutError");
-        assert!(matches!(*timeout_err, ReadTimeoutError::Total));
+        assert!(matches!(*timeout_err, ReadTimeoutError::Total(_)));
     }
 
     #[tokio::test]
@@ -669,5 +689,36 @@ mod tests {
 
         // The inner io::Error propagates as a BoxError; it is not a ReadTimeoutError.
         assert!(err.downcast::<ReadTimeoutError>().is_err());
+    }
+
+    #[tokio::test]
+    async fn response_total_wins_when_both_deadlines_set_and_total_is_shorter() {
+        tokio::time::pause();
+
+        // total (5s) < per_chunk (30s) — total should fire first.
+        let body = ResponseTimedBody::new(
+            NeverBody,
+            Some(Duration::from_secs(30)),
+            Some(Duration::from_secs(5)),
+        );
+        let mut body = std::pin::pin!(body);
+
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
+
+        tokio::time::advance(Duration::from_secs(6)).await;
+
+        let result = body.as_mut().poll_frame(&mut cx);
+        let err = match result {
+            Poll::Ready(Some(Err(e))) => e,
+            other => panic!("expected timeout error, got {other:?}"),
+        };
+
+        let timeout_err = err
+            .downcast::<ReadTimeoutError>()
+            .expect("ReadTimeoutError");
+        assert!(matches!(*timeout_err, ReadTimeoutError::Total(_)));
     }
 }
