@@ -119,12 +119,20 @@ where
                 .map_err(|source| SigV4SigningError::Credential { source })?;
             let signing_time = state.time_source.now();
 
-            let chunked_params = state.chunked.filter(|&(threshold, _)| {
-                !state.use_unsigned_payload && body_size > threshold
-            });
+            let chunked_params = state
+                .chunked
+                .filter(|&(threshold, _)| !state.use_unsigned_payload && body_size > threshold);
 
             if let Some((_, chunk_size)) = chunked_params {
-                chunked_sign(parts, body, body_size, chunk_size, &state, creds, signing_time)
+                chunked_sign(
+                    parts,
+                    body,
+                    body_size,
+                    chunk_size,
+                    &state,
+                    creds,
+                    signing_time,
+                )
             } else {
                 buffered_sign(parts, body, &state, creds, signing_time).await
             }
@@ -399,7 +407,9 @@ mod tests {
     use tower_test::mock;
 
     use super::*;
-    use crate::config::{BodySigning, ChunkedSigningConfig, Credentials, HardcodedCredentials, SigV4Config};
+    use crate::config::{
+        BodySigning, ChunkedSigningConfig, Credentials, HardcodedCredentials, SigV4Config,
+    };
     use crate::signing::SigV4SigningLayer;
     use apollo_http_client::{HttpClient, HttpClientConfig};
 
@@ -982,6 +992,51 @@ mod tests {
             .filter(|w| *w == b"2000;chunk-signature=")
             .count();
         assert_eq!(chunk_count, 3, "expected 3 framed data chunks");
+        assert!(
+            wire.ends_with(b"\r\n\r\n"),
+            "wire must end with terminal CRLF CRLF"
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_mode_accumulates_across_unaligned_frames() {
+        // Three 5 KiB frames with an 8 KiB chunk size: frame boundaries do not
+        // align with chunk boundaries, so the accumulator must hold partial data
+        // across multiple poll_frame calls before flushing a full chunk.
+        //
+        // 15 KiB body → one 8 KiB chunk (0x2000) + one 7 KiB chunk (0x1c00) + terminal.
+        let layer = chunking_layer("exampleservice", 10 * 1024, 8 * 1024).await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let frames = vec![
+            chunking_body(b'A', 5 * 1024),
+            chunking_body(b'B', 5 * 1024),
+            chunking_body(b'C', 5 * 1024),
+        ];
+        let body = SizedStreamBody::new(frames);
+        let req = post_request(body);
+        let (call_result, wire) = tokio::join!(svc.oneshot(req), async move {
+            let (signed, send) = handle.next_request().await.expect("inner service called");
+            let wire = signed.into_body().collect().await.unwrap().to_bytes();
+            send.send_response(Response::new(Empty::new()));
+            wire
+        });
+        call_result.unwrap();
+
+        let count_8k = wire
+            .windows(b"2000;chunk-signature=".len())
+            .filter(|w| *w == b"2000;chunk-signature=")
+            .count();
+        assert_eq!(count_8k, 1, "expected one full 8 KiB chunk");
+
+        // 7 KiB remainder: 7 * 1024 = 7168 = 0x1c00.
+        let count_7k = wire
+            .windows(b"1c00;chunk-signature=".len())
+            .filter(|w| *w == b"1c00;chunk-signature=")
+            .count();
+        assert_eq!(count_7k, 1, "expected one 7 KiB remainder chunk");
+
         assert!(
             wire.ends_with(b"\r\n\r\n"),
             "wire must end with terminal CRLF CRLF"
