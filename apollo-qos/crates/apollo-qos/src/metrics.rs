@@ -7,8 +7,66 @@ use opentelemetry::trace::SpanBuilder;
 use std::future::Future;
 use std::sync::Arc;
 
+use crate::body_read_timeout::TimeoutKind;
+
 const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
+
+#[allow(dead_code)]
+/// Which side of the HTTP exchange a body read timeout layer protects.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ReadTimeoutDirection {
+    /// Server-side: the layer protects against slow incoming request bodies.
+    Request,
+    /// Client-side: the layer detects stalled upstream response bodies.
+    Response,
+}
+
+#[allow(dead_code)]
+/// Counter that records body read timeout events.
+///
+/// Call [`ReadTimeoutCounter::record`] each time a read deadline terminates a body stream.
+/// The counter emits `apollo.qos.body.read.timeout` with `direction` and `timeout.type`
+/// attributes.
+#[derive(Clone, Debug)]
+pub(crate) struct ReadTimeoutCounter {
+    counter: Counter<u64>,
+    direction: ReadTimeoutDirection,
+}
+
+impl ReadTimeoutCounter {
+    /// Creates a counter for the given direction.
+    #[allow(dead_code)]
+    pub(crate) fn new(direction: ReadTimeoutDirection) -> Self {
+        let counter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
+                .u64_counter("apollo.qos.body.read.timeout")
+                .with_description("Number of body reads terminated by a read deadline")
+                .with_unit("{timeout}")
+                .build();
+        Self { counter, direction }
+    }
+
+    /// Increments the counter, recording which deadline fired.
+    #[allow(dead_code)]
+    pub(crate) fn record(&self, kind: TimeoutKind) {
+        let direction = match self.direction {
+            ReadTimeoutDirection::Request => "request",
+            ReadTimeoutDirection::Response => "response",
+        };
+        let timeout_type = match kind {
+            TimeoutKind::PerChunk(_) => "per_chunk",
+            TimeoutKind::Total(_) => "total",
+        };
+        self.counter.add(
+            1,
+            &[
+                KeyValue::new("direction", direction),
+                KeyValue::new("timeout.type", timeout_type),
+            ],
+        );
+    }
+}
 
 /// A metric instrument to count possibly limited requests.
 #[derive(Clone, Debug)]
