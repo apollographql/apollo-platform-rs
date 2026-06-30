@@ -67,8 +67,6 @@ pub enum BodySigning {
 ///
 /// # Example
 ///
-/// Both raw byte counts and human-readable sizes are accepted:
-///
 /// ```yaml
 /// body_signing:
 ///   chunked:
@@ -78,9 +76,8 @@ pub enum BodySigning {
 #[non_exhaustive]
 #[configuration(validate = validate_chunked_config)]
 pub struct ChunkedSigningConfig {
-    /// Body size threshold. Bodies at or below this size are buffered in memory
-    /// and hashed; bodies above it stream as per-chunk-signed segments without
-    /// full materialisation.
+    /// Body size threshold. Bodies at or below this size buffer in memory and
+    /// sign as a single hash; larger bodies stream as per-chunk-signed segments.
     ///
     /// Accepts a raw byte count (e.g. `1048576`) or a human-readable string
     /// with a suffix (e.g. `"1 MiB"`). Defaults to `"1 MiB"`.

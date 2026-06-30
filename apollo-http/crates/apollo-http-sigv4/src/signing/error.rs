@@ -47,8 +47,8 @@ pub enum SigV4SigningError {
 
     /// The request URI is missing information required for SigV4 signing.
     ///
-    /// SigV4 needs an absolute URI with both a scheme and an authority — the
-    /// authority becomes the canonical `host` value covered by the signature.
+    /// SigV4 requires an absolute URI with both a `scheme` and an `authority`.
+    /// Use a fully-qualified URL (e.g. `https://bucket.s3.us-east-1.amazonaws.com/key`).
     #[error("request URI is missing the {component} required for SigV4 signing")]
     #[diagnostic(code(sigv4::invalid_request_uri))]
     InvalidRequestUri {
@@ -56,12 +56,11 @@ pub enum SigV4SigningError {
         component: &'static str,
     },
 
-    /// A request header has a non-ASCII value that cannot be included in the
-    /// SigV4 canonical request.
+    /// A request header has a non-ASCII value and cannot be signed.
     ///
-    /// SigV4 signs the headers that will be sent on the wire. A header whose
-    /// value cannot be represented as ASCII cannot be signed, so the signing
-    /// layer rejects the request rather than forwarding an unsigned header.
+    /// SigV4 covers headers in the signature, so every signed header value
+    /// must be representable as ASCII. Remove or replace the offending header
+    /// before signing.
     #[error("header `{header_name}` has a non-ASCII value and cannot be signed")]
     #[diagnostic(code(sigv4::non_ascii_header_value))]
     NonAsciiHeaderValue {
@@ -69,12 +68,10 @@ pub enum SigV4SigningError {
         header_name: String,
     },
 
-    /// The request body does not report its size.
+    /// The request body does not report its exact size.
     ///
-    /// SigV4 requires the body size to be known before the request is sent —
-    /// for the body hash in buffered mode or for
-    /// `x-amz-decoded-content-length` in chunked mode. Supply a body whose
-    /// `size_hint().exact()` is non-`None`.
+    /// SigV4 requires the body size before the request is sent. Supply a body
+    /// whose `size_hint().exact()` returns `Some`.
     #[error("request body must report a known size for SigV4 signing")]
     #[diagnostic(code(sigv4::unknown_body_size))]
     UnknownBodySize,

@@ -13,24 +13,22 @@ use crate::credentials::AwsCredentialsProvider;
 
 /// Tower [`Layer`] that signs outbound HTTP requests with AWS SigV4.
 ///
-/// Signing mode is determined by [`SigV4Config::body_signing`]:
+/// The `body_signing` field of [`SigV4Config`] selects the mode:
 ///
-/// - **[`BodySigning::Buffered`]** (default) — drain the body, hash it, sign
-///   the hash, and forward the bytes unchanged. Works with all providers.
-/// - **[`BodySigning::Chunked`]** — sign the request with
-///   `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` and re-frame the body as
-///   per-chunk-signed segments. The body bytes are never held in memory in
-///   full. Only Amazon S3 and MinIO support this wire format at time of
-///   writing; requires `service_name: s3`.
+/// - **Buffered** (default) — drains the body, hashes it, and forwards the
+///   bytes unchanged. Works with all providers.
+/// - **Chunked** — signs with `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` and
+///   re-frames the body as per-chunk-signed segments, streaming the bytes
+///   without full materialisation. Only Amazon S3 and MinIO support this wire
+///   format; requires `service_name: s3`.
 ///
-/// Both modes require the exact body size before the request is sent
-/// (`Body::size_hint().exact()` must be `Some`). Requests with an unknown
-/// body size are rejected.
+/// Both modes require the exact body size to be known before the request is
+/// sent. Supply a body whose `size_hint().exact()` returns `Some`.
 ///
 /// Payload behaviour by AWS service name:
 ///
-/// - `vpc-lattice-svcs` — the body is treated as an unsigned payload; no
-///   payload-hash header is added.
+/// - `vpc-lattice-svcs` — body signed as an unsigned payload (no
+///   `x-amz-content-sha256` header).
 /// - `appsync` — an `x-amz-content-sha256` header is added with the SHA-256
 ///   of the body.
 /// - `s3` (buffered) — an `x-amz-content-sha256` header is added with the
@@ -103,10 +101,11 @@ impl SigV4SigningLayer {
     /// Builds the signing layer from configuration.
     ///
     /// `credential_http_client` routes credential-resolution traffic (STS,
-    /// IMDS, SSO) through the caller's HTTP client. It is unused when
-    /// `config.credentials` is [`Credentials::Hardcoded`].
+    /// IMDS, SSO) for dynamic credential sources
+    /// ([`Credentials::DefaultChain`], [`Credentials::AssumeRole`]).
     ///
-    /// [`Credentials::Hardcoded`]: crate::Credentials::Hardcoded
+    /// [`Credentials::DefaultChain`]: crate::Credentials::DefaultChain
+    /// [`Credentials::AssumeRole`]: crate::Credentials::AssumeRole
     pub async fn new(config: &SigV4Config, credential_http_client: HttpClient) -> Self {
         Self::build(
             config,

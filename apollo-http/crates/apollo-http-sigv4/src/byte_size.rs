@@ -9,10 +9,9 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 
-/// A byte count that can be written as an integer or a human-readable string in
-/// configuration.
-///
-/// Accepted suffixes (case-insensitive):
+/// Byte count accepted as a plain integer or a human-readable string with a
+/// unit suffix (case-insensitive, whitespace between number and suffix is
+/// optional).
 ///
 /// | Suffix | Meaning        |
 /// |--------|----------------|
@@ -26,15 +25,7 @@ use serde::{Deserialize, Serialize};
 /// | `GB`   | gigabytes (10⁹)|
 /// | `TB`   | terabytes (10¹²)|
 ///
-/// Whitespace between the number and suffix is optional.
-///
-/// # Example
-///
-/// All of the following are equivalent:
-/// - `65536`
-/// - `"65536"`
-/// - `"64 KiB"`
-/// - `"64KiB"`
+/// `65536`, `"65536"`, `"64 KiB"`, and `"64KiB"` are all equivalent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ByteSize(pub(crate) u64);
 

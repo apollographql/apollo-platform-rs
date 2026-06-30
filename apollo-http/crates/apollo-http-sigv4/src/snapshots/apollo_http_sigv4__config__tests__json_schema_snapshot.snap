@@ -69,7 +69,7 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
     },
     "ChunkedSigningConfig": {
       "additionalProperties": false,
-      "description": "Chunked body signing settings.\n\n# Example\n\nBoth raw byte counts and human-readable sizes are accepted:\n\n```yaml\nbody_signing:\n  chunked:\n    threshold: \"4 MiB\"\n    chunk_size: \"256 KiB\"\n```",
+      "description": "Chunked body signing settings.\n\n# Example\n\n```yaml\nbody_signing:\n  chunked:\n    threshold: \"4 MiB\"\n    chunk_size: \"256 KiB\"\n```",
       "properties": {
         "chunk_size": {
           "$ref": "#/$defs/ByteSize",
@@ -79,7 +79,7 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
         "threshold": {
           "$ref": "#/$defs/ByteSize",
           "default": 1048576,
-          "description": "Body size threshold. Bodies at or below this size are buffered in memory\nand hashed; bodies above it stream as per-chunk-signed segments without\nfull materialisation.\n\nAccepts a raw byte count (e.g. `1048576`) or a human-readable string\nwith a suffix (e.g. `\"1 MiB\"`). Defaults to `\"1 MiB\"`."
+          "description": "Body size threshold. Bodies at or below this size buffer in memory and\nsign as a single hash; larger bodies stream as per-chunk-signed segments.\n\nAccepts a raw byte count (e.g. `1048576`) or a human-readable string\nwith a suffix (e.g. `\"1 MiB\"`). Defaults to `\"1 MiB\"`."
         }
       },
       "type": "object"
