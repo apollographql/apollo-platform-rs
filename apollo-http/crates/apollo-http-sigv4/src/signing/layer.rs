@@ -13,19 +13,15 @@ use crate::credentials::AwsCredentialsProvider;
 
 /// Tower [`Layer`] that signs outbound HTTP requests with AWS SigV4.
 ///
-/// Signing mode is chosen per request:
+/// Signing mode is determined by [`SigV4Config::body_signing`]:
 ///
-/// - **Buffered** (default) — drain the body, hash it, sign the hash, and
-///   forward the bytes unchanged.
-/// - **Chunked** — sign the request with `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`
-///   and re-frame the body as per-chunk-signed segments. Selected when
-///   `chunked_signing` is `true` in [`SigV4Config`] and the body exceeds
-///   `buffered_threshold`. The body bytes are never held in memory in full.
-///
-/// Chunked signing uses the `aws-chunked` wire format. Only Amazon S3 and
-/// MinIO are known to support this format at time of writing; leave
-/// `chunked_signing` disabled for Cloudflare R2, DigitalOcean Spaces,
-/// Backblaze B2, and other S3-compatible providers.
+/// - **[`BodySigning::Buffered`]** (default) — drain the body, hash it, sign
+///   the hash, and forward the bytes unchanged. Works with all providers.
+/// - **[`BodySigning::Chunked`]** — sign the request with
+///   `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` and re-frame the body as
+///   per-chunk-signed segments. The body bytes are never held in memory in
+///   full. Only Amazon S3 and MinIO support this wire format at time of
+///   writing; requires `service_name: s3`.
 ///
 /// Both modes require the exact body size before the request is sent
 /// (`Body::size_hint().exact()` must be `Some`). Requests with an unknown
@@ -35,8 +31,11 @@ use crate::credentials::AwsCredentialsProvider;
 ///
 /// - `vpc-lattice-svcs` — the body is treated as an unsigned payload; no
 ///   payload-hash header is added.
-/// - `appsync`, `s3` — an `x-amz-content-sha256` header is added with the
+/// - `appsync` — an `x-amz-content-sha256` header is added with the SHA-256
+///   of the body.
+/// - `s3` (buffered) — an `x-amz-content-sha256` header is added with the
 ///   SHA-256 of the body.
+/// - `s3` (chunked) — `x-amz-content-sha256: STREAMING-AWS4-HMAC-SHA256-PAYLOAD`.
 /// - any other value — no payload-hash header is added.
 ///
 /// # Layer placement

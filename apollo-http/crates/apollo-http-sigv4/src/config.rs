@@ -25,8 +25,11 @@ pub struct SigV4Config {
     /// signing behaviour:
     ///
     /// - `vpc-lattice-svcs` — body is treated as an unsigned payload.
-    /// - `appsync`, `s3` — an `x-amz-content-sha256` header is added with the
+    /// - `appsync` — an `x-amz-content-sha256` header is added with the
     ///   SHA-256 of the body.
+    /// - `s3` — an `x-amz-content-sha256` header is added. When
+    ///   `body_signing: chunked` is set, the value is
+    ///   `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` rather than the literal hash.
     /// - any other value — no payload checksum header is added.
     #[config(required, validate = validate_service_name)]
     pub(crate) service_name: String,

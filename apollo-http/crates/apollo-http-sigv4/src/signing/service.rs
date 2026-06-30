@@ -25,9 +25,8 @@ use super::layer::LayerState;
 pub(super) type HttpBody = BoxBody<Bytes, BoxError>;
 
 /// Tower [`Service`] that signs requests with AWS SigV4 and forwards the
-/// signed request to the inner service. See
-/// [`SigV4SigningLayer`](super::SigV4SigningLayer) for the auto-selected
-/// buffered vs chunked behaviour and layer-ordering constraints.
+/// signed request to the inner service. See [`SigV4SigningLayer`](super::SigV4SigningLayer)
+/// for signing mode selection and layer-ordering constraints.
 pub struct SigV4SigningService<S> {
     inner: S,
     state: Arc<LayerState>,

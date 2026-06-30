@@ -171,7 +171,7 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
       "type": "string"
     },
     "service_name": {
-      "description": "AWS service name the signed request targets. Selects service-specific\nsigning behaviour:\n\n- `vpc-lattice-svcs` — body is treated as an unsigned payload.\n- `appsync`, `s3` — an `x-amz-content-sha256` header is added with the\n  SHA-256 of the body.\n- any other value — no payload checksum header is added.",
+      "description": "AWS service name the signed request targets. Selects service-specific\nsigning behaviour:\n\n- `vpc-lattice-svcs` — body is treated as an unsigned payload.\n- `appsync` — an `x-amz-content-sha256` header is added with the\n  SHA-256 of the body.\n- `s3` — an `x-amz-content-sha256` header is added. When\n  `body_signing: chunked` is set, the value is\n  `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` rather than the literal hash.\n- any other value — no payload checksum header is added.",
       "type": "string"
     }
   },
