@@ -200,8 +200,8 @@ pub struct TelemetryConfig {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ResolutionStrategy {
-    /// Query both A (IPv4) and AAAA (IPv6) records in parallel (default).
-    /// Addresses are tried IPv4-first: hickory returns A records before AAAA records.
+    /// Query both A (IPv4) and AAAA (IPv6) records (default).
+    /// A (IPv4) addresses are tried before AAAA (IPv6) addresses.
     #[default]
     Auto,
     /// Use only A (IPv4) records. Connections to hosts with no A records fail.
@@ -224,11 +224,11 @@ pub struct DnsConfig {
     ///
     /// ```yaml
     /// dns:
-    ///   # auto (default): queries both A and AAAA records; addresses tried in DNS response order.
+    ///   # auto (default): both A and AAAA records; A (IPv4) addresses tried first.
     ///   # ipv4_only: A records only; AAAA records ignored.
     ///   # ipv6_only: AAAA records only; A records ignored.
-    ///   # ipv4_then_ipv6: IPv4 first, falls back to IPv6.
-    ///   # ipv6_then_ipv4: IPv6 first, falls back to IPv4.
+    ///   # ipv4_then_ipv6: A records first; AAAA only when no A records exist.
+    ///   # ipv6_then_ipv4: AAAA records first; A only when no AAAA records exist.
     ///   resolution_strategy: auto
     /// ```
     pub resolution_strategy: ResolutionStrategy,
