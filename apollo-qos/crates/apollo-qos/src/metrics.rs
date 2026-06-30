@@ -12,7 +12,6 @@ use crate::body_read_timeout::TimeoutKind;
 const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
 
-#[allow(dead_code)]
 /// Which side of the HTTP exchange a body read timeout layer protects.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ReadTimeoutDirection {
@@ -22,7 +21,6 @@ pub(crate) enum ReadTimeoutDirection {
     Response,
 }
 
-#[allow(dead_code)]
 /// Counter that records body read timeout events.
 ///
 /// Call [`ReadTimeoutCounter::record`] each time a read deadline terminates a body stream.
@@ -36,7 +34,6 @@ pub(crate) struct ReadTimeoutCounter {
 
 impl ReadTimeoutCounter {
     /// Creates a counter for the given direction.
-    #[allow(dead_code)]
     pub(crate) fn new(direction: ReadTimeoutDirection) -> Self {
         let counter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
@@ -48,7 +45,6 @@ impl ReadTimeoutCounter {
     }
 
     /// Increments the counter, recording which deadline fired.
-    #[allow(dead_code)]
     pub(crate) fn record(&self, kind: TimeoutKind) {
         let direction = match self.direction {
             ReadTimeoutDirection::Request => "request",
