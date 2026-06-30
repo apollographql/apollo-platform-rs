@@ -230,8 +230,7 @@ async fn dns_eviction_loop(eviction: DnsEviction, evict: impl Fn()) {
     .await
 }
 
-/// Core re-resolution loop, parameterised over the lookup and expiry functions
-/// so the logic can be exercised in tests without a real DNS resolver.
+/// Sleeps until the TTL expires, re-resolves, and calls `evict` when the address set changes.
 async fn run_dns_eviction_loop<L, LF, E>(
     ttl_override: Option<Duration>,
     get_expiry: E,
@@ -308,9 +307,22 @@ pub(crate) fn retain_predicate(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeSet, VecDeque};
+    use std::future;
+    use std::net::{IpAddr, Ipv4Addr};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use super::{HttpClientError, into_http_client_error, retain_predicate};
+    use tower::BoxError;
+
+    use crate::dns::HickoryResolver;
+    use crate::dns::test_helpers::{empty_resolver, stub_resolver};
+
+    use super::{
+        DNS_RETRY_INTERVAL, HttpClientError, into_http_client_error, retain_predicate,
+        run_dns_eviction_loop,
+    };
 
     #[test]
     fn into_http_client_error_unwraps_boxed_proxy_tunnel() {
@@ -431,23 +443,8 @@ mod tests {
             2
         ));
     }
-}
 
-#[cfg(test)]
-mod dns_eviction_tests {
-    use std::collections::{BTreeSet, VecDeque};
-    use std::future;
-    use std::net::{IpAddr, Ipv4Addr};
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-
-    use tower::BoxError;
-
-    use crate::dns::HickoryResolver;
-    use crate::dns::test_helpers::{empty_resolver, stub_resolver};
-
-    use super::{DNS_RETRY_INTERVAL, run_dns_eviction_loop};
+    // ---- DNS eviction tests -------------------------------------------------
 
     /// Returns an eviction flag and the closure that sets it.
     fn eviction_flag() -> (Arc<AtomicBool>, impl Fn() + Send + 'static) {

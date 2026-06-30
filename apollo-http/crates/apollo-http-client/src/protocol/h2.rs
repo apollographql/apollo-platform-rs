@@ -238,7 +238,7 @@ impl Service<Origin> for H2Connector {
 /// is called on every outgoing request before dispatch, allowing callers to inject
 /// per-host headers or rewrite the request URI.
 ///
-/// When `recycling` is `Some`, a background task re-resolves DNS after each TTL
+/// When `eviction` is `Some`, a background task re-resolves DNS after each TTL
 /// expiry and evicts the connection when the address set changes, letting subsequent
 /// requests establish a fresh connection to the updated addresses.
 ///
