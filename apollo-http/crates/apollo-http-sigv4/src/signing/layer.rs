@@ -11,18 +11,6 @@ use super::service::SigV4SigningService;
 use crate::config::SigV4Config;
 use crate::credentials::AwsCredentialsProvider;
 
-/// Default size threshold (1 MiB) above which the layer switches from
-/// buffered to chunked signing.
-pub const DEFAULT_BUFFERED_THRESHOLD: u64 = 1024 * 1024;
-
-/// Default chunk size (64 KiB) used for chunked signing. Matches the AWS
-/// SigV4-streaming recommended value.
-pub const DEFAULT_CHUNK_SIZE: u64 = 64 * 1024;
-
-/// Minimum chunk size (8 KiB) accepted at layer construction. AWS S3 rejects
-/// smaller chunks.
-pub const MIN_CHUNK_SIZE: u64 = 8 * 1024;
-
 /// Tower [`Layer`] that signs outbound HTTP requests with AWS SigV4.
 ///
 /// Signing mode is chosen per request:
@@ -107,10 +95,9 @@ pub(super) struct LayerState {
     pub(super) service_name: String,
     pub(super) payload_checksum_kind: PayloadChecksumKind,
     pub(super) use_unsigned_payload: bool,
-    pub(super) chunked_signing: bool,
     pub(super) time_source: SharedTimeSource,
-    pub(super) buffered_threshold: u64,
-    pub(super) chunk_size: usize,
+    /// `Some` when chunked signing is enabled, with `(buffered_threshold, chunk_size)`.
+    pub(super) chunked: Option<(u64, usize)>,
 }
 
 impl SigV4SigningLayer {
@@ -154,15 +141,19 @@ impl SigV4SigningLayer {
         let region = Region::new(config.region.clone());
         let provider =
             AwsCredentialsProvider::new(&config.credentials, region, credential_http_client).await;
+        let chunked = match &config.body_signing {
+            crate::config::BodySigning::Buffered => None,
+            crate::config::BodySigning::Chunked(c) => {
+                // Safe: config validation guarantees chunk_size <= usize::MAX.
+                Some((c.threshold, c.chunk_size as usize))
+            }
+        };
         Self::from_parts(
             provider,
             config.region.clone(),
             config.service_name.clone(),
             time_source,
-            config.chunked_signing,
-            config.buffered_threshold,
-            // Safe: config validation guarantees chunk_size <= usize::MAX.
-            config.chunk_size as usize,
+            chunked,
         )
     }
 
@@ -171,9 +162,7 @@ impl SigV4SigningLayer {
         region: String,
         service_name: String,
         time_source: SharedTimeSource,
-        chunked_signing: bool,
-        buffered_threshold: u64,
-        chunk_size: usize,
+        chunked: Option<(u64, usize)>,
     ) -> Self {
         let (payload_checksum_kind, use_unsigned_payload) =
             payload_settings_for_service(&service_name);
@@ -184,10 +173,8 @@ impl SigV4SigningLayer {
                 service_name,
                 payload_checksum_kind,
                 use_unsigned_payload,
-                chunked_signing,
                 time_source,
-                buffered_threshold,
-                chunk_size,
+                chunked,
             }),
         }
     }

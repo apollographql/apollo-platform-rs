@@ -119,12 +119,12 @@ where
                 .map_err(|source| SigV4SigningError::Credential { source })?;
             let signing_time = state.time_source.now();
 
-            let use_chunked = state.chunked_signing
-                && !state.use_unsigned_payload
-                && body_size > state.buffered_threshold;
+            let chunked_params = state.chunked.filter(|&(threshold, _)| {
+                !state.use_unsigned_payload && body_size > threshold
+            });
 
-            if use_chunked {
-                chunked_sign(parts, body, body_size, &state, creds, signing_time)
+            if let Some((_, chunk_size)) = chunked_params {
+                chunked_sign(parts, body, body_size, chunk_size, &state, creds, signing_time)
             } else {
                 buffered_sign(parts, body, &state, creds, signing_time).await
             }
@@ -306,6 +306,7 @@ fn chunked_sign<B>(
     mut parts: http::request::Parts,
     body: B,
     body_size: u64,
+    chunk_size: usize,
     state: &LayerState,
     creds: AwsCredentials,
     signing_time: std::time::SystemTime,
@@ -314,7 +315,7 @@ where
     B: Body<Data = Bytes> + Send + Sync + Unpin + 'static,
     B::Error: Into<BoxError> + Send + Sync + 'static,
 {
-    let framed_size = framed_content_length(body_size, state.chunk_size);
+    let framed_size = framed_content_length(body_size, chunk_size);
 
     // Headers required by the SigV4 streaming spec. Must be set before we
     // build the canonical request so they're included in SignedHeaders.
@@ -367,7 +368,7 @@ where
     let chunked_body = ChunkedBody::new(
         body,
         ChunkedBodyConfig {
-            chunk_size: state.chunk_size,
+            chunk_size,
             region: state.region.clone(),
             service_name: state.service_name.clone(),
             time: signing_time,
@@ -398,7 +399,7 @@ mod tests {
     use tower_test::mock;
 
     use super::*;
-    use crate::config::{Credentials, HardcodedCredentials, SigV4Config};
+    use crate::config::{BodySigning, ChunkedSigningConfig, Credentials, HardcodedCredentials, SigV4Config};
     use crate::signing::SigV4SigningLayer;
     use apollo_http_client::{HttpClient, HttpClientConfig};
 
@@ -427,9 +428,7 @@ mod tests {
                 access_key_id: ACCESS_KEY_ID.into(),
                 secret_access_key: Redacted::new(SECRET_KEY.into()),
             }),
-            chunked_signing: false,
-            buffered_threshold: crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
-            chunk_size: crate::signing::layer::DEFAULT_CHUNK_SIZE,
+            body_signing: BodySigning::Buffered,
         }
     }
 
@@ -446,18 +445,18 @@ mod tests {
         .await
     }
 
-    /// A signing layer with chunked signing enabled and a low
-    /// `buffered_threshold` so the chunked path fires for modest body sizes
-    /// in tests.
+    /// A signing layer with chunked signing enabled and a low threshold so the
+    /// chunked path fires for modest body sizes in tests.
     async fn chunking_layer(
         service_name: &str,
         threshold: u64,
         chunk_size: u64,
     ) -> SigV4SigningLayer {
         let config = SigV4Config {
-            chunked_signing: true,
-            buffered_threshold: threshold,
-            chunk_size,
+            body_signing: BodySigning::Chunked(ChunkedSigningConfig {
+                threshold,
+                chunk_size,
+            }),
             ..hardcoded_config(service_name)
         };
         SigV4SigningLayer::with_fixed_time(&config, test_http_client(), fixed_time()).await
@@ -534,9 +533,7 @@ mod tests {
             "us-east-1".into(),
             "exampleservice".into(),
             shared_fixed_time(),
-            false,
-            crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
-            crate::signing::layer::DEFAULT_CHUNK_SIZE as usize,
+            None,
         );
 
         let (inner, mut handle) = mock_inner();
@@ -781,9 +778,7 @@ mod tests {
             "us-east-1".into(),
             "exampleservice".into(),
             shared_fixed_time(),
-            false,
-            crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
-            crate::signing::layer::DEFAULT_CHUNK_SIZE as usize,
+            None,
         );
 
         let inner = tower::service_fn(
