@@ -324,6 +324,11 @@ mod tests {
         run_dns_eviction_loop,
     };
 
+    type LookupFuture = std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<BTreeSet<IpAddr>, BoxError>> + Send>,
+    >;
+    type ResultQueue = Arc<Mutex<VecDeque<Result<BTreeSet<IpAddr>, BoxError>>>>;
+
     #[test]
     fn into_http_client_error_unwraps_boxed_proxy_tunnel() {
         let original = HttpClientError::ProxyTunnel {
@@ -458,9 +463,7 @@ mod tests {
         resolver: HickoryResolver,
         host: &'static str,
         call_count: Arc<AtomicU32>,
-    ) -> impl FnMut() -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<BTreeSet<IpAddr>, BoxError>> + Send>,
-    > {
+    ) -> impl FnMut() -> LookupFuture {
         move || {
             call_count.fetch_add(1, Ordering::SeqCst);
             let r = resolver.clone();
@@ -530,16 +533,10 @@ mod tests {
         let handle = tokio::spawn(run_dns_eviction_loop(
             None,
             || None, // no cached expiry → DNS_RETRY_INTERVAL
-            move || {
+            move || -> LookupFuture {
                 call_count_clone.fetch_add(1, Ordering::SeqCst);
                 let r = resolver.clone();
                 Box::pin(async move { r.lookup_addresses("unknown").await })
-                    as std::pin::Pin<
-                        Box<
-                            dyn std::future::Future<Output = Result<BTreeSet<IpAddr>, BoxError>>
-                                + Send,
-                        >,
-                    >
             },
             evict,
         ));
@@ -605,11 +602,10 @@ mod tests {
     /// express a changing address set through a fixed stub resolver.
     #[tokio::test(start_paused = true)]
     async fn changed_addresses_trigger_eviction() {
-        let queue: Arc<Mutex<VecDeque<Result<BTreeSet<IpAddr>, BoxError>>>> =
-            Arc::new(Mutex::new(VecDeque::from([
-                Ok(["1.2.3.4".parse().unwrap()].into()), // baseline
-                Ok(["5.6.7.8".parse().unwrap()].into()), // changed — evict
-            ])));
+        let queue: ResultQueue = Arc::new(Mutex::new(VecDeque::from([
+            Ok(["1.2.3.4".parse().unwrap()].into()), // baseline
+            Ok(["5.6.7.8".parse().unwrap()].into()), // changed — evict
+        ])));
         let (evicted, evict) = eviction_flag();
         let override_dur = Duration::from_secs(1);
 
@@ -647,12 +643,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn failed_resolution_does_not_evict_and_retries() {
         // Queue: baseline, failure, recovery (same address).
-        let queue: Arc<Mutex<VecDeque<Result<BTreeSet<IpAddr>, BoxError>>>> =
-            Arc::new(Mutex::new(VecDeque::from([
-                Ok(["1.2.3.4".parse().unwrap()].into()), // initial baseline
-                Err("DNS failure".into()),               // re-resolution fails
-                Ok(["1.2.3.4".parse().unwrap()].into()), // recovery — unchanged, no eviction
-            ])));
+        let queue: ResultQueue = Arc::new(Mutex::new(VecDeque::from([
+            Ok(["1.2.3.4".parse().unwrap()].into()), // initial baseline
+            Err("DNS failure".into()),               // re-resolution fails
+            Ok(["1.2.3.4".parse().unwrap()].into()), // recovery — unchanged, no eviction
+        ])));
         let (evicted, evict) = eviction_flag();
         let override_dur = Duration::from_secs(1);
 
