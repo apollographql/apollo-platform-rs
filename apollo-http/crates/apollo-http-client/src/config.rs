@@ -232,6 +232,19 @@ pub struct DnsConfig {
     ///   resolution_strategy: auto
     /// ```
     pub resolution_strategy: ResolutionStrategy,
+
+    /// Overrides the DNS TTL when scheduling connection re-resolution checks.
+    ///
+    /// When omitted, the minimum TTL across all DNS records from the last
+    /// resolution is used. Set this if your DNS TTL is unusually short (causing
+    /// excessive re-resolution) or unusually long (causing slow detection of IP
+    /// changes after a deployment or scaling event).
+    ///
+    /// ```yaml
+    /// dns:
+    ///   ttl_override: 5m
+    /// ```
+    pub ttl_override: Option<Duration>,
 }
 
 /// Proxy server configuration.

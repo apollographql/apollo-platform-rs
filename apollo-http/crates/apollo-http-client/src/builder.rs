@@ -10,7 +10,7 @@ use tower::util::BoxCloneSyncService;
 
 use crate::client::{HttpClient, HttpClientDispatch, HttpClientState};
 use crate::config::{HttpClientConfig, Protocol};
-use crate::dns::HickoryResolver;
+use crate::dns::{DnsEviction, HickoryResolver};
 use crate::error::HttpClientError;
 use crate::metrics::HttpMetrics;
 use crate::protocol::h1::H1Connector;
@@ -71,7 +71,7 @@ impl HttpClientBuilder {
             HickoryResolver::new(&config.dns).map_err(|e: hickory_resolver::net::NetError| {
                 HttpClientError::DnsSetup { source: e.into() }
             })?;
-        let mut http = HttpConnector::new_with_resolver(resolver);
+        let mut http = HttpConnector::new_with_resolver(resolver.clone());
         http.enforce_http(false);
         http.set_nodelay(config.tcp.nodelay);
         http.set_keepalive(Some(*config.tcp.keepalive));
@@ -152,22 +152,35 @@ impl HttpClientBuilder {
                     *config.http2.keep_alive_timeout,
                     config.http2.keep_alive_while_idle,
                 );
+                let ttl_override = config.dns.ttl_override.map(|d| *d);
                 match config.protocol {
-                    Protocol::Http2 => Box::new(move |key| {
+                    Protocol::Http2 => Box::new(move |key: Origin| {
+                        let hostname = key.authority.host().to_owned();
                         crate::protocol::h2::new_sender(
                             h2_connector.clone(),
                             h2_idle_timeout,
                             key,
                             |_| {},
+                            Some(DnsEviction {
+                                resolver: resolver.clone(),
+                                ttl_override,
+                                hostname,
+                            }),
                         )
                     }),
-                    Protocol::Http1 => Box::new(move |key| {
+                    Protocol::Http1 => Box::new(move |key: Origin| {
+                        let hostname = key.authority.host().to_owned();
                         crate::protocol::h1::new_sender(
                             h1_connector.clone(),
                             h1_max_idle,
                             h1_idle_timeout,
                             key,
                             |_req| {},
+                            Some(DnsEviction {
+                                resolver: resolver.clone(),
+                                ttl_override,
+                                hostname,
+                            }),
                         )
                     }),
                     Protocol::Alpn => Box::new(move |key| {

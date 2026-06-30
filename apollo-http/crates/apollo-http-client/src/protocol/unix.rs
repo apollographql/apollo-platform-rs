@@ -169,6 +169,7 @@ fn new_h1_sender(config: &Arc<UnixSenderConfig>, origin: Origin) -> HostSender {
         config.h1_idle_timeout,
         origin,
         rewrite_authority_to_localhost,
+        None,
     )
 }
 
@@ -192,6 +193,7 @@ fn new_h2_sender(config: &Arc<UnixSenderConfig>, origin: Origin) -> HostSender {
         config.h2_idle_timeout,
         (),
         rewrite_authority_to_localhost,
+        None,
     )
 }
 

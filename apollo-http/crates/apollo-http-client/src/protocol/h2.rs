@@ -21,7 +21,7 @@ use tower::ServiceExt as _;
 use super::handshake::{FixedOrigin, Http2Handshake, TcpConnect};
 use super::{
     HostSender, HttpBody, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
-    spawn_eviction_task,
+    spawn_dns_eviction_task, spawn_eviction_task,
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
@@ -238,6 +238,10 @@ impl Service<Origin> for H2Connector {
 /// is called on every outgoing request before dispatch, allowing callers to inject
 /// per-host headers or rewrite the request URI.
 ///
+/// When `eviction` is `Some`, a background task re-resolves DNS after each TTL
+/// expiry and evicts the connection when the address set changes, letting subsequent
+/// requests establish a fresh connection to the updated addresses.
+///
 /// At most one TCP connection is maintained per host. Idle connections are evicted
 /// based on `idle_timeout`, and the pool is cleaned up when the sender is dropped.
 pub(crate) fn new_sender<C, K, D>(
@@ -245,6 +249,7 @@ pub(crate) fn new_sender<C, K, D>(
     idle_timeout: Duration,
     key: K,
     decorate_request: D,
+    eviction: Option<crate::dns::DnsEviction>,
 ) -> HostSender
 where
     C: Service<K, Response = H2Connection> + Clone + Send + 'static,
@@ -260,11 +265,21 @@ where
         let mut idle_count = 0;
         s.retain(|conn| retain_predicate(conn.idle_since(), idle_timeout, now, &mut idle_count, 1));
     });
+    let eviction_guard = eviction.map(|e| {
+        // Weak so the task does not prevent the pool from being freed when the sender drops.
+        let weak = Arc::downgrade(&singleton);
+        spawn_dns_eviction_task(e, move || {
+            if let Some(s) = weak.upgrade() {
+                s.lock().unwrap().retain(|_| false);
+            }
+        })
+    });
     Arc::new(move |mut req, version: ProtocolVersionCell| {
-        // Reference drop_guard so it is captured by this move closure and lives
-        // as long as the Arc. Without this, it would not be captured and would
+        // Reference both guards so they are captured by this move closure and live
+        // as long as the Arc. Without this they would not be captured and would
         // fire cancel() immediately after new_sender returns.
         let _guard = &drop_guard;
+        let _eviction = &eviction_guard;
         let mut s = singleton.lock().unwrap().clone();
         let k = key.clone();
         decorate_request(&mut req);
