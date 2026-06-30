@@ -35,10 +35,21 @@ pub struct SigV4Config {
     #[config(required)]
     pub(crate) credentials: Credentials,
 
-    /// Body size threshold in bytes above which chunked signing is used.
-    /// Bodies at or below this threshold are buffered in memory and hashed;
-    /// bodies above it stream as per-chunk-signed segments without full
-    /// materialisation.
+    /// Enable chunked SigV4 signing (`STREAMING-AWS4-HMAC-SHA256-PAYLOAD`) for
+    /// bodies larger than `buffered_threshold`. When enabled, large request
+    /// bodies are streamed as per-chunk-signed segments rather than being
+    /// buffered in memory in full.
+    ///
+    /// Only Amazon S3 and MinIO are known to support this wire format. Leave
+    /// this disabled for Cloudflare R2, DigitalOcean Spaces, Backblaze B2, and
+    /// other S3-compatible providers that accept standard SigV4 body signing
+    /// but not the `aws-chunked` re-framing.
+    #[config(default = false)]
+    pub(crate) chunked_signing: bool,
+
+    /// Body size threshold in bytes above which chunked signing is used when
+    /// `chunked_signing` is enabled. Bodies at or below this threshold are
+    /// buffered in memory and hashed regardless of `chunked_signing`.
     #[config(default = 1_048_576)]
     pub(crate) buffered_threshold: u64,
 
@@ -152,6 +163,14 @@ fn validate_role_arn(value: &str, mut errors: ErrorCollector<'_>) {
 }
 
 fn validate_thresholds(config: &SigV4Config, mut errors: ErrorCollector<'_>) {
+    if config.chunked_signing && config.service_name != "s3" {
+        errors.report_simple(
+            "chunked_signing is only supported for service_name \"s3\"; \
+             Cloudflare R2, DigitalOcean Spaces, Backblaze B2, and other \
+             S3-compatible providers do not accept the aws-chunked wire format",
+        );
+    }
+
     // 8 KiB is the minimum chunk size per the SigV4 streaming specification
     // (AWS S3 rejects smaller chunks). Must equal MIN_CHUNK_SIZE in the
     // signing layer.
@@ -489,6 +508,35 @@ mod tests {
                 external_id: ""
         "#};
         expect_validation_error(yaml, "external_id");
+    }
+
+    #[test]
+    fn chunked_signing_on_non_s3_service_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            chunked_signing: true
+        "#};
+        expect_validation_error(yaml, "chunked_signing");
+    }
+
+    #[test]
+    fn chunked_signing_on_s3_is_accepted() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: s3
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            chunked_signing: true
+        "#};
+        let config = parse(yaml);
+        assert!(config.chunked_signing);
     }
 
     #[test]

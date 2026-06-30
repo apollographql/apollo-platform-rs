@@ -25,34 +25,31 @@ pub const MIN_CHUNK_SIZE: u64 = 8 * 1024;
 
 /// Tower [`Layer`] that signs outbound HTTP requests with AWS SigV4.
 ///
-/// The layer auto-selects between two signing modes based on the request
-/// body's reported size:
+/// Signing mode is chosen per request:
 ///
-/// - **Buffered** (small bodies) — drain the body, hash it, sign the hash,
-///   and forward the bytes unchanged.
-/// - **Chunked** (large bodies) — sign the request with the
-///   `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` payload marker and re-frame the
-///   body on the wire as a series of per-chunk-signed segments. The body
-///   bytes are never held in memory in full.
+/// - **Buffered** (default) — drain the body, hash it, sign the hash, and
+///   forward the bytes unchanged.
+/// - **Chunked** — sign the request with `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`
+///   and re-frame the body as per-chunk-signed segments. Selected when
+///   `chunked_signing` is `true` in [`SigV4Config`] and the body exceeds
+///   `buffered_threshold`. The body bytes are never held in memory in full.
 ///
-/// The threshold between the two modes and the chunk size are configured via
-/// `buffered_threshold` and `chunk_size` in [`SigV4Config`], which default to
-/// 1 MiB and 64 KiB respectively. Requests whose body can't self-report a
-/// size (`Body::size_hint().exact()` is `None`) are rejected: both modes
-/// require the exact body size before the request is sent — buffered mode to
-/// hash the body, and chunked mode to set `x-amz-decoded-content-length` and
-/// compute the framed `Content-Length` that is covered by the signature.
+/// Chunked signing uses the `aws-chunked` wire format. Only Amazon S3 and
+/// MinIO are known to support this format at time of writing; leave
+/// `chunked_signing` disabled for Cloudflare R2, DigitalOcean Spaces,
+/// Backblaze B2, and other S3-compatible providers.
 ///
-/// Payload behaviour by AWS service name (buffered mode):
+/// Both modes require the exact body size before the request is sent
+/// (`Body::size_hint().exact()` must be `Some`). Requests with an unknown
+/// body size are rejected.
+///
+/// Payload behaviour by AWS service name:
 ///
 /// - `vpc-lattice-svcs` — the body is treated as an unsigned payload; no
 ///   payload-hash header is added.
 /// - `appsync`, `s3` — an `x-amz-content-sha256` header is added with the
 ///   SHA-256 of the body.
 /// - any other value — no payload-hash header is added.
-///
-/// In chunked mode all services use `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`
-/// regardless of the service name.
 ///
 /// # Layer placement
 ///
@@ -110,6 +107,7 @@ pub(super) struct LayerState {
     pub(super) service_name: String,
     pub(super) payload_checksum_kind: PayloadChecksumKind,
     pub(super) use_unsigned_payload: bool,
+    pub(super) chunked_signing: bool,
     pub(super) time_source: SharedTimeSource,
     pub(super) buffered_threshold: u64,
     pub(super) chunk_size: usize,
@@ -161,6 +159,7 @@ impl SigV4SigningLayer {
             config.region.clone(),
             config.service_name.clone(),
             time_source,
+            config.chunked_signing,
             config.buffered_threshold,
             // Safe: config validation guarantees chunk_size <= usize::MAX.
             config.chunk_size as usize,
@@ -172,6 +171,7 @@ impl SigV4SigningLayer {
         region: String,
         service_name: String,
         time_source: SharedTimeSource,
+        chunked_signing: bool,
         buffered_threshold: u64,
         chunk_size: usize,
     ) -> Self {
@@ -184,6 +184,7 @@ impl SigV4SigningLayer {
                 service_name,
                 payload_checksum_kind,
                 use_unsigned_payload,
+                chunked_signing,
                 time_source,
                 buffered_threshold,
                 chunk_size,

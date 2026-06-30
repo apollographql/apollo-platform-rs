@@ -119,10 +119,9 @@ where
                 .map_err(|source| SigV4SigningError::Credential { source })?;
             let signing_time = state.time_source.now();
 
-            // Mode selection. Unsigned-payload services (e.g. vpc-lattice-svcs)
-            // always go through the buffered path since chunked signing doesn't
-            // apply when the body isn't part of the signature.
-            let use_chunked = !state.use_unsigned_payload && body_size > state.buffered_threshold;
+            let use_chunked = state.chunked_signing
+                && !state.use_unsigned_payload
+                && body_size > state.buffered_threshold;
 
             if use_chunked {
                 chunked_sign(parts, body, body_size, &state, creds, signing_time)
@@ -393,7 +392,7 @@ mod tests {
     use bytes::Bytes;
     use futures::stream;
     use http::{HeaderName, Method, Request, Response};
-    use http_body_util::{BodyExt as _, Empty, Full, StreamBody};
+    use http_body_util::{Empty, Full, StreamBody};
     use sha2::{Digest, Sha256};
     use tower::{ServiceBuilder, ServiceExt};
     use tower_test::mock;
@@ -428,6 +427,7 @@ mod tests {
                 access_key_id: ACCESS_KEY_ID.into(),
                 secret_access_key: Redacted::new(SECRET_KEY.into()),
             }),
+            chunked_signing: false,
             buffered_threshold: crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
             chunk_size: crate::signing::layer::DEFAULT_CHUNK_SIZE,
         }
@@ -446,14 +446,16 @@ mod tests {
         .await
     }
 
-    /// A signing layer with a low `buffered_threshold` so the chunked path
-    /// fires for modest body sizes in tests.
+    /// A signing layer with chunked signing enabled and a low
+    /// `buffered_threshold` so the chunked path fires for modest body sizes
+    /// in tests.
     async fn chunking_layer(
         service_name: &str,
         threshold: u64,
         chunk_size: u64,
     ) -> SigV4SigningLayer {
         let config = SigV4Config {
+            chunked_signing: true,
             buffered_threshold: threshold,
             chunk_size,
             ..hardcoded_config(service_name)
@@ -532,6 +534,7 @@ mod tests {
             "us-east-1".into(),
             "exampleservice".into(),
             shared_fixed_time(),
+            false,
             crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
             crate::signing::layer::DEFAULT_CHUNK_SIZE as usize,
         );
@@ -778,6 +781,7 @@ mod tests {
             "us-east-1".into(),
             "exampleservice".into(),
             shared_fixed_time(),
+            false,
             crate::signing::layer::DEFAULT_BUFFERED_THRESHOLD,
             crate::signing::layer::DEFAULT_CHUNK_SIZE as usize,
         );

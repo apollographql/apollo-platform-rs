@@ -116,7 +116,7 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
   "properties": {
     "buffered_threshold": {
       "default": 1048576,
-      "description": "Body size threshold in bytes above which chunked signing is used.\nBodies at or below this threshold are buffered in memory and hashed;\nbodies above it stream as per-chunk-signed segments without full\nmaterialisation.",
+      "description": "Body size threshold in bytes above which chunked signing is used when\n`chunked_signing` is enabled. Bodies at or below this threshold are\nbuffered in memory and hashed regardless of `chunked_signing`.",
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
@@ -127,6 +127,11 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "chunked_signing": {
+      "default": false,
+      "description": "Enable chunked SigV4 signing (`STREAMING-AWS4-HMAC-SHA256-PAYLOAD`) for\nbodies larger than `buffered_threshold`. When enabled, large request\nbodies are streamed as per-chunk-signed segments rather than being\nbuffered in memory in full.\n\nOnly Amazon S3 and MinIO are known to support this wire format. Leave\nthis disabled for Cloudflare R2, DigitalOcean Spaces, Backblaze B2, and\nother S3-compatible providers that accept standard SigV4 body signing\nbut not the `aws-chunked` re-framing.",
+      "type": "boolean"
     },
     "credentials": {
       "$ref": "#/$defs/Credentials",
