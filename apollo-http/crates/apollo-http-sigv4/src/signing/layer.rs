@@ -144,7 +144,7 @@ impl SigV4SigningLayer {
             crate::config::BodySigning::Buffered => None,
             crate::config::BodySigning::Chunked(c) => {
                 // Safe: config validation guarantees chunk_size <= usize::MAX.
-                Some((c.threshold, c.chunk_size as usize))
+                Some((c.threshold.as_u64(), c.chunk_size.as_u64() as usize))
             }
         };
         Self::from_parts(

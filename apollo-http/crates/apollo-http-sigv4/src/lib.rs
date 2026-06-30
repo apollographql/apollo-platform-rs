@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod byte_size;
 mod config;
 #[allow(dead_code, unused_imports)]
 mod credentials;

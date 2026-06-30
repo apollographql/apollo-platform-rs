@@ -54,23 +54,32 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
         }
       ]
     },
-    "ChunkedSigningConfig": {
-      "additionalProperties": false,
-      "description": "Chunked body signing settings.\n\n# Example\n\n```yaml\nbody_signing:\n  chunked:\n    threshold: 1048576\n    chunk_size: 65536\n```",
-      "properties": {
-        "chunk_size": {
-          "default": 65536,
-          "description": "Chunk size in bytes. Must be at least 8 KiB per the SigV4 streaming\nspecification and no larger than `threshold`.",
+    "ByteSize": {
+      "description": "A byte count as a plain integer (e.g. 65536) or a human-readable string with a suffix (e.g. \"64 KiB\", \"1 MiB\"). Accepted suffixes: B, KiB, MiB, GiB, TiB, KB, MB, GB, TB.",
+      "oneOf": [
+        {
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "ChunkedSigningConfig": {
+      "additionalProperties": false,
+      "description": "Chunked body signing settings.\n\n# Example\n\nBoth raw byte counts and human-readable sizes are accepted:\n\n```yaml\nbody_signing:\n  chunked:\n    threshold: \"4 MiB\"\n    chunk_size: \"256 KiB\"\n```",
+      "properties": {
+        "chunk_size": {
+          "$ref": "#/$defs/ByteSize",
+          "default": 65536,
+          "description": "Size of each chunk sent to S3. Must be at least `\"8 KiB\"` per the SigV4\nstreaming specification and no larger than `threshold`.\n\nAccepts a raw byte count (e.g. `65536`) or a human-readable string with\na suffix (e.g. `\"64 KiB\"`). Defaults to `\"64 KiB\"`."
+        },
         "threshold": {
+          "$ref": "#/$defs/ByteSize",
           "default": 1048576,
-          "description": "Body size threshold in bytes. Bodies at or below this threshold are\nbuffered in memory and hashed; bodies above it stream as per-chunk-signed\nsegments without full materialisation.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
+          "description": "Body size threshold. Bodies at or below this size are buffered in memory\nand hashed; bodies above it stream as per-chunk-signed segments without\nfull materialisation.\n\nAccepts a raw byte count (e.g. `1048576`) or a human-readable string\nwith a suffix (e.g. `\"1 MiB\"`). Defaults to `\"1 MiB\"`."
         }
       },
       "type": "object"

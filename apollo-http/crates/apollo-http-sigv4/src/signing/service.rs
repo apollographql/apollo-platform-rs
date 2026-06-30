@@ -463,8 +463,8 @@ mod tests {
     ) -> SigV4SigningLayer {
         let config = SigV4Config {
             body_signing: BodySigning::Chunked(ChunkedSigningConfig {
-                threshold,
-                chunk_size,
+                threshold: crate::byte_size::ByteSize(threshold),
+                chunk_size: crate::byte_size::ByteSize(chunk_size),
             }),
             ..hardcoded_config(service_name)
         };

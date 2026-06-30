@@ -4,6 +4,8 @@ use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_redaction::Redacted;
 
+use crate::byte_size::ByteSize;
+
 /// Configuration for the SigV4 signing layer.
 ///
 /// ```yaml
@@ -65,25 +67,33 @@ pub enum BodySigning {
 ///
 /// # Example
 ///
+/// Both raw byte counts and human-readable sizes are accepted:
+///
 /// ```yaml
 /// body_signing:
 ///   chunked:
-///     threshold: 1048576
-///     chunk_size: 65536
+///     threshold: "4 MiB"
+///     chunk_size: "256 KiB"
 /// ```
 #[non_exhaustive]
 #[configuration(validate = validate_chunked_config)]
 pub struct ChunkedSigningConfig {
-    /// Body size threshold in bytes. Bodies at or below this threshold are
-    /// buffered in memory and hashed; bodies above it stream as per-chunk-signed
-    /// segments without full materialisation.
-    #[config(default = 1_048_576)]
-    pub(crate) threshold: u64,
+    /// Body size threshold. Bodies at or below this size are buffered in memory
+    /// and hashed; bodies above it stream as per-chunk-signed segments without
+    /// full materialisation.
+    ///
+    /// Accepts a raw byte count (e.g. `1048576`) or a human-readable string
+    /// with a suffix (e.g. `"1 MiB"`). Defaults to `"1 MiB"`.
+    #[config(default = ByteSize(1_048_576))]
+    pub(crate) threshold: ByteSize,
 
-    /// Chunk size in bytes. Must be at least 8 KiB per the SigV4 streaming
-    /// specification and no larger than `threshold`.
-    #[config(default = 65_536)]
-    pub(crate) chunk_size: u64,
+    /// Size of each chunk sent to S3. Must be at least `"8 KiB"` per the SigV4
+    /// streaming specification and no larger than `threshold`.
+    ///
+    /// Accepts a raw byte count (e.g. `65536`) or a human-readable string with
+    /// a suffix (e.g. `"64 KiB"`). Defaults to `"64 KiB"`.
+    #[config(default = ByteSize(65_536))]
+    pub(crate) chunk_size: ByteSize,
 }
 
 /// AWS credential source.
@@ -203,7 +213,7 @@ fn validate_chunked_config(config: &ChunkedSigningConfig, mut errors: ErrorColle
     // (AWS S3 rejects smaller chunks).
     const MIN_CHUNK: u64 = 8 * 1024;
 
-    if config.chunk_size < MIN_CHUNK {
+    if config.chunk_size.as_u64() < MIN_CHUNK {
         errors.report_simple(format!(
             "chunk_size must be at least {MIN_CHUNK} bytes (8 KiB) per the SigV4 streaming spec"
         ));
@@ -216,7 +226,7 @@ fn validate_chunked_config(config: &ChunkedSigningConfig, mut errors: ErrorColle
     }
     // The signing layer uses chunk_size as a buffer capacity (usize). Reject
     // values that would truncate on this platform.
-    if config.chunk_size > usize::MAX as u64 {
+    if config.chunk_size.as_u64() > usize::MAX as u64 {
         errors.report_simple(format!(
             "chunk_size ({}) exceeds the maximum supported value on this platform ({})",
             config.chunk_size,
@@ -582,8 +592,8 @@ mod tests {
         let BodySigning::Chunked(c) = &config.body_signing else {
             panic!("expected chunked, got {:?}", config.body_signing);
         };
-        assert_eq!(c.threshold, 1_048_576);
-        assert_eq!(c.chunk_size, 65_536);
+        assert_eq!(c.threshold.as_u64(), 1_048_576);
+        assert_eq!(c.chunk_size.as_u64(), 65_536);
     }
 
     #[test]
@@ -604,8 +614,30 @@ mod tests {
         let BodySigning::Chunked(c) = &config.body_signing else {
             panic!("expected chunked, got {:?}", config.body_signing);
         };
-        assert_eq!(c.threshold, 2_097_152);
-        assert_eq!(c.chunk_size, 131_072);
+        assert_eq!(c.threshold.as_u64(), 2_097_152);
+        assert_eq!(c.chunk_size.as_u64(), 131_072);
+    }
+
+    #[test]
+    fn chunked_body_signing_human_readable_sizes() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: s3
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            body_signing:
+              chunked:
+                threshold: "4 MiB"
+                chunk_size: "256 KiB"
+        "#};
+        let config = parse(yaml);
+        let BodySigning::Chunked(c) = &config.body_signing else {
+            panic!("expected chunked, got {:?}", config.body_signing);
+        };
+        assert_eq!(c.threshold.as_u64(), 4 * 1024 * 1024);
+        assert_eq!(c.chunk_size.as_u64(), 256 * 1024);
     }
 
     #[test]
