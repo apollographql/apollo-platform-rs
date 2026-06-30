@@ -185,7 +185,8 @@ mod tests {
     }
 
     fn reject(s: &str) {
-        s.parse::<ByteSize>().expect_err(&format!("{s:?} should be rejected"));
+        s.parse::<ByteSize>()
+            .expect_err(&format!("{s:?} should be rejected"));
     }
 
     #[test]
