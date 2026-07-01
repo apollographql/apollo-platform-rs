@@ -18,6 +18,8 @@ use crate::body_read_timeout::timed_body::TimedBody;
 use crate::body_read_timeout::timed_body::TimeoutObserver;
 use crate::body_read_timeout::timed_body::TimeoutOutcome;
 use crate::error::QosError;
+use crate::metrics::ReadTimeoutCounter;
+use crate::metrics::ReadTimeoutDirection;
 
 /// Configuration for per-chunk and total body read deadlines.
 ///
@@ -57,6 +59,7 @@ pub struct ReadTimeoutConfig {
 pub struct RequestBodyReadTimeoutLayer {
     per_chunk: Option<Duration>,
     total: Option<Duration>,
+    counter: ReadTimeoutCounter,
 }
 
 impl RequestBodyReadTimeoutLayer {
@@ -65,7 +68,11 @@ impl RequestBodyReadTimeoutLayer {
     /// Both arguments are optional. When neither is `Some`, the layer has no effect. When both
     /// are `Some`, whichever fires first terminates the read.
     pub fn new(per_chunk: Option<Duration>, total: Option<Duration>) -> Self {
-        Self { per_chunk, total }
+        Self {
+            per_chunk,
+            total,
+            counter: ReadTimeoutCounter::new(ReadTimeoutDirection::Request),
+        }
     }
 }
 
@@ -77,6 +84,7 @@ impl<S> Layer<S> for RequestBodyReadTimeoutLayer {
             inner,
             per_chunk: self.per_chunk,
             total: self.total,
+            counter: self.counter.clone(),
         }
     }
 }
@@ -88,6 +96,7 @@ pub struct RequestBodyReadTimeoutService<S> {
     inner: S,
     per_chunk: Option<Duration>,
     total: Option<Duration>,
+    counter: ReadTimeoutCounter,
 }
 
 impl<S, B> Service<Request<B>> for RequestBodyReadTimeoutService<S>
@@ -106,7 +115,8 @@ where
 
     fn call(&mut self, req: Request<B>) -> Self::Future {
         let (parts, body) = req.into_parts();
-        let (timed, observer) = TimedBody::new(body, self.per_chunk, self.total);
+        let (timed, observer) =
+            TimedBody::new(body, self.per_chunk, self.total, self.counter.clone());
         let new_req = Request::from_parts(parts, timed);
         RequestBodyTimeoutFuture {
             inner: self.inner.call(new_req),
@@ -180,6 +190,7 @@ fn check_timeout_fired(state: &mut ObserverState, cx: &mut Context<'_>) -> bool 
 pub struct ResponseBodyReadTimeoutLayer {
     per_chunk: Option<Duration>,
     total: Option<Duration>,
+    counter: ReadTimeoutCounter,
 }
 
 impl ResponseBodyReadTimeoutLayer {
@@ -188,7 +199,11 @@ impl ResponseBodyReadTimeoutLayer {
     /// Both arguments are optional. When neither is `Some`, the layer has no effect. When both
     /// are `Some`, whichever fires first terminates the read.
     pub fn new(per_chunk: Option<Duration>, total: Option<Duration>) -> Self {
-        Self { per_chunk, total }
+        Self {
+            per_chunk,
+            total,
+            counter: ReadTimeoutCounter::new(ReadTimeoutDirection::Response),
+        }
     }
 }
 
@@ -200,6 +215,7 @@ impl<S> Layer<S> for ResponseBodyReadTimeoutLayer {
             inner,
             per_chunk: self.per_chunk,
             total: self.total,
+            counter: self.counter.clone(),
         }
     }
 }
@@ -211,6 +227,7 @@ pub struct ResponseBodyReadTimeoutService<S> {
     inner: S,
     per_chunk: Option<Duration>,
     total: Option<Duration>,
+    counter: ReadTimeoutCounter,
 }
 
 impl<S, ReqB, RespB> Service<Request<ReqB>> for ResponseBodyReadTimeoutService<S>
@@ -233,6 +250,7 @@ where
             inner: self.inner.call(req),
             per_chunk: self.per_chunk,
             total: self.total,
+            counter: self.counter.clone(),
         }
     }
 }
@@ -244,6 +262,7 @@ pin_project_lite::pin_project! {
         inner: F,
         per_chunk: Option<Duration>,
         total: Option<Duration>,
+        counter: ReadTimeoutCounter,
     }
 }
 
@@ -263,7 +282,12 @@ where
             Poll::Ready(Err(e)) => Poll::Ready(Err(e.into())),
             Poll::Ready(Ok(resp)) => {
                 let (parts, body) = resp.into_parts();
-                let timed = ResponseTimedBody::new(body, *this.per_chunk, *this.total);
+                let timed = ResponseTimedBody::new(
+                    body,
+                    *this.per_chunk,
+                    *this.total,
+                    this.counter.clone(),
+                );
                 Poll::Ready(Ok(Response::from_parts(parts, timed)))
             }
         }
@@ -273,6 +297,15 @@ where
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
+
+    // Compile-time proof that ReadTimeoutCounter is Send + Sync.
+    // Counter<u64> wraps Arc<dyn SyncInstrument<T> + Send + Sync>, so the auto-trait impls
+    // on public layer and service types that now carry it are preserved.
+    #[allow(dead_code)]
+    fn assert_counter_send_sync() {
+        fn require_send_sync<T: Send + Sync>() {}
+        require_send_sync::<crate::metrics::ReadTimeoutCounter>();
+    }
     use std::pin::Pin;
     use std::task::Context;
     use std::task::Poll;
@@ -588,5 +621,174 @@ mod tests {
         let layer = ResponseBodyReadTimeoutLayer::new(Some(Duration::from_secs(5)), None);
         let _cloned = layer.clone();
         let _debug = format!("{layer:?}");
+    }
+
+    #[tokio::test]
+    async fn request_per_chunk_timeout_emits_metric() {
+        tokio::time::pause();
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service = RequestBodyReadTimeoutLayer::new(Some(Duration::from_secs(5)), None).layer(
+            tower::service_fn(
+                async |req: Request<TimedBody<StallBody>>|
+                    -> Result<Response<Full<Bytes>>, tower::BoxError> {
+                    let _ = req.into_body().collect().await?;
+                    Ok(ok_response())
+                },
+            ),
+        );
+
+        let req = Request::post("/").body(StallBody).unwrap();
+        let fut = service.oneshot(req);
+        let mut fut = std::pin::pin!(fut);
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Pending));
+        tokio::time::advance(Duration::from_secs(6)).await;
+        assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Ready(Err(_))));
+
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.qos.body.read.timeout
+          description: Number of body reads terminated by a read deadline
+          unit: "{timeout}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  direction: request
+                  timeout.type: per_chunk
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    #[tokio::test]
+    async fn request_total_timeout_emits_metric() {
+        tokio::time::pause();
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service =
+            RequestBodyReadTimeoutLayer::new(None, Some(Duration::from_secs(30))).layer(
+                tower::service_fn(
+                    async |req: Request<TimedBody<StallBody>>|
+                        -> Result<Response<Full<Bytes>>, tower::BoxError> {
+                        let _ = req.into_body().collect().await?;
+                        Ok(ok_response())
+                    },
+                ),
+            );
+
+        let req = Request::post("/").body(StallBody).unwrap();
+        let fut = service.oneshot(req);
+        let mut fut = std::pin::pin!(fut);
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Pending));
+        tokio::time::advance(Duration::from_secs(31)).await;
+        assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Ready(Err(_))));
+
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.qos.body.read.timeout
+          description: Number of body reads terminated by a read deadline
+          unit: "{timeout}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  direction: request
+                  timeout.type: total
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    #[tokio::test]
+    async fn response_per_chunk_timeout_emits_metric() {
+        tokio::time::pause();
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service = ResponseBodyReadTimeoutLayer::new(Some(Duration::from_secs(5)), None).layer(
+            tower::service_fn(
+                async |_req: Request<Full<Bytes>>| -> Result<Response<StallBody>, Infallible> {
+                    Ok(Response::new(StallBody))
+                },
+            ),
+        );
+
+        let req = Request::get("/").body(Full::new(Bytes::new())).unwrap();
+        let resp = service.oneshot(req).await.expect("service should succeed");
+
+        let mut body = std::pin::pin!(resp.into_body());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        tokio::time::advance(Duration::from_secs(6)).await;
+        assert!(matches!(
+            body.as_mut().poll_frame(&mut cx),
+            Poll::Ready(Some(Err(_)))
+        ));
+
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.qos.body.read.timeout
+          description: Number of body reads terminated by a read deadline
+          unit: "{timeout}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  direction: response
+                  timeout.type: per_chunk
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    #[tokio::test]
+    async fn response_total_timeout_emits_metric() {
+        tokio::time::pause();
+        let ctx = apollo_opentelemetry_test::TelemetryContext::new();
+
+        let service = ResponseBodyReadTimeoutLayer::new(None, Some(Duration::from_secs(30))).layer(
+            tower::service_fn(
+                async |_req: Request<Full<Bytes>>| -> Result<Response<StallBody>, Infallible> {
+                    Ok(Response::new(StallBody))
+                },
+            ),
+        );
+
+        let req = Request::get("/").body(Full::new(Bytes::new())).unwrap();
+        let resp = service.oneshot(req).await.expect("service should succeed");
+
+        let mut body = std::pin::pin!(resp.into_body());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert!(matches!(body.as_mut().poll_frame(&mut cx), Poll::Pending));
+        tokio::time::advance(Duration::from_secs(31)).await;
+        assert!(matches!(
+            body.as_mut().poll_frame(&mut cx),
+            Poll::Ready(Some(Err(_)))
+        ));
+
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.qos.body.read.timeout
+          description: Number of body reads terminated by a read deadline
+          unit: "{timeout}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  direction: response
+                  timeout.type: total
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
     }
 }
