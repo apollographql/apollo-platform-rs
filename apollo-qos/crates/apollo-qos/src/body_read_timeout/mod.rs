@@ -30,3 +30,4 @@ pub use service::ResponseBodyReadTimeoutService;
 pub use timed_body::ReadTimeoutError;
 pub use timed_body::ResponseTimedBody;
 pub use timed_body::TimedBody;
+pub(crate) use timed_body::TimeoutKind;

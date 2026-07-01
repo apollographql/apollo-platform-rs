@@ -11,6 +11,8 @@ use http_body::SizeHint;
 use tokio::sync::oneshot;
 use tower::BoxError;
 
+use crate::metrics::ReadTimeoutCounter;
+
 /// Which deadline terminated a body read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TimeoutKind {
@@ -69,6 +71,7 @@ pin_project_lite::pin_project! {
         // `Some` until a deadline fires or the body completes. Dropping without sending
         // signals the observer that the body finished within its deadlines.
         signal: Option<oneshot::Sender<TimeoutKind>>,
+        counter: ReadTimeoutCounter,
     }
 }
 
@@ -82,6 +85,7 @@ impl<B> TimedBody<B> {
         inner: B,
         per_chunk: Option<Duration>,
         total: Option<Duration>,
+        counter: ReadTimeoutCounter,
     ) -> (Self, TimeoutObserver) {
         let (tx, rx) = oneshot::channel();
         (
@@ -92,6 +96,7 @@ impl<B> TimedBody<B> {
                 per_chunk_sleep: per_chunk.map(|d| Box::pin(tokio::time::sleep(d))),
                 per_chunk_duration: per_chunk,
                 signal: Some(tx),
+                counter,
             },
             TimeoutObserver { rx },
         )
@@ -132,6 +137,7 @@ impl<B: Body> Body for TimedBody<B> {
                     *this.per_chunk_duration,
                     cx,
                 ) {
+                    this.counter.record(kind);
                     fire_signal(this.signal, kind);
                 }
                 Poll::Pending
@@ -190,6 +196,7 @@ pin_project_lite::pin_project! {
         per_chunk_sleep: Option<Pin<Box<tokio::time::Sleep>>>,
         per_chunk_duration: Option<Duration>,
         timed_out: Option<TimeoutKind>,
+        counter: ReadTimeoutCounter,
     }
 }
 
@@ -199,7 +206,12 @@ impl<B> ResponseTimedBody<B> {
     /// Both `per_chunk` and `total` are optional. When neither is `Some`, the body streams
     /// with no additional timeout. When both are `Some`, whichever fires first terminates
     /// the read.
-    pub(super) fn new(inner: B, per_chunk: Option<Duration>, total: Option<Duration>) -> Self {
+    pub(super) fn new(
+        inner: B,
+        per_chunk: Option<Duration>,
+        total: Option<Duration>,
+        counter: ReadTimeoutCounter,
+    ) -> Self {
         Self {
             inner,
             total_deadline: total.map(|d| Box::pin(tokio::time::sleep(d))),
@@ -207,6 +219,7 @@ impl<B> ResponseTimedBody<B> {
             per_chunk_sleep: per_chunk.map(|d| Box::pin(tokio::time::sleep(d))),
             per_chunk_duration: per_chunk,
             timed_out: None,
+            counter,
         }
     }
 }
@@ -246,6 +259,7 @@ where
                     *this.per_chunk_duration,
                     cx,
                 ) {
+                    this.counter.record(kind);
                     *this.timed_out = Some(kind);
                     return Poll::Ready(Some(Err(Box::new(ReadTimeoutError::from(kind)))));
                 }
@@ -328,6 +342,16 @@ mod tests {
     use super::TimedBody;
     use super::TimeoutKind;
     use super::TimeoutOutcome;
+    use crate::metrics::ReadTimeoutCounter;
+    use crate::metrics::ReadTimeoutDirection;
+
+    fn req_counter() -> ReadTimeoutCounter {
+        ReadTimeoutCounter::new(ReadTimeoutDirection::Request)
+    }
+
+    fn resp_counter() -> ReadTimeoutCounter {
+        ReadTimeoutCounter::new(ReadTimeoutDirection::Response)
+    }
 
     /// A body that never yields any frames.
     struct NeverBody;
@@ -375,7 +399,7 @@ mod tests {
     #[tokio::test]
     async fn timed_body_without_deadlines_reads_normally() {
         let inner = Full::new(Bytes::from_static(b"hello world"));
-        let (body, observer) = TimedBody::new(inner, None, None);
+        let (body, observer) = TimedBody::new(inner, None, None, req_counter());
 
         let collected = body.collect().await.unwrap().to_bytes();
 
@@ -387,7 +411,8 @@ mod tests {
     async fn per_chunk_timeout_fires_when_no_data_arrives() {
         tokio::time::pause();
 
-        let (timed_body, observer) = TimedBody::new(NeverBody, Some(Duration::from_secs(5)), None);
+        let (timed_body, observer) =
+            TimedBody::new(NeverBody, Some(Duration::from_secs(5)), None, req_counter());
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
@@ -417,7 +442,12 @@ mod tests {
     async fn total_timeout_fires_when_no_data_arrives() {
         tokio::time::pause();
 
-        let (timed_body, observer) = TimedBody::new(NeverBody, None, Some(Duration::from_secs(30)));
+        let (timed_body, observer) = TimedBody::new(
+            NeverBody,
+            None,
+            Some(Duration::from_secs(30)),
+            req_counter(),
+        );
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
@@ -450,6 +480,7 @@ mod tests {
             NeverBody,
             Some(Duration::from_secs(30)),
             Some(Duration::from_secs(5)),
+            req_counter(),
         );
         let mut timed_body = std::pin::pin!(timed_body);
 
@@ -481,7 +512,8 @@ mod tests {
         // per_chunk = 5s; one frame arrives at t=0, resetting the timer to expire at t=5s.
         // At t=4s the timer must not have fired.
         let body = SequenceBody::new([Frame::data(Bytes::from_static(b"hello"))]);
-        let (timed_body, observer) = TimedBody::new(body, Some(Duration::from_secs(5)), None);
+        let (timed_body, observer) =
+            TimedBody::new(body, Some(Duration::from_secs(5)), None, req_counter());
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
@@ -531,6 +563,7 @@ mod tests {
             inner,
             Some(Duration::from_secs(60)),
             Some(Duration::from_secs(120)),
+            req_counter(),
         );
 
         let collected = body.collect().await.unwrap().to_bytes();
@@ -543,7 +576,8 @@ mod tests {
     async fn body_pauses_permanently_after_deadline_fires() {
         tokio::time::pause();
 
-        let (timed_body, _observer) = TimedBody::new(NeverBody, Some(Duration::from_secs(5)), None);
+        let (timed_body, _observer) =
+            TimedBody::new(NeverBody, Some(Duration::from_secs(5)), None, req_counter());
         let mut timed_body = std::pin::pin!(timed_body);
 
         let waker = Waker::noop();
@@ -574,7 +608,7 @@ mod tests {
     #[tokio::test]
     async fn response_timed_body_without_deadlines_reads_normally() {
         let inner = Full::new(Bytes::from_static(b"hello world"));
-        let body = ResponseTimedBody::new(inner, None, None);
+        let body = ResponseTimedBody::new(inner, None, None, resp_counter());
 
         let collected = body.collect().await.unwrap().to_bytes();
         assert_eq!(collected, b"hello world".as_slice());
@@ -584,7 +618,12 @@ mod tests {
     async fn response_per_chunk_timeout_returns_error() {
         tokio::time::pause();
 
-        let body = ResponseTimedBody::new(NeverBody, Some(Duration::from_secs(5)), None);
+        let body = ResponseTimedBody::new(
+            NeverBody,
+            Some(Duration::from_secs(5)),
+            None,
+            resp_counter(),
+        );
         let mut body = std::pin::pin!(body);
 
         let waker = Waker::noop();
@@ -610,7 +649,12 @@ mod tests {
     async fn response_total_timeout_returns_error() {
         tokio::time::pause();
 
-        let body = ResponseTimedBody::new(NeverBody, None, Some(Duration::from_secs(30)));
+        let body = ResponseTimedBody::new(
+            NeverBody,
+            None,
+            Some(Duration::from_secs(30)),
+            resp_counter(),
+        );
         let mut body = std::pin::pin!(body);
 
         let waker = Waker::noop();
@@ -636,7 +680,12 @@ mod tests {
     async fn response_timed_out_body_keeps_returning_error() {
         tokio::time::pause();
 
-        let body = ResponseTimedBody::new(NeverBody, Some(Duration::from_secs(5)), None);
+        let body = ResponseTimedBody::new(
+            NeverBody,
+            Some(Duration::from_secs(5)),
+            None,
+            resp_counter(),
+        );
         let mut body = std::pin::pin!(body);
 
         let waker = Waker::noop();
@@ -676,7 +725,12 @@ mod tests {
             }
         }
 
-        let body = ResponseTimedBody::new(ErrorBody, Some(Duration::from_secs(5)), None);
+        let body = ResponseTimedBody::new(
+            ErrorBody,
+            Some(Duration::from_secs(5)),
+            None,
+            resp_counter(),
+        );
         let mut body = std::pin::pin!(body);
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
@@ -700,6 +754,7 @@ mod tests {
             NeverBody,
             Some(Duration::from_secs(30)),
             Some(Duration::from_secs(5)),
+            resp_counter(),
         );
         let mut body = std::pin::pin!(body);
 
