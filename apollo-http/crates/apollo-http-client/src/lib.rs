@@ -118,6 +118,56 @@
 //! On non-Unix targets, [`HttpClient::new`] still builds; sending a `unix://`
 //! request returns [`HttpClientError::UnsupportedScheme`].
 //!
+//! # DNS
+//!
+//! ## Resolution strategy
+//!
+//! The `dns.resolution_strategy` field controls which IP address families are used for
+//! connection attempts. In dual-stack environments a hostname may resolve to both A (IPv4)
+//! and AAAA (IPv6) records.
+//!
+//! | Value | Behaviour | When to use |
+//! |---|---|---|
+//! | `auto` (default) | Queries both A and AAAA records; A (IPv4) addresses are tried before AAAA (IPv6) | Most deployments; works correctly on IPv4-only, IPv6-only, and dual-stack networks |
+//! | `ipv4_only` | A records only; AAAA records ignored | Network layer does not support IPv6 — eliminates unnecessary IPv6 connection attempts |
+//! | `ipv6_only` | AAAA records only; A records ignored | Network layer does not support IPv4 — eliminates unnecessary IPv4 connection attempts |
+//! | `ipv4_then_ipv6` | A records queried first; AAAA only when no A records exist | Prefer IPv4 but allow connecting to hosts that have no A records |
+//! | `ipv6_then_ipv4` | AAAA records queried first; A only when no AAAA records exist | Prefer IPv6 but allow connecting to hosts that have no AAAA records |
+//!
+//! ```yaml
+//! dns:
+//!   resolution_strategy: auto  # default
+//! ```
+//!
+//! ## Connection lifetime
+//!
+//! Connections are kept alive as long as the resolved address set is stable. After the DNS TTL
+//! expires, the client re-resolves the hostname. When the full set of A and AAAA records is
+//! unchanged, the connection continues and the TTL timer resets. When any address is added or
+//! removed, the connection is recycled gracefully: in-flight requests complete before the
+//! connection closes, and subsequent requests open a fresh connection to the updated address.
+//!
+//! The `dns.ttl_override` field replaces the DNS response TTL as the re-resolution interval:
+//!
+//! ```yaml
+//! dns:
+//!   # When omitted, the minimum TTL across all DNS records is used.
+//!   # Set this if your DNS TTL is unusually short (causing excessive re-resolution)
+//!   # or unusually long (causing slow detection of IP changes after a deployment).
+//!   ttl_override: 5m
+//! ```
+//!
+//! ## DNS lookup metric
+//!
+//! Every DNS resolution records a `dns.lookup.duration` histogram observation. The metric always
+//! carries `dns.question.name` (the queried hostname); failed lookups additionally set
+//! `error.type` (`host_not_found`, `timed_out`, or `_OTHER`). Bucket boundaries follow the
+//! advisory values from the [OTel DNS semantic conventions](https://opentelemetry.io/docs/specs/semconv/dns/dns-metrics/).
+//!
+//! > **Stability:** `dns.lookup.duration` and its attributes are defined with `Development`
+//! > stability in the OTel DNS semantic conventions. Names and attribute schemas may change in
+//! > future OTel releases.
+//!
 //! # Metrics
 //!
 //! Every request emits the following OpenTelemetry metrics:
@@ -130,6 +180,7 @@
 //! | `http.client.response.body.size` | Bytes received (opt-in) | method, server.address, server.port, status |
 //! | `http.client.open_connections` | Open connection gauge | server.address, server.port, protocol.version, http.connection.state |
 //! | `http.client.connection.duration` | Connection lifetime | server.address, server.port, protocol.version |
+//! | `dns.lookup.duration` | DNS resolution time (Development stability) | dns.question.name, error.type (on failure) |
 //!
 //! For `unix://` requests, `server.address` carries the socket path.
 //!
