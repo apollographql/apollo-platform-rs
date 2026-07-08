@@ -18,13 +18,7 @@ metrics = []
 # OpenTelemetry
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
-opentelemetry-proto = { version = "0.31.0", features = [
-    "trace",
-    "logs",
-    "metrics",
-    "gen-tonic-messages",
-    "with-serde",
-] }
+opentelemetry-proto = {workspace = true }
 
 # Serialization
 serde_json = { workspace = true }
