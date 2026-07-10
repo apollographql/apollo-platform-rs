@@ -81,7 +81,12 @@ fn chunked_config(chunk_size: &str, threshold: &str) -> SigV4Config {
 }
 
 /// PUT `/{bucket}` to create the bucket.
-async fn create_bucket(layer: &SigV4SigningLayer, http_client: &HttpClient, endpoint: &str, bucket: &str) {
+async fn create_bucket(
+    layer: &SigV4SigningLayer,
+    http_client: &HttpClient,
+    endpoint: &str,
+    bucket: &str,
+) {
     let req: http::Request<Full<Bytes>> = http::Request::builder()
         .method(Method::PUT)
         .uri(format!("{endpoint}/{bucket}"))
@@ -164,7 +169,8 @@ async fn upload_and_verify(
     put_object(chunked_layer, http_client, uri, body.clone()).await;
     let received = get_object(buffered_layer, http_client, uri).await;
     assert_eq!(
-        received, body,
+        received,
+        body,
         "content mismatch at {uri}: uploaded {} bytes, received {} bytes",
         body.len(),
         received.len()
@@ -213,16 +219,46 @@ async fn chunked_signing_upload_accepted_by_minio() {
     //                                           above threshold use chunked
     let cases = vec![
         // threshold == chunk_size cases
-        Case { label: "one-byte-over",       body_size: 8_193,   chunk_size: "8 KiB",  threshold: "8 KiB"  },
-        Case { label: "two-full-chunks",     body_size: 16_384,  chunk_size: "8 KiB",  threshold: "8 KiB"  },
-        Case { label: "two-chunks-plus-1",   body_size: 16_385,  chunk_size: "8 KiB",  threshold: "8 KiB"  },
-        Case { label: "many-chunks",         body_size: 100_000, chunk_size: "8 KiB",  threshold: "8 KiB"  },
+        Case {
+            label: "one-byte-over",
+            body_size: 8_193,
+            chunk_size: "8 KiB",
+            threshold: "8 KiB",
+        },
+        Case {
+            label: "two-full-chunks",
+            body_size: 16_384,
+            chunk_size: "8 KiB",
+            threshold: "8 KiB",
+        },
+        Case {
+            label: "two-chunks-plus-1",
+            body_size: 16_385,
+            chunk_size: "8 KiB",
+            threshold: "8 KiB",
+        },
+        Case {
+            label: "many-chunks",
+            body_size: 100_000,
+            chunk_size: "8 KiB",
+            threshold: "8 KiB",
+        },
         // larger chunk size
-        Case { label: "larger-chunk-size",   body_size: 65_537,  chunk_size: "16384",  threshold: "16384"  },
+        Case {
+            label: "larger-chunk-size",
+            body_size: 65_537,
+            chunk_size: "16384",
+            threshold: "16384",
+        },
         // threshold > chunk_size: bodies up to and including the threshold use
         // buffered mode; only bodies above the threshold go through chunked.
         // Here threshold = 24 KiB and chunk_size = 8 KiB.
-        Case { label: "threshold-gt-chunk",  body_size: 24_577,  chunk_size: "8 KiB",  threshold: "24576"  },
+        Case {
+            label: "threshold-gt-chunk",
+            body_size: 24_577,
+            chunk_size: "8 KiB",
+            threshold: "24576",
+        },
     ];
 
     for case in &cases {
