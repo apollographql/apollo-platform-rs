@@ -25,5 +25,5 @@ apollo-opentelemetry-test = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
 quanta = { workspace = true }
-testcontainers-modules = { version = "0.15.0", features = ["redis", "valkey"] }
+testcontainers-modules = { version = "0.15.0", default-features = false, features = ["redis", "valkey", "aws-lc-rs"] }
 tokio = { workspace = true }
