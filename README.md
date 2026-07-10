@@ -4,9 +4,21 @@ Shared Rust libraries for Apollo products.
 
 ## Using These Libraries
 
-Libraries are published to a private Cargo registry. Go to the private crates registry to get setup instructions.
+Libraries are available on [crates.io](https://crates.io).
 
-This is currently: https://cargo.cloudsmith.io
+| Crate | Description |
+|-------|-------------|
+| [`apollo-configuration`](https://crates.io/crates/apollo-configuration) | Typed YAML configuration loading |
+| [`apollo-errors`](https://crates.io/crates/apollo-errors) | Structured error types with HTTP status mapping |
+| [`apollo-redaction`](https://crates.io/crates/apollo-redaction) | Sensitive-data wrapping that redacts on display and serialisation |
+| [`apollo-http-client`](https://crates.io/crates/apollo-http-client) | Tower HTTP client over TCP and Unix sockets |
+| [`apollo-http-server-telemetry`](https://crates.io/crates/apollo-http-server-telemetry) | HTTP server instrumentation following OpenTelemetry semantic conventions |
+| [`apollo-opentelemetry`](https://crates.io/crates/apollo-opentelemetry) | Standard OpenTelemetry configuration |
+| [`apollo-opentelemetry-stdout`](https://crates.io/crates/apollo-opentelemetry-stdout) | Stdout exporters for OpenTelemetry |
+| [`apollo-cors`](https://crates.io/crates/apollo-cors) | CORS middleware |
+| [`apollo-qos`](https://crates.io/crates/apollo-qos) | Quality-of-service layers |
+
+[`apollo-platform-demo`](./apollo-platform-demo) is a complete working example — an MCP gateway with JWT authorisation, CORS, and OpenTelemetry instrumentation — showing how these libraries fit together in a real service.
 
 ## Getting Started
 
@@ -40,18 +52,25 @@ just changeset-preview
 ### Release Workflow
 
 ```sh
-# Preview what will be released
+# Preview what will be released and at what version
 just release-plan apollo-errors
 
-# Start a release (creates release branch, CI creates PR)
+# Start the release — CI creates the final branch and PR
 just release-start apollo-errors
 
-# Create an RC for testing (optional)
+# Optional: cut an RC for external testing (publishes to private registry)
 just release-rc
+```
 
-# After PR is merged, finish the release
+Merge the final PR on GitHub, then trigger publish:
+
+```sh
 just release-finish
 ```
+
+CI tags the release, publishes to crates.io, and opens a reconciliation PR. Merge the reconciliation PR to bring version bumps and the curated changelog back to main.
+
+See [RELEASING.md](./RELEASING.md) for the full process: cherry-picks, changelog curation, and multi-crate coordinated releases.
 
 ## Just Commands
 
