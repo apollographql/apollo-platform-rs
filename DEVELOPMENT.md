@@ -258,7 +258,7 @@ format and uses it as the squash commit.
 
 ```
 feat(apollo-cache): add LRU eviction policy
-fix(apollo-http-server)!: change Layer return type to Result
+fix(apollo-http-server-telemetry)!: change Layer return type to Result
 ```
 
 ### Body

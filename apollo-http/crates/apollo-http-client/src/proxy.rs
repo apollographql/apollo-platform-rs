@@ -354,6 +354,7 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender 
                     .or_insert_with(|| auth.clone());
             }
         },
+        None,
     )
 }
 
@@ -372,7 +373,7 @@ fn new_h2_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender 
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,
     };
-    crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, (), |_| {})
+    crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, (), |_| {}, None)
 }
 
 fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender {

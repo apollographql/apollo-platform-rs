@@ -134,16 +134,17 @@ impl SlackMessageCmd {
     fn post_to_slack(&self, webhook_url: &str, message: &str) -> Result<()> {
         let payload = serde_json::json!({ "text": message });
 
-        let response = ureq::post(webhook_url)
-            .header("Content-Type", "application/json")
-            .send_json(&payload)
+        let response = reqwest::blocking::Client::new()
+            .post(webhook_url)
+            .json(&payload)
+            .send()
             .into_diagnostic()?;
 
-        if response.status() != 200 {
+        if !response.status().is_success() {
             bail!(
                 "Slack webhook returned status {}: {}",
                 response.status(),
-                response.into_body().read_to_string().into_diagnostic()?
+                response.text().into_diagnostic()?
             );
         }
 

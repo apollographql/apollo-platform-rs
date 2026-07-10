@@ -9,8 +9,6 @@ use apollo_opentelemetry::metrics::{
     FutureExt, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
 };
 use hyper::client::conn::http1;
-use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool;
 use hyper_util::rt::TokioExecutor;
 use opentelemetry::KeyValue;
@@ -23,10 +21,11 @@ use tower::ServiceExt as _;
 use super::handshake::{Http1Handshake, TcpConnect};
 use super::{
     HostSender, HttpBody, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
-    spawn_eviction_task,
+    spawn_dns_eviction_task, spawn_eviction_task,
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_ACTIVE, STATE_IDLE};
+use crate::tls::TlsConnector;
 
 // ---- Connection state -------------------------------------------------------
 
@@ -165,14 +164,14 @@ impl Service<http::Request<HttpBody>> for H1Connection {
 /// Each call performs a TCP/TLS handshake and returns an [`H1Connection`] ready for use.
 #[derive(Clone)]
 pub(crate) struct H1Connector {
-    inner: HttpsConnector<HttpConnector>,
+    inner: TlsConnector,
     metrics: ConnectionMetrics,
     connect_timeout: std::time::Duration,
 }
 
 impl H1Connector {
     pub(crate) fn new(
-        inner: HttpsConnector<HttpConnector>,
+        inner: TlsConnector,
         metrics: ConnectionMetrics,
         connect_timeout: std::time::Duration,
     ) -> Self {
@@ -187,13 +186,7 @@ impl H1Connector {
     ///
     /// Used by the ALPN connector, which builds its own lower-level connection pipeline
     /// from these parts rather than using `H1Connector` as a service.
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        HttpsConnector<HttpConnector>,
-        ConnectionMetrics,
-        std::time::Duration,
-    ) {
+    pub(crate) fn into_parts(self) -> (TlsConnector, ConnectionMetrics, std::time::Duration) {
         (self.inner, self.metrics, self.connect_timeout)
     }
 }
@@ -245,6 +238,7 @@ pub(crate) fn new_sender<C, D>(
     idle_timeout: Duration,
     origin: Origin,
     decorate_request: D,
+    eviction: Option<crate::dns::DnsEviction>,
 ) -> HostSender
 where
     C: Service<Origin, Response = H1Connection> + Clone + Send + 'static,
@@ -269,11 +263,21 @@ where
             )
         });
     });
+    let eviction_guard = eviction.map(|e| {
+        // Weak so the task does not prevent the pool from being freed when the sender drops.
+        let weak = Arc::downgrade(&cache);
+        spawn_dns_eviction_task(e, move || {
+            if let Some(c) = weak.upgrade() {
+                c.lock().unwrap().retain(|_| false);
+            }
+        })
+    });
     Arc::new(move |mut req, version: ProtocolVersionCell| {
-        // Reference drop_guard so it is captured by this move closure and lives
-        // as long as the Arc. Without this, it would not be captured and would
+        // Reference both guards so they are captured by this move closure and live
+        // as long as the Arc. Without this they would not be captured and would
         // fire cancel() immediately after new_sender returns.
         let _guard = &drop_guard;
+        let _eviction = &eviction_guard;
         let mut c = cache.lock().unwrap().clone();
         let k = origin.clone();
         decorate_request(&mut req);

@@ -30,4 +30,9 @@ pub(crate) enum QosError {
     #[diagnostic(code(qos::body_too_large))]
     #[http_status(413)]
     BodyTooLarge,
+
+    #[error("Request body read timed out")]
+    #[diagnostic(code(qos::request_body_timeout))]
+    #[http_status(408)]
+    RequestBodyTimeout,
 }

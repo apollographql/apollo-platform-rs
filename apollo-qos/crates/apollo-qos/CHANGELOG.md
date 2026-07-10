@@ -5,6 +5,37 @@ All notable changes to **apollo-qos** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### 💥 Breaking Changes
+
+#### Body size limiting ([#398](https://github.com/apollographql/apollo-platform-rs/pull/398), [#399](https://github.com/apollographql/apollo-platform-rs/pull/399), [#400](https://github.com/apollographql/apollo-platform-rs/pull/400)) by @SharkBaitDLS
+
+`BodySizeLimitLayer` caps the byte size of incoming request bodies, rejecting anything over the limit with `413 Payload Too Large`. Place it after `apollo_errors::tower_http::ErrorLayer` (and after any CORS layer for browser clients):
+
+```rust
+use apollo_errors::tower_http::ErrorLayer;
+use apollo_qos::body_size::BodySizeLimitLayer;
+use tower::ServiceBuilder;
+
+let service = ServiceBuilder::new()
+    .layer(ErrorLayer::new())
+    .layer(BodySizeLimitLayer::new("server", 1024 * 1024))
+    .service(inner);
+```
+
+The first argument names the limit and tags the `apollo.platform.qos.limits.requests` counter (`limit.kind = "body_size"`) and the `apollo.qos.body_size_limit` span. Use `"server"` for main incoming request limits, matching the other QoS layers. On rejection, the active tracing span is annotated with `apollo.qos.body_size_limit.exceeded = true`.
+
+`LimitedBody` is the underlying `http_body::Body` wrapper and is available directly in the `body_size` module for custom integrations.
+
+### ✨ Features
+
+#### QoS layer spans ([#413](https://github.com/apollographql/apollo-platform-rs/pull/413)) by @SharkBaitDLS
+
+`ConcurrencyLimitLayer`, `RateLimitLayer`, and `BodySizeLimitLayer` each open a per-request span (`apollo.qos.concurrency_limit`, `apollo.qos.rate_limit`, and `apollo.qos.body_size_limit` respectively), carrying the layer's name as an attribute. On rejection, each span records an `exceeded = true` attribute so operators can filter rejection traces in tools that don't surface metric-side labels. No outer telemetry layer is required for the spans to appear in traces.
+
+
+
 ## [0.3.0]
 
 ### 💥 Breaking Changes
@@ -106,5 +137,4 @@ Introduce the apollo-qos crate, initially providing:
 - `TimeoutLayer`, aborting long-running requests
 - `ConcurrencyLimitLayer`, protecting your service against excessive overall request volume
 - `RateLimitLayer`, preventing abusive request volumes by individual clients
-
 

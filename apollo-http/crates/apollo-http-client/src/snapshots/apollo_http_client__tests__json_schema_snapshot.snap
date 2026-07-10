@@ -23,6 +23,29 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       ],
       "type": "object"
     },
+    "DnsConfig": {
+      "additionalProperties": false,
+      "description": "DNS resolution settings.",
+      "properties": {
+        "resolution_strategy": {
+          "$ref": "#/$defs/ResolutionStrategy",
+          "description": "Which IP address families to use when connecting.\n\n```yaml\ndns:\n  # auto (default): both A and AAAA records; A (IPv4) addresses tried first.\n  # ipv4_only: A records only; AAAA records ignored.\n  # ipv6_only: AAAA records only; A records ignored.\n  # ipv4_then_ipv6: A records first; AAAA only when no A records exist.\n  # ipv6_then_ipv4: AAAA records first; A only when no AAAA records exist.\n  resolution_strategy: auto\n```"
+        },
+        "ttl_override": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Overrides the DNS TTL when scheduling connection re-resolution checks.\n\nWhen omitted, the minimum TTL across all DNS records from the last\nresolution is used. Set this if your DNS TTL is unusually short (causing\nexcessive re-resolution) or unusually long (causing slow detection of IP\nchanges after a deployment or scaling event).\n\n```yaml\ndns:\n  ttl_override: 5m\n```"
+        }
+      },
+      "type": "object"
+    },
     "Duration": {
       "type": "string"
     },
@@ -130,6 +153,36 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         "url"
       ],
       "type": "object"
+    },
+    "ResolutionStrategy": {
+      "description": "Controls which IP address families to use when connecting.\n\nIn dual-stack (IPv4 + IPv6) environments a hostname may resolve to both\nA and AAAA records. This setting controls which are used for connection\nattempts and in what order.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Query both A (IPv4) and AAAA (IPv6) records (default).\nA (IPv4) addresses are tried before AAAA (IPv6) addresses.",
+          "type": "string"
+        },
+        {
+          "const": "ipv4_only",
+          "description": "Use only A (IPv4) records. Connections to hosts with no A records fail.",
+          "type": "string"
+        },
+        {
+          "const": "ipv6_only",
+          "description": "Use only AAAA (IPv6) records. Connections to hosts with no AAAA records fail.",
+          "type": "string"
+        },
+        {
+          "const": "ipv4_then_ipv6",
+          "description": "Query A (IPv4) records; query AAAA (IPv6) only if no A records are returned.",
+          "type": "string"
+        },
+        {
+          "const": "ipv6_then_ipv4",
+          "description": "Query AAAA (IPv6) records; query A (IPv4) only if no AAAA records are returned.",
+          "type": "string"
+        }
+      ]
     },
     "SpansConfig": {
       "additionalProperties": false,
@@ -278,6 +331,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "$ref": "#/$defs/Duration",
       "default": "10s",
       "description": "Connection timeout covering both the TCP dial and TLS handshake."
+    },
+    "dns": {
+      "$ref": "#/$defs/DnsConfig",
+      "description": "DNS resolution settings."
     },
     "http1": {
       "$ref": "#/$defs/Http1Config",

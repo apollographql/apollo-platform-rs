@@ -21,7 +21,7 @@ Two tiers:
 
 - **Tier 1 — covered by OTel semconv** (HTTP, gRPC, DB, messaging, RPC, DNS,
   etc.): follow the spec exactly. References:
-  [`apollo-http-server`](../apollo-http/crates/apollo-http-server/),
+  [`apollo-http-server-telemetry`](../apollo-http/crates/apollo-http-server-telemetry/),
   [`apollo-http-client`](../apollo-http/crates/apollo-http-client/),
   [`apollo-redis-client`](../apollo-redis-client/).
 - **Tier 2 — apollo-internal** (blocking dispatch, QoS limits, query planning,
