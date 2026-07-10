@@ -4,6 +4,8 @@ use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_redaction::Redacted;
 
+use crate::byte_size::ByteSize;
+
 /// Configuration for the SigV4 signing layer.
 ///
 /// ```yaml
@@ -15,7 +17,7 @@ use apollo_redaction::Redacted;
 ///     secret_access_key: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
 /// ```
 #[non_exhaustive]
-#[configuration]
+#[configuration(validate = validate_body_signing)]
 pub struct SigV4Config {
     /// AWS region the signed request targets (for example `us-east-1`).
     #[config(required, validate = validate_non_empty_string)]
@@ -25,8 +27,11 @@ pub struct SigV4Config {
     /// signing behaviour:
     ///
     /// - `vpc-lattice-svcs` — body is treated as an unsigned payload.
-    /// - `appsync`, `s3` — an `x-amz-content-sha256` header is added with the
+    /// - `appsync` — an `x-amz-content-sha256` header is added with the
     ///   SHA-256 of the body.
+    /// - `s3` — an `x-amz-content-sha256` header is added. When
+    ///   `body_signing: chunked` is set, the value is
+    ///   `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` rather than the literal hash.
     /// - any other value — no payload checksum header is added.
     #[config(required, validate = validate_service_name)]
     pub(crate) service_name: String,
@@ -34,6 +39,58 @@ pub struct SigV4Config {
     /// How credentials are resolved.
     #[config(required)]
     pub(crate) credentials: Credentials,
+
+    /// How the request body is signed. Defaults to `buffered`.
+    pub(crate) body_signing: BodySigning,
+}
+
+/// Request body signing mode.
+#[non_exhaustive]
+#[configuration]
+pub enum BodySigning {
+    /// Buffer the entire body, hash it, and sign the hash. Works with all
+    /// providers. This is the default.
+    #[config(default)]
+    Buffered,
+
+    /// Stream the body as per-chunk-signed segments using the
+    /// `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` format. Only Amazon S3 and MinIO
+    /// support this wire format at time of writing; other S3-compatible
+    /// providers such as Cloudflare R2, DigitalOcean Spaces, and Backblaze B2
+    /// do not accept the `aws-chunked` re-framing.
+    ///
+    /// Requires `service_name: s3`.
+    Chunked(ChunkedSigningConfig),
+}
+
+/// Chunked body signing settings.
+///
+/// # Example
+///
+/// ```yaml
+/// body_signing:
+///   chunked:
+///     threshold: "4 MiB"
+///     chunk_size: "256 KiB"
+/// ```
+#[non_exhaustive]
+#[configuration(validate = validate_chunked_config)]
+pub struct ChunkedSigningConfig {
+    /// Body size threshold. Bodies at or below this size buffer in memory and
+    /// sign as a single hash; larger bodies stream as per-chunk-signed segments.
+    ///
+    /// Accepts a raw byte count (e.g. `1048576`) or a human-readable string
+    /// with a suffix (e.g. `"1 MiB"`). Defaults to `"1 MiB"`.
+    #[config(default = ByteSize(1_048_576))]
+    pub(crate) threshold: ByteSize,
+
+    /// Size of each chunk sent to S3. Must be at least `"8 KiB"` per the SigV4
+    /// streaming specification and no larger than `threshold`.
+    ///
+    /// Accepts a raw byte count (e.g. `65536`) or a human-readable string with
+    /// a suffix (e.g. `"64 KiB"`). Defaults to `"64 KiB"`.
+    #[config(default = ByteSize(65_536))]
+    pub(crate) chunk_size: ByteSize,
 }
 
 /// AWS credential source.
@@ -134,6 +191,43 @@ fn validate_role_arn(value: &str, mut errors: ErrorCollector<'_>) {
         errors.report_simple(format!(
             "must be a valid AWS IAM role ARN of the form \
              `arn:partition:iam::account-id:role/name`, got `{value}`"
+        ));
+    }
+}
+
+fn validate_body_signing(config: &SigV4Config, mut errors: ErrorCollector<'_>) {
+    if matches!(config.body_signing, BodySigning::Chunked(_)) && config.service_name != "s3" {
+        errors.report_simple(
+            "body_signing: chunked is only supported for service_name \"s3\"; \
+             Cloudflare R2, DigitalOcean Spaces, Backblaze B2, and other \
+             S3-compatible providers do not accept the aws-chunked wire format",
+        );
+    }
+}
+
+fn validate_chunked_config(config: &ChunkedSigningConfig, mut errors: ErrorCollector<'_>) {
+    // 8 KiB is the minimum chunk size per the SigV4 streaming specification
+    // (AWS S3 rejects smaller chunks).
+    const MIN_CHUNK: u64 = 8 * 1024;
+
+    if config.chunk_size.as_u64() < MIN_CHUNK {
+        errors.report_simple(format!(
+            "chunk_size must be at least {MIN_CHUNK} bytes (8 KiB) per the SigV4 streaming spec"
+        ));
+    }
+    if config.threshold < config.chunk_size {
+        errors.report_simple(format!(
+            "threshold ({}) must be at least chunk_size ({})",
+            config.threshold, config.chunk_size
+        ));
+    }
+    // The signing layer uses chunk_size as a buffer capacity (usize). Reject
+    // values that would truncate on this platform.
+    if config.chunk_size.as_u64() > usize::MAX as u64 {
+        errors.report_simple(format!(
+            "chunk_size ({}) exceeds the maximum supported value on this platform ({})",
+            config.chunk_size,
+            usize::MAX,
         ));
     }
 }
@@ -448,6 +542,132 @@ mod tests {
                 external_id: ""
         "#};
         expect_validation_error(yaml, "external_id");
+    }
+
+    #[test]
+    fn body_signing_defaults_to_buffered() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+        "#};
+        let config = parse(yaml);
+        assert!(matches!(config.body_signing, BodySigning::Buffered));
+    }
+
+    #[test]
+    fn chunked_body_signing_on_non_s3_service_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: appsync
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            body_signing:
+              chunked: {}
+        "#};
+        expect_validation_error(yaml, "body_signing");
+    }
+
+    #[test]
+    fn chunked_body_signing_on_s3_is_accepted() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: s3
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            body_signing:
+              chunked: {}
+        "#};
+        let config = parse(yaml);
+        let BodySigning::Chunked(c) = &config.body_signing else {
+            panic!("expected chunked, got {:?}", config.body_signing);
+        };
+        assert_eq!(c.threshold.as_u64(), 1_048_576);
+        assert_eq!(c.chunk_size.as_u64(), 65_536);
+    }
+
+    #[test]
+    fn chunked_body_signing_custom_threshold_and_chunk_size() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: s3
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            body_signing:
+              chunked:
+                threshold: 2097152
+                chunk_size: 131072
+        "#};
+        let config = parse(yaml);
+        let BodySigning::Chunked(c) = &config.body_signing else {
+            panic!("expected chunked, got {:?}", config.body_signing);
+        };
+        assert_eq!(c.threshold.as_u64(), 2_097_152);
+        assert_eq!(c.chunk_size.as_u64(), 131_072);
+    }
+
+    #[test]
+    fn chunked_body_signing_human_readable_sizes() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: s3
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            body_signing:
+              chunked:
+                threshold: "4 MiB"
+                chunk_size: "256 KiB"
+        "#};
+        let config = parse(yaml);
+        let BodySigning::Chunked(c) = &config.body_signing else {
+            panic!("expected chunked, got {:?}", config.body_signing);
+        };
+        assert_eq!(c.threshold.as_u64(), 4 * 1024 * 1024);
+        assert_eq!(c.chunk_size.as_u64(), 256 * 1024);
+    }
+
+    #[test]
+    fn chunked_chunk_size_below_minimum_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: s3
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            body_signing:
+              chunked:
+                chunk_size: 4096
+        "#};
+        expect_validation_error(yaml, "chunk_size");
+    }
+
+    #[test]
+    fn chunked_threshold_below_chunk_size_is_rejected() {
+        let yaml = indoc! {r#"
+            region: us-east-1
+            service_name: s3
+            credentials:
+              hardcoded:
+                access_key_id: AKID
+                secret_access_key: secret
+            body_signing:
+              chunked:
+                chunk_size: 65536
+                threshold: 8192
+        "#};
+        expect_validation_error(yaml, "threshold");
     }
 
     #[test]

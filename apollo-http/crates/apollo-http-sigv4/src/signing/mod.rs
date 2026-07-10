@@ -1,5 +1,6 @@
 //! SigV4 request signing Tower middleware.
 
+mod chunked;
 mod error;
 mod layer;
 mod service;

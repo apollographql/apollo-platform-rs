@@ -13,28 +13,16 @@ use crate::credentials::AwsCredentialsProvider;
 
 /// Tower [`Layer`] that signs outbound HTTP requests with AWS SigV4.
 ///
-/// The layer drains the request body, hashes it, signs the canonical request,
-/// and forwards the buffered bytes to the inner service. Requests whose body
-/// can't self-report a size (`Body::size_hint().exact()` is `None`) are
-/// rejected — SigV4 needs the body size upfront.
-///
-/// Payload behaviour by AWS service name:
-///
-/// - `vpc-lattice-svcs` — the body is treated as an unsigned payload; no
-///   payload-hash header is added.
-/// - `appsync`, `s3` — an `x-amz-content-sha256` header is added with the
-///   SHA-256 of the body.
-/// - any other value — no payload-hash header is added.
+/// Build it from a [`SigV4Config`] and an [`HttpClient`], then wrap your HTTP
+/// client with it using [`tower::ServiceBuilder`].
 ///
 /// # Layer placement
 ///
-/// `SigV4SigningLayer` **must** be the innermost middleware in the Tower
-/// stack. The signature covers the request method, URI, headers, and body
-/// bytes that will be sent on the wire — any header or body modification
-/// applied after signing invalidates the signature.
-///
-/// In particular, body compression must be applied **outside** (above) this
-/// layer, so the signature covers the compressed bytes.
+/// Place `SigV4SigningLayer` as the innermost middleware in the Tower stack.
+/// The signature covers the request method, URI, headers, and body bytes that
+/// will be sent on the wire — any modification applied after signing
+/// invalidates it. Apply body compression in an outer layer so the signature
+/// covers the compressed bytes.
 ///
 /// # Example
 ///
@@ -60,16 +48,49 @@ use crate::credentials::AwsCredentialsProvider;
 /// let http_client = HttpClient::new(&HttpClientConfig::default())?;
 /// let sigv4 = SigV4SigningLayer::new(&config, http_client.clone()).await;
 ///
-/// // Compression must be the outermost layer so the signature covers the
-/// // compressed bytes. `sigv4` wraps the HTTP client directly.
 /// # let compression_layer = tower::layer::util::Identity::new();
 /// let _signed_client = ServiceBuilder::new()
-///     .layer(compression_layer) // outer: compresses before signing
-///     .layer(sigv4)              // inner: signs the (compressed) bytes
+///     .layer(compression_layer) // outer: applied before signing
+///     .layer(sigv4)              // inner: signs the request
 ///     .service(http_client);
 /// # Ok(())
 /// # }
 /// ```
+///
+/// # Signing modes
+///
+/// The `body_signing` field of [`SigV4Config`] selects how the body is signed.
+/// The default is **buffered**: the body is drained, hashed, and forwarded
+/// unchanged. This works with all providers and requires no additional
+/// configuration.
+///
+/// For large S3 uploads, **chunked** mode signs with
+/// `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`, re-framing the body as per-chunk-signed
+/// segments and streaming bytes without full materialisation. Only Amazon S3
+/// and MinIO support this wire format; requires `service_name: s3`.
+///
+/// ```yaml
+/// region: us-east-1
+/// service_name: s3
+/// credentials:
+///   default_chain: {}
+/// body_signing:
+///   chunked:
+///     threshold: "4 MiB"   # bodies larger than this are streamed as chunks
+///     chunk_size: "256 KiB" # size of each signed chunk
+/// ```
+///
+/// Both modes require the exact body size to be known before sending. Supply a
+/// body whose `size_hint().exact()` returns `Some`.
+///
+/// # Payload headers by service
+///
+/// - `vpc-lattice-svcs` — body signed as an unsigned payload (no
+///   `x-amz-content-sha256` header).
+/// - `appsync` — `x-amz-content-sha256` set to the SHA-256 of the body.
+/// - `s3` (buffered) — `x-amz-content-sha256` set to the SHA-256 of the body.
+/// - `s3` (chunked) — `x-amz-content-sha256: STREAMING-AWS4-HMAC-SHA256-PAYLOAD`.
+/// - any other value — no payload-hash header.
 #[derive(Clone, Debug)]
 pub struct SigV4SigningLayer {
     inner: Arc<LayerState>,
@@ -83,16 +104,19 @@ pub(super) struct LayerState {
     pub(super) payload_checksum_kind: PayloadChecksumKind,
     pub(super) use_unsigned_payload: bool,
     pub(super) time_source: SharedTimeSource,
+    /// `Some` when chunked signing is enabled, with `(buffered_threshold, chunk_size)`.
+    pub(super) chunked: Option<(u64, usize)>,
 }
 
 impl SigV4SigningLayer {
     /// Builds the signing layer from configuration.
     ///
     /// `credential_http_client` routes credential-resolution traffic (STS,
-    /// IMDS, SSO) through the caller's HTTP client. It is unused when
-    /// `config.credentials` is [`Credentials::Hardcoded`].
+    /// IMDS, SSO) for dynamic credential sources
+    /// ([`Credentials::DefaultChain`], [`Credentials::AssumeRole`]).
     ///
-    /// [`Credentials::Hardcoded`]: crate::Credentials::Hardcoded
+    /// [`Credentials::DefaultChain`]: crate::Credentials::DefaultChain
+    /// [`Credentials::AssumeRole`]: crate::Credentials::AssumeRole
     pub async fn new(config: &SigV4Config, credential_http_client: HttpClient) -> Self {
         Self::build(
             config,
@@ -126,11 +150,19 @@ impl SigV4SigningLayer {
         let region = Region::new(config.region.clone());
         let provider =
             AwsCredentialsProvider::new(&config.credentials, region, credential_http_client).await;
+        let chunked = match &config.body_signing {
+            crate::config::BodySigning::Buffered => None,
+            crate::config::BodySigning::Chunked(c) => {
+                // Safe: config validation guarantees chunk_size <= usize::MAX.
+                Some((c.threshold.as_u64(), c.chunk_size.as_u64() as usize))
+            }
+        };
         Self::from_parts(
             provider,
             config.region.clone(),
             config.service_name.clone(),
             time_source,
+            chunked,
         )
     }
 
@@ -139,6 +171,7 @@ impl SigV4SigningLayer {
         region: String,
         service_name: String,
         time_source: SharedTimeSource,
+        chunked: Option<(u64, usize)>,
     ) -> Self {
         let (payload_checksum_kind, use_unsigned_payload) =
             payload_settings_for_service(&service_name);
@@ -150,6 +183,7 @@ impl SigV4SigningLayer {
                 payload_checksum_kind,
                 use_unsigned_payload,
                 time_source,
+                chunked,
             }),
         }
     }
