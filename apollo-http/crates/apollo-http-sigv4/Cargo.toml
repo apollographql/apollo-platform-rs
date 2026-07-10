@@ -38,7 +38,7 @@ hex = { workspace = true }
 indoc = "2"
 insta = { workspace = true, features = ["filters"] }
 sha2 = "0.10"
-testcontainers-modules = { version = "0.15.0", features = ["minio"] }
+testcontainers-modules = { workspace = true, features = ["minio"] }
 tokio = { workspace = true, features = ["test-util", "time", "macros"] }
 tower = { workspace = true }
 tower-test = { workspace = true }
