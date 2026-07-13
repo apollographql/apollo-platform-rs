@@ -1380,6 +1380,96 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn chunked_signing_records_span_and_metric_on_success() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        // Threshold 10 KiB, body 24 KiB — forces chunked path.
+        let layer = chunking_layer("s3", 10 * 1024, 8 * 1024).await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let body = chunking_body(b'A', 24 * 1024);
+        let req = post_request(Full::new(body));
+        let (call_result, _) = tokio::join!(svc.oneshot(req), async move {
+            let (signed, send) = handle.next_request().await.expect("inner service called");
+            // Consume the full chunked body before sending the response so the
+            // span — which is held open by ChunkedBody — closes here.
+            let _ = signed.into_body().collect().await.unwrap();
+            send.send_response(Response::new(Empty::new()));
+        });
+        call_result.unwrap();
+
+        assert_span!(
+            ctx,
+            "apollo.sigv4.signing",
+            "apollo.sigv4.signing.service" = "s3",
+            "cloud.region" = "us-east-1",
+            !"error.type",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "apollo.sigv4.signing.service" = "s3",
+            !"error.type",
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_signing_records_error_type_on_streaming_body_error() {
+        // Verifies that a body-read failure during chunked streaming sets
+        // error.type on the span. Because the span stays open until ChunkedBody
+        // is dropped, the attribute must be set even though signing setup itself
+        // succeeded.
+        use apollo_opentelemetry_test::{TelemetryContext, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        struct FailingBody {
+            frame_count: u32,
+        }
+
+        impl http_body::Body for FailingBody {
+            type Data = Bytes;
+            type Error = BoxError;
+
+            fn poll_frame(
+                mut self: std::pin::Pin<&mut Self>,
+                _cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, BoxError>>> {
+                self.frame_count += 1;
+                if self.frame_count == 1 {
+                    std::task::Poll::Ready(Some(Ok(http_body::Frame::data(chunking_body(
+                        b'X',
+                        8 * 1024,
+                    )))))
+                } else {
+                    std::task::Poll::Ready(Some(Err("synthetic read error".into())))
+                }
+            }
+
+            fn size_hint(&self) -> http_body::SizeHint {
+                http_body::SizeHint::with_exact(24 * 1024)
+            }
+        }
+
+        let layer = chunking_layer("s3", 10 * 1024, 8 * 1024).await;
+        let inner = tower::service_fn(async |req: Request<HttpBody>| {
+            req.into_body()
+                .collect()
+                .await
+                .map(|_| Response::new(Empty::<Bytes>::new()))
+        });
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = post_request(FailingBody { frame_count: 0 });
+        let _ = svc.oneshot(req).await;
+
+        assert_span!(ctx, "apollo.sigv4.signing", "error.type" = "signing_error");
+    }
+
     fn sha256_hex(bytes: &[u8]) -> String {
         let mut hasher = Sha256::new();
         hasher.update(bytes);
