@@ -19,7 +19,7 @@ mod otlp;
 
 pub(crate) use console::ConsoleExporterConfig;
 #[cfg(feature = "datadog")]
-pub(crate) use datadog::DatadogNativeExporterConfig;
+pub(crate) use datadog::{DatadogAgentConfig, DatadogAgentOtlpConfig};
 #[cfg(feature = "datadog-otlp")]
 pub(crate) use datadog_otlp::{DatadogGrpcExporterConfig, DatadogHttpExporterConfig};
 #[cfg(feature = "grafana-cloud")]
@@ -46,9 +46,12 @@ pub(crate) enum SpanExporter {
     /// OTLP over gRPC (default port 4317).
     #[cfg(feature = "otlp")]
     OtlpGrpc(OtlpGrpcExporterConfig),
-    /// Datadog exporter.
+    /// Datadog native agent exporter (msgpack over `/v0.4/traces`).
     #[cfg(feature = "datadog")]
-    Datadog(DatadogNativeExporterConfig),
+    DatadogAgent(DatadogAgentConfig),
+    /// Datadog agent OTLP exporter (OTLP HTTP to the local agent).
+    #[cfg(feature = "datadog")]
+    DatadogAgentOtlp(DatadogAgentOtlpConfig),
     /// Datadog OTLP direct intake over HTTP (agentless).
     #[cfg(feature = "datadog-otlp")]
     DatadogOtlpHttp(DatadogHttpExporterConfig),

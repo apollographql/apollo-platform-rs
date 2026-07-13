@@ -126,9 +126,14 @@ fn add_simple_span_processor(
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogAgent(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
+        }),
+        #[cfg(feature = "datadog")]
+        SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogNative,
+            reason: "Datadog agent OTLP exporter is not yet implemented".to_string(),
         }),
 
         SpanExporter::Console(config) => {
@@ -270,9 +275,14 @@ fn add_batch_span_processor(
             Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogAgent(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
+        }),
+        #[cfg(feature = "datadog")]
+        SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogNative,
+            reason: "Datadog agent OTLP exporter is not yet implemented".to_string(),
         }),
 
         SpanExporter::Console(config) => {
@@ -481,9 +491,14 @@ fn add_rate_limited_span_processor(
             Ok(builder.with_span_processor(rate_limited))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogAgent(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
+        }),
+        #[cfg(feature = "datadog")]
+        SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
+            exporter: ExporterKind::DatadogNative,
+            reason: "Datadog agent OTLP exporter is not yet implemented".to_string(),
         }),
 
         SpanExporter::Console(exporter_config) => {
