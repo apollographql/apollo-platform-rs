@@ -1,10 +1,7 @@
 //! Datadog OTLP direct intake exporter configuration.
 //!
-//! This exporter sends telemetry directly to Datadog's OTLP intake endpoints
-//! without requiring the Datadog Agent.
-//!
 //! See [Datadog OTLP Intake](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/)
-//! for details.
+//! for endpoint URLs and authentication requirements.
 
 use apollo_configuration::configuration;
 use apollo_configuration::types::{HeaderValue, MetadataValue, Url};
@@ -16,7 +13,7 @@ use super::otlp::{Compression, TlsConfig};
 ///
 /// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.
 #[configuration]
-pub(crate) struct DatadogHttpExporterConfig {
+pub(crate) struct DatadogOtlpConfig {
     /// Datadog API key.
     #[config(required)]
     pub(crate) api_key: Redacted<HeaderValue>,
@@ -85,14 +82,14 @@ mod tests {
     use crate::config::OpenTelemetryConfig;
 
     #[test]
-    fn parse_datadog_otlp_http_exporter() {
+    fn parse_datadog_otlp_exporter() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp_http:
+                          datadog_otlp:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
             "},

@@ -22,10 +22,6 @@ fn validate_agent_sampling(config: &AgentSamplingConfig, mut errors: ErrorCollec
 }
 
 /// Sampling configuration for the Datadog agent exporter.
-///
-/// When `enabled` is true, the Datadog exporter receives every span so the agent can compute APM
-/// metrics from the full stream. Other configured exporters continue receiving only the spans
-/// selected by the base sampler.
 #[configuration(validate = validate_agent_sampling)]
 pub(crate) struct AgentSamplingConfig {
     /// Send all spans to the Datadog agent regardless of the configured sampling rate.
@@ -56,7 +52,7 @@ pub(crate) struct AgentOtlpSamplingConfig {
 
 /// Datadog native agent exporter configuration.
 ///
-/// Sends traces to the local Datadog agent over the native msgpack protocol on `/v0.4/traces`.
+/// Sends traces to the local Datadog agent over the native msgpack protocol on `/v0.5/traces`.
 /// The agent handles sampling, APM metric computation, and forwarding to Datadog's backend.
 #[configuration]
 pub(crate) struct DatadogAgentConfig {

@@ -21,7 +21,7 @@ pub(crate) use console::ConsoleExporterConfig;
 #[cfg(feature = "datadog")]
 pub(crate) use datadog::{DatadogAgentConfig, DatadogAgentOtlpConfig};
 #[cfg(feature = "datadog-otlp")]
-pub(crate) use datadog_otlp::{DatadogGrpcExporterConfig, DatadogHttpExporterConfig};
+pub(crate) use datadog_otlp::{DatadogGrpcExporterConfig, DatadogOtlpConfig};
 #[cfg(feature = "grafana-cloud")]
 pub(crate) use grafana_cloud::GrafanaCloudHttpExporterConfig;
 #[cfg(feature = "honeycomb")]
@@ -46,7 +46,7 @@ pub(crate) enum SpanExporter {
     /// OTLP over gRPC (default port 4317).
     #[cfg(feature = "otlp")]
     OtlpGrpc(OtlpGrpcExporterConfig),
-    /// Datadog native agent exporter (msgpack over `/v0.4/traces`).
+    /// Datadog native agent exporter (msgpack over `/v0.5/traces`).
     #[cfg(feature = "datadog")]
     DatadogAgent(DatadogAgentConfig),
     /// Datadog agent OTLP exporter (OTLP HTTP to the local agent).
@@ -54,7 +54,7 @@ pub(crate) enum SpanExporter {
     DatadogAgentOtlp(DatadogAgentOtlpConfig),
     /// Datadog OTLP direct intake over HTTP (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogHttpExporterConfig),
+    DatadogOtlp(DatadogOtlpConfig),
     /// Datadog OTLP direct intake over gRPC (agentless).
     #[cfg(feature = "datadog-otlp")]
     DatadogOtlpGrpc(DatadogGrpcExporterConfig),
@@ -88,7 +88,7 @@ pub(crate) enum MetricExporter {
     OtlpGrpc(OtlpGrpcExporterConfig),
     /// Datadog OTLP direct intake over HTTP (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogHttpExporterConfig),
+    DatadogOtlp(DatadogOtlpConfig),
     /// Datadog OTLP direct intake over gRPC (agentless).
     #[cfg(feature = "datadog-otlp")]
     DatadogOtlpGrpc(DatadogGrpcExporterConfig),
@@ -122,7 +122,7 @@ pub(crate) enum LogExporter {
     OtlpGrpc(OtlpGrpcExporterConfig),
     /// Datadog OTLP direct intake over HTTP (agentless).
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogHttpExporterConfig),
+    DatadogOtlp(DatadogOtlpConfig),
     /// Datadog OTLP direct intake over gRPC (agentless).
     #[cfg(feature = "datadog-otlp")]
     DatadogOtlpGrpc(DatadogGrpcExporterConfig),

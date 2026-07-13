@@ -1,6 +1,5 @@
 ---
 source: apollo-opentelemetry/crates/apollo-opentelemetry/src/config/mod.rs
-assertion_line: 153
 expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >()"
 ---
 {
@@ -19,7 +18,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "AgentSamplingConfig": {
       "additionalProperties": false,
-      "description": "Sampling configuration for the Datadog agent exporter.\n\nWhen `enabled` is true, the Datadog exporter receives every span so the agent can compute APM\nmetrics from the full stream. Other configured exporters continue receiving only the spans\nselected by the base sampler.",
+      "description": "Sampling configuration for the Datadog agent exporter.",
       "properties": {
         "enabled": {
           "default": false,
@@ -330,7 +329,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "DatadogAgentConfig": {
       "additionalProperties": false,
-      "description": "Datadog native agent exporter configuration.\n\nSends traces to the local Datadog agent over the native msgpack protocol on `/v0.4/traces`.\nThe agent handles sampling, APM metric computation, and forwarding to Datadog's backend.",
+      "description": "Datadog native agent exporter configuration.\n\nSends traces to the local Datadog agent over the native msgpack protocol on `/v0.5/traces`.\nThe agent handles sampling, APM metric computation, and forwarding to Datadog's backend.",
       "properties": {
         "agent_sampling": {
           "$ref": "#/$defs/AgentSamplingConfig",
@@ -411,7 +410,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       ],
       "type": "object"
     },
-    "DatadogHttpExporterConfig": {
+    "DatadogOtlpConfig": {
       "additionalProperties": false,
       "description": "Datadog OTLP HTTP exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.",
       "properties": {
@@ -722,12 +721,12 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "additionalProperties": false,
           "description": "Datadog OTLP direct intake over HTTP (agentless).",
           "properties": {
-            "datadog_otlp_http": {
-              "$ref": "#/$defs/DatadogHttpExporterConfig"
+            "datadog_otlp": {
+              "$ref": "#/$defs/DatadogOtlpConfig"
             }
           },
           "required": [
-            "datadog_otlp_http"
+            "datadog_otlp"
           ],
           "type": "object"
         },
@@ -978,12 +977,12 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "additionalProperties": false,
           "description": "Datadog OTLP direct intake over HTTP (agentless).",
           "properties": {
-            "datadog_otlp_http": {
-              "$ref": "#/$defs/DatadogHttpExporterConfig"
+            "datadog_otlp": {
+              "$ref": "#/$defs/DatadogOtlpConfig"
             }
           },
           "required": [
-            "datadog_otlp_http"
+            "datadog_otlp"
           ],
           "type": "object"
         },
@@ -1772,7 +1771,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         {
           "additionalProperties": false,
-          "description": "Datadog native agent exporter (msgpack over `/v0.4/traces`).",
+          "description": "Datadog native agent exporter (msgpack over `/v0.5/traces`).",
           "properties": {
             "datadog_agent": {
               "$ref": "#/$defs/DatadogAgentConfig"
@@ -1800,12 +1799,12 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "additionalProperties": false,
           "description": "Datadog OTLP direct intake over HTTP (agentless).",
           "properties": {
-            "datadog_otlp_http": {
-              "$ref": "#/$defs/DatadogHttpExporterConfig"
+            "datadog_otlp": {
+              "$ref": "#/$defs/DatadogOtlpConfig"
             }
           },
           "required": [
-            "datadog_otlp_http"
+            "datadog_otlp"
           ],
           "type": "object"
         },

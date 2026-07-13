@@ -92,7 +92,7 @@ fn add_simple_log_processor(
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
-        LogExporter::DatadogOtlpHttp(config) => {
+        LogExporter::DatadogOtlp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_log_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
@@ -213,7 +213,7 @@ fn add_batch_log_processor(
             Ok(builder.with_log_processor(batch_processor))
         }
         #[cfg(feature = "datadog-otlp")]
-        LogExporter::DatadogOtlpHttp(exporter_config) => {
+        LogExporter::DatadogOtlp(exporter_config) => {
             let exporter =
                 crate::exporters::datadog_otlp::build_http_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
@@ -405,7 +405,7 @@ fn add_rate_limited_log_processor(
             Ok(builder.with_log_processor(rate_limited))
         }
         #[cfg(feature = "datadog-otlp")]
-        LogExporter::DatadogOtlpHttp(exporter_config) => {
+        LogExporter::DatadogOtlp(exporter_config) => {
             let exporter =
                 crate::exporters::datadog_otlp::build_http_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
@@ -682,7 +682,7 @@ mod tests {
                     - rate_limited:
                         max_rate: 100
                         exporter:
-                          datadog_otlp_http:
+                          datadog_otlp:
                             api_key: test-key
                             endpoint: https://http-intake.logs.datadoghq.com/api/v2/logs
             "},

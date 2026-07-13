@@ -116,7 +116,7 @@ fn add_simple_span_processor(
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlpHttp(config) => {
+        SpanExporter::DatadogOtlp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
             Ok(builder.with_simple_exporter(exporter))
         }
@@ -247,7 +247,7 @@ fn add_batch_span_processor(
             Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlpHttp(exporter_config) => {
+        SpanExporter::DatadogOtlp(exporter_config) => {
             let exporter =
                 crate::exporters::datadog_otlp::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
@@ -449,7 +449,7 @@ fn add_rate_limited_span_processor(
             Ok(builder.with_span_processor(rate_limited))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlpHttp(exporter_config) => {
+        SpanExporter::DatadogOtlp(exporter_config) => {
             let exporter =
                 crate::exporters::datadog_otlp::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
@@ -806,7 +806,7 @@ mod tests {
                     - rate_limited:
                         max_rate: 100
                         exporter:
-                          datadog_otlp_http:
+                          datadog_otlp:
                             api_key: test-key
                             endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces
             "},

@@ -110,7 +110,7 @@ fn add_periodic_reader(
             Ok(builder.with_reader(reader))
         }
         #[cfg(feature = "datadog-otlp")]
-        MetricExporter::DatadogOtlpHttp(config) => {
+        MetricExporter::DatadogOtlp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_metric_exporter(config)?;
             let reader = PeriodicReader::builder(exporter)
                 .with_interval(interval)

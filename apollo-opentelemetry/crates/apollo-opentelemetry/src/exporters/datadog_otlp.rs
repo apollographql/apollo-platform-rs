@@ -7,14 +7,14 @@
 //! for details on endpoints and authentication.
 
 use crate::InitError;
-use crate::config::exporters::{DatadogGrpcExporterConfig, DatadogHttpExporterConfig};
+use crate::config::exporters::{DatadogGrpcExporterConfig, DatadogOtlpConfig};
 use crate::error::ExporterKind;
 
 /// Build an HTTP span exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP trace endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
 pub(crate) fn build_http_span_exporter(
-    config: &DatadogHttpExporterConfig,
+    config: &DatadogOtlpConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
@@ -69,7 +69,7 @@ pub(crate) fn build_grpc_span_exporter(
 ///
 /// See [Datadog OTLP logs endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
 pub(crate) fn build_http_log_exporter(
-    config: &DatadogHttpExporterConfig,
+    config: &DatadogOtlpConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
@@ -124,7 +124,7 @@ pub(crate) fn build_grpc_log_exporter(
 ///
 /// See [Datadog OTLP metrics endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
 pub(crate) fn build_http_metric_exporter(
-    config: &DatadogHttpExporterConfig,
+    config: &DatadogOtlpConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
@@ -184,11 +184,11 @@ mod tests {
     use crate::config::SpanExporter;
     use crate::config::traces::SpanProcessor;
 
-    fn get_datadog_otlp_http_config(config: &OpenTelemetryConfig) -> &DatadogHttpExporterConfig {
+    fn get_datadog_otlp_config(config: &OpenTelemetryConfig) -> &DatadogOtlpConfig {
         match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
-                SpanExporter::DatadogOtlpHttp(dd) => dd,
-                _ => panic!("Expected DatadogOtlpHttp exporter"),
+                SpanExporter::DatadogOtlp(dd) => dd,
+                _ => panic!("Expected DatadogOtlp exporter"),
             },
             _ => panic!("Expected Batch processor"),
         }
@@ -212,7 +212,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp_http:
+                          datadog_otlp:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces
             "},
@@ -220,7 +220,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_http_config(&config);
+        let dd = get_datadog_otlp_config(&config);
         let result = build_http_span_exporter(dd);
         assert!(result.is_ok());
     }
@@ -233,7 +233,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp_http:
+                          datadog_otlp:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
             "},
@@ -241,7 +241,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_http_config(&config);
+        let dd = get_datadog_otlp_config(&config);
         let result = build_http_span_exporter(dd);
         assert!(result.is_ok());
     }
@@ -254,7 +254,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp_http:
+                          datadog_otlp:
                             api_key: test-api-key
                             endpoint: https://http-intake.logs.datadoghq.com/api/v2/otlp/v1/logs
             "},
@@ -262,7 +262,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_http_config(&config);
+        let dd = get_datadog_otlp_config(&config);
         let result = build_http_log_exporter(dd);
         assert!(result.is_ok());
     }
@@ -275,7 +275,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp_http:
+                          datadog_otlp:
                             api_key: test-api-key
                             endpoint: https://api.datadoghq.com/api/v2/otlp/v1/metrics
             "},
@@ -283,7 +283,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_http_config(&config);
+        let dd = get_datadog_otlp_config(&config);
         let result = build_http_metric_exporter(dd);
         assert!(result.is_ok());
     }
