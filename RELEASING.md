@@ -57,7 +57,7 @@ flowchart TD
 
     G{RC needed?}
     G -- Yes --> H[Human: apollo-build-tools release rc]
-    H --> I[CI: release-rc workflow\ncreates RC branch, runs CI,\npushes RC tags, publishes RC to registry]
+    H --> I[CI: release-rc workflow\ncreates RC branch, runs CI,\npushes RC tags, publishes RC to crates.io]
     I --> J{RC passes?}
     J -- No, fix needed --> E
     J -- Yes --> K
@@ -67,7 +67,7 @@ flowchart TD
     L[Human: merge final PR\nfinal → release branch] --> M
 
     M[Human: apollo-build-tools release finish] --> N
-    N[CI: release-publish workflow\nruns CI, pushes tags, publishes to registry,\ncreates GitHub releases, opens reconciliation PR,\npublishes docs, notifies Slack] --> O
+    N[CI: release-publish workflow\nruns CI, pushes tags, publishes to crates.io,\ncreates GitHub releases, opens reconciliation PR,\npublishes docs, notifies Slack] --> O
 
     O[Human: merge reconciliation PR\nrelease branch → main] --> P([Release complete])
 
@@ -105,7 +105,7 @@ sequenceDiagram
 
     RB->>CI: push triggers workflow
     CI->>CI: apollo-build-tools release publish-external-deps
-    Note over CI: publishes any git-dep crates to registry first
+    Note over CI: publishes any git-dep crates to crates.io first
     CI->>FB: create/reset release/{crate}@{version}-final
     CI->>FB: bump Cargo.toml versions
     CI->>FB: roll up changesets → CHANGELOG.md
@@ -128,7 +128,7 @@ sequenceDiagram
     participant H as Human
     participant CI as release-rc workflow
     participant RC as RC branch
-    participant Reg as Registry
+    participant Reg as crates.io
 
     H->>CI: trigger (Release RC workflow)
     CI->>RC: create/reset release/{crate}@{version}-rc
@@ -145,6 +145,14 @@ sequenceDiagram
 
 Tags are only pushed if CI passes. RC branches are ephemeral: a new `release rc` call discards the previous one.
 
+Consumers reference an RC like any pre-release version:
+
+```toml
+apollo-errors = "0.2.0-rc.1"
+```
+
+Cargo does not resolve pre-release versions automatically — the version must be specified exactly.
+
 ---
 
 ## Phase 3 — Publish
@@ -157,7 +165,7 @@ Tags are only pushed if CI passes. RC branches are ephemeral: a new `release rc`
 sequenceDiagram
     participant H as Human
     participant CI as release-publish workflow
-    participant Reg as Registry
+    participant Reg as crates.io
     participant GH as GitHub
     participant Slack
 
@@ -214,14 +222,14 @@ At release time, changesets are rolled up into `CHANGELOG.md` grouped by type an
 
 ## Dependency Model
 
-Crates declare dependencies on each other in two ways:
+Internal workspace dependencies live in `[workspace.dependencies]` of the root `Cargo.toml`. Individual crates inherit them with `{ workspace = true }`. Whether a dependency is pinned or unpinned is determined by whether the workspace entry has a `version` field:
 
-| Declaration | Meaning | Release behaviour |
+| Declaration in `[workspace.dependencies]` | Meaning | Release behaviour |
 |---|---|---|
-| `path = "../apollo-cache"` | Unpinned — tracks workspace HEAD | Must release together with `apollo-cache` |
-| `git = "...", tag = "apollo-cache@0.1.0"` | Pinned — locked to a specific release | Releases independently |
+| `apollo-cache = { path = "..." }` | Unpinned — no released version | Must release together with `apollo-cache` |
+| `apollo-cache = { path = "...", version = "0.1.0" }` | Pinned — locked to a specific release | Releases independently |
 
-When `apollo-cache` is released, any crate that has an unpinned (`path = ...`) dependency on it is automatically included in the release at whatever version bump its own commits warrant (at least patch). After release, path deps are re-pinned to the new tag.
+When `apollo-cache` is released, any crate with an unpinned dependency on it is automatically included in the release at whatever version bump its own commits warrant (at least patch). After release, the workspace entry gains the new version, pinning the dependency.
 
 ---
 
@@ -241,13 +249,13 @@ When `apollo-cache` is released, any crate that has an unpinned (`path = ...`) d
 
 | Command | When | What it does |
 |---|---|---|
-| `release publish-external-deps <branch>` | release-branches workflow | Publishes git-dep crates to registry before bumping versions |
+| `release publish-external-deps <branch>` | release-branches workflow | Publishes git-dep crates to crates.io before bumping versions |
 | `release branch-releases <branch>` | release-branches workflow | Reads releases from the final PR body; writes `releases=...` or `skip=true` to `$GITHUB_OUTPUT` |
 | `release update --releases=... --create-pr` | release-branches workflow | Bumps versions, rolls up changesets, creates/updates final PR |
 | `release rc-create` | release-rc workflow | Creates RC branch with `-rc.N` versions; writes `rc_branch=...` to `$GITHUB_OUTPUT` |
 | `release rc-tag` | release-rc workflow (after CI) | Pushes RC tags |
 | `release tag --push` | release-publish workflow (after CI) | Pushes final tags |
-| `release cargo-publish` | release-rc and release-publish workflows | Publishes crates to cargo registry |
+| `release cargo-publish` | release-rc and release-publish workflows | Publishes crates to crates.io |
 | `release github-release` | release-publish workflow | Creates GitHub releases with changelog notes |
 | `release reconcile` | release-publish workflow | Opens PR merging release branch → main |
 | `release slack-message` | release-publish workflow | Sends Slack notification |
