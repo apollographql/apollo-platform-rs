@@ -14,9 +14,17 @@ use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt as _, Full};
 use tower::{BoxError, Service};
 
+use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::tower::TracedFutureExt as _;
+use opentelemetry::trace::{SpanBuilder, TraceContextExt as _};
+use opentelemetry::{Context as OtelContext, KeyValue};
+
 use super::build_v4_signing_params;
 use super::chunked::{ChunkedBody, ChunkedBodyConfig, framed_content_length};
 use super::error::SigV4SigningError;
+use super::instruments::{
+    ATTR_ERROR, ATTR_REGION, ATTR_SERVICE, ERROR_TYPE_CREDENTIAL, ERROR_TYPE_SIGNING, SPAN_NAME,
+};
 use super::layer::LayerState;
 
 /// Body type the layer forwards to its inner service. Matches
@@ -82,60 +90,86 @@ where
         let state = self.state.clone();
         let (parts, body) = req.into_parts();
 
-        let sign_fut: SignFuture = Box::pin(async move {
-            // SigV4 needs an absolute URI: the scheme and authority feed into
-            // the canonical `host` covered by the signature. Reject early —
-            // aws-sigv4 panics on a missing authority rather than returning
-            // an error.
-            if parts.uri.scheme().is_none() {
-                return Err(SigV4SigningError::InvalidRequestUri {
-                    component: "scheme",
+        let service_name = state.service_name.clone();
+        let region = state.region.clone();
+        let sign_fut: SignFuture = Box::pin(
+            async move {
+                let mut counter_guard = state.instruments.start(&state.service_name);
+
+                let typed: Result<Request<HttpBody>, SigV4SigningError> = async {
+                    // SigV4 needs an absolute URI: the scheme and authority feed into
+                    // the canonical `host` covered by the signature. Reject early —
+                    // aws-sigv4 panics on a missing authority rather than returning
+                    // an error.
+                    if parts.uri.scheme().is_none() {
+                        return Err(SigV4SigningError::InvalidRequestUri {
+                            component: "scheme",
+                        });
+                    }
+                    if parts.uri.authority().is_none() {
+                        return Err(SigV4SigningError::InvalidRequestUri {
+                            component: "authority",
+                        });
+                    }
+
+                    // Both signing modes require knowing the exact body size before
+                    // sending. In buffered mode the whole body is hashed; in chunked
+                    // mode `x-amz-decoded-content-length` and the framed
+                    // `Content-Length` must be set before the canonical request is
+                    // signed. See `framed_content_length` for how the framed size is
+                    // derived from the decoded size and `chunk_size`.
+                    let body_size = body
+                        .size_hint()
+                        .exact()
+                        .ok_or(SigV4SigningError::UnknownBodySize)?;
+
+                    let creds = state
+                        .provider
+                        .provide_credentials()
+                        .await
+                        .map_err(|source| SigV4SigningError::Credential { source })?;
+                    let signing_time = state.time_source.now();
+
+                    let chunked_params = state.chunked.filter(|&(threshold, _)| {
+                        !state.use_unsigned_payload && body_size > threshold
+                    });
+
+                    if let Some((_, chunk_size)) = chunked_params {
+                        chunked_sign(
+                            parts,
+                            body,
+                            body_size,
+                            chunk_size,
+                            &state,
+                            creds,
+                            signing_time,
+                        )
+                    } else {
+                        buffered_sign(parts, body, &state, creds, signing_time).await
+                    }
                 }
-                .into());
-            }
-            if parts.uri.authority().is_none() {
-                return Err(SigV4SigningError::InvalidRequestUri {
-                    component: "authority",
+                .await;
+
+                if let Err(ref e) = typed {
+                    let error_type = match e {
+                        SigV4SigningError::Credential { .. } => ERROR_TYPE_CREDENTIAL,
+                        _ => ERROR_TYPE_SIGNING,
+                    };
+                    OtelContext::current()
+                        .span()
+                        .set_attribute(KeyValue::new(ATTR_ERROR, error_type));
+                    counter_guard.set(KeyValue::new(ATTR_ERROR, error_type));
                 }
-                .into());
+                typed.map_err(Into::into)
             }
-
-            // Both signing modes require knowing the exact body size before
-            // sending. In buffered mode the whole body is hashed; in chunked
-            // mode `x-amz-decoded-content-length` and the framed
-            // `Content-Length` must be set before the canonical request is
-            // signed. See `framed_content_length` for how the framed size is
-            // derived from the decoded size and `chunk_size`.
-            let body_size = body
-                .size_hint()
-                .exact()
-                .ok_or(SigV4SigningError::UnknownBodySize)?;
-
-            let creds = state
-                .provider
-                .provide_credentials()
-                .await
-                .map_err(|source| SigV4SigningError::Credential { source })?;
-            let signing_time = state.time_source.now();
-
-            let chunked_params = state
-                .chunked
-                .filter(|&(threshold, _)| !state.use_unsigned_payload && body_size > threshold);
-
-            if let Some((_, chunk_size)) = chunked_params {
-                chunked_sign(
-                    parts,
-                    body,
-                    body_size,
-                    chunk_size,
-                    &state,
-                    creds,
-                    signing_time,
-                )
-            } else {
-                buffered_sign(parts, body, &state, creds, signing_time).await
-            }
-        });
+            .traced(
+                default_instrumentation_scope!(),
+                SpanBuilder::from_name(SPAN_NAME).with_attributes([
+                    KeyValue::new(ATTR_SERVICE, service_name),
+                    KeyValue::new(ATTR_REGION, region),
+                ]),
+            ),
+        );
 
         SignAndDispatch {
             state: DispatchState::Signing { sign_fut, inner },
@@ -245,7 +279,7 @@ async fn buffered_sign<B>(
     state: &LayerState,
     creds: AwsCredentials,
     signing_time: std::time::SystemTime,
-) -> Result<Request<HttpBody>, BoxError>
+) -> Result<Request<HttpBody>, SigV4SigningError>
 where
     B: Body<Data = Bytes> + Send + Sync + 'static,
     B::Error: Into<BoxError> + Send + Sync + 'static,
@@ -317,7 +351,7 @@ fn chunked_sign<B>(
     state: &LayerState,
     creds: AwsCredentials,
     signing_time: std::time::SystemTime,
-) -> Result<Request<HttpBody>, BoxError>
+) -> Result<Request<HttpBody>, SigV4SigningError>
 where
     B: Body<Data = Bytes> + Send + Sync + Unpin + 'static,
     B::Error: Into<BoxError> + Send + Sync + 'static,
@@ -382,6 +416,7 @@ where
             credentials: identity,
             seed_signature,
             decoded_content_length: body_size,
+            span_cx: OtelContext::current(),
         },
     );
     let wrapped: HttpBody = chunked_body.boxed();
@@ -1227,6 +1262,121 @@ mod tests {
                 .map(|e| matches!(e, SigV4SigningError::BodyRead { .. }))
                 .unwrap_or(false),
             "expected SigV4SigningError::BodyRead, got {err:?}",
+        );
+    }
+
+    // ── observability tests ─────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn signing_records_span_and_metric_on_success() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        let layer = signed_layer("appsync").await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = post_request(Full::new(Bytes::from_static(b"body")));
+        let (call_result, _) = tokio::join!(svc.oneshot(req), async move {
+            let (_, send) = handle.next_request().await.expect("inner service called");
+            send.send_response(Response::new(Empty::new()));
+        });
+        call_result.unwrap();
+
+        assert_span!(
+            ctx,
+            "apollo.sigv4.signing",
+            "apollo.sigv4.signing.service" = "appsync",
+            "cloud.region" = "us-east-1",
+            !"error.type",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "apollo.sigv4.signing.service" = "appsync",
+            !"error.type",
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_records_credential_error_type() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+        use aws_credential_types::provider::SharedCredentialsProvider;
+        use aws_credential_types::provider::error::CredentialsError;
+        use aws_credential_types::provider::future::ProvideCredentials as ProvideFuture;
+
+        let ctx = TelemetryContext::new();
+
+        #[derive(Debug)]
+        struct FailingProvider;
+        impl ProvideCredentials for FailingProvider {
+            fn provide_credentials<'a>(&'a self) -> ProvideFuture<'a>
+            where
+                Self: 'a,
+            {
+                ProvideFuture::new(async move { Err(CredentialsError::not_loaded("synthetic")) })
+            }
+        }
+
+        let provider = crate::credentials::AwsCredentialsProvider::from_shared(
+            SharedCredentialsProvider::new(FailingProvider),
+            shared_fixed_time(),
+        );
+        let layer = SigV4SigningLayer::from_parts(
+            provider,
+            "us-east-1".into(),
+            "appsync".into(),
+            shared_fixed_time(),
+            None,
+        );
+        let inner = tower::service_fn(
+            async |_req: Request<HttpBody>| -> Result<Response<Empty<Bytes>>, Infallible> {
+                panic!("inner service must not be called on credential error")
+            },
+        );
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = post_request(Full::new(Bytes::from_static(b"")));
+        let _ = svc.oneshot(req).await;
+
+        assert_span!(
+            ctx,
+            "apollo.sigv4.signing",
+            "error.type" = "credential_error"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "error.type" = "credential_error",
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_records_signing_error_type() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        let layer = signed_layer("appsync").await;
+        let inner = tower::service_fn(
+            async |_req: Request<HttpBody>| -> Result<Response<Empty<Bytes>>, Infallible> {
+                panic!("inner service must not be called when URI is invalid")
+            },
+        );
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let (mut parts, body) = Request::new(Full::new(Bytes::from_static(b""))).into_parts();
+        parts.method = Method::POST;
+        parts.uri = "/no-scheme-or-authority".parse().unwrap();
+        let req = Request::from_parts(parts, body);
+        let _ = svc.oneshot(req).await;
+
+        assert_span!(ctx, "apollo.sigv4.signing", "error.type" = "signing_error");
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "error.type" = "signing_error",
         );
     }
 

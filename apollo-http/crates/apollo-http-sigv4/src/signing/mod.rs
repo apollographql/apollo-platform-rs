@@ -2,6 +2,7 @@
 
 mod chunked;
 mod error;
+mod instruments;
 mod layer;
 mod service;
 

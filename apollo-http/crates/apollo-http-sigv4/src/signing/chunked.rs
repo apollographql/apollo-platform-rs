@@ -11,10 +11,13 @@ use aws_sigv4::sign::v4;
 use aws_smithy_runtime_api::client::identity::Identity;
 use bytes::{Bytes, BytesMut};
 use http_body::{Body, Frame, SizeHint};
+use opentelemetry::trace::TraceContextExt as _;
+use opentelemetry::{Context as OtelContext, KeyValue};
 use tower::BoxError;
 
 use super::build_v4_signing_params;
 use super::error::SigV4SigningError;
+use super::instruments::{ATTR_ERROR, ERROR_TYPE_SIGNING};
 
 /// Wire-format constants per the SigV4 chunked-upload spec.
 const CHUNK_SIG_HEADER: &[u8] = b";chunk-signature=";
@@ -73,6 +76,10 @@ pub(super) struct ChunkedBody<B> {
     queue: VecDeque<Bytes>,
     inner_done: bool,
     terminal_emitted: bool,
+    /// Span context inherited from the signing future. Held here to keep the
+    /// signing span alive through streaming and re-attached on every poll so
+    /// the span covers the full chunked-upload lifetime.
+    span_cx: OtelContext,
 }
 
 /// Construction inputs for [`ChunkedBody`]. Grouped into a struct to keep
@@ -85,6 +92,7 @@ pub(super) struct ChunkedBodyConfig {
     pub(super) credentials: Identity,
     pub(super) seed_signature: String,
     pub(super) decoded_content_length: u64,
+    pub(super) span_cx: OtelContext,
 }
 
 impl<B> ChunkedBody<B> {
@@ -105,6 +113,7 @@ impl<B> ChunkedBody<B> {
             queue: VecDeque::new(),
             inner_done: false,
             terminal_emitted: false,
+            span_cx: cfg.span_cx,
         }
     }
 }
@@ -149,18 +158,15 @@ impl<B> ChunkedBody<B> {
     }
 }
 
-impl<B> Body for ChunkedBody<B>
+impl<B> ChunkedBody<B>
 where
     B: Body<Data = Bytes> + Unpin,
     B::Error: Into<BoxError> + Send + Sync + 'static,
 {
-    type Data = Bytes;
-    type Error = BoxError;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
+    fn poll_frame_inner(
+        &mut self,
         cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
+    ) -> Poll<Option<Result<Frame<Bytes>, SigV4SigningError>>> {
         loop {
             if let Some(bytes) = self.queue.pop_front() {
                 return Poll::Ready(Some(Ok(Frame::data(bytes))));
@@ -170,7 +176,7 @@ where
             // terminal chunk (once) and then end the stream.
             if self.inner_done && self.accumulator.is_empty() {
                 if !self.terminal_emitted {
-                    let terminal = self.sign_chunk(Bytes::new()).map_err(BoxError::from)?;
+                    let terminal = self.sign_chunk(Bytes::new())?;
                     self.terminal_emitted = true;
                     return Poll::Ready(Some(Ok(Frame::data(terminal))));
                 }
@@ -181,7 +187,7 @@ where
             // the last partial chunk before emitting the terminal.
             if self.inner_done {
                 let remaining = self.accumulator.split().freeze();
-                let framed = self.sign_chunk(remaining).map_err(BoxError::from)?;
+                let framed = self.sign_chunk(remaining)?;
                 self.queue.push_back(framed);
                 continue;
             }
@@ -195,8 +201,7 @@ where
                 Poll::Ready(Some(Err(e))) => {
                     return Poll::Ready(Some(Err(SigV4SigningError::BodyRead {
                         source: e.into(),
-                    }
-                    .into())));
+                    })));
                 }
                 Poll::Ready(Some(Ok(frame))) => {
                     let Ok(data) = frame.into_data() else {
@@ -208,13 +213,36 @@ where
                     let chunk_size = self.chunk_size;
                     while self.accumulator.len() >= chunk_size {
                         let chunk_data = self.accumulator.split_to(chunk_size).freeze();
-                        let framed = self.sign_chunk(chunk_data).map_err(BoxError::from)?;
+                        let framed = self.sign_chunk(chunk_data)?;
                         self.queue.push_back(framed);
                     }
                     continue;
                 }
             }
         }
+    }
+}
+
+impl<B> Body for ChunkedBody<B>
+where
+    B: Body<Data = Bytes> + Unpin,
+    B::Error: Into<BoxError> + Send + Sync + 'static,
+{
+    type Data = Bytes;
+    type Error = BoxError;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
+        let this = self.get_mut();
+        let result = this.poll_frame_inner(cx);
+        if matches!(&result, Poll::Ready(Some(Err(_)))) {
+            this.span_cx
+                .span()
+                .set_attribute(KeyValue::new(ATTR_ERROR, ERROR_TYPE_SIGNING));
+        }
+        result.map(|opt| opt.map(|res| res.map_err(BoxError::from)))
     }
 
     fn size_hint(&self) -> SizeHint {
