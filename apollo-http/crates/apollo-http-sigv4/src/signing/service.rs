@@ -145,12 +145,14 @@ where
                         match chunked_sign(
                             parts,
                             body,
-                            body_size,
-                            chunk_size,
                             &state,
-                            creds,
-                            signing_time,
-                            guard,
+                            ChunkedSignParams {
+                                body_size,
+                                chunk_size,
+                                creds,
+                                signing_time,
+                                counter_guard: guard,
+                            },
                         ) {
                             Ok(req) => Ok(req),
                             Err((e, guard)) => {
@@ -356,23 +358,36 @@ where
     Ok(signed_req)
 }
 
+/// Per-request inputs for [`chunked_sign`]. Grouped to keep the argument list
+/// within the project's complexity budget.
+struct ChunkedSignParams {
+    body_size: u64,
+    chunk_size: usize,
+    creds: AwsCredentials,
+    signing_time: std::time::SystemTime,
+    counter_guard: AddValueGuard<u64>,
+}
+
 /// Chunked signing: sign the request with `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`,
 /// extract the seed signature, wrap the body in a [`ChunkedBody`] that
 /// re-frames the stream into per-chunk-signed segments.
 fn chunked_sign<B>(
     mut parts: http::request::Parts,
     body: B,
-    body_size: u64,
-    chunk_size: usize,
     state: &LayerState,
-    creds: AwsCredentials,
-    signing_time: std::time::SystemTime,
-    counter_guard: AddValueGuard<u64>,
+    params: ChunkedSignParams,
 ) -> Result<Request<HttpBody>, (SigV4SigningError, AddValueGuard<u64>)>
 where
     B: Body<Data = Bytes> + Send + Sync + Unpin + 'static,
     B::Error: Into<BoxError> + Send + Sync + 'static,
 {
+    let ChunkedSignParams {
+        body_size,
+        chunk_size,
+        creds,
+        signing_time,
+        counter_guard,
+    } = params;
     // Use an immediately-invoked closure to preserve `?` while keeping
     // `guard` available to return alongside any setup error.
     let mut guard = Some(counter_guard);
