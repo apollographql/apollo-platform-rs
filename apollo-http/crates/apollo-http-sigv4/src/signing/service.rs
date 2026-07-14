@@ -1447,7 +1447,7 @@ mod tests {
         // error.type on the span. Because the span stays open until ChunkedBody
         // is dropped, the attribute must be set even though signing setup itself
         // succeeded.
-        use apollo_opentelemetry_test::{TelemetryContext, assert_span};
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
 
         let ctx = TelemetryContext::new();
 
@@ -1492,6 +1492,12 @@ mod tests {
         let _ = svc.oneshot(req).await;
 
         assert_span!(ctx, "apollo.sigv4.signing", "error.type" = "signing_error");
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "apollo.sigv4.signing.service" = "s3",
+            "error.type" = "signing_error",
+        );
     }
 
     fn sha256_hex(bytes: &[u8]) -> String {
