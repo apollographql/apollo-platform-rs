@@ -242,7 +242,7 @@ where
                 .span()
                 .set_attribute(KeyValue::new(ATTR_ERROR, ERROR_TYPE_SIGNING));
         }
-        result.map(|opt| opt.map(|res| res.map_err(BoxError::from)))
+        result.map_err(BoxError::from)
     }
 
     fn size_hint(&self) -> SizeHint {
