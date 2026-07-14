@@ -15,6 +15,7 @@ use http_body_util::{BodyExt as _, Full};
 use tower::{BoxError, Service};
 
 use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::metrics::AddValueGuard;
 use apollo_opentelemetry::tower::TracedFutureExt as _;
 use opentelemetry::trace::{SpanBuilder, TraceContextExt as _};
 use opentelemetry::{Context as OtelContext, KeyValue};
@@ -94,7 +95,12 @@ where
         let region = state.region.clone();
         let sign_fut: SignFuture = Box::pin(
             async move {
-                let mut counter_guard = state.instruments.start(&state.service_name);
+                // For buffered signing, the counter fires when this guard drops at
+                // the end of the async block. For chunked signing, the guard is
+                // moved into ChunkedBody so the metric fires when the body finishes
+                // streaming, not when signing setup completes.
+                let mut counter_guard: Option<AddValueGuard<u64>> =
+                    Some(state.instruments.start(&state.service_name));
 
                 let typed: Result<Request<HttpBody>, SigV4SigningError> = async {
                     // SigV4 needs an absolute URI: the scheme and authority feed into
@@ -135,7 +141,8 @@ where
                     });
 
                     if let Some((_, chunk_size)) = chunked_params {
-                        chunked_sign(
+                        let guard = counter_guard.take().unwrap();
+                        match chunked_sign(
                             parts,
                             body,
                             body_size,
@@ -143,7 +150,14 @@ where
                             &state,
                             creds,
                             signing_time,
-                        )
+                            guard,
+                        ) {
+                            Ok(req) => Ok(req),
+                            Err((e, guard)) => {
+                                counter_guard = Some(guard);
+                                Err(e)
+                            }
+                        }
                     } else {
                         buffered_sign(parts, body, &state, creds, signing_time).await
                     }
@@ -158,7 +172,9 @@ where
                     OtelContext::current()
                         .span()
                         .set_attribute(KeyValue::new(ATTR_ERROR, error_type));
-                    counter_guard.set(KeyValue::new(ATTR_ERROR, error_type));
+                    if let Some(ref mut guard) = counter_guard {
+                        guard.set(KeyValue::new(ATTR_ERROR, error_type));
+                    }
                 }
                 typed.map_err(Into::into)
             }
@@ -351,79 +367,87 @@ fn chunked_sign<B>(
     state: &LayerState,
     creds: AwsCredentials,
     signing_time: std::time::SystemTime,
-) -> Result<Request<HttpBody>, SigV4SigningError>
+    counter_guard: AddValueGuard<u64>,
+) -> Result<Request<HttpBody>, (SigV4SigningError, AddValueGuard<u64>)>
 where
     B: Body<Data = Bytes> + Send + Sync + Unpin + 'static,
     B::Error: Into<BoxError> + Send + Sync + 'static,
 {
-    let framed_size = framed_content_length(body_size, chunk_size);
+    // Use an immediately-invoked closure to preserve `?` while keeping
+    // `guard` available to return alongside any setup error.
+    let mut guard = Some(counter_guard);
+    let result: Result<Request<HttpBody>, SigV4SigningError> = (|| {
+        let framed_size = framed_content_length(body_size, chunk_size);
 
-    // Headers required by the SigV4 streaming spec. Must be set before we
-    // build the canonical request so they're included in SignedHeaders.
-    parts.headers.insert(
-        http::HeaderName::from_static("x-amz-content-sha256"),
-        http::HeaderValue::from_static("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
-    );
-    parts.headers.insert(
-        http::header::CONTENT_ENCODING,
-        http::HeaderValue::from_static("aws-chunked"),
-    );
-    parts.headers.insert(
-        http::HeaderName::from_static("x-amz-decoded-content-length"),
-        http::HeaderValue::from(body_size),
-    );
-    // Overwrite any caller-supplied Content-Length with the framed wire size.
-    // AWS verifies Content-Length against the bytes it receives, so the signed
-    // value must match what actually goes on the wire.
-    parts.headers.insert(
-        http::header::CONTENT_LENGTH,
-        http::HeaderValue::from(framed_size),
-    );
+        // Headers required by the SigV4 streaming spec. Must be set before we
+        // build the canonical request so they're included in SignedHeaders.
+        parts.headers.insert(
+            http::HeaderName::from_static("x-amz-content-sha256"),
+            http::HeaderValue::from_static("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
+        );
+        parts.headers.insert(
+            http::header::CONTENT_ENCODING,
+            http::HeaderValue::from_static("aws-chunked"),
+        );
+        parts.headers.insert(
+            http::HeaderName::from_static("x-amz-decoded-content-length"),
+            http::HeaderValue::from(body_size),
+        );
+        // Overwrite any caller-supplied Content-Length with the framed wire size.
+        // AWS verifies Content-Length against the bytes it receives, so the signed
+        // value must match what actually goes on the wire.
+        parts.headers.insert(
+            http::header::CONTENT_LENGTH,
+            http::HeaderValue::from(framed_size),
+        );
 
-    let identity = Identity::from(creds);
-    let signing_params = build_v4_signing_params(
-        &identity,
-        &state.region,
-        &state.service_name,
-        signing_time,
-        SigningSettings::default(),
-    )?
-    .into();
+        let identity = Identity::from(creds);
+        let signing_params = build_v4_signing_params(
+            &identity,
+            &state.region,
+            &state.service_name,
+            signing_time,
+            SigningSettings::default(),
+        )?
+        .into();
 
-    let uri = parts.uri.to_string();
-    let headers = signable_headers(&parts.headers)?;
+        let uri = parts.uri.to_string();
+        let headers = signable_headers(&parts.headers)?;
 
-    let signable_request = SignableRequest::new(
-        parts.method.as_str(),
-        uri,
-        headers.into_iter(),
-        SignableBody::Precomputed("STREAMING-AWS4-HMAC-SHA256-PAYLOAD".to_string()),
-    )
-    .map_err(|source| SigV4SigningError::Signing { source })?;
-
-    let signing_output = sigv4_sign(signable_request, &signing_params)
+        let signable_request = SignableRequest::new(
+            parts.method.as_str(),
+            uri,
+            headers.into_iter(),
+            SignableBody::Precomputed("STREAMING-AWS4-HMAC-SHA256-PAYLOAD".to_string()),
+        )
         .map_err(|source| SigV4SigningError::Signing { source })?;
-    let seed_signature = signing_output.signature().to_string();
-    let (signing_instructions, _) = signing_output.into_parts();
 
-    let chunked_body = ChunkedBody::new(
-        body,
-        ChunkedBodyConfig {
-            chunk_size,
-            region: state.region.clone(),
-            service_name: state.service_name.clone(),
-            time: signing_time,
-            credentials: identity,
-            seed_signature,
-            decoded_content_length: body_size,
-            span_cx: OtelContext::current(),
-        },
-    );
-    let wrapped: HttpBody = chunked_body.boxed();
+        let signing_output = sigv4_sign(signable_request, &signing_params)
+            .map_err(|source| SigV4SigningError::Signing { source })?;
+        let seed_signature = signing_output.signature().to_string();
+        let (signing_instructions, _) = signing_output.into_parts();
 
-    let mut signed_req = Request::from_parts(parts, wrapped);
-    signing_instructions.apply_to_request_http1x(&mut signed_req);
-    Ok(signed_req)
+        let chunked_body = ChunkedBody::new(
+            body,
+            ChunkedBodyConfig {
+                chunk_size,
+                region: state.region.clone(),
+                service_name: state.service_name.clone(),
+                time: signing_time,
+                credentials: identity,
+                seed_signature,
+                decoded_content_length: body_size,
+                span_cx: OtelContext::current(),
+                counter_guard: guard.take().unwrap(),
+            },
+        );
+        let wrapped: HttpBody = chunked_body.boxed();
+
+        let mut signed_req = Request::from_parts(parts, wrapped);
+        signing_instructions.apply_to_request_http1x(&mut signed_req);
+        Ok(signed_req)
+    })();
+    result.map_err(|e| (e, guard.take().unwrap()))
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::SystemTime;
 
+use apollo_opentelemetry::metrics::AddValueGuard;
 use aws_sigv4::http_request::SigningSettings;
 use aws_sigv4::sign::v4;
 use aws_smithy_runtime_api::client::identity::Identity;
@@ -77,9 +78,13 @@ pub(super) struct ChunkedBody<B> {
     inner_done: bool,
     terminal_emitted: bool,
     /// Span context inherited from the signing future. Held here to keep the
-    /// signing span alive through streaming and re-attached on every poll so
-    /// the span covers the full chunked-upload lifetime.
+    /// signing span alive through streaming. The span covers the full
+    /// chunked-upload lifetime, ending when this body is dropped.
     span_cx: OtelContext,
+    /// Counter guard inherited from the signing future. Held here so the
+    /// metric fires when the body finishes streaming rather than when the
+    /// signing setup completes.
+    counter_guard: AddValueGuard<u64>,
 }
 
 /// Construction inputs for [`ChunkedBody`]. Grouped into a struct to keep
@@ -93,6 +98,7 @@ pub(super) struct ChunkedBodyConfig {
     pub(super) seed_signature: String,
     pub(super) decoded_content_length: u64,
     pub(super) span_cx: OtelContext,
+    pub(super) counter_guard: AddValueGuard<u64>,
 }
 
 impl<B> ChunkedBody<B> {
@@ -114,6 +120,7 @@ impl<B> ChunkedBody<B> {
             inner_done: false,
             terminal_emitted: false,
             span_cx: cfg.span_cx,
+            counter_guard: cfg.counter_guard,
         }
     }
 }
@@ -241,6 +248,8 @@ where
             this.span_cx
                 .span()
                 .set_attribute(KeyValue::new(ATTR_ERROR, ERROR_TYPE_SIGNING));
+            this.counter_guard
+                .set(KeyValue::new(ATTR_ERROR, ERROR_TYPE_SIGNING));
         }
         result.map_err(BoxError::from)
     }
