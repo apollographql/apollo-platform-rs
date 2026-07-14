@@ -21,7 +21,8 @@ use crate::error::ExporterKind;
     feature = "honeycomb",
     feature = "new-relic",
     feature = "grafana-cloud",
-    feature = "datadog-otlp"
+    feature = "datadog-otlp",
+    feature = "datadog"
 ))]
 use crate::exporters::instrumented::InstrumentedSpanExporter;
 use crate::processors::trace::RateLimitedSpanProcessor;
@@ -32,7 +33,7 @@ pub(crate) fn build_tracer_provider(
     resource: Resource,
     mut builder: TracerProviderBuilder,
 ) -> Result<SdkTracerProvider, InitError> {
-    builder = builder.with_resource(resource);
+    builder = builder.with_resource(resource.clone());
 
     // Set sampler if configured
     let sampler = opentelemetry_sdk::trace::Sampler::from(&config.tracer_provider.sampler);
@@ -41,9 +42,14 @@ pub(crate) fn build_tracer_provider(
     // Set span limits
     builder = builder.with_span_limits(SpanLimits::from(&config.tracer_provider.limits));
 
+    // Extract service.name for Datadog exporters, which need it at build time.
+    let service_name = resource
+        .get(&opentelemetry::Key::from("service.name"))
+        .map(|v| v.to_string());
+
     // Add processors from config
     for processor in &config.tracer_provider.processors {
-        builder = add_span_processor(builder, processor)?;
+        builder = add_span_processor(builder, processor, service_name.as_deref())?;
     }
 
     Ok(builder.build())
@@ -65,19 +71,25 @@ impl From<&SpanLimitsConfig> for SpanLimits {
 fn add_span_processor(
     builder: TracerProviderBuilder,
     config: &SpanProcessor,
+    service_name: Option<&str>,
 ) -> Result<TracerProviderBuilder, InitError> {
     match config {
-        SpanProcessor::Batch(batch_config) => add_batch_span_processor(builder, batch_config),
-        SpanProcessor::Simple(simple_config) => {
-            add_simple_span_processor(builder, &simple_config.exporter)
+        SpanProcessor::Batch(batch_config) => {
+            add_batch_span_processor(builder, batch_config, service_name)
         }
-        SpanProcessor::RateLimited(config) => add_rate_limited_span_processor(builder, config),
+        SpanProcessor::Simple(simple_config) => {
+            add_simple_span_processor(builder, &simple_config.exporter, service_name)
+        }
+        SpanProcessor::RateLimited(config) => {
+            add_rate_limited_span_processor(builder, config, service_name)
+        }
     }
 }
 
 fn add_simple_span_processor(
     #[allow(unused_variables)] builder: TracerProviderBuilder,
     exporter_config: &SpanExporter,
+    #[allow(unused_variables)] service_name: Option<&str>,
 ) -> Result<TracerProviderBuilder, InitError> {
     match exporter_config {
         #[cfg(feature = "otlp")]
@@ -126,10 +138,11 @@ fn add_simple_span_processor(
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgent(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogNative,
-            reason: "Datadog native exporter is not yet implemented".to_string(),
-        }),
+        SpanExporter::DatadogAgent(config) => {
+            let exporter =
+                crate::exporters::datadog::build_datadog_span_exporter(config, service_name)?;
+            Ok(builder.with_simple_exporter(exporter))
+        }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
@@ -150,6 +163,7 @@ fn add_simple_span_processor(
 fn add_batch_span_processor(
     #[allow(unused_variables)] builder: TracerProviderBuilder,
     config: &BatchSpanProcessorConfig,
+    #[allow(unused_variables)] service_name: Option<&str>,
 ) -> Result<TracerProviderBuilder, InitError> {
     #[allow(unused_variables)]
     let batch_config = config.to_trace_batch_config();
@@ -275,10 +289,21 @@ fn add_batch_span_processor(
             Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgent(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogNative,
-            reason: "Datadog native exporter is not yet implemented".to_string(),
-        }),
+        SpanExporter::DatadogAgent(exporter_config) => {
+            let exporter = crate::exporters::datadog::build_datadog_span_exporter(
+                exporter_config,
+                service_name,
+            )?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::DatadogNative,
+                Some(&exporter_config.endpoint),
+            );
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
+        }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
@@ -303,6 +328,7 @@ fn add_batch_span_processor(
 fn add_rate_limited_span_processor(
     builder: TracerProviderBuilder,
     config: &RateLimitedSpanProcessorConfig,
+    #[allow(unused_variables)] service_name: Option<&str>,
 ) -> Result<TracerProviderBuilder, InitError> {
     let batch_config = config.to_trace_batch_config();
     let max_rate = config.max_rate();
@@ -491,10 +517,28 @@ fn add_rate_limited_span_processor(
             Ok(builder.with_span_processor(rate_limited))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgent(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogNative,
-            reason: "Datadog native exporter is not yet implemented".to_string(),
-        }),
+        SpanExporter::DatadogAgent(exporter_config) => {
+            let exporter = crate::exporters::datadog::build_datadog_span_exporter(
+                exporter_config,
+                service_name,
+            )?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::DatadogNative,
+                Some(&exporter_config.endpoint),
+            );
+            let instance_id = exporter.instance_id();
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::DatadogNative,
+                instance_id,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
