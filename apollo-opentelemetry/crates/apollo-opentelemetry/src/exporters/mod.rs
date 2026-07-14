@@ -7,6 +7,9 @@ pub(crate) mod instrumented;
 #[cfg(feature = "otlp")]
 pub(crate) mod otlp;
 
+#[cfg(feature = "datadog")]
+pub(crate) mod datadog;
+
 #[cfg(feature = "datadog-otlp")]
 pub(crate) mod datadog_otlp;
 
