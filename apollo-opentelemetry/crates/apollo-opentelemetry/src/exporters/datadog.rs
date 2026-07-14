@@ -11,13 +11,11 @@ use crate::error::ExporterKind;
 /// Build a span exporter that sends traces to the local Datadog agent using the
 /// native msgpack protocol.
 ///
-/// The exporter uses API version v0.5, which packs string tables to reduce
-/// payload size. The endpoint is constructed from the configured URL with the
-/// version-specific path appended automatically.
-///
 /// `service_name`, when provided, sets the Datadog `service` field on all spans.
-/// Pass the `service.name` value from the OpenTelemetry resource so that the
-/// Datadog service map matches what the resource declares.
+/// Pass the `service.name` value from the OpenTelemetry resource.
+///
+/// # Errors
+/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_datadog_span_exporter(
     config: &DatadogAgentConfig,
     service_name: Option<&str>,

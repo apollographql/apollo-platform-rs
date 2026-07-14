@@ -1,9 +1,10 @@
 //! Mock Datadog agent for integration testing.
 //!
-//! Binds to a port-0 TCP listener and handles the Datadog trace intake
-//! protocol (`POST /v0.4/traces`). Call [`MockDatadogAgent::spawn`] in your
-//! test, point the exporter at [`MockDatadogAgent::endpoint`], and inspect the
-//! captured spans afterwards.
+//! Binds to a port-0 TCP listener and handles both Datadog trace intake
+//! protocols: `POST /v0.4/traces` (named-field msgpack) and `POST /v0.5/traces`
+//! (string-table msgpack). Call [`MockDatadogAgent::spawn`] in your test, point
+//! the exporter at [`MockDatadogAgent::endpoint`], and inspect the captured spans
+//! afterwards.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -31,9 +32,11 @@ pub struct CapturedSpan {
     pub metrics: HashMap<String, f64>,
 }
 
-/// Datadog v0.4 wire-format span (msgpack-encoded map with string keys).
+// ── v0.4 wire types ──────────────────────────────────────────────────────────
+
+/// Datadog v0.3/v0.4 wire-format span (msgpack-encoded named-field map).
 #[derive(Debug, Deserialize)]
-struct WireSpan {
+struct WireSpanV04 {
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -46,8 +49,8 @@ struct WireSpan {
     metrics: HashMap<String, f64>,
 }
 
-impl From<WireSpan> for CapturedSpan {
-    fn from(w: WireSpan) -> Self {
+impl From<WireSpanV04> for CapturedSpan {
+    fn from(w: WireSpanV04) -> Self {
         CapturedSpan {
             name: w.name,
             resource: w.resource,
@@ -58,14 +61,63 @@ impl From<WireSpan> for CapturedSpan {
     }
 }
 
+// ── v0.5 wire types ──────────────────────────────────────────────────────────
+//
+// The v0.5 payload is a 2-element msgpack array:
+//   [string_table: [String], traces: [[[Span]]]]
+//
+// Each span is a 12-element array:
+//   [service, name, resource, trace_id, span_id, parent_id,
+//    start, duration, error, meta, metrics, type]
+//
+// "service", "name", "resource", and "type" are u32 indices into string_table.
+// "meta" is map[u32 → u32] (both key and value are string_table indices).
+// "metrics" is map[u32 → f64] (key is a string_table index).
+
+type WireSpanV05 = (
+    u32,               // 0: service index
+    u32,               // 1: name index
+    u32,               // 2: resource index
+    u64,               // 3: trace_id
+    u64,               // 4: span_id
+    u64,               // 5: parent_id
+    i64,               // 6: start (ns since epoch)
+    i64,               // 7: duration (ns)
+    i32,               // 8: error
+    HashMap<u32, u32>, // 9: meta  (key index → value index)
+    HashMap<u32, f64>, // 10: metrics (key index → value)
+    u32,               // 11: type index
+);
+
+#[derive(Deserialize)]
+struct WirePayloadV05(Vec<String>, Vec<Vec<WireSpanV05>>);
+
+fn v05_span_to_captured(span: WireSpanV05, dict: &[String]) -> CapturedSpan {
+    let get = |idx: u32| -> String { dict.get(idx as usize).cloned().unwrap_or_default() };
+    CapturedSpan {
+        service: get(span.0),
+        name: get(span.1),
+        resource: get(span.2),
+        meta: span.9.into_iter().map(|(k, v)| (get(k), get(v))).collect(),
+        metrics: span.10.into_iter().map(|(k, v)| (get(k), v)).collect(),
+    }
+}
+
+// ── Shared server state ───────────────────────────────────────────────────────
+
 #[derive(Clone)]
 struct AgentState {
     spans: Arc<Mutex<Vec<CapturedSpan>>>,
     rate_by_service: Arc<Mutex<HashMap<String, f64>>>,
 }
 
+// ── Public API ────────────────────────────────────────────────────────────────
+
 /// Mock Datadog agent that captures trace payloads sent over the native msgpack
-/// protocol (`POST /v0.4/traces`).
+/// protocol.
+///
+/// Handles both `POST /v0.4/traces` (named-field encoding) and
+/// `POST /v0.5/traces` (string-table encoding).
 ///
 /// Spawn one per test, point your exporter's endpoint at [`MockDatadogAgent::endpoint`],
 /// and read the results from [`MockDatadogAgent::captured_spans`].
@@ -86,7 +138,8 @@ impl MockDatadogAgent {
         };
 
         let router = Router::new()
-            .route("/v0.4/traces", post(handle_traces))
+            .route("/v0.4/traces", post(handle_traces_v04))
+            .route("/v0.5/traces", post(handle_traces_v05))
             .with_state(state.clone());
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -126,12 +179,16 @@ impl MockDatadogAgent {
     }
 }
 
-async fn handle_traces(State(state): State<AgentState>, body: Bytes) -> axum::response::Response {
-    // The Datadog v0.4 payload is msgpack-encoded as Vec<Vec<WireSpan>>.
-    let traces: Vec<Vec<WireSpan>> = match rmp_serde::from_slice(&body) {
+// ── Route handlers ────────────────────────────────────────────────────────────
+
+async fn handle_traces_v04(
+    State(state): State<AgentState>,
+    body: Bytes,
+) -> axum::response::Response {
+    let traces: Vec<Vec<WireSpanV04>> = match rmp_serde::from_slice(&body) {
         Ok(t) => t,
         Err(e) => {
-            tracing::warn!("mock agent: failed to decode msgpack payload: {e}");
+            tracing::warn!("mock agent (v0.4): failed to decode msgpack payload: {e}");
             return axum::response::Response::builder()
                 .status(400)
                 .body(axum::body::Body::empty())
@@ -146,6 +203,35 @@ async fn handle_traces(State(state): State<AgentState>, body: Bytes) -> axum::re
         }
     }
 
+    json_rate_response(&state)
+}
+
+async fn handle_traces_v05(
+    State(state): State<AgentState>,
+    body: Bytes,
+) -> axum::response::Response {
+    let WirePayloadV05(dict, traces) = match rmp_serde::from_slice(&body) {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!("mock agent (v0.5): failed to decode msgpack payload: {e}");
+            return axum::response::Response::builder()
+                .status(400)
+                .body(axum::body::Body::empty())
+                .unwrap();
+        }
+    };
+
+    {
+        let mut spans = state.spans.lock().unwrap();
+        for trace in traces {
+            spans.extend(trace.into_iter().map(|s| v05_span_to_captured(s, &dict)));
+        }
+    }
+
+    json_rate_response(&state)
+}
+
+fn json_rate_response(state: &AgentState) -> axum::response::Response {
     let rates = state.rate_by_service.lock().unwrap().clone();
     let body = serde_json::json!({ "rate_by_service": rates }).to_string();
     axum::response::Response::builder()
