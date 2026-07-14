@@ -29,7 +29,7 @@ grafana-cloud = ["otlp"]
 datadog-otlp = ["otlp"]
 
 # Datadog agent exporter (uses native Datadog protocol)
-datadog = []
+datadog = ["dep:opentelemetry-datadog"]
 
 # Enables code location attributes (code.namespace, code.filepath, code.lineno) on log records
 # emitted via the tracing and log bridges.
@@ -58,6 +58,7 @@ opentelemetry-appender-log = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-aws = { workspace = true, default-features = false, features = ["trace"] }
 opentelemetry-http = { workspace = true }
+opentelemetry-datadog = { workspace = true, optional = true }
 opentelemetry-otlp = { workspace = true, optional = true }
 percent-encoding = { workspace = true }
 apollo-opentelemetry-stdout = { workspace = true }

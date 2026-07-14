@@ -29,7 +29,7 @@ bytes = "1.0"
 
 # HTTP client
 hyper = { version = "1", features = ["client", "http2"] }
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.13", features = ["json"] }
 hyper-util = { version = "0.1.20", features = ["client", "client-legacy", "client-pool", "tokio", "http1", "http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["native-tokio", "http1", "http2", "tls12", "aws-lc-rs"] }
 hickory-resolver = "0.26"
@@ -74,7 +74,7 @@ opentelemetry-stdout = { version = "0.32.0", default-features = false }
 opentelemetry-appender-log = { version = "0.32.0", default-features = false }
 opentelemetry-appender-tracing = { version = "0.32.0", default-features = false }
 opentelemetry-aws = { version = "0.20.0", default-features = false }
-opentelemetry-datadog = { version = "0.20.0", features = ["agent-sampling"] }
+opentelemetry-datadog = { version = "0.20.0", features = ["agent-sampling", "reqwest-blocking-client"] }
 opentelemetry-http = { version = "0.32.0", default-features = false }
 opentelemetry-proto = { version = "0.32.0", features = [
     "trace",
