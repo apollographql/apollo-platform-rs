@@ -191,7 +191,9 @@ pub(crate) fn generate_code_expr(code: &str) -> TokenStream {
 /// Generate a [`TokenStream`] for an `i32` literal.
 ///
 /// Use this instead of interpolating an `i32` directly into `quote!` when the value
-/// may be negative.
+/// may be negative to work around [rust-analyzer bug #22268][bug]
+///
+/// [bug]: https://github.com/rust-lang/rust-analyzer/issues/22268
 pub(crate) fn generate_i32_literal(value: i32) -> TokenStream {
     if value < 0 {
         // quote!'s ToTokens for i32 emits negative values as a single atomic Literal
