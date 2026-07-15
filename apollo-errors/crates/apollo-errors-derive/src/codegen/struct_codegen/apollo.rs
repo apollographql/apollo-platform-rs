@@ -7,7 +7,7 @@ use crate::ir::{HttpStatusValue, StructDefinition};
 
 use super::helpers::{generate_field_key, generate_field_value};
 use crate::codegen::helpers::{
-    DEFAULT_JSONRPC_CODE, generate_code_expr, generate_http_headers_body,
+    DEFAULT_JSONRPC_CODE, generate_code_expr, generate_http_headers_body, generate_i32_literal,
 };
 
 /// Generate the apollo_errors::Error trait implementation
@@ -238,7 +238,7 @@ fn generate_to_jsonrpc_body(ir: &StructDefinition, code_expr: &TokenStream) -> T
         .map(generate_field_value)
         .collect();
 
-    let jsonrpc_code = ir.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
+    let jsonrpc_code = generate_i32_literal(ir.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE));
 
     if extension_fields.is_empty() {
         quote! {

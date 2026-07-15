@@ -10,6 +10,7 @@ use crate::ir::{
 use super::helpers::{generate_regular_match_arms, generate_transparent_match_arms};
 use crate::codegen::helpers::{
     DEFAULT_JSONRPC_CODE, generate_code_expr, generate_field_key, generate_http_headers_body,
+    generate_i32_literal,
 };
 
 /// Generate code to serialize a field value.
@@ -354,7 +355,8 @@ fn generate_to_jsonrpc_arms(variants: &[VariantDefinition]) -> Vec<TokenStream> 
 
     let regular_arms = generate_regular_match_arms(variants, |variant, _pattern| {
         let extension_fields = generate_extension_field_values(variant);
-        let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
+        let jsonrpc_code =
+            generate_i32_literal(variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE));
         let code_expr = generate_code_expr(&variant.diagnostic_code);
 
         quote! {

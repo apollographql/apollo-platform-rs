@@ -188,6 +188,29 @@ pub(crate) fn generate_code_expr(code: &str) -> TokenStream {
     }
 }
 
+/// Generate a [`TokenStream`] for an `i32` literal.
+///
+/// Use this instead of interpolating an `i32` directly into `quote!` when the value
+/// may be negative.
+pub(crate) fn generate_i32_literal(value: i32) -> TokenStream {
+    if value < 0 {
+        // quote!'s ToTokens for i32 emits negative values as a single atomic Literal
+        // token (e.g. the token `-32000i32`). rustc accepts this as a proc-macro special
+        // case, but rust-analyzer's parser does not — it reports a spurious "expected
+        // expression" diagnostic on every code site that uses such a literal.
+        //
+        // Casting unsigned_abs() to i32 before interpolation means quote! calls ToTokens
+        // on a *positive* i32. ToTokens on a positive i32 emits the bare `32000i32` with
+        // no leading minus, and the unary `-` is prepended as a separate Punct token.
+        // The result is the standard two-token form `- 32000i32` that both tools accept.
+        // JSON-RPC codes are never i32::MIN, so the as-cast does not wrap.
+        let magnitude = value.unsigned_abs() as i32;
+        quote! { - #magnitude }
+    } else {
+        quote! { #value }
+    }
+}
+
 pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, String) {
     let code_base = code.replace("::", "_");
     let code_screaming_snake = code_base.to_shouty_snake_case();

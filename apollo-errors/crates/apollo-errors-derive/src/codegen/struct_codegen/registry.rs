@@ -5,7 +5,7 @@ use quote::quote;
 
 use crate::codegen::helpers::{
     DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata,
-    precompute_code_variants, quote_option_str,
+    generate_i32_literal, precompute_code_variants, quote_option_str,
 };
 use crate::ir::{HttpStatusValue, StructDefinition};
 
@@ -25,7 +25,7 @@ pub fn generate_registry_entry(ir: &StructDefinition) -> TokenStream {
         Some(HttpStatusValue::Path(path)) => quote! { #path.as_u16() },
         None => quote! { 500u16 },
     };
-    let jsonrpc_code = ir.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
+    let jsonrpc_code = generate_i32_literal(ir.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE));
 
     // Create unique static names
     let static_prefix = format!("_APOLLO_ERROR_{}", name_str.to_uppercase());
