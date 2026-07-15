@@ -210,6 +210,15 @@ pub(crate) fn generate_i32_literal(value: i32) -> TokenStream {
     }
 }
 
+pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, String) {
+    let code_base = code.replace("::", "_");
+    let code_screaming_snake = code_base.to_shouty_snake_case();
+    let code_camel = code_base.to_lower_camel_case();
+    let code_pascal = code_base.to_upper_camel_case();
+    let code_kebab = code_base.to_kebab_case();
+    (code_screaming_snake, code_camel, code_pascal, code_kebab)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,13 +245,4 @@ mod tests {
         // as the path expression `i32::MIN`.
         assert_eq!(generate_i32_literal(i32::MIN).to_string(), "i32 :: MIN");
     }
-}
-
-pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, String) {
-    let code_base = code.replace("::", "_");
-    let code_screaming_snake = code_base.to_shouty_snake_case();
-    let code_camel = code_base.to_lower_camel_case();
-    let code_pascal = code_base.to_upper_camel_case();
-    let code_kebab = code_base.to_kebab_case();
-    (code_screaming_snake, code_camel, code_pascal, code_kebab)
 }
