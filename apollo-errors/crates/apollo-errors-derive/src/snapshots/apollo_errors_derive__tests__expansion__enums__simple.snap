@@ -352,7 +352,6 @@ fn _apollo_error_simpleerror_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_SIMPLEERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<SimpleError>(),
     type_name: "SimpleError",
     metadata: &_APOLLO_ERROR_SIMPLEERROR_METADATA,
     render_json: _apollo_error_simpleerror_render_json,

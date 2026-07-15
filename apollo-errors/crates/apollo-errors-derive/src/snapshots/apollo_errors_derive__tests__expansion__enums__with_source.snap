@@ -358,7 +358,6 @@ fn _apollo_error_errorwithsource_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_ERRORWITHSOURCE_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<ErrorWithSource>(),
     type_name: "ErrorWithSource",
     metadata: &_APOLLO_ERROR_ERRORWITHSOURCE_METADATA,
     render_json: _apollo_error_errorwithsource_render_json,

@@ -602,7 +602,6 @@ fn _apollo_error_errorwithhttpstatus_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_ERRORWITHHTTPSTATUS_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<ErrorWithHttpStatus>(),
     type_name: "ErrorWithHttpStatus",
     metadata: &_APOLLO_ERROR_ERRORWITHHTTPSTATUS_METADATA,
     render_json: _apollo_error_errorwithhttpstatus_render_json,

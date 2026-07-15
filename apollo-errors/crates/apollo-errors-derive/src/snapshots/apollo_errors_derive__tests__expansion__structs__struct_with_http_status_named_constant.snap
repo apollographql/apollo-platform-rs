@@ -401,7 +401,6 @@ fn _apollo_error_notfounderror_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_NOTFOUNDERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<NotFoundError>(),
     type_name: "NotFoundError",
     metadata: &_APOLLO_ERROR_NOTFOUNDERROR_METADATA,
     render_json: _apollo_error_notfounderror_render_json,

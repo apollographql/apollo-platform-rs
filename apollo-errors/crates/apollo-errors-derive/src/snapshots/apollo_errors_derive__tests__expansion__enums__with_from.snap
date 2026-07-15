@@ -364,7 +364,6 @@ fn _apollo_error_errorwithfrom_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_ERRORWITHFROM_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<ErrorWithFrom>(),
     type_name: "ErrorWithFrom",
     metadata: &_APOLLO_ERROR_ERRORWITHFROM_METADATA,
     render_json: _apollo_error_errorwithfrom_render_json,
