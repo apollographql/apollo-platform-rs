@@ -239,7 +239,6 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         #[doc(hidden)]
         static #static_name: ::apollo_errors::private::ErrorRegistryEntry =
             ::apollo_errors::private::ErrorRegistryEntry {
-                type_id: std::any::TypeId::of::<#name>(),
                 type_name: #name_str,
                 metadata: &#metadata_static_name,
                 render_json: #render_json_fn,
