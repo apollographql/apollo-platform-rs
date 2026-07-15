@@ -14,9 +14,18 @@ use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt as _, Full};
 use tower::{BoxError, Service};
 
+use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::metrics::AddValueGuard;
+use apollo_opentelemetry::tower::TracedFutureExt as _;
+use opentelemetry::trace::{SpanBuilder, TraceContextExt as _};
+use opentelemetry::{Context as OtelContext, KeyValue};
+
 use super::build_v4_signing_params;
 use super::chunked::{ChunkedBody, ChunkedBodyConfig, framed_content_length};
 use super::error::SigV4SigningError;
+use super::instruments::{
+    ATTR_ERROR, ATTR_REGION, ATTR_SERVICE, ERROR_TYPE_CREDENTIAL, ERROR_TYPE_SIGNING, SPAN_NAME,
+};
 use super::layer::LayerState;
 
 /// Body type the layer forwards to its inner service. Matches
@@ -82,60 +91,103 @@ where
         let state = self.state.clone();
         let (parts, body) = req.into_parts();
 
-        let sign_fut: SignFuture = Box::pin(async move {
-            // SigV4 needs an absolute URI: the scheme and authority feed into
-            // the canonical `host` covered by the signature. Reject early —
-            // aws-sigv4 panics on a missing authority rather than returning
-            // an error.
-            if parts.uri.scheme().is_none() {
-                return Err(SigV4SigningError::InvalidRequestUri {
-                    component: "scheme",
+        let service_name = state.service_name.clone();
+        let region = state.region.clone();
+        let sign_fut: SignFuture = Box::pin(
+            async move {
+                // For buffered signing, the counter fires when this guard drops at
+                // the end of the async block. For chunked signing, the guard is
+                // moved into ChunkedBody so the metric fires when the body finishes
+                // streaming, not when signing setup completes.
+                let mut counter_guard: Option<AddValueGuard<u64>> =
+                    Some(state.instruments.start(&state.service_name));
+
+                let typed: Result<Request<HttpBody>, SigV4SigningError> = async {
+                    // SigV4 needs an absolute URI: the scheme and authority feed into
+                    // the canonical `host` covered by the signature. Reject early —
+                    // aws-sigv4 panics on a missing authority rather than returning
+                    // an error.
+                    if parts.uri.scheme().is_none() {
+                        return Err(SigV4SigningError::InvalidRequestUri {
+                            component: "scheme",
+                        });
+                    }
+                    if parts.uri.authority().is_none() {
+                        return Err(SigV4SigningError::InvalidRequestUri {
+                            component: "authority",
+                        });
+                    }
+
+                    // Both signing modes require knowing the exact body size before
+                    // sending. In buffered mode the whole body is hashed; in chunked
+                    // mode `x-amz-decoded-content-length` and the framed
+                    // `Content-Length` must be set before the canonical request is
+                    // signed. See `framed_content_length` for how the framed size is
+                    // derived from the decoded size and `chunk_size`.
+                    let body_size = body
+                        .size_hint()
+                        .exact()
+                        .ok_or(SigV4SigningError::UnknownBodySize)?;
+
+                    let creds = state
+                        .provider
+                        .provide_credentials()
+                        .await
+                        .map_err(|source| SigV4SigningError::Credential { source })?;
+                    let signing_time = state.time_source.now();
+
+                    let chunked_params = state.chunked.filter(|&(threshold, _)| {
+                        !state.use_unsigned_payload && body_size > threshold
+                    });
+
+                    if let Some((_, chunk_size)) = chunked_params {
+                        let guard = counter_guard.take().unwrap();
+                        match chunked_sign(
+                            parts,
+                            body,
+                            &state,
+                            ChunkedSignParams {
+                                body_size,
+                                chunk_size,
+                                creds,
+                                signing_time,
+                                counter_guard: guard,
+                            },
+                        ) {
+                            Ok(req) => Ok(req),
+                            Err((e, guard)) => {
+                                counter_guard = Some(guard);
+                                Err(e)
+                            }
+                        }
+                    } else {
+                        buffered_sign(parts, body, &state, creds, signing_time).await
+                    }
                 }
-                .into());
-            }
-            if parts.uri.authority().is_none() {
-                return Err(SigV4SigningError::InvalidRequestUri {
-                    component: "authority",
+                .await;
+
+                if let Err(ref e) = typed {
+                    let error_type = match e {
+                        SigV4SigningError::Credential { .. } => ERROR_TYPE_CREDENTIAL,
+                        _ => ERROR_TYPE_SIGNING,
+                    };
+                    OtelContext::current()
+                        .span()
+                        .set_attribute(KeyValue::new(ATTR_ERROR, error_type));
+                    if let Some(ref mut guard) = counter_guard {
+                        guard.set(KeyValue::new(ATTR_ERROR, error_type));
+                    }
                 }
-                .into());
+                typed.map_err(Into::into)
             }
-
-            // Both signing modes require knowing the exact body size before
-            // sending. In buffered mode the whole body is hashed; in chunked
-            // mode `x-amz-decoded-content-length` and the framed
-            // `Content-Length` must be set before the canonical request is
-            // signed. See `framed_content_length` for how the framed size is
-            // derived from the decoded size and `chunk_size`.
-            let body_size = body
-                .size_hint()
-                .exact()
-                .ok_or(SigV4SigningError::UnknownBodySize)?;
-
-            let creds = state
-                .provider
-                .provide_credentials()
-                .await
-                .map_err(|source| SigV4SigningError::Credential { source })?;
-            let signing_time = state.time_source.now();
-
-            let chunked_params = state
-                .chunked
-                .filter(|&(threshold, _)| !state.use_unsigned_payload && body_size > threshold);
-
-            if let Some((_, chunk_size)) = chunked_params {
-                chunked_sign(
-                    parts,
-                    body,
-                    body_size,
-                    chunk_size,
-                    &state,
-                    creds,
-                    signing_time,
-                )
-            } else {
-                buffered_sign(parts, body, &state, creds, signing_time).await
-            }
-        });
+            .traced(
+                default_instrumentation_scope!(),
+                SpanBuilder::from_name(SPAN_NAME).with_attributes([
+                    KeyValue::new(ATTR_SERVICE, service_name),
+                    KeyValue::new(ATTR_REGION, region),
+                ]),
+            ),
+        );
 
         SignAndDispatch {
             state: DispatchState::Signing { sign_fut, inner },
@@ -245,7 +297,7 @@ async fn buffered_sign<B>(
     state: &LayerState,
     creds: AwsCredentials,
     signing_time: std::time::SystemTime,
-) -> Result<Request<HttpBody>, BoxError>
+) -> Result<Request<HttpBody>, SigV4SigningError>
 where
     B: Body<Data = Bytes> + Send + Sync + 'static,
     B::Error: Into<BoxError> + Send + Sync + 'static,
@@ -306,89 +358,111 @@ where
     Ok(signed_req)
 }
 
+/// Per-request inputs for [`chunked_sign`]. Grouped to keep the argument list
+/// within the project's complexity budget.
+struct ChunkedSignParams {
+    body_size: u64,
+    chunk_size: usize,
+    creds: AwsCredentials,
+    signing_time: std::time::SystemTime,
+    counter_guard: AddValueGuard<u64>,
+}
+
 /// Chunked signing: sign the request with `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`,
 /// extract the seed signature, wrap the body in a [`ChunkedBody`] that
 /// re-frames the stream into per-chunk-signed segments.
 fn chunked_sign<B>(
     mut parts: http::request::Parts,
     body: B,
-    body_size: u64,
-    chunk_size: usize,
     state: &LayerState,
-    creds: AwsCredentials,
-    signing_time: std::time::SystemTime,
-) -> Result<Request<HttpBody>, BoxError>
+    params: ChunkedSignParams,
+) -> Result<Request<HttpBody>, (SigV4SigningError, AddValueGuard<u64>)>
 where
     B: Body<Data = Bytes> + Send + Sync + Unpin + 'static,
     B::Error: Into<BoxError> + Send + Sync + 'static,
 {
-    let framed_size = framed_content_length(body_size, chunk_size);
-
-    // Headers required by the SigV4 streaming spec. Must be set before we
-    // build the canonical request so they're included in SignedHeaders.
-    parts.headers.insert(
-        http::HeaderName::from_static("x-amz-content-sha256"),
-        http::HeaderValue::from_static("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
-    );
-    parts.headers.insert(
-        http::header::CONTENT_ENCODING,
-        http::HeaderValue::from_static("aws-chunked"),
-    );
-    parts.headers.insert(
-        http::HeaderName::from_static("x-amz-decoded-content-length"),
-        http::HeaderValue::from(body_size),
-    );
-    // Overwrite any caller-supplied Content-Length with the framed wire size.
-    // AWS verifies Content-Length against the bytes it receives, so the signed
-    // value must match what actually goes on the wire.
-    parts.headers.insert(
-        http::header::CONTENT_LENGTH,
-        http::HeaderValue::from(framed_size),
-    );
-
-    let identity = Identity::from(creds);
-    let signing_params = build_v4_signing_params(
-        &identity,
-        &state.region,
-        &state.service_name,
+    let ChunkedSignParams {
+        body_size,
+        chunk_size,
+        creds,
         signing_time,
-        SigningSettings::default(),
-    )?
-    .into();
+        counter_guard,
+    } = params;
+    // Use an immediately-invoked closure to preserve `?` while keeping
+    // `guard` available to return alongside any setup error.
+    let mut guard = Some(counter_guard);
+    let result: Result<Request<HttpBody>, SigV4SigningError> = (|| {
+        let framed_size = framed_content_length(body_size, chunk_size);
 
-    let uri = parts.uri.to_string();
-    let headers = signable_headers(&parts.headers)?;
+        // Headers required by the SigV4 streaming spec. Must be set before we
+        // build the canonical request so they're included in SignedHeaders.
+        parts.headers.insert(
+            http::HeaderName::from_static("x-amz-content-sha256"),
+            http::HeaderValue::from_static("STREAMING-AWS4-HMAC-SHA256-PAYLOAD"),
+        );
+        parts.headers.insert(
+            http::header::CONTENT_ENCODING,
+            http::HeaderValue::from_static("aws-chunked"),
+        );
+        parts.headers.insert(
+            http::HeaderName::from_static("x-amz-decoded-content-length"),
+            http::HeaderValue::from(body_size),
+        );
+        // Overwrite any caller-supplied Content-Length with the framed wire size.
+        // AWS verifies Content-Length against the bytes it receives, so the signed
+        // value must match what actually goes on the wire.
+        parts.headers.insert(
+            http::header::CONTENT_LENGTH,
+            http::HeaderValue::from(framed_size),
+        );
 
-    let signable_request = SignableRequest::new(
-        parts.method.as_str(),
-        uri,
-        headers.into_iter(),
-        SignableBody::Precomputed("STREAMING-AWS4-HMAC-SHA256-PAYLOAD".to_string()),
-    )
-    .map_err(|source| SigV4SigningError::Signing { source })?;
+        let identity = Identity::from(creds);
+        let signing_params = build_v4_signing_params(
+            &identity,
+            &state.region,
+            &state.service_name,
+            signing_time,
+            SigningSettings::default(),
+        )?
+        .into();
 
-    let signing_output = sigv4_sign(signable_request, &signing_params)
+        let uri = parts.uri.to_string();
+        let headers = signable_headers(&parts.headers)?;
+
+        let signable_request = SignableRequest::new(
+            parts.method.as_str(),
+            uri,
+            headers.into_iter(),
+            SignableBody::Precomputed("STREAMING-AWS4-HMAC-SHA256-PAYLOAD".to_string()),
+        )
         .map_err(|source| SigV4SigningError::Signing { source })?;
-    let seed_signature = signing_output.signature().to_string();
-    let (signing_instructions, _) = signing_output.into_parts();
 
-    let chunked_body = ChunkedBody::new(
-        body,
-        ChunkedBodyConfig {
-            chunk_size,
-            region: state.region.clone(),
-            service_name: state.service_name.clone(),
-            time: signing_time,
-            credentials: identity,
-            seed_signature,
-            decoded_content_length: body_size,
-        },
-    );
-    let wrapped: HttpBody = chunked_body.boxed();
+        let signing_output = sigv4_sign(signable_request, &signing_params)
+            .map_err(|source| SigV4SigningError::Signing { source })?;
+        let seed_signature = signing_output.signature().to_string();
+        let (signing_instructions, _) = signing_output.into_parts();
 
-    let mut signed_req = Request::from_parts(parts, wrapped);
-    signing_instructions.apply_to_request_http1x(&mut signed_req);
-    Ok(signed_req)
+        let chunked_body = ChunkedBody::new(
+            body,
+            ChunkedBodyConfig {
+                chunk_size,
+                region: state.region.clone(),
+                service_name: state.service_name.clone(),
+                time: signing_time,
+                credentials: identity,
+                seed_signature,
+                decoded_content_length: body_size,
+                span_cx: OtelContext::current(),
+                counter_guard: guard.take().unwrap(),
+            },
+        );
+        let wrapped: HttpBody = chunked_body.boxed();
+
+        let mut signed_req = Request::from_parts(parts, wrapped);
+        signing_instructions.apply_to_request_http1x(&mut signed_req);
+        Ok(signed_req)
+    })();
+    result.map_err(|e| (e, guard.take().unwrap()))
 }
 
 #[cfg(test)]
@@ -1227,6 +1301,217 @@ mod tests {
                 .map(|e| matches!(e, SigV4SigningError::BodyRead { .. }))
                 .unwrap_or(false),
             "expected SigV4SigningError::BodyRead, got {err:?}",
+        );
+    }
+
+    // ── observability tests ─────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn signing_records_span_and_metric_on_success() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        let layer = signed_layer("appsync").await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = post_request(Full::new(Bytes::from_static(b"body")));
+        let (call_result, _) = tokio::join!(svc.oneshot(req), async move {
+            let (_, send) = handle.next_request().await.expect("inner service called");
+            send.send_response(Response::new(Empty::new()));
+        });
+        call_result.unwrap();
+
+        assert_span!(
+            ctx,
+            "apollo.sigv4.signing",
+            "apollo.sigv4.signing.service" = "appsync",
+            "cloud.region" = "us-east-1",
+            !"error.type",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "apollo.sigv4.signing.service" = "appsync",
+            !"error.type",
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_records_credential_error_type() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+        use aws_credential_types::provider::SharedCredentialsProvider;
+        use aws_credential_types::provider::error::CredentialsError;
+        use aws_credential_types::provider::future::ProvideCredentials as ProvideFuture;
+
+        let ctx = TelemetryContext::new();
+
+        #[derive(Debug)]
+        struct FailingProvider;
+        impl ProvideCredentials for FailingProvider {
+            fn provide_credentials<'a>(&'a self) -> ProvideFuture<'a>
+            where
+                Self: 'a,
+            {
+                ProvideFuture::new(async move { Err(CredentialsError::not_loaded("synthetic")) })
+            }
+        }
+
+        let provider = crate::credentials::AwsCredentialsProvider::from_shared(
+            SharedCredentialsProvider::new(FailingProvider),
+            shared_fixed_time(),
+        );
+        let layer = SigV4SigningLayer::from_parts(
+            provider,
+            "us-east-1".into(),
+            "appsync".into(),
+            shared_fixed_time(),
+            None,
+        );
+        let inner = tower::service_fn(
+            async |_req: Request<HttpBody>| -> Result<Response<Empty<Bytes>>, Infallible> {
+                panic!("inner service must not be called on credential error")
+            },
+        );
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = post_request(Full::new(Bytes::from_static(b"")));
+        let _ = svc.oneshot(req).await;
+
+        assert_span!(
+            ctx,
+            "apollo.sigv4.signing",
+            "error.type" = "credential_error"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "error.type" = "credential_error",
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_records_signing_error_type() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        let layer = signed_layer("appsync").await;
+        let inner = tower::service_fn(
+            async |_req: Request<HttpBody>| -> Result<Response<Empty<Bytes>>, Infallible> {
+                panic!("inner service must not be called when URI is invalid")
+            },
+        );
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let (mut parts, body) = Request::new(Full::new(Bytes::from_static(b""))).into_parts();
+        parts.method = Method::POST;
+        parts.uri = "/no-scheme-or-authority".parse().unwrap();
+        let req = Request::from_parts(parts, body);
+        let _ = svc.oneshot(req).await;
+
+        assert_span!(ctx, "apollo.sigv4.signing", "error.type" = "signing_error");
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "error.type" = "signing_error",
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_signing_records_span_and_metric_on_success() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        // Threshold 10 KiB, body 24 KiB — forces chunked path.
+        let layer = chunking_layer("s3", 10 * 1024, 8 * 1024).await;
+        let (inner, mut handle) = mock_inner();
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let body = chunking_body(b'A', 24 * 1024);
+        let req = post_request(Full::new(body));
+        let (call_result, _) = tokio::join!(svc.oneshot(req), async move {
+            let (signed, send) = handle.next_request().await.expect("inner service called");
+            // Consume the full chunked body before sending the response so the
+            // span — which is held open by ChunkedBody — closes here.
+            let _ = signed.into_body().collect().await.unwrap();
+            send.send_response(Response::new(Empty::new()));
+        });
+        call_result.unwrap();
+
+        assert_span!(
+            ctx,
+            "apollo.sigv4.signing",
+            "apollo.sigv4.signing.service" = "s3",
+            "cloud.region" = "us-east-1",
+            !"error.type",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "apollo.sigv4.signing.service" = "s3",
+            !"error.type",
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_signing_records_error_type_on_streaming_body_error() {
+        // Verifies that a body-read failure during chunked streaming sets
+        // error.type on the span. Because the span stays open until ChunkedBody
+        // is dropped, the attribute must be set even though signing setup itself
+        // succeeded.
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        struct FailingBody {
+            frame_count: u32,
+        }
+
+        impl http_body::Body for FailingBody {
+            type Data = Bytes;
+            type Error = BoxError;
+
+            fn poll_frame(
+                mut self: std::pin::Pin<&mut Self>,
+                _cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, BoxError>>> {
+                self.frame_count += 1;
+                if self.frame_count == 1 {
+                    std::task::Poll::Ready(Some(Ok(http_body::Frame::data(chunking_body(
+                        b'X',
+                        8 * 1024,
+                    )))))
+                } else {
+                    std::task::Poll::Ready(Some(Err("synthetic read error".into())))
+                }
+            }
+
+            fn size_hint(&self) -> http_body::SizeHint {
+                http_body::SizeHint::with_exact(24 * 1024)
+            }
+        }
+
+        let layer = chunking_layer("s3", 10 * 1024, 8 * 1024).await;
+        let inner = tower::service_fn(async |req: Request<HttpBody>| {
+            req.into_body()
+                .collect()
+                .await
+                .map(|_| Response::new(Empty::<Bytes>::new()))
+        });
+        let svc = ServiceBuilder::new().layer(layer).service(inner);
+
+        let req = post_request(FailingBody { frame_count: 0 });
+        let _ = svc.oneshot(req).await;
+
+        assert_span!(ctx, "apollo.sigv4.signing", "error.type" = "signing_error");
+        assert_metric!(
+            ctx,
+            "apollo.sigv4.signing.requests",
+            "apollo.sigv4.signing.service" = "s3",
+            "error.type" = "signing_error",
         );
     }
 

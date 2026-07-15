@@ -12,7 +12,9 @@ keywords = ["apollo-platform", "authentication", "aws", "sigv4"]
 apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-http-client = { workspace = true }
+apollo-opentelemetry = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
+opentelemetry = { workspace = true }
 aws-config = { workspace = true }
 aws-credential-types = { workspace = true, features = ["hardcoded-credentials"] }
 aws-sigv4 = { workspace = true }
@@ -32,6 +34,7 @@ tower = { workspace = true }
 
 [dev-dependencies]
 apollo-configuration = { workspace = true }
+apollo-opentelemetry-test = { workspace = true }
 axum = { workspace = true }
 futures = { workspace = true }
 hex = { workspace = true }

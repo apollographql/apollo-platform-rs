@@ -7,6 +7,7 @@ use aws_smithy_async::time::{SharedTimeSource, SystemTimeSource};
 use aws_types::region::Region;
 use tower::Layer;
 
+use super::instruments::Instruments;
 use super::service::SigV4SigningService;
 use crate::config::SigV4Config;
 use crate::credentials::AwsCredentialsProvider;
@@ -24,7 +25,7 @@ use crate::credentials::AwsCredentialsProvider;
 /// invalidates it. Apply body compression in an outer layer so the signature
 /// covers the compressed bytes.
 ///
-/// # Example
+/// # Examples
 ///
 /// ```rust,no_run
 /// use apollo_configuration::parse_yaml;
@@ -91,6 +92,17 @@ use crate::credentials::AwsCredentialsProvider;
 /// - `s3` (buffered) — `x-amz-content-sha256` set to the SHA-256 of the body.
 /// - `s3` (chunked) — `x-amz-content-sha256: STREAMING-AWS4-HMAC-SHA256-PAYLOAD`.
 /// - any other value — no payload-hash header.
+///
+/// # Observability
+///
+/// Each signing attempt emits:
+///
+/// - **Span** `apollo.sigv4.signing` — carries `apollo.sigv4.signing.service` and `cloud.region`.
+/// - **Counter** `apollo.sigv4.signing.requests` (unit: `{request}`) — carries
+///   `apollo.sigv4.signing.service`.
+///
+/// Failed attempts set `error.type` on both signals: `credential_error` for credential
+/// resolution failures, `signing_error` for all other failures.
 #[derive(Clone, Debug)]
 pub struct SigV4SigningLayer {
     inner: Arc<LayerState>,
@@ -106,6 +118,7 @@ pub(super) struct LayerState {
     pub(super) time_source: SharedTimeSource,
     /// `Some` when chunked signing is enabled, with `(buffered_threshold, chunk_size)`.
     pub(super) chunked: Option<(u64, usize)>,
+    pub(super) instruments: Instruments,
 }
 
 impl SigV4SigningLayer {
@@ -184,6 +197,7 @@ impl SigV4SigningLayer {
                 use_unsigned_payload,
                 time_source,
                 chunked,
+                instruments: Instruments::new(),
             }),
         }
     }
