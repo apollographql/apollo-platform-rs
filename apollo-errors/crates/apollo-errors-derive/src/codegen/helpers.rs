@@ -195,21 +195,18 @@ pub(crate) fn generate_code_expr(code: &str) -> TokenStream {
 ///
 /// [bug]: https://github.com/rust-lang/rust-analyzer/issues/22268
 pub(crate) fn generate_i32_literal(value: i32) -> TokenStream {
-    if value < 0 {
-        // quote!'s ToTokens for i32 emits negative values as a single atomic Literal
-        // token (e.g. the token `-32000i32`). rustc accepts this as a proc-macro special
-        // case, but rust-analyzer's parser does not — it reports a spurious "expected
-        // expression" diagnostic on every code site that uses such a literal.
-        //
-        // Casting unsigned_abs() to i32 before interpolation means quote! calls ToTokens
-        // on a *positive* i32. ToTokens on a positive i32 emits the bare `32000i32` with
-        // no leading minus, and the unary `-` is prepended as a separate Punct token.
-        // The result is the standard two-token form `- 32000i32` that both tools accept.
-        // JSON-RPC codes are never i32::MIN, so the as-cast does not wrap.
-        let magnitude = value.unsigned_abs() as i32;
-        quote! { - #magnitude }
-    } else {
-        quote! { #value }
+    match value {
+        // i32::MIN has no positive i32 magnitude, so emit it as a path expression.
+        i32::MIN => quote! { i32::MIN },
+        v if v < 0 => {
+            // Cast unsigned_abs() to i32 so quote! calls ToTokens on a *positive* i32,
+            // which emits the bare `32000i32` token (no leading minus). The unary `-` is
+            // prepended as a separate Punct token, giving the two-token form `- 32000i32`
+            // that both rustc and rust-analyzer accept.
+            let magnitude = value.unsigned_abs() as i32;
+            quote! { - #magnitude }
+        }
+        _ => quote! { #value },
     }
 }
 
