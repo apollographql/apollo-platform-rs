@@ -144,10 +144,11 @@ fn add_simple_span_processor(
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogNative,
-            reason: "Datadog agent OTLP exporter is not yet implemented".to_string(),
-        }),
+        SpanExporter::DatadogAgentOtlp(config) => {
+            let exporter =
+                crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(config)?;
+            Ok(builder.with_simple_exporter(exporter))
+        }
 
         SpanExporter::Console(config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
@@ -305,10 +306,19 @@ fn add_batch_span_processor(
             Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogNative,
-            reason: "Datadog agent OTLP exporter is not yet implemented".to_string(),
-        }),
+        SpanExporter::DatadogAgentOtlp(exporter_config) => {
+            let exporter =
+                crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(exporter_config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::DatadogAgentOtlp,
+                Some(&exporter_config.endpoint),
+            );
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            Ok(builder.with_span_processor(batch_processor))
+        }
 
         SpanExporter::Console(config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
@@ -540,10 +550,26 @@ fn add_rate_limited_span_processor(
             Ok(builder.with_span_processor(rate_limited))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgentOtlp(_) => Err(InitError::Exporter {
-            exporter: ExporterKind::DatadogNative,
-            reason: "Datadog agent OTLP exporter is not yet implemented".to_string(),
-        }),
+        SpanExporter::DatadogAgentOtlp(exporter_config) => {
+            let exporter =
+                crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(exporter_config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::DatadogAgentOtlp,
+                Some(&exporter_config.endpoint),
+            );
+            let instance_id = exporter.instance_id();
+            let batch_processor = BatchSpanProcessor::builder(exporter)
+                .with_batch_config(batch_config)
+                .build();
+            let rate_limited = RateLimitedSpanProcessor::new(
+                batch_processor,
+                max_rate,
+                ExporterKind::DatadogAgentOtlp,
+                instance_id,
+            );
+            Ok(builder.with_span_processor(rate_limited))
+        }
 
         SpanExporter::Console(exporter_config) => {
             let exporter = apollo_opentelemetry_stdout::__private::StdoutSpanExporter::with_writer(
