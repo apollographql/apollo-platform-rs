@@ -188,6 +188,28 @@ pub(crate) fn generate_code_expr(code: &str) -> TokenStream {
     }
 }
 
+/// Generate a [`TokenStream`] for an `i32` literal.
+///
+/// Use this instead of interpolating an `i32` directly into `quote!` when the value
+/// may be negative to work around [rust-analyzer bug #22268][bug]
+///
+/// [bug]: https://github.com/rust-lang/rust-analyzer/issues/22268
+pub(crate) fn generate_i32_literal(value: i32) -> TokenStream {
+    match value {
+        // i32::MIN has no positive i32 magnitude, so emit it as a path expression.
+        i32::MIN => quote! { i32::MIN },
+        v if v < 0 => {
+            // Cast unsigned_abs() to i32 so quote! calls ToTokens on a *positive* i32,
+            // which emits the bare `32000i32` token (no leading minus). The unary `-` is
+            // prepended as a separate Punct token, giving the two-token form `- 32000i32`
+            // that both rustc and rust-analyzer accept.
+            let magnitude = value.unsigned_abs() as i32;
+            quote! { - #magnitude }
+        }
+        _ => quote! { #value },
+    }
+}
+
 pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, String) {
     let code_base = code.replace("::", "_");
     let code_screaming_snake = code_base.to_shouty_snake_case();
@@ -195,4 +217,32 @@ pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, S
     let code_pascal = code_base.to_upper_camel_case();
     let code_kebab = code_base.to_kebab_case();
     (code_screaming_snake, code_camel, code_pascal, code_kebab)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn i32_literal_positive() {
+        assert_eq!(generate_i32_literal(32000).to_string(), "32000i32");
+    }
+
+    #[test]
+    fn i32_literal_zero() {
+        assert_eq!(generate_i32_literal(0).to_string(), "0i32");
+    }
+
+    #[test]
+    fn i32_literal_negative() {
+        // Two-token form: `-` then the positive magnitude literal.
+        assert_eq!(generate_i32_literal(-32000).to_string(), "- 32000i32");
+    }
+
+    #[test]
+    fn i32_literal_min() {
+        // i32::MIN cannot be expressed as a positive magnitude, so it is emitted
+        // as the path expression `i32::MIN`.
+        assert_eq!(generate_i32_literal(i32::MIN).to_string(), "i32 :: MIN");
+    }
 }

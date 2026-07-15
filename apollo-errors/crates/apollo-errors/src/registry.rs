@@ -4,7 +4,6 @@
 //! This is useful for generating documentation or API specifications.
 
 use crate::metadata::{ErrorMetadata, FormatConfig};
-use std::any::TypeId;
 use std::error::Error as StdError;
 
 /// Function pointer type for rendering an error to JSON
@@ -48,9 +47,6 @@ pub type HttpHeadersFn =
 
 /// Registry entry for each error type
 pub struct ErrorRegistryEntry {
-    /// TypeId of the error type for fast matching
-    pub type_id: TypeId,
-
     /// Human-readable type name for debugging
     pub type_name: &'static str,
 

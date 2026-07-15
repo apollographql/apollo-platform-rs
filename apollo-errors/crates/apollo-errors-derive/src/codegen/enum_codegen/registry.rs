@@ -5,7 +5,7 @@ use quote::{quote, quote_spanned};
 
 use crate::codegen::helpers::{
     DEFAULT_JSONRPC_CODE, generate_downcast_attempts, generate_field_metadata,
-    precompute_code_variants, quote_option_str,
+    generate_i32_literal, precompute_code_variants, quote_option_str,
 };
 use crate::ir::{
     EnumDefinition, HttpStatusValue, RegularVariantDefinition, TransparentVariantDefinition,
@@ -40,7 +40,7 @@ fn generate_regular_variant_metadata(
         Some(HttpStatusValue::Path(path)) => quote! { #path.as_u16() },
         None => quote! { 500u16 },
     };
-    let jsonrpc_code = variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE);
+    let jsonrpc_code = generate_i32_literal(variant.jsonrpc_code.unwrap_or(DEFAULT_JSONRPC_CODE));
 
     let help = quote_option_str(&variant.help_text);
     let url = quote_option_str(&variant.url);
@@ -239,7 +239,6 @@ pub fn generate_registry_entry(ir: &EnumDefinition) -> TokenStream {
         #[doc(hidden)]
         static #static_name: ::apollo_errors::private::ErrorRegistryEntry =
             ::apollo_errors::private::ErrorRegistryEntry {
-                type_id: std::any::TypeId::of::<#name>(),
                 type_name: #name_str,
                 metadata: &#metadata_static_name,
                 render_json: #render_json_fn,
