@@ -210,6 +210,34 @@ pub(crate) fn generate_i32_literal(value: i32) -> TokenStream {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn i32_literal_positive() {
+        assert_eq!(generate_i32_literal(32000).to_string(), "32000i32");
+    }
+
+    #[test]
+    fn i32_literal_zero() {
+        assert_eq!(generate_i32_literal(0).to_string(), "0i32");
+    }
+
+    #[test]
+    fn i32_literal_negative() {
+        // Two-token form: `-` then the positive magnitude literal.
+        assert_eq!(generate_i32_literal(-32000).to_string(), "- 32000i32");
+    }
+
+    #[test]
+    fn i32_literal_min() {
+        // i32::MIN cannot be expressed as a positive magnitude, so it is emitted
+        // as the path expression `i32::MIN`.
+        assert_eq!(generate_i32_literal(i32::MIN).to_string(), "i32 :: MIN");
+    }
+}
+
 pub(crate) fn precompute_code_variants(code: &str) -> (String, String, String, String) {
     let code_base = code.replace("::", "_");
     let code_screaming_snake = code_base.to_shouty_snake_case();
