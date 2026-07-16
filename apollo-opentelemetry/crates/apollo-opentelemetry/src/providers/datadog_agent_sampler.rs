@@ -1,9 +1,13 @@
 //! Datadog agent sampling sampler wrapper.
 
+use std::sync::Arc;
+
 use opentelemetry::{Context, KeyValue};
 use opentelemetry::trace::{Link, SpanKind, TraceContextExt, TraceId, TraceState};
 use opentelemetry_datadog::DatadogTraceState;
 use opentelemetry_sdk::trace::{Sampler, SamplingDecision, SamplingResult, ShouldSample};
+
+use crate::providers::rate_table::RateTable;
 
 /// Sampler that ensures every span reaches the Datadog agent while non-Datadog exporters
 /// receive only the spans the base sampler keeps.
@@ -21,11 +25,26 @@ use opentelemetry_sdk::trace::{Sampler, SamplingDecision, SamplingResult, Should
 #[derive(Debug, Clone)]
 pub(crate) struct DatadogAgentSampler {
     inner: Sampler,
+    // When present, per-service rates from the agent take precedence over the base sampler for
+    // fresh (root-level) traces.
+    rate_table: Option<Arc<RateTable>>,
+    // Looked up in rate_table. Should match the service.name on the tracer provider's resource.
+    service_name: String,
 }
 
 impl DatadogAgentSampler {
     pub(crate) fn new(inner: Sampler) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            rate_table: None,
+            service_name: String::new(),
+        }
+    }
+
+    pub(crate) fn with_rate_feedback(mut self, table: Arc<RateTable>, service: &str) -> Self {
+        self.rate_table = Some(table);
+        self.service_name = service.to_string();
+        self
     }
 }
 
@@ -34,6 +53,22 @@ impl std::fmt::Display for DatadogAgentSampler {
         // Sampler does not implement Display; use its Debug representation.
         write!(f, "DatadogAgentSampler({:?})", self.inner)
     }
+}
+
+// Deterministic keep/drop decision from trace_id and a target rate.
+// Uses the same upper-64-bit comparison as the SDK's TraceIdRatioBased sampler so decisions are
+// consistent across services sharing the same rate.
+fn sample_by_rate(trace_id: TraceId, rate: f64) -> bool {
+    if rate >= 1.0 {
+        return true;
+    }
+    if rate <= 0.0 {
+        return false;
+    }
+    let bytes = trace_id.to_bytes();
+    let upper = u64::from_be_bytes(bytes[..8].try_into().unwrap());
+    let threshold = (rate * u64::MAX as f64) as u64;
+    upper <= threshold
 }
 
 impl DatadogAgentSampler {
@@ -84,7 +119,19 @@ impl ShouldSample for DatadogAgentSampler {
                 (priority, ts)
             }
             None => {
-                let sampled = self.base_sampled(parent_context, trace_id, name, span_kind, attributes, links);
+                // No Datadog priority yet — check the rate table first, then fall back to the
+                // base sampler.
+                let sampled = if let Some(table) = &self.rate_table {
+                    table
+                        .rate_for_service(&self.service_name)
+                        .map(|rate| sample_by_rate(trace_id, rate))
+                        // Table is empty or expired — use the base sampler.
+                        .unwrap_or_else(|| {
+                            self.base_sampled(parent_context, trace_id, name, span_kind, attributes, links)
+                        })
+                } else {
+                    self.base_sampled(parent_context, trace_id, name, span_kind, attributes, links)
+                };
                 let ts = TraceState::default().with_priority_sampling(sampled);
                 (sampled, ts)
             }
@@ -111,6 +158,8 @@ impl ShouldSample for DatadogAgentSampler {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use opentelemetry::trace::{
         SpanContext, SpanId, SpanKind, TraceContextExt, TraceFlags, TraceId, TraceState,
     };
@@ -118,6 +167,8 @@ mod tests {
     use opentelemetry_datadog::DatadogTraceState;
     use opentelemetry_sdk::testing::trace::TestSpan;
     use opentelemetry_sdk::trace::{Sampler, SamplingDecision};
+
+    use crate::providers::rate_table::RateTable;
 
     use super::*;
 
@@ -244,5 +295,67 @@ mod tests {
         )));
         let result = sample(&sampler, Some(&parent));
         assert!(!result.trace_state.priority_sampling_enabled());
+    }
+
+    // ── Rate table ────────────────────────────────────────────────────────────
+
+    #[test]
+    fn rate_table_rate_1_always_samples() {
+        let table = Arc::new(RateTable::new());
+        let mut rates = std::collections::HashMap::new();
+        rates.insert("service:myapp,env:".to_string(), 1.0);
+        table.update(rates);
+
+        let sampler = DatadogAgentSampler::new(Sampler::AlwaysOff)
+            .with_rate_feedback(table, "myapp");
+        let result = sample(&sampler, None);
+        assert!(result.trace_state.priority_sampling_enabled());
+        assert_eq!(get_priority(&result), Some(1));
+    }
+
+    #[test]
+    fn rate_table_rate_0_never_samples() {
+        let table = Arc::new(RateTable::new());
+        let mut rates = std::collections::HashMap::new();
+        rates.insert("service:myapp,env:".to_string(), 0.0);
+        table.update(rates);
+
+        let sampler = DatadogAgentSampler::new(Sampler::AlwaysOn)
+            .with_rate_feedback(table, "myapp");
+        let result = sample(&sampler, None);
+        assert!(!result.trace_state.priority_sampling_enabled());
+    }
+
+    #[test]
+    fn falls_back_to_base_sampler_when_rate_table_empty() {
+        let table = Arc::new(RateTable::new()); // no rates
+
+        let sampler = DatadogAgentSampler::new(Sampler::AlwaysOn)
+            .with_rate_feedback(table, "myapp");
+        let result = sample(&sampler, None);
+        // AlwaysOn → psr=true
+        assert!(result.trace_state.priority_sampling_enabled());
+    }
+
+    // ── sample_by_rate ────────────────────────────────────────────────────────
+
+    #[test]
+    fn sample_by_rate_full_rate_always_true() {
+        let id = TraceId::from_hex("0000000000000000ffffffffffffffff").unwrap();
+        assert!(sample_by_rate(id, 1.0));
+    }
+
+    #[test]
+    fn sample_by_rate_zero_rate_always_false() {
+        let id = TraceId::from_hex("0000000000000000ffffffffffffffff").unwrap();
+        assert!(!sample_by_rate(id, 0.0));
+    }
+
+    #[test]
+    fn sample_by_rate_deterministic() {
+        let id = TraceId::from_hex("0102030405060708090a0b0c0d0e0f10").unwrap();
+        let r1 = sample_by_rate(id, 0.5);
+        let r2 = sample_by_rate(id, 0.5);
+        assert_eq!(r1, r2);
     }
 }
