@@ -56,7 +56,8 @@
 //! - `honeycomb` - Enable [Honeycomb](https://honeycomb.io) exporter
 //! - `new-relic` - Enable [New Relic](https://newrelic.com) exporter
 //! - `grafana-cloud` - Enable [Grafana Cloud](https://grafana.com/products/cloud/) exporter
-//! - `datadog-otlp` - Enable [Datadog OTLP intake](https://docs.datadoghq.com/opentelemetry/) exporter
+//! - `datadog-otlp` - Enable [Datadog OTLP intake](https://docs.datadoghq.com/opentelemetry/) exporter (agentless)
+//! - `datadog` - Enable Datadog native agent exporter (msgpack protocol, agent sampling, adaptive rate feedback)
 
 // Re-export crate as `apollo_opentelemetry` for proc macro generated code.
 // This allows `::apollo_opentelemetry::` paths to work both within this crate

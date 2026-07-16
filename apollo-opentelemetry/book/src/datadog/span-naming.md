@@ -7,52 +7,45 @@ Datadog APM relies on two span fields that have no direct OpenTelemetry equivale
 - **`resource.name`** — a higher-cardinality label that identifies the specific operation
   (e.g. the route or query name). Displayed in the trace explorer alongside the operation name.
 
-The `DatadogSpanRenamingProcessor` derives both fields automatically, so no instrumentation
-changes are needed.
+`DatadogSpanRenamingProcessor` derives both fields from the OTel span name automatically.
 
 ## How naming works
 
-Instrumentation libraries set the span name at creation to a low-cardinality type string
-(e.g. `"http.server.request"`). HTTP framework middleware then calls `update_name` after
-routing to set the specific route (e.g. `"GET /users/{id}"`).
+The processor captures the span name when the span starts. If the name changes during the
+span's lifetime — typically via `update_name` after HTTP routing resolves a route template —
+the starting name becomes `operation.name` and the final name becomes `resource.name`:
 
-The processor captures the span name at creation (`on_start`) before `update_name` can
-change it. On `on_end`:
+| Scenario | `operation.name` | `resource.name` |
+|---|---|---|
+| Name unchanged throughout | starting name | *(not set)* |
+| Name updated via `update_name` | starting name | final name |
 
-- The starting name becomes `operation.name` and is restored as the exported span name, so
-  OTLP exporters send the correct low-cardinality value in the span name field.
-- The final span name (after `update_name`) becomes `resource.name`.
+`span.name` is restored to the starting value on export so the OTLP proto span name field
+carries the low-cardinality type rather than the high-cardinality route.
 
-When the starting name was not captured (e.g. instrumentations that do not go through the
-standard span lifecycle), `operation.name` falls back to a value derived from span kind and
-OTel semantic-convention attributes.
+## Recommended span naming
 
-## operation.name fallback mapping
+Start spans with a stable, low-cardinality type name and call `update_name` once the
+specific resource is known:
 
-Rules apply in order; the first match wins:
+```rust
+// Start with a stable type name.
+let span = tracer.start("http.server.request");
 
-| Condition | `operation.name` |
-|-----------|-----------------|
-| `SpanKind::Server` + `http.request.method` | `http.server.request` |
-| `SpanKind::Client` + `http.request.method` | `http.client.request` |
-| `db.system.name` present | `<db.system.name>.query` |
-| `messaging.system` + `messaging.operation` present | `<messaging.system>.<messaging.operation>` |
-| `SpanKind::Client` + `rpc.system` present (not `aws-api`) | `<rpc.system>.client.request` |
-| `SpanKind::Server` + `rpc.system` present | `<rpc.system>.server.request` |
-| `graphql.operation.type` present | `graphql.server.request` |
-| Fallback | span kind as lowercase string (`server`, `client`, `producer`, `consumer`, `internal`) |
+// After routing resolves the route template:
+span.update_name("GET /users/{id}");
+```
 
-AWS API Gateway spans (`rpc.system = "aws-api"`) fall through to the fallback rule
-intentionally — Datadog handles AWS API spans separately in the agent.
+This produces:
 
-## resource.name
+| Field | Value |
+|---|---|
+| `operation.name` | `http.server.request` |
+| `resource.name` | `GET /users/{id}` |
+| `span.name` (OTLP) | `http.server.request` |
 
-`resource.name` is the final OTel span name — the value after any `update_name` call. This
-should be a low-ish cardinality label such as a route template (`POST /users/{id}`) rather
-than a fully-resolved path (`POST /users/12345`), since `resource.name` appears in
-cardinality-sensitive APM aggregations.
-
-When the final span name is empty, `resource.name` falls back to the computed `operation.name`.
+Calling `update_name` with a fully-resolved path (`GET /users/12345`) rather than a
+template makes `resource.name` high-cardinality and causes noise in APM aggregations.
 
 ## Which exporters apply naming
 

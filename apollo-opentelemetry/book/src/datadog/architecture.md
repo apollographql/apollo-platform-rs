@@ -111,7 +111,7 @@ sequenceDiagram
     SDK->>Meas: on_end(span name="GET /users/{id}")
     Note over Meas: _dd.measured = 1  (non-Internal span)
     Meas->>Naming: on_end(span name="GET /users/{id}", _dd.measured=1)
-    Note over Naming: operation.name = "http.server.request"; resource.name = "GET /users/{id}"; span.name restored
+    Note over Naming: operation.name = "http.server.request"<br/>resource.name = "GET /users/{id}"<br/>span.name restored
     Naming->>Exp: on_end(span name="http.server.request", operation.name=..., resource.name=..., _dd.measured=1)
 ```
 
@@ -153,26 +153,26 @@ Non-Datadog exporters must be protected from receiving dropped spans:
 ```mermaid
 graph LR
     subgraph SDK["OTel SDK"]
-        Span["Span"] -->|"always Record"| AgentSampler
+        Span["Span"] -->|"RecordAndSample or RecordOnly"| AgentSampler
         AgentSampler -->|"_sampling_priority_v1 = 1 or 0"| Span
     end
 
-    Span -->|"all spans"| DatadogChain["Datadog processor chain\n→ Datadog agent"]
+    Span -->|"all recorded spans"| DatadogChain["Datadog processor chain\n→ Datadog agent"]
 
     Span --> FilterProc["DatadogFilteringProcessor"]
-    FilterProc -->|"only kept spans\n(priority = 1)"| OtherChain["Other processor chain\n(OTLP, Honeycomb, ...)"]
+    FilterProc -->|"only sampled spans"| OtherChain["Other processor chain\n(OTLP, Honeycomb, ...)"]
 ```
 
-`DatadogAgentSampler` wraps the configured base sampler. It always returns `Record` for
-the span (so all spans are created), but uses the base sampler's decision to set
-`_sampling_priority_v1`:
+`DatadogAgentSampler` wraps the configured base sampler. Spans the base sampler keeps are
+returned as `RecordAndSample`; spans it drops are returned as `RecordOnly`:
 
-- Base says keep → priority `1`
-- Base says drop → priority `0`
+- Base says keep → `RecordAndSample`, priority `1`
+- Base says drop → `RecordOnly`, priority `0`
 
-`DatadogFilteringProcessor` reads priority from the span's OTel TraceState (`dd=s:N`) and
-passes the span through only when `N = 1`. Non-Datadog processors are wrapped with
-`DatadogFilteringProcessor` when agent sampling is active.
+Both `RecordAndSample` and `RecordOnly` spans reach every processor's `on_end`, so the
+Datadog exporter receives the full stream. `DatadogFilteringProcessor` checks `is_sampled()`
+and discards `RecordOnly` spans before they reach non-Datadog exporters. Non-Datadog
+processors are wrapped with `DatadogFilteringProcessor` when any Datadog exporter is active.
 
 ## Adaptive rate feedback
 
