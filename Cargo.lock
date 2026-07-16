@@ -416,6 +416,7 @@ dependencies = [
  "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "parking_lot",
  "percent-encoding",
  "pin-project-lite",
  "quanta",
