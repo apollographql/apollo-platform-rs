@@ -27,6 +27,8 @@ use crate::error::ExporterKind;
 use crate::exporters::instrumented::InstrumentedSpanExporter;
 use crate::processors::trace::RateLimitedSpanProcessor;
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+use crate::processors::trace::DatadogMeasuredProcessor;
+#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 use crate::processors::trace::DatadogSpanRenamingProcessor;
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 use opentelemetry_sdk::trace::SimpleSpanProcessor;
@@ -135,27 +137,31 @@ fn add_simple_span_processor(
         SpanExporter::DatadogOtlp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(config) => {
             let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgent(config) => {
             let exporter =
                 crate::exporters::datadog::build_datadog_span_exporter(config, service_name)?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgentOtlp(config) => {
             let exporter =
                 crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(config)?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
 
         SpanExporter::Console(config) => {
@@ -282,7 +288,8 @@ fn add_batch_span_processor(
                 .with_batch_config(batch_config)
                 .build();
             let naming = DatadogSpanRenamingProcessor::new(batch_processor);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(exporter_config) => {
@@ -297,7 +304,8 @@ fn add_batch_span_processor(
                 .with_batch_config(batch_config)
                 .build();
             let naming = DatadogSpanRenamingProcessor::new(batch_processor);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgent(exporter_config) => {
@@ -314,7 +322,8 @@ fn add_batch_span_processor(
                 .with_batch_config(batch_config)
                 .build();
             let naming = DatadogSpanRenamingProcessor::new(batch_processor);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgentOtlp(exporter_config) => {
@@ -329,7 +338,8 @@ fn add_batch_span_processor(
                 .with_batch_config(batch_config)
                 .build();
             let naming = DatadogSpanRenamingProcessor::new(batch_processor);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
 
         SpanExporter::Console(config) => {
@@ -516,7 +526,8 @@ fn add_rate_limited_span_processor(
                 instance_id,
             );
             let naming = DatadogSpanRenamingProcessor::new(rate_limited);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(exporter_config) => {
@@ -538,7 +549,8 @@ fn add_rate_limited_span_processor(
                 instance_id,
             );
             let naming = DatadogSpanRenamingProcessor::new(rate_limited);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgent(exporter_config) => {
@@ -562,7 +574,8 @@ fn add_rate_limited_span_processor(
                 instance_id,
             );
             let naming = DatadogSpanRenamingProcessor::new(rate_limited);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgentOtlp(exporter_config) => {
@@ -584,7 +597,8 @@ fn add_rate_limited_span_processor(
                 instance_id,
             );
             let naming = DatadogSpanRenamingProcessor::new(rate_limited);
-            Ok(builder.with_span_processor(naming))
+            let processor = DatadogMeasuredProcessor::new(naming);
+            Ok(builder.with_span_processor(processor))
         }
 
         SpanExporter::Console(exporter_config) => {
