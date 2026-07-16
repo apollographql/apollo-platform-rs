@@ -29,7 +29,7 @@ grafana-cloud = ["otlp"]
 datadog-otlp = ["otlp"]
 
 # Datadog agent exporter (uses native Datadog protocol)
-datadog = ["dep:opentelemetry-datadog"]
+datadog = ["dep:opentelemetry-datadog", "dep:reqwest", "dep:serde_json"]
 
 # Enables code location attributes (code.namespace, code.filepath, code.lineno) on log records
 # emitted via the tracing and log bridges.
@@ -61,6 +61,8 @@ opentelemetry-http = { workspace = true }
 opentelemetry-datadog = { workspace = true, optional = true }
 parking_lot = "0.12"
 opentelemetry-otlp = { workspace = true, optional = true }
+reqwest = { workspace = true, features = ["blocking"], optional = true }
+serde_json = { workspace = true, optional = true }
 percent-encoding = { workspace = true }
 apollo-opentelemetry-stdout = { workspace = true }
 schemars = { workspace = true }
