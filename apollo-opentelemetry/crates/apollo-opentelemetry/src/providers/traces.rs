@@ -16,6 +16,8 @@ use crate::config::traces::{
 };
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
+#[cfg(feature = "datadog")]
+use crate::exporters::datadog_rate_feedback::RateFeedbackClient;
 #[cfg(any(
     feature = "otlp",
     feature = "honeycomb",
@@ -25,13 +27,15 @@ use crate::error::ExporterKind;
     feature = "datadog"
 ))]
 use crate::exporters::instrumented::InstrumentedSpanExporter;
-use crate::processors::trace::RateLimitedSpanProcessor;
 #[cfg(feature = "datadog")]
 use crate::processors::trace::DatadogFilteringProcessor;
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 use crate::processors::trace::DatadogMeasuredProcessor;
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 use crate::processors::trace::DatadogSpanRenamingProcessor;
+use crate::processors::trace::RateLimitedSpanProcessor;
+#[cfg(feature = "datadog")]
+use crate::providers::rate_table::RateTable;
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 use opentelemetry_sdk::trace::SimpleSpanProcessor;
 
@@ -51,7 +55,7 @@ pub(crate) fn build_tracer_provider(
         .map(|v| v.to_string());
 
     #[cfg(feature = "datadog")]
-    let agent_sampling_enabled = {
+    let (agent_sampling_enabled, rate_table) = {
         let native_count = config
             .tracer_provider
             .processors
@@ -62,13 +66,27 @@ pub(crate) fn build_tracer_provider(
             return Err(InitError::DuplicateDatadogNativeExporter);
         }
 
-        config.tracer_provider.processors.iter().any(|p| {
-            match processor_exporter(p) {
-                SpanExporter::DatadogAgent(cfg) => cfg.agent_sampling.enabled,
-                SpanExporter::DatadogAgentOtlp(cfg) => cfg.agent_sampling.enabled,
-                _ => false,
-            }
-        })
+        let sampling_enabled =
+            config
+                .tracer_provider
+                .processors
+                .iter()
+                .any(|p| match processor_exporter(p) {
+                    SpanExporter::DatadogAgent(cfg) => cfg.agent_sampling.enabled,
+                    SpanExporter::DatadogAgentOtlp(cfg) => cfg.agent_sampling.enabled,
+                    _ => false,
+                });
+
+        // Create a RateTable when rate_feedback is enabled on the native Datadog exporter.
+        let rate_feedback_enabled = config.tracer_provider.processors.iter().any(|p| {
+            matches!(
+                processor_exporter(p),
+                SpanExporter::DatadogAgent(cfg) if cfg.agent_sampling.rate_feedback
+            )
+        });
+        let table = rate_feedback_enabled.then(|| std::sync::Arc::new(RateTable::new()));
+
+        (sampling_enabled, table)
     };
     #[cfg(not(feature = "datadog"))]
     let agent_sampling_enabled = false;
@@ -77,7 +95,11 @@ pub(crate) fn build_tracer_provider(
     #[cfg(feature = "datadog")]
     let sampler: Box<dyn opentelemetry_sdk::trace::ShouldSample> = if agent_sampling_enabled {
         use crate::providers::datadog_agent_sampler::DatadogAgentSampler;
-        Box::new(DatadogAgentSampler::new(base_sampler))
+        let mut dd_sampler = DatadogAgentSampler::new(base_sampler);
+        if let (Some(table), Some(name)) = (&rate_table, service_name.as_deref()) {
+            dd_sampler = dd_sampler.with_rate_feedback(table.clone(), name);
+        }
+        Box::new(dd_sampler)
     } else {
         Box::new(base_sampler)
     };
@@ -91,6 +113,8 @@ pub(crate) fn build_tracer_provider(
             processor,
             service_name.as_deref(),
             agent_sampling_enabled,
+            #[cfg(feature = "datadog")]
+            rate_table.as_ref(),
         )?;
     }
 
@@ -168,22 +192,33 @@ fn add_span_processor(
     config: &SpanProcessor,
     service_name: Option<&str>,
     agent_sampling_enabled: bool,
+    #[cfg(feature = "datadog")] rate_table: Option<&std::sync::Arc<RateTable>>,
 ) -> Result<TracerProviderBuilder, InitError> {
     match config {
-        SpanProcessor::Batch(batch_config) => {
-            add_batch_span_processor(builder, batch_config, service_name, agent_sampling_enabled)
-        }
-        SpanProcessor::Simple(simple_config) => {
-            add_simple_span_processor(
-                builder,
-                &simple_config.exporter,
-                service_name,
-                agent_sampling_enabled,
-            )
-        }
-        SpanProcessor::RateLimited(config) => {
-            add_rate_limited_span_processor(builder, config, service_name, agent_sampling_enabled)
-        }
+        SpanProcessor::Batch(batch_config) => add_batch_span_processor(
+            builder,
+            batch_config,
+            service_name,
+            agent_sampling_enabled,
+            #[cfg(feature = "datadog")]
+            rate_table,
+        ),
+        SpanProcessor::Simple(simple_config) => add_simple_span_processor(
+            builder,
+            &simple_config.exporter,
+            service_name,
+            agent_sampling_enabled,
+            #[cfg(feature = "datadog")]
+            rate_table,
+        ),
+        SpanProcessor::RateLimited(config) => add_rate_limited_span_processor(
+            builder,
+            config,
+            service_name,
+            agent_sampling_enabled,
+            #[cfg(feature = "datadog")]
+            rate_table,
+        ),
     }
 }
 
@@ -192,42 +227,71 @@ fn add_simple_span_processor(
     exporter_config: &SpanExporter,
     #[allow(unused_variables)] service_name: Option<&str>,
     agent_sampling_enabled: bool,
+    #[cfg(feature = "datadog")] rate_table: Option<&std::sync::Arc<RateTable>>,
 ) -> Result<TracerProviderBuilder, InitError> {
     match exporter_config {
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpHttp(config) => {
             let exporter = crate::exporters::otlp::build_otlp_span_exporter(config)?;
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpGrpc(config) => {
             let exporter = crate::exporters::otlp::build_otlp_grpc_span_exporter(config)?;
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombHttp(config) => {
             let exporter = crate::exporters::honeycomb::build_http_span_exporter(config)?;
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombGrpc(config) => {
             let exporter = crate::exporters::honeycomb::build_grpc_span_exporter(config)?;
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicHttp(config) => {
             let exporter = crate::exporters::new_relic::build_http_span_exporter(config)?;
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicGrpc(config) => {
             let exporter = crate::exporters::new_relic::build_grpc_span_exporter(config)?;
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(config) => {
             let exporter = crate::exporters::grafana_cloud::build_http_span_exporter(config)?;
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlp(config) => {
@@ -245,16 +309,19 @@ fn add_simple_span_processor(
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgent(config) => {
-            let exporter =
-                crate::exporters::datadog::build_datadog_span_exporter(config, service_name)?;
+            let feedback = rate_table.map(|t| RateFeedbackClient::new(t.clone()));
+            let exporter = crate::exporters::datadog::build_datadog_span_exporter(
+                config,
+                service_name,
+                feedback,
+            )?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
             let processor = DatadogMeasuredProcessor::new(naming);
             Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgentOtlp(config) => {
-            let exporter =
-                crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(config)?;
+            let exporter = crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(config)?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
             let processor = DatadogMeasuredProcessor::new(naming);
             Ok(builder.with_span_processor(processor))
@@ -266,7 +333,11 @@ fn add_simple_span_processor(
                 config.target.into(),
                 config.use_color(),
             );
-            Ok(add_non_datadog_simple(builder, exporter, agent_sampling_enabled))
+            Ok(add_non_datadog_simple(
+                builder,
+                exporter,
+                agent_sampling_enabled,
+            ))
         }
     }
 }
@@ -276,6 +347,7 @@ fn add_batch_span_processor(
     config: &BatchSpanProcessorConfig,
     #[allow(unused_variables)] service_name: Option<&str>,
     agent_sampling_enabled: bool,
+    #[cfg(feature = "datadog")] rate_table: Option<&std::sync::Arc<RateTable>>,
 ) -> Result<TracerProviderBuilder, InitError> {
     #[allow(unused_variables)]
     let batch_config = config.to_trace_batch_config();
@@ -291,7 +363,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpGrpc(exporter_config) => {
@@ -304,7 +380,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombHttp(exporter_config) => {
@@ -317,7 +397,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombGrpc(exporter_config) => {
@@ -330,7 +414,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicHttp(exporter_config) => {
@@ -343,7 +431,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicGrpc(exporter_config) => {
@@ -356,7 +448,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(exporter_config) => {
@@ -370,7 +466,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlp(exporter_config) => {
@@ -406,9 +506,11 @@ fn add_batch_span_processor(
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgent(exporter_config) => {
+            let feedback = rate_table.map(|t| RateFeedbackClient::new(t.clone()));
             let exporter = crate::exporters::datadog::build_datadog_span_exporter(
                 exporter_config,
                 service_name,
+                feedback,
             )?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
@@ -448,7 +550,11 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_non_datadog_processor(builder, batch_processor, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                batch_processor,
+                agent_sampling_enabled,
+            ))
         }
     }
 }
@@ -459,6 +565,7 @@ fn add_rate_limited_span_processor(
     config: &RateLimitedSpanProcessorConfig,
     #[allow(unused_variables)] service_name: Option<&str>,
     agent_sampling_enabled: bool,
+    #[cfg(feature = "datadog")] rate_table: Option<&std::sync::Arc<RateTable>>,
 ) -> Result<TracerProviderBuilder, InitError> {
     let batch_config = config.to_trace_batch_config();
     let max_rate = config.max_rate();
@@ -481,7 +588,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::OtlpHttp,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpGrpc(exporter_config) => {
@@ -501,7 +612,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::OtlpGrpc,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombHttp(exporter_config) => {
@@ -521,7 +636,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::HoneycombHttp,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombGrpc(exporter_config) => {
@@ -541,7 +660,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::HoneycombGrpc,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicHttp(exporter_config) => {
@@ -561,7 +684,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::NewRelicHttp,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicGrpc(exporter_config) => {
@@ -581,7 +708,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::NewRelicGrpc,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(exporter_config) => {
@@ -602,7 +733,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::GrafanaCloudHttp,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlp(exporter_config) => {
@@ -652,9 +787,11 @@ fn add_rate_limited_span_processor(
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogAgent(exporter_config) => {
+            let feedback = rate_table.map(|t| RateFeedbackClient::new(t.clone()));
             let exporter = crate::exporters::datadog::build_datadog_span_exporter(
                 exporter_config,
                 service_name,
+                feedback,
             )?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
@@ -717,7 +854,11 @@ fn add_rate_limited_span_processor(
                 ExporterKind::Console,
                 instance_id,
             );
-            Ok(add_non_datadog_processor(builder, rate_limited, agent_sampling_enabled))
+            Ok(add_non_datadog_processor(
+                builder,
+                rate_limited,
+                agent_sampling_enabled,
+            ))
         }
     }
 }

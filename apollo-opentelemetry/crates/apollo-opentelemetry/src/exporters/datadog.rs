@@ -7,6 +7,7 @@ use opentelemetry_datadog::{ApiVersion, DatadogExporter, new_pipeline};
 use crate::InitError;
 use crate::config::exporters::DatadogAgentConfig;
 use crate::error::ExporterKind;
+use crate::exporters::datadog_rate_feedback::RateFeedbackClient;
 
 /// Build a span exporter that sends traces to the local Datadog agent using the
 /// native msgpack protocol.
@@ -24,6 +25,7 @@ use crate::error::ExporterKind;
 pub(crate) fn build_datadog_span_exporter(
     config: &DatadogAgentConfig,
     service_name: Option<&str>,
+    rate_feedback: Option<RateFeedbackClient>,
 ) -> Result<DatadogExporter, InitError> {
     let mut pipeline = new_pipeline()
         .with_agent_endpoint(config.endpoint.as_str().trim_end_matches('/'))
@@ -40,6 +42,10 @@ pub(crate) fn build_datadog_span_exporter(
 
     if let Some(name) = service_name {
         pipeline = pipeline.with_service_name(name);
+    }
+
+    if let Some(client) = rate_feedback {
+        pipeline = pipeline.with_http_client(client);
     }
 
     pipeline.build_exporter().map_err(|e| InitError::Exporter {

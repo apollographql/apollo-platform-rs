@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use opentelemetry::{Context, KeyValue};
 use opentelemetry::trace::{Link, SpanKind, TraceContextExt, TraceId, TraceState};
+use opentelemetry::{Context, KeyValue};
 use opentelemetry_datadog::DatadogTraceState;
 use opentelemetry_sdk::trace::{Sampler, SamplingDecision, SamplingResult, ShouldSample};
 
@@ -20,6 +20,10 @@ use crate::providers::rate_table::RateTable;
 /// trace stream regardless of the sampling decision.
 ///
 /// Inbound Datadog priority from a remote parent is preserved without re-sampling.
+///
+/// When a [`RateTable`] is provided, per-service rates returned by the Datadog agent override the
+/// base sampler for fresh traces. The base sampler is used as a fallback when the table is empty
+/// or its rates have expired.
 ///
 /// [`DatadogFilteringProcessor`]: crate::processors::trace::DatadogFilteringProcessor
 #[derive(Debug, Clone)]
@@ -81,14 +85,9 @@ impl DatadogAgentSampler {
         attributes: &[KeyValue],
         links: &[Link],
     ) -> bool {
-        let base = self.inner.should_sample(
-            parent_context,
-            trace_id,
-            name,
-            span_kind,
-            attributes,
-            links,
-        );
+        let base =
+            self.inner
+                .should_sample(parent_context, trace_id, name, span_kind, attributes, links);
         base.decision != SamplingDecision::Drop
     }
 }
@@ -127,7 +126,14 @@ impl ShouldSample for DatadogAgentSampler {
                         .map(|rate| sample_by_rate(trace_id, rate))
                         // Table is empty or expired — use the base sampler.
                         .unwrap_or_else(|| {
-                            self.base_sampled(parent_context, trace_id, name, span_kind, attributes, links)
+                            self.base_sampled(
+                                parent_context,
+                                trace_id,
+                                name,
+                                span_kind,
+                                attributes,
+                                links,
+                            )
                         })
                 } else {
                     self.base_sampled(parent_context, trace_id, name, span_kind, attributes, links)
@@ -160,10 +166,10 @@ impl ShouldSample for DatadogAgentSampler {
 mod tests {
     use std::sync::Arc;
 
+    use opentelemetry::Context;
     use opentelemetry::trace::{
         SpanContext, SpanId, SpanKind, TraceContextExt, TraceFlags, TraceId, TraceState,
     };
-    use opentelemetry::Context;
     use opentelemetry_datadog::DatadogTraceState;
     use opentelemetry_sdk::testing::trace::TestSpan;
     use opentelemetry_sdk::trace::{Sampler, SamplingDecision};
@@ -197,10 +203,7 @@ mod tests {
         Context::current().with_remote_span_context(sc)
     }
 
-    fn sample(
-        sampler: &DatadogAgentSampler,
-        parent: Option<&Context>,
-    ) -> SamplingResult {
+    fn sample(sampler: &DatadogAgentSampler, parent: Option<&Context>) -> SamplingResult {
         sampler.should_sample(
             parent,
             TraceId::from_hex("0102030405060708090a0b0c0d0e0f10").unwrap(),
@@ -306,8 +309,8 @@ mod tests {
         rates.insert("service:myapp,env:".to_string(), 1.0);
         table.update(rates);
 
-        let sampler = DatadogAgentSampler::new(Sampler::AlwaysOff)
-            .with_rate_feedback(table, "myapp");
+        let sampler =
+            DatadogAgentSampler::new(Sampler::AlwaysOff).with_rate_feedback(table, "myapp");
         let result = sample(&sampler, None);
         assert!(result.trace_state.priority_sampling_enabled());
         assert_eq!(get_priority(&result), Some(1));
@@ -320,8 +323,8 @@ mod tests {
         rates.insert("service:myapp,env:".to_string(), 0.0);
         table.update(rates);
 
-        let sampler = DatadogAgentSampler::new(Sampler::AlwaysOn)
-            .with_rate_feedback(table, "myapp");
+        let sampler =
+            DatadogAgentSampler::new(Sampler::AlwaysOn).with_rate_feedback(table, "myapp");
         let result = sample(&sampler, None);
         assert!(!result.trace_state.priority_sampling_enabled());
     }
@@ -330,8 +333,8 @@ mod tests {
     fn falls_back_to_base_sampler_when_rate_table_empty() {
         let table = Arc::new(RateTable::new()); // no rates
 
-        let sampler = DatadogAgentSampler::new(Sampler::AlwaysOn)
-            .with_rate_feedback(table, "myapp");
+        let sampler =
+            DatadogAgentSampler::new(Sampler::AlwaysOn).with_rate_feedback(table, "myapp");
         let result = sample(&sampler, None);
         // AlwaysOn → psr=true
         assert!(result.trace_state.priority_sampling_enabled());
