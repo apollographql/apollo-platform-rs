@@ -1,4 +1,18 @@
-//! AWS SigV4 request signing for the Apollo platform.
+//! AWS SigV4 request signing middleware for Apollo platform HTTP clients.
+//!
+//! # Quick start
+//!
+//! Build a [`SigV4SigningLayer`] from a [`SigV4Config`] and compose it with
+//! your HTTP client using [`tower::ServiceBuilder`]. See [`SigV4SigningLayer`]
+//! for a usage example and layer-placement requirements.
+//!
+//! # Body size requirement
+//!
+//! Both signing modes require the body size upfront. If
+//! `body.size_hint().exact()` returns `None`, the layer rejects the request
+//! with [`SigV4SigningError::UnknownBodySize`]. For genuinely streaming
+//! sources, use S3 multipart upload: split the stream into fixed-size parts,
+//! upload each part with a known `Content-Length`, then complete the upload.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
