@@ -68,7 +68,10 @@ use crate::credentials::AwsCredentialsProvider;
 /// For large S3 uploads, **chunked** mode signs with
 /// `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`, re-framing the body as per-chunk-signed
 /// segments and streaming bytes without full materialisation. Only Amazon S3
-/// and MinIO support this wire format; requires `service_name: s3`.
+/// and MinIO support this wire format; requires `service_name: s3`. Chunked
+/// mode sets three additional headers: `Content-Encoding: aws-chunked`,
+/// `x-amz-decoded-content-length` (the original unframed byte count), and
+/// `Content-Length` (the framed wire size including per-chunk metadata).
 ///
 /// ```yaml
 /// region: us-east-1
