@@ -142,7 +142,7 @@ Datadog APM computes RED metrics (requests, errors, duration) per span. By defau
 
 Without this tag, a `Server` span nested inside a root span would not appear in per-service RED metric aggregations, even though it represents a distinct service interaction.
 
-`DatadogMeasuredProcessor` sets `_dd.measured` based on span kind: `1` for `Server`, `Client`, `Producer`, and `Consumer` spans (service interactions worth measuring individually) and `0` for `Internal` spans (framework internals not meaningful to end users). Instrumentation can override this by setting the attribute explicitly before the span ends.
+`DatadogMeasuredProcessor` sets `_dd.measured: 1` for every non-`Internal` span and `_dd.measured: 0` for `Internal` spans. `Internal` spans represent framework internals not meaningful to end users; all other kinds represent service interactions worth measuring individually. Instrumentation can override this by setting the attribute explicitly before the span ends.
 
 ## Agent sampling and filtering
 
