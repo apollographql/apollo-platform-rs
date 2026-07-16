@@ -1,25 +1,22 @@
 //! Datadog agent sampling filter processor.
 //!
-//! Drops spans from non-Datadog exporters that the base sampler would have discarded, while
-//! allowing the Datadog exporter to continue receiving every span for APM metric computation.
+//! Drops unsampled spans from non-Datadog exporters. The Datadog exporter receives every
+//! recorded span for APM metric computation; this processor restores the configured sampling
+//! rate for other exporters.
 
 use std::fmt::Debug;
 use std::time::Duration;
 
 use opentelemetry::Context;
-use opentelemetry_datadog::DatadogTraceState;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::trace::{Span, SpanData, SpanProcessor};
 
-/// Span processor that filters out spans the base sampler would drop.
+/// Span processor that passes only sampled spans to the wrapped processor.
 ///
-/// Use this wrapper around non-Datadog processors when `agent_sampling.enabled: true`. The
-/// [`DatadogAgentSampler`] records every span so the Datadog agent sees the full stream; this
-/// processor restores the base sampler's drop decision for exporters that should not receive
-/// all spans.
-///
-/// [`DatadogAgentSampler`]: crate::providers::datadog_agent_sampler::DatadogAgentSampler
+/// Wrap non-Datadog processors with this when any Datadog exporter is active. The Datadog
+/// exporter receives every recorded span; this processor discards unsampled spans before they
+/// reach exporters that should honour the configured sampling rate.
 pub(crate) struct DatadogFilteringProcessor<P> {
     inner: P,
 }
@@ -44,9 +41,7 @@ impl<P: SpanProcessor> SpanProcessor for DatadogFilteringProcessor<P> {
     }
 
     fn on_end(&self, span: SpanData) {
-        // DatadogAgentSampler sets psr=1 for spans the base sampler keeps and psr=0 for those
-        // it would drop. Only forward to the wrapped processor when psr=1.
-        if span.span_context.trace_state().priority_sampling_enabled() {
+        if span.span_context.is_sampled() {
             self.inner.on_end(span);
         }
     }
@@ -67,56 +62,28 @@ impl<P: SpanProcessor> SpanProcessor for DatadogFilteringProcessor<P> {
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
-    use std::sync::{Arc, Mutex};
     use std::time::SystemTime;
 
-    use opentelemetry::trace::{
-        SpanContext, SpanId, SpanKind, Status, TraceFlags, TraceId, TraceState,
-    };
-    use opentelemetry_datadog::DatadogTraceState;
+    use opentelemetry::trace::{SpanContext, SpanId, SpanKind, Status, TraceFlags, TraceId};
 
+    use super::super::test_helpers::CapturingProcessor;
     use super::*;
 
-    // ── Test infrastructure ───────────────────────────────────────────────────
+    // ── Test helpers ──────────────────────────────────────────────────────────
 
-    #[derive(Debug, Default, Clone)]
-    struct CapturingProcessor {
-        spans: Arc<Mutex<Vec<SpanData>>>,
-    }
-
-    impl SpanProcessor for CapturingProcessor {
-        fn on_start(&self, _span: &mut Span, _cx: &Context) {}
-
-        fn on_end(&self, span: SpanData) {
-            self.spans.lock().unwrap().push(span);
-        }
-
-        fn force_flush(&self) -> OTelSdkResult {
-            Ok(())
-        }
-
-        fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
-            Ok(())
-        }
-
-        fn set_resource(&mut self, _resource: &Resource) {}
-    }
-
-    impl CapturingProcessor {
-        fn captured(&self) -> Vec<SpanData> {
-            self.spans.lock().unwrap().clone()
-        }
-    }
-
-    fn make_span(psr: bool) -> SpanData {
-        let ts = TraceState::default().with_priority_sampling(psr);
+    fn make_span(sampled: bool) -> SpanData {
+        let flags = if sampled {
+            TraceFlags::SAMPLED
+        } else {
+            TraceFlags::default()
+        };
         SpanData {
             span_context: SpanContext::new(
                 TraceId::from_hex("0102030405060708090a0b0c0d0e0f10").unwrap(),
                 SpanId::from_hex("0102030405060708").unwrap(),
-                TraceFlags::SAMPLED,
+                flags,
                 false,
-                ts,
+                Default::default(),
             ),
             parent_span_id: SpanId::INVALID,
             parent_span_is_remote: false,
@@ -133,8 +100,10 @@ mod tests {
         }
     }
 
-    fn make_processor(
-    ) -> (DatadogFilteringProcessor<CapturingProcessor>, CapturingProcessor) {
+    fn make_processor() -> (
+        DatadogFilteringProcessor<CapturingProcessor>,
+        CapturingProcessor,
+    ) {
         let cap = CapturingProcessor::default();
         let proc = DatadogFilteringProcessor::new(cap.clone());
         (proc, cap)
@@ -143,21 +112,21 @@ mod tests {
     // ── Filtering behaviour ───────────────────────────────────────────────────
 
     #[test]
-    fn passes_spans_with_psr_true() {
+    fn passes_sampled_spans() {
         let (proc, cap) = make_processor();
         proc.on_end(make_span(true));
         assert_eq!(cap.captured().len(), 1);
     }
 
     #[test]
-    fn drops_spans_with_psr_false() {
+    fn drops_unsampled_spans() {
         let (proc, cap) = make_processor();
         proc.on_end(make_span(false));
         assert_eq!(cap.captured().len(), 0);
     }
 
     #[test]
-    fn passes_multiple_kept_spans() {
+    fn passes_multiple_sampled_spans() {
         let (proc, cap) = make_processor();
         proc.on_end(make_span(true));
         proc.on_end(make_span(true));

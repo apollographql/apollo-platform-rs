@@ -86,6 +86,15 @@ pub enum InitError {
     #[error(transparent)]
     #[diagnostic(transparent)]
     RateLimitProcessorConfig(#[from] RateLimitProcessorConfigError),
+
+    /// More than one native Datadog agent exporter was configured.
+    ///
+    /// Configure a single `datadog_agent` processor. Multiple instances would
+    /// double-send every trace to the agent.
+    #[cfg(feature = "datadog")]
+    #[error("at most one `datadog_agent` exporter may be configured at a time")]
+    #[diagnostic(code(telemetry::datadog::duplicate_native_exporter))]
+    DuplicateDatadogNativeExporter,
 }
 
 #[cfg(test)]
