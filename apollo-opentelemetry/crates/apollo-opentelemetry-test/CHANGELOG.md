@@ -5,6 +5,16 @@ All notable changes to **apollo-opentelemetry-test** will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1]
+
+### 🔧 Other Changes
+
+#### bump opentelemetry dependencies to 0.32 ([#489](https://github.com/apollographql/apollo-platform-rs/pull/489)) by @BrynCooke
+
+Upgrades `opentelemetry` and `opentelemetry_sdk` to their latest releases.
+
+
+
 ## [0.5.0]
 
 ### 💥 Breaking Changes

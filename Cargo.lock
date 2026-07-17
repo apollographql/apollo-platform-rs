@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "apollo-errors-derive",
  "bytes",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors-derive"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "heck",
  "http 1.4.0",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-stdout"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "insta",
  "opentelemetry",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-test"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "apollo-opentelemetry-stdout",
  "ctor",

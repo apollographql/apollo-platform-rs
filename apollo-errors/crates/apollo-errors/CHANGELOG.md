@@ -5,6 +5,16 @@ All notable changes to **apollo-errors** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1]
+
+### 🐛 Bug Fixes
+
+#### derive(Error) no longer causes rust-analyzer "expected expression" diagnostics ([#493](https://github.com/apollographql/apollo-platform-rs/pull/493)) by @BrynCooke
+
+`#[derive(Error)]` on an enum no longer causes rust-analyzer to report spurious "expected expression" diagnostics on every variant.
+
+
+
 ## [0.7.0]
 
 ### 💥 Breaking Changes
