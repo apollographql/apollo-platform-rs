@@ -5,6 +5,21 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1]
+
+### 🔧 Other Changes
+
+#### bump opentelemetry dependencies to 0.32 and trim default features ([#489](https://github.com/apollographql/apollo-platform-rs/pull/489)) by @BrynCooke
+
+Upgrades `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`,
+`opentelemetry-http`, `opentelemetry-semantic-conventions`, `opentelemetry-aws`,
+`opentelemetry-datadog`, and `tracing-opentelemetry` to their latest releases, and
+disables default features on the crates that don't need them. `opentelemetry-otlp`
+now enables `tls-aws-lc` explicitly so the OTLP exporter's TLS backend matches the
+`aws-lc-rs` crypto provider already used elsewhere in the workspace.
+
+
+
 ## [0.8.0]
 
 ### ✨ Features
