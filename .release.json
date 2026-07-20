@@ -1,0 +1,11 @@
+{
+  "branch": "release/cherry-mesa",
+  "primary_crate": "apollo-healthcheck",
+  "version": "0.1.2",
+  "releases": [
+    {
+      "name": "apollo-healthcheck",
+      "version": "0.1.2"
+    }
+  ]
+}
