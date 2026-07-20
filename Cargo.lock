@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-healthcheck"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
