@@ -9,10 +9,10 @@ component references into the source.
 ```mermaid
 graph TD
     subgraph Config["Configuration (apollo-opentelemetry/config/)"]
-        AgentCfg["DatadogAgentConfig\n(enabled, endpoint)"]
-        SamplingCfg["AgentSamplingConfig\n(enabled, rate_feedback)"]
-        OtlpCfg["DatadogOtlpConfig\n(enabled, endpoint, api_key)"]
-        AgentCfg --> SamplingCfg
+        NativeCfg["DatadogNativeConfig\n(endpoint)"]
+        SamplingCfg["AgentSamplingConfig\n(rate_feedback)"]
+        OtlpCfg["DatadogOtlpHttpConfig / DatadogOtlpGrpcConfig\n(endpoint, api_key?)"]
+        NativeCfg --> SamplingCfg
     end
 
     subgraph Providers["Tracer Provider (providers/traces.rs)"]
@@ -49,7 +49,7 @@ graph TD
     end
 
     Config --> Builder
-    Builder -->|"agent_sampling.enabled"| AgentSampler
+    Builder -->|"always active for Datadog exporters"| AgentSampler
     Builder --> Chain
     AgentSampler -->|"replaces base sampler"| Builder
     Batch --> NativeExp
@@ -146,8 +146,7 @@ Without this tag, a `Server` span nested inside a root span would not appear in 
 
 ## Agent sampling and filtering
 
-When `agent_sampling.enabled: true`, all spans reach the Datadog agent regardless of the
-SDK sampler decision. `_sampling_priority_v1` on the root span conveys the intent.
+All Datadog exporters forward every span to the agent with `_sampling_priority_v1` set.
 Non-Datadog exporters must be protected from receiving dropped spans:
 
 ```mermaid
@@ -202,24 +201,26 @@ sequenceDiagram
 falls back to the configured base sampler rate. Parse failures log a warning and retain
 the previous rates so a single bad response does not disrupt sampling.
 
+Rate feedback is opt-in via `agent_sampling.rate_feedback: true` and only available on
+the `datadog_native` path.
+
 ## Exporter paths
 
-| Config key | Protocol | Destination | Naming | Measuring | Agent sampling |
+| Config key | Protocol | Destination | Naming | Measuring | Rate feedback |
 |---|---|---|---|---|---|
-| `datadog_agent` | msgpack `/v0.5/traces` | local agent `:8126` | ✓ | ✓ | ✓ |
-| `datadog_agent_otlp` | OTLP HTTP | local agent `:4318` | ✓ | ✓ | ✓ (no rate feedback) |
-| `datadog_otlp` | OTLP HTTP | Datadog cloud | ✓ | ✓ | — |
-| `datadog_otlp_grpc` | OTLP gRPC | Datadog cloud | ✓ | ✓ | — |
+| `datadog_native` | msgpack `/v0.5/traces` | local agent `:8126` | ✓ | ✓ | opt-in |
+| `datadog_otlp_http` | OTLP HTTP | agent or cloud | ✓ | ✓ | — |
+| `datadog_otlp_grpc` | OTLP gRPC | agent or cloud | ✓ | ✓ | — |
 
-Rate feedback is only available on `datadog_agent` because the agent's `/v0.5/traces`
+Rate feedback is only available on `datadog_native` because the agent's `/v0.5/traces`
 response carries `rate_by_service`. The OTLP endpoints do not.
 
 ## Feature flags
 
 | Feature | Enables |
 |---|---|
-| `datadog` | `datadog_agent` exporter, agent sampling, adaptive rate feedback |
-| `datadog-otlp` | `datadog_otlp`, `datadog_otlp_grpc`, `datadog_agent_otlp` exporters |
+| `datadog` | `datadog_native` exporter, agent sampling, adaptive rate feedback |
+| `datadog-otlp` | `datadog_otlp_http`, `datadog_otlp_grpc` exporters |
 
 Both features share the span renaming and measured processors (compiled under
 `cfg(any(feature = "datadog", feature = "datadog-otlp"))`).

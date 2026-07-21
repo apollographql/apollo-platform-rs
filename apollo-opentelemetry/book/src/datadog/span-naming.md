@@ -51,9 +51,8 @@ template makes `resource.name` high-cardinality and causes noise in APM aggregat
 
 `DatadogSpanRenamingProcessor` wraps the exporter for all Datadog paths:
 
-- `datadog_agent` — native msgpack exporter
-- `datadog_agent_otlp` — agent OTLP exporter
-- `datadog_otlp` / `datadog_otlp_grpc` — direct cloud OTLP exporters
+- `datadog_native` — native msgpack exporter
+- `datadog_otlp_http` / `datadog_otlp_grpc` — OTLP exporters
 
 No configuration is required; naming is applied automatically whenever a Datadog exporter
 is present in the processor list.

@@ -11,5 +11,5 @@ called during the span's lifetime (e.g. after HTTP routing resolves a route temp
 final name becomes `resource.name` and `span.name` is restored to the starting value so
 OTLP exporters carry the low-cardinality type name rather than the resolved route.
 
-Active on all Datadog exporter paths — `datadog_agent`, `datadog_agent_otlp`, `datadog_otlp`,
-and `datadog_otlp_grpc` — across simple, batch, and rate-limited processor types.
+Active on all Datadog exporter paths — `datadog_native`, `datadog_otlp_http`, and
+`datadog_otlp_grpc` — across simple, batch, and rate-limited processor types.

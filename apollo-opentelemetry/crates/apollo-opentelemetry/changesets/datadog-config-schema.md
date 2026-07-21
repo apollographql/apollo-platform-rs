@@ -1,22 +1,22 @@
 ---
 type: feat!
-description: replace Datadog exporter config stubs with the authoritative schema
+description: add Datadog exporter configuration schema
 ---
 
-Replaces the placeholder `datadog:` config block (which had incorrect fields
-and returned a "not yet implemented" error at startup) with two correctly
-shaped exporter configs:
+Adds three Datadog trace exporter configs under `tracer_provider.processors[].batch.exporter`:
 
-**`datadog_agent:`** — sends traces to the local Datadog agent over the native
-msgpack protocol. Fields: `enabled` (default `false`), `endpoint` (default
-`http://localhost:8126`), and an `agent_sampling` sub-block with `enabled` and
-`rate_feedback` booleans. Configuring `rate_feedback: true` without
-`agent_sampling.enabled: true` is rejected at config parse time.
+**`datadog_native:`** — sends traces to the local Datadog agent using the native
+msgpack protocol. Fields: `endpoint` (default `http://localhost:8126`) and an
+optional `agent_sampling` sub-block with a `rate_feedback` boolean (default
+`false`). Enable `rate_feedback: true` to have the exporter read per-service
+sample rates from agent responses and apply them adaptively.
 
-**`datadog_agent_otlp:`** — sends traces to the local Datadog agent's OTLP
-HTTP receiver. Fields: `enabled`, `endpoint` (default `http://localhost:4318`),
-and an `agent_sampling` sub-block with `enabled`.
+**`datadog_otlp_http:`** — sends traces over OTLP HTTP. Fields: `endpoint`
+and an optional `api_key`. Omit `api_key` when pointing at a local agent
+OTLP receiver; supply it when sending to Datadog cloud intake.
 
-Renames the agentless HTTP exporter's YAML key from `datadog_otlp_http:` to
-`datadog_otlp:` for consistency — configurations using `datadog_otlp_http:`
-must be updated to `datadog_otlp:`.
+**`datadog_otlp_grpc:`** — sends traces over OTLP gRPC. Same fields as
+`datadog_otlp_http:`.
+
+Agent sampling (forwarding all spans with `_sampling_priority_v1` tags so the
+Datadog agent can make sampling decisions) is active on all three exporter paths.

@@ -24,9 +24,8 @@ span's trace state.
 
 `DatadogMeasuredProcessor` wraps the exporter for all Datadog paths:
 
-- `datadog_agent`
-- `datadog_agent_otlp`
-- `datadog_otlp` / `datadog_otlp_grpc`
+- `datadog_native`
+- `datadog_otlp_http` / `datadog_otlp_grpc`
 
 No configuration is required.
 
