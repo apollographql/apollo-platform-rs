@@ -12,7 +12,7 @@ repository = { workspace = true }
 apollo-configuration-macros = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
-jsonschema = { version = "0.45", default-features = false }
+jsonschema = { version = "0.48", default-features = false }
 miette = { workspace = true }
 saphyr = { package = "apollo-saphyr", version = "=0.0.7-apollo.0" }
 saphyr-parser = { package = "apollo-saphyr-parser", version = "=0.0.7-apollo.0" }
