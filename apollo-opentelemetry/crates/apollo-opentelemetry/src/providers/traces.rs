@@ -60,28 +60,23 @@ pub(crate) fn build_tracer_provider(
             .tracer_provider
             .processors
             .iter()
-            .filter(|p| matches!(processor_exporter(p), SpanExporter::DatadogAgent(_)))
+            .filter(|p| matches!(processor_exporter(p), SpanExporter::DatadogNative(_)))
             .count();
         if native_count > 1 {
             return Err(InitError::DuplicateDatadogNativeExporter);
         }
 
-        let sampling_enabled =
-            config
-                .tracer_provider
-                .processors
-                .iter()
-                .any(|p| match processor_exporter(p) {
-                    SpanExporter::DatadogAgent(cfg) => cfg.agent_sampling.enabled,
-                    SpanExporter::DatadogAgentOtlp(cfg) => cfg.agent_sampling.enabled,
-                    _ => false,
-                });
+        let sampling_enabled = config
+            .tracer_provider
+            .processors
+            .iter()
+            .any(|p| is_datadog_exporter(processor_exporter(p)));
 
         // Create a RateTable when rate_feedback is enabled on the native Datadog exporter.
         let rate_feedback_enabled = config.tracer_provider.processors.iter().any(|p| {
             matches!(
                 processor_exporter(p),
-                SpanExporter::DatadogAgent(cfg) if cfg.agent_sampling.rate_feedback
+                SpanExporter::DatadogNative(cfg) if cfg.agent_sampling.rate_feedback
             )
         });
         let table = rate_feedback_enabled.then(|| std::sync::Arc::new(RateTable::new()));
@@ -148,9 +143,8 @@ fn processor_exporter(processor: &SpanProcessor) -> &SpanExporter {
 fn is_datadog_exporter(exporter: &SpanExporter) -> bool {
     matches!(
         exporter,
-        SpanExporter::DatadogAgent(_)
-            | SpanExporter::DatadogAgentOtlp(_)
-            | SpanExporter::DatadogOtlp(_)
+        SpanExporter::DatadogNative(_)
+            | SpanExporter::DatadogOtlpHttp(_)
             | SpanExporter::DatadogOtlpGrpc(_)
     )
 }
@@ -294,7 +288,7 @@ fn add_simple_span_processor(
             ))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlp(config) => {
+        SpanExporter::DatadogOtlpHttp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
             let processor = DatadogMeasuredProcessor::new(naming);
@@ -308,20 +302,13 @@ fn add_simple_span_processor(
             Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgent(config) => {
+        SpanExporter::DatadogNative(config) => {
             let feedback = rate_table.map(|t| RateFeedbackClient::new(t.clone()));
             let exporter = crate::exporters::datadog::build_datadog_span_exporter(
                 config,
                 service_name,
                 feedback,
             )?;
-            let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
-            let processor = DatadogMeasuredProcessor::new(naming);
-            Ok(builder.with_span_processor(processor))
-        }
-        #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgentOtlp(config) => {
-            let exporter = crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(config)?;
             let naming = DatadogSpanRenamingProcessor::new(SimpleSpanProcessor::new(exporter));
             let processor = DatadogMeasuredProcessor::new(naming);
             Ok(builder.with_span_processor(processor))
@@ -473,12 +460,12 @@ fn add_batch_span_processor(
             ))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlp(exporter_config) => {
+        SpanExporter::DatadogOtlpHttp(exporter_config) => {
             let exporter =
                 crate::exporters::datadog_otlp::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -494,7 +481,7 @@ fn add_batch_span_processor(
                 crate::exporters::datadog_otlp::build_grpc_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -505,7 +492,7 @@ fn add_batch_span_processor(
             Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgent(exporter_config) => {
+        SpanExporter::DatadogNative(exporter_config) => {
             let feedback = rate_table.map(|t| RateFeedbackClient::new(t.clone()));
             let exporter = crate::exporters::datadog::build_datadog_span_exporter(
                 exporter_config,
@@ -515,22 +502,6 @@ fn add_batch_span_processor(
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
                 ExporterKind::DatadogNative,
-                Some(&exporter_config.endpoint),
-            );
-            let batch_processor = BatchSpanProcessor::builder(exporter)
-                .with_batch_config(batch_config)
-                .build();
-            let naming = DatadogSpanRenamingProcessor::new(batch_processor);
-            let processor = DatadogMeasuredProcessor::new(naming);
-            Ok(builder.with_span_processor(processor))
-        }
-        #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgentOtlp(exporter_config) => {
-            let exporter =
-                crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(exporter_config)?;
-            let exporter = InstrumentedSpanExporter::new(
-                exporter,
-                ExporterKind::DatadogAgentOtlp,
                 Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -740,12 +711,12 @@ fn add_rate_limited_span_processor(
             ))
         }
         #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlp(exporter_config) => {
+        SpanExporter::DatadogOtlpHttp(exporter_config) => {
             let exporter =
                 crate::exporters::datadog_otlp::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
@@ -755,7 +726,7 @@ fn add_rate_limited_span_processor(
             let rate_limited = RateLimitedSpanProcessor::new(
                 batch_processor,
                 max_rate,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 instance_id,
             );
             let naming = DatadogSpanRenamingProcessor::new(rate_limited);
@@ -768,7 +739,7 @@ fn add_rate_limited_span_processor(
                 crate::exporters::datadog_otlp::build_grpc_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
@@ -778,7 +749,7 @@ fn add_rate_limited_span_processor(
             let rate_limited = RateLimitedSpanProcessor::new(
                 batch_processor,
                 max_rate,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 instance_id,
             );
             let naming = DatadogSpanRenamingProcessor::new(rate_limited);
@@ -786,7 +757,7 @@ fn add_rate_limited_span_processor(
             Ok(builder.with_span_processor(processor))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgent(exporter_config) => {
+        SpanExporter::DatadogNative(exporter_config) => {
             let feedback = rate_table.map(|t| RateFeedbackClient::new(t.clone()));
             let exporter = crate::exporters::datadog::build_datadog_span_exporter(
                 exporter_config,
@@ -806,29 +777,6 @@ fn add_rate_limited_span_processor(
                 batch_processor,
                 max_rate,
                 ExporterKind::DatadogNative,
-                instance_id,
-            );
-            let naming = DatadogSpanRenamingProcessor::new(rate_limited);
-            let processor = DatadogMeasuredProcessor::new(naming);
-            Ok(builder.with_span_processor(processor))
-        }
-        #[cfg(feature = "datadog")]
-        SpanExporter::DatadogAgentOtlp(exporter_config) => {
-            let exporter =
-                crate::exporters::datadog_otlp::build_agent_otlp_span_exporter(exporter_config)?;
-            let exporter = InstrumentedSpanExporter::new(
-                exporter,
-                ExporterKind::DatadogAgentOtlp,
-                Some(&exporter_config.endpoint),
-            );
-            let instance_id = exporter.instance_id();
-            let batch_processor = BatchSpanProcessor::builder(exporter)
-                .with_batch_config(batch_config)
-                .build();
-            let rate_limited = RateLimitedSpanProcessor::new(
-                batch_processor,
-                max_rate,
-                ExporterKind::DatadogAgentOtlp,
                 instance_id,
             );
             let naming = DatadogSpanRenamingProcessor::new(rate_limited);
@@ -1145,7 +1093,7 @@ mod tests {
                     - rate_limited:
                         max_rate: 100
                         exporter:
-                          datadog_otlp:
+                          datadog_otlp_http:
                             api_key: test-key
                             endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces
             "},
@@ -1167,10 +1115,10 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_agent: {}
+                          datadog_native: {}
                     - batch:
                         exporter:
-                          datadog_agent: {}
+                          datadog_native: {}
             "},
             &Default::default(),
         )

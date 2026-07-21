@@ -42,7 +42,7 @@ fn exports_span_to_datadog_agent() {
               processors:
                 - batch:
                     exporter:
-                      datadog_agent:
+                      datadog_native:
                         endpoint: ${env.AGENT_ENDPOINT}
         "},
         &[("AGENT_ENDPOINT", &endpoint)],
@@ -105,7 +105,7 @@ fn server_span_carries_measured_1_and_naming_attributes() {
               processors:
                 - batch:
                     exporter:
-                      datadog_agent:
+                      datadog_native:
                         endpoint: ${env.AGENT_ENDPOINT}
         "},
         &[("AGENT_ENDPOINT", &endpoint)],
@@ -159,7 +159,7 @@ fn span_carries_service_field() {
               processors:
                 - batch:
                     exporter:
-                      datadog_agent:
+                      datadog_native:
                         endpoint: ${env.AGENT_ENDPOINT}
         "},
         &[("AGENT_ENDPOINT", &endpoint)],

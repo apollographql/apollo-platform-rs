@@ -13,9 +13,8 @@ pub enum ExporterKind {
     OtlpHttp,
     OtlpGrpc,
     DatadogNative,
-    DatadogAgentOtlp,
-    DatadogHttp,
-    DatadogGrpc,
+    DatadogOtlpHttp,
+    DatadogOtlpGrpc,
     NewRelicHttp,
     NewRelicGrpc,
     HoneycombHttp,
@@ -30,9 +29,8 @@ impl ExporterKind {
             ExporterKind::OtlpHttp => "otlp_http",
             ExporterKind::OtlpGrpc => "otlp_grpc",
             ExporterKind::DatadogNative => "datadog_native",
-            ExporterKind::DatadogAgentOtlp => "datadog_agent_otlp",
-            ExporterKind::DatadogHttp => "datadog_http",
-            ExporterKind::DatadogGrpc => "datadog_grpc",
+            ExporterKind::DatadogOtlpHttp => "datadog_otlp_http",
+            ExporterKind::DatadogOtlpGrpc => "datadog_otlp_grpc",
             ExporterKind::NewRelicHttp => "new_relic_http",
             ExporterKind::NewRelicGrpc => "new_relic_grpc",
             ExporterKind::HoneycombHttp => "honeycomb_http",
@@ -87,12 +85,12 @@ pub enum InitError {
     #[diagnostic(transparent)]
     RateLimitProcessorConfig(#[from] RateLimitProcessorConfigError),
 
-    /// More than one native Datadog agent exporter was configured.
+    /// More than one native Datadog exporter was configured.
     ///
-    /// Configure a single `datadog_agent` processor. Multiple instances would
+    /// Configure a single `datadog_native` processor. Multiple instances would
     /// double-send every trace to the agent.
     #[cfg(feature = "datadog")]
-    #[error("at most one `datadog_agent` exporter may be configured at a time")]
+    #[error("at most one `datadog_native` exporter may be configured at a time")]
     #[diagnostic(code(telemetry::datadog::duplicate_native_exporter))]
     DuplicateDatadogNativeExporter,
 }

@@ -4,32 +4,8 @@
 //! for endpoint URLs and authentication requirements.
 
 use crate::InitError;
-use crate::config::exporters::{
-    DatadogAgentOtlpConfig, DatadogGrpcExporterConfig, DatadogOtlpConfig,
-};
+use crate::config::exporters::{DatadogOtlpGrpcConfig, DatadogOtlpHttpConfig};
 use crate::error::ExporterKind;
-
-/// Build an OTLP HTTP span exporter targeting the local Datadog agent's OTLP receiver.
-///
-/// The agent's OTLP receiver must be enabled (`otlp_config.receiver.protocols.http.endpoint`
-/// in `datadog.yaml`).
-///
-/// # Errors
-/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
-pub(crate) fn build_agent_otlp_span_exporter(
-    config: &DatadogAgentOtlpConfig,
-) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
-    use opentelemetry_otlp::{SpanExporter, WithExportConfig};
-
-    SpanExporter::builder()
-        .with_http()
-        .with_endpoint(config.endpoint.as_str())
-        .build()
-        .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogAgentOtlp,
-            reason: e.to_string(),
-        })
-}
 
 /// Build an HTTP span exporter for Datadog OTLP intake.
 ///
@@ -38,23 +14,24 @@ pub(crate) fn build_agent_otlp_span_exporter(
 /// # Errors
 /// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_http_span_exporter(
-    config: &DatadogOtlpConfig,
+    config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert(
-        "DD-API-KEY".to_string(),
-        config
-            .api_key
-            .unredact()
-            .to_str()
-            .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogHttp,
-                reason: e.to_string(),
-            })?
-            .to_string(),
-    );
+    if let Some(api_key) = &config.api_key {
+        headers.insert(
+            "DD-API-KEY".to_string(),
+            api_key
+                .unredact()
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::DatadogOtlpHttp,
+                    reason: e.to_string(),
+                })?
+                .to_string(),
+        );
+    }
 
     SpanExporter::builder()
         .with_http()
@@ -62,7 +39,7 @@ pub(crate) fn build_http_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogHttp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -74,12 +51,14 @@ pub(crate) fn build_http_span_exporter(
 /// # Errors
 /// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_grpc_span_exporter(
-    config: &DatadogGrpcExporterConfig,
+    config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    metadata.insert("dd-api-key", (**config.api_key.unredact()).clone());
+    if let Some(api_key) = &config.api_key {
+        metadata.insert("dd-api-key", (**api_key.unredact()).clone());
+    }
 
     SpanExporter::builder()
         .with_tonic()
@@ -87,7 +66,7 @@ pub(crate) fn build_grpc_span_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogGrpc,
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: e.to_string(),
         })
 }
@@ -99,23 +78,24 @@ pub(crate) fn build_grpc_span_exporter(
 /// # Errors
 /// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_http_log_exporter(
-    config: &DatadogOtlpConfig,
+    config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert(
-        "DD-API-KEY".to_string(),
-        config
-            .api_key
-            .unredact()
-            .to_str()
-            .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogHttp,
-                reason: e.to_string(),
-            })?
-            .to_string(),
-    );
+    if let Some(api_key) = &config.api_key {
+        headers.insert(
+            "DD-API-KEY".to_string(),
+            api_key
+                .unredact()
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::DatadogOtlpHttp,
+                    reason: e.to_string(),
+                })?
+                .to_string(),
+        );
+    }
 
     LogExporter::builder()
         .with_http()
@@ -123,7 +103,7 @@ pub(crate) fn build_http_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogHttp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -135,12 +115,14 @@ pub(crate) fn build_http_log_exporter(
 /// # Errors
 /// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_grpc_log_exporter(
-    config: &DatadogGrpcExporterConfig,
+    config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    metadata.insert("dd-api-key", (**config.api_key.unredact()).clone());
+    if let Some(api_key) = &config.api_key {
+        metadata.insert("dd-api-key", (**api_key.unredact()).clone());
+    }
 
     LogExporter::builder()
         .with_tonic()
@@ -148,7 +130,7 @@ pub(crate) fn build_grpc_log_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogGrpc,
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: e.to_string(),
         })
 }
@@ -160,23 +142,24 @@ pub(crate) fn build_grpc_log_exporter(
 /// # Errors
 /// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_http_metric_exporter(
-    config: &DatadogOtlpConfig,
+    config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
     let mut headers = std::collections::HashMap::new();
-    headers.insert(
-        "DD-API-KEY".to_string(),
-        config
-            .api_key
-            .unredact()
-            .to_str()
-            .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogHttp,
-                reason: e.to_string(),
-            })?
-            .to_string(),
-    );
+    if let Some(api_key) = &config.api_key {
+        headers.insert(
+            "DD-API-KEY".to_string(),
+            api_key
+                .unredact()
+                .to_str()
+                .map_err(|e| InitError::Exporter {
+                    exporter: ExporterKind::DatadogOtlpHttp,
+                    reason: e.to_string(),
+                })?
+                .to_string(),
+        );
+    }
 
     MetricExporter::builder()
         .with_http()
@@ -184,7 +167,7 @@ pub(crate) fn build_http_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogHttp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -196,12 +179,14 @@ pub(crate) fn build_http_metric_exporter(
 /// # Errors
 /// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_grpc_metric_exporter(
-    config: &DatadogGrpcExporterConfig,
+    config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithTonicConfig};
 
     let mut metadata = tonic::metadata::MetadataMap::new();
-    metadata.insert("dd-api-key", (**config.api_key.unredact()).clone());
+    if let Some(api_key) = &config.api_key {
+        metadata.insert("dd-api-key", (**api_key.unredact()).clone());
+    }
 
     MetricExporter::builder()
         .with_tonic()
@@ -209,7 +194,7 @@ pub(crate) fn build_grpc_metric_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogGrpc,
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: e.to_string(),
         })
 }
@@ -223,27 +208,17 @@ mod tests {
     use crate::config::SpanExporter;
     use crate::config::traces::SpanProcessor;
 
-    fn get_datadog_agent_otlp_config(config: &OpenTelemetryConfig) -> &DatadogAgentOtlpConfig {
+    fn get_datadog_otlp_http_config(config: &OpenTelemetryConfig) -> &DatadogOtlpHttpConfig {
         match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
-                SpanExporter::DatadogAgentOtlp(dd) => dd,
-                _ => panic!("Expected DatadogAgentOtlp exporter"),
+                SpanExporter::DatadogOtlpHttp(dd) => dd,
+                _ => panic!("Expected DatadogOtlpHttp exporter"),
             },
             _ => panic!("Expected Batch processor"),
         }
     }
 
-    fn get_datadog_otlp_config(config: &OpenTelemetryConfig) -> &DatadogOtlpConfig {
-        match &config.tracer_provider.processors[0] {
-            SpanProcessor::Batch(batch) => match &batch.exporter {
-                SpanExporter::DatadogOtlp(dd) => dd,
-                _ => panic!("Expected DatadogOtlp exporter"),
-            },
-            _ => panic!("Expected Batch processor"),
-        }
-    }
-
-    fn get_datadog_otlp_grpc_config(config: &OpenTelemetryConfig) -> &DatadogGrpcExporterConfig {
+    fn get_datadog_otlp_grpc_config(config: &OpenTelemetryConfig) -> &DatadogOtlpGrpcConfig {
         match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::DatadogOtlpGrpc(dd) => dd,
@@ -261,7 +236,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp:
+                          datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces
             "},
@@ -269,7 +244,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_config(&config);
+        let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_span_exporter(dd);
         assert!(result.is_ok());
     }
@@ -282,7 +257,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp:
+                          datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
             "},
@@ -290,7 +265,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_config(&config);
+        let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_span_exporter(dd);
         assert!(result.is_ok());
     }
@@ -303,7 +278,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp:
+                          datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://http-intake.logs.datadoghq.com/api/v2/otlp/v1/logs
             "},
@@ -311,7 +286,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_config(&config);
+        let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_log_exporter(dd);
         assert!(result.is_ok());
     }
@@ -324,7 +299,7 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp:
+                          datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://api.datadoghq.com/api/v2/otlp/v1/metrics
             "},
@@ -332,7 +307,7 @@ mod tests {
         )
         .unwrap();
 
-        let dd = get_datadog_otlp_config(&config);
+        let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_metric_exporter(dd);
         assert!(result.is_ok());
     }
@@ -397,46 +372,6 @@ mod tests {
 
         let dd = get_datadog_otlp_grpc_config(&config);
         let result = build_grpc_metric_exporter(dd);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn build_agent_otlp_span_exporter_default_endpoint() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          datadog_agent_otlp: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
-
-        let dd = get_datadog_agent_otlp_config(&config);
-        assert_eq!(dd.endpoint.as_str(), "http://localhost:4318/");
-        let result = build_agent_otlp_span_exporter(dd);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn build_agent_otlp_span_exporter_custom_endpoint() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
-                tracer_provider:
-                  processors:
-                    - batch:
-                        exporter:
-                          datadog_agent_otlp:
-                            endpoint: http://datadog-agent.svc:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
-
-        let dd = get_datadog_agent_otlp_config(&config);
-        let result = build_agent_otlp_span_exporter(dd);
         assert!(result.is_ok());
     }
 }

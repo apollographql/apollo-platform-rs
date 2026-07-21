@@ -5,7 +5,7 @@
 use opentelemetry_datadog::{ApiVersion, DatadogExporter, new_pipeline};
 
 use crate::InitError;
-use crate::config::exporters::DatadogAgentConfig;
+use crate::config::exporters::DatadogNativeConfig;
 use crate::error::ExporterKind;
 use crate::exporters::datadog_rate_feedback::RateFeedbackClient;
 
@@ -23,7 +23,7 @@ use crate::exporters::datadog_rate_feedback::RateFeedbackClient;
 ///
 /// [`RateTable`]: crate::providers::rate_table::RateTable
 pub(crate) fn build_datadog_span_exporter(
-    config: &DatadogAgentConfig,
+    config: &DatadogNativeConfig,
     service_name: Option<&str>,
     rate_feedback: Option<RateFeedbackClient>,
 ) -> Result<DatadogExporter, InitError> {

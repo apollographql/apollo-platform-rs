@@ -11,12 +11,14 @@ use super::otlp::{Compression, TlsConfig};
 
 /// Datadog OTLP HTTP exporter configuration.
 ///
-/// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.
+/// Sends telemetry to Datadog's OTLP intake over HTTP. For cloud endpoints, set `api_key` to
+/// your Datadog API key. Omit `api_key` when sending to a local Datadog agent's OTLP receiver.
 #[configuration]
-pub(crate) struct DatadogOtlpConfig {
+pub(crate) struct DatadogOtlpHttpConfig {
     /// Datadog API key.
-    #[config(required)]
-    pub(crate) api_key: Redacted<HeaderValue>,
+    ///
+    /// Required for cloud intake endpoints. Omit when targeting a local agent.
+    pub(crate) api_key: Option<Redacted<HeaderValue>>,
 
     /// Datadog OTLP intake endpoint URL.
     ///
@@ -44,12 +46,14 @@ pub(crate) struct DatadogOtlpConfig {
 
 /// Datadog OTLP gRPC exporter configuration.
 ///
-/// Sends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.
+/// Sends telemetry to Datadog's OTLP intake over gRPC. For cloud endpoints, set `api_key` to
+/// your Datadog API key. Omit `api_key` when sending to a local Datadog agent's OTLP receiver.
 #[configuration]
-pub(crate) struct DatadogGrpcExporterConfig {
+pub(crate) struct DatadogOtlpGrpcConfig {
     /// Datadog API key.
-    #[config(required)]
-    pub(crate) api_key: Redacted<MetadataValue>,
+    ///
+    /// Required for cloud intake endpoints. Omit when targeting a local agent.
+    pub(crate) api_key: Option<Redacted<MetadataValue>>,
 
     /// Datadog OTLP intake endpoint URL.
     ///
@@ -82,16 +86,34 @@ mod tests {
     use crate::config::OpenTelemetryConfig;
 
     #[test]
-    fn parse_datadog_otlp_exporter() {
+    fn parse_datadog_otlp_http_exporter() {
         let config: OpenTelemetryConfig = parse_yaml(
             indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
-                          datadog_otlp:
+                          datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
+            "},
+            &Default::default(),
+        )
+        .unwrap();
+
+        assert!(!config.tracer_provider.processors.is_empty());
+    }
+
+    #[test]
+    fn parse_datadog_otlp_http_exporter_no_api_key() {
+        let config: OpenTelemetryConfig = parse_yaml(
+            indoc::indoc! {"
+                tracer_provider:
+                  processors:
+                    - batch:
+                        exporter:
+                          datadog_otlp_http:
+                            endpoint: http://localhost:4318
             "},
             &Default::default(),
         )
