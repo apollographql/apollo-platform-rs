@@ -276,6 +276,37 @@ async fn bundle_only_rejects_server_signed_by_native_ca() {
     );
 }
 
+/// A TLS handshake failure against an untrusted server does not leave a broken
+/// entry in the connection pool. The client must attempt a fresh connection on
+/// each request rather than propagating a cached failure.
+#[tokio::test]
+async fn tls_handshake_failure_does_not_cache_failed_entry() {
+    let pki = generate_server_pki();
+    let addr = spawn_tls_server(pki.leaf_cert_der, pki.leaf_key_der).await;
+
+    // Default config: native store only — the private CA is not trusted.
+    let client = new_client(&parse_config("{}"));
+
+    // Request #1: TLS handshake fails (untrusted CA).
+    let err = get_https(&client, addr)
+        .await
+        .expect_err("untrusted CA should be rejected");
+    assert!(
+        matches!(err, HttpClientError::Transport { .. }),
+        "expected Transport error on first request, got {err:?}"
+    );
+
+    // Request #2: must also fail with a Transport error, not a cached broken-connection
+    // error. A stale broken entry would surface as a different error variant.
+    let err = get_https(&client, addr)
+        .await
+        .expect_err("untrusted CA should still be rejected");
+    assert!(
+        matches!(err, HttpClientError::Transport { .. }),
+        "expected Transport error on second request, got {err:?}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Build-time errors
 // ---------------------------------------------------------------------------

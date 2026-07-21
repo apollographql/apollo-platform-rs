@@ -869,3 +869,126 @@ async fn h2_does_not_derive_host_header() {
     let body = String::from_utf8(body.to_bytes().to_vec()).expect("body should be utf8");
     assert_eq!(body, "hello world", "received the expected response");
 }
+
+// --- H2: keep-alive -----------------------------------------------------------
+
+/// Spawns an H2c server that accepts exactly one connection and serves requests
+/// normally until a stall signal is sent. After the signal, the server stops
+/// driving the H2 connection future but keeps the TCP socket open. Client
+/// keep-alive PINGs then go unacknowledged, which triggers the keep-alive timeout.
+async fn spawn_h2c_stall_server() -> (SocketAddr, tokio::sync::oneshot::Sender<()>) {
+    use hyper::server::conn::http2;
+    use hyper_util::rt::TokioTimer;
+    use hyper_util::service::TowerToHyperService;
+
+    let (stall_tx, stall_rx) = tokio::sync::oneshot::channel::<()>();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        let Ok((stream, _)) = listener.accept().await else {
+            return;
+        };
+        // Close the listen socket so reconnection attempts fail immediately.
+        drop(listener);
+
+        let io = TokioIo::new(stream);
+        let svc = TowerToHyperService::new(Router::new().route("/", get(|| async { "ok" })));
+        let conn = http2::Builder::new(TokioExecutor::new())
+            .timer(TokioTimer::new())
+            .serve_connection(io, svc);
+        tokio::pin!(conn);
+        tokio::select! {
+            _ = &mut conn => {}
+            Ok(()) = stall_rx => {
+                // Park with the socket held open. PING frames from the client
+                // will go unacknowledged because the H2 frame loop is no longer
+                // driven.
+                std::future::pending::<()>().await;
+            }
+        }
+    });
+
+    (addr, stall_tx)
+}
+
+/// When the server stops responding to H2 PING frames, the keep-alive timeout
+/// evicts the connection from the pool. The subsequent request fails cleanly
+/// rather than hanging or being dispatched over a dead connection.
+///
+/// Virtual time is advanced using `tokio::time::advance` with short keep-alive
+/// intervals so no real sleeps are needed.
+#[tokio::test(start_paused = true)]
+async fn h2_keep_alive_ping_timeout_evicts_connection() {
+    let ctx = h2_connections_context();
+    let (addr, stall_tx) = spawn_h2c_stall_server().await;
+
+    // PING after 50 ms; close if no ACK within 25 ms.
+    let config = parse_config_with_vars(
+        indoc! {"
+            protocol: http2
+            http2:
+              keep_alive_interval: ${env.KA_INTERVAL}
+              keep_alive_timeout: ${env.KA_TIMEOUT}
+        "},
+        &[("KA_INTERVAL", "50ms"), ("KA_TIMEOUT", "25ms")],
+    );
+    let client = new_client(&config);
+
+    // Request #1: establishes the connection.
+    let req = http::Request::builder()
+        .method(http::Method::GET)
+        .uri(format!("http://{addr}/"))
+        .body(empty_body())
+        .unwrap();
+    let resp = client.clone().oneshot(req).await.expect("first request ok");
+    resp.into_body().collect().await.unwrap();
+
+    // Connection is idle, held by the singleton.
+    snapshot!(ctx, @r#"
+    - name: http.client.open_connections
+      description: Number of open connections in the HTTP client pool
+      unit: "{connection}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              http.connection.state: active
+              network.protocol.version: "2"
+              server.address: 127.0.0.1
+              server.port: "<port>"
+            value: 0
+          - attributes:
+              http.connection.state: idle
+              network.protocol.version: "2"
+              server.address: 127.0.0.1
+              server.port: "<port>"
+            value: 1
+        is_monotonic: false
+        temporality: Cumulative
+    "#);
+
+    // Stall the server: no more PING ACKs from this point.
+    stall_tx.send(()).unwrap();
+
+    // Advance virtual time past keep_alive_interval + keep_alive_timeout.
+    // The H2 connection driver detects the missing ACK and closes the connection.
+    tokio::time::advance(Duration::from_millis(100)).await;
+    for _ in 0..30 {
+        tokio::task::yield_now().await;
+    }
+
+    // Request #2: poll_ready detects the closed sender and evicts the singleton.
+    // The listen socket is closed, so reconnection fails — the error proves the
+    // dead connection was evicted rather than silently reused.
+    let req2 = http::Request::builder()
+        .method(http::Method::GET)
+        .uri(format!("http://{addr}/"))
+        .body(empty_body())
+        .unwrap();
+    client
+        .clone()
+        .oneshot(req2)
+        .await
+        .expect_err("dead connection must be detected and evicted");
+}
