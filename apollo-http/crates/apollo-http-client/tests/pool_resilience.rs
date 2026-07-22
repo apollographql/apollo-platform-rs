@@ -386,8 +386,6 @@ async fn h2_pool_reconnects_after_server_drop() {
 
     // Request #2: the server sent GOAWAY after request #1. The pool must reconnect
     // and succeed rather than propagating ChannelClosed.
-    //
-    // EXPECTED: fails before the companion fix; passes after.
     let resp = client
         .clone()
         .oneshot(get_request(addr))

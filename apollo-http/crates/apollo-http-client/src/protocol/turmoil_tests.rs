@@ -354,8 +354,6 @@ fn h2_pool_reconnects_after_connection_drop() {
 
         // Request #2: the connection was closed by the server. The pool must
         // reconnect rather than returning an error.
-        //
-        // EXPECTED: fails before the companion fix; passes after.
         let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
             .await
             .expect("second request must succeed after pool reconnects");
@@ -427,7 +425,6 @@ fn h2_recovers_after_partition_and_repair() {
 
 /// After the remote drops an H1 connection the pool evicts the broken entry,
 /// and the next request establishes a new connection and succeeds.
-///
 #[test]
 fn h1_pool_reconnects_after_connection_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
