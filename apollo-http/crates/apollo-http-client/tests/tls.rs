@@ -296,8 +296,8 @@ async fn tls_handshake_failure_does_not_cache_failed_entry() {
         "expected Transport error on first request, got {err:?}"
     );
 
-    // Request #2: must also fail with a Transport error, not a cached broken-connection
-    // error. A stale broken entry would surface as a different error variant.
+    // Request #2: must also fail — the pool makes a fresh attempt rather than
+    // returning a cached error.
     let err = get_https(&client, addr)
         .await
         .expect_err("untrusted CA should still be rejected");

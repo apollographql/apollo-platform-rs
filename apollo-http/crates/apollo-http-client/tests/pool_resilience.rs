@@ -417,8 +417,9 @@ async fn h1_pool_reconnects_after_server_drop() {
         tokio::task::yield_now().await;
     }
 
-    // Request #2 may see the broken connection and fail (pool detects it on
-    // poll_ready). Ignore the result — the pool evicts the broken entry.
+    // Request #2: the H1 pool detects the broken connection at poll_ready time and
+    // evicts it, returning an error to the caller. This is the H1 pool's contract:
+    // it does not retry transparently. Request #3 always succeeds on the fresh entry.
     let _ = client.clone().oneshot(get_request(addr)).await;
 
     // Request #3: pool is clean after eviction — new connection, must succeed.

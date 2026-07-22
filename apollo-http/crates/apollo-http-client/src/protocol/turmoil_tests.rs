@@ -346,15 +346,6 @@ fn h2_pool_reconnects_after_connection_drop() {
 
 /// After a network partition kills the H2 connection, multiple failed requests
 /// during the outage must not prevent eventual recovery once the network is repaired.
-///
-/// When `poll_ready` returns `ChannelClosed` the pool evicts the broken entry
-/// immediately. Subsequent requests during the partition attempt reconnection and
-/// fail (connect fails). Once the partition is lifted the next request establishes a
-/// fresh connection and succeeds.
-///
-/// This test passes from day one — it exercises the pool's error-detection path
-/// independently of the reconnect fix. Short keep-alive (25ms + 25ms) is used so
-/// the partition is detected quickly in virtual time.
 #[test]
 fn h2_recovers_after_partition_and_repair() {
     let conn_count = Arc::new(AtomicUsize::new(0));
@@ -389,8 +380,11 @@ fn h2_recovers_after_partition_and_repair() {
             tokio::task::yield_now().await;
         }
 
-        // Make several requests during the outage. Each one fails — the broken entry
-        // is evicted on the first ChannelClosed and later attempts fail to connect.
+        // Make several requests during the outage. Each one fails — the broken entry is
+        // evicted on the first ChannelClosed, and subsequent attempts fail to reconnect
+        // because the partition is still active. The advances are small so the idle
+        // eviction timer (200ms) does not fire; turmoil's virtual clock makes this
+        // deterministic.
         for _ in 0..10 {
             tokio::time::advance(Duration::from_millis(10)).await;
             for _ in 0..5 {
@@ -423,8 +417,6 @@ fn h2_recovers_after_partition_and_repair() {
 /// After the remote drops an H1 connection the pool evicts the broken entry,
 /// and the next request establishes a new connection and succeeds.
 ///
-/// Unlike the H2 pool (which uses a singleton), the H1 pool detects broken
-/// connections via `poll_ready` and discards them — so this test passes from day one.
 #[test]
 fn h1_pool_reconnects_after_connection_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
@@ -462,8 +454,9 @@ fn h1_pool_reconnects_after_connection_drop() {
             tokio::task::yield_now().await;
         }
 
-        // Request #2: the cached connection may be detected as broken.
-        // Ignore the result — the pool evicts the broken entry when poll_ready fails.
+        // Request #2: the H1 pool detects the broken connection at poll_ready time and
+        // evicts it, returning an error to the caller. This is the H1 pool's contract:
+        // it does not retry transparently. Request #3 always succeeds on the fresh entry.
         let _ = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11)).await;
 
         // Request #3: the broken connection has been evicted; the pool establishes

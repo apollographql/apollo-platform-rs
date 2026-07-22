@@ -916,14 +916,17 @@ async fn spawn_h2c_stall_server() -> (SocketAddr, tokio::sync::oneshot::Sender<(
 /// evicts the connection from the pool. The subsequent request fails cleanly
 /// rather than hanging or being dispatched over a dead connection.
 ///
-/// Virtual time is advanced using `tokio::time::advance` with short keep-alive
-/// intervals so no real sleeps are needed.
-#[tokio::test(start_paused = true)]
+/// This test uses real wall-clock time with short intervals (~200 ms total).
+/// Virtual clock (`start_paused = true`) is not used here because tokio's
+/// auto-advance can fire during the TCP connect + H2 handshake phase — before
+/// the keep-alive timer is even registered — causing spurious timeouts.
+#[tokio::test]
 async fn h2_keep_alive_ping_timeout_evicts_connection() {
     let ctx = h2_connections_context();
     let (addr, stall_tx) = spawn_h2c_stall_server().await;
 
-    // PING after 50 ms; close if no ACK within 25 ms.
+    // Short but real intervals: PING after 100 ms, close if no ACK within
+    // 50 ms. Total test wall-clock time is around 200 ms.
     let config = parse_config_with_vars(
         indoc! {"
             protocol: http2
@@ -931,7 +934,7 @@ async fn h2_keep_alive_ping_timeout_evicts_connection() {
               keep_alive_interval: ${env.KA_INTERVAL}
               keep_alive_timeout: ${env.KA_TIMEOUT}
         "},
-        &[("KA_INTERVAL", "50ms"), ("KA_TIMEOUT", "25ms")],
+        &[("KA_INTERVAL", "100ms"), ("KA_TIMEOUT", "50ms")],
     );
     let client = new_client(&config);
 
@@ -971,12 +974,9 @@ async fn h2_keep_alive_ping_timeout_evicts_connection() {
     // Stall the server: no more PING ACKs from this point.
     stall_tx.send(()).unwrap();
 
-    // Advance virtual time past keep_alive_interval + keep_alive_timeout.
-    // The H2 connection driver detects the missing ACK and closes the connection.
-    tokio::time::advance(Duration::from_millis(100)).await;
-    for _ in 0..30 {
-        tokio::task::yield_now().await;
-    }
+    // Wait past keep_alive_interval + keep_alive_timeout (150 ms total).
+    // Real sleep is intentional — see the test doc comment.
+    tokio::time::sleep(Duration::from_millis(200)).await;
 
     // Request #2: poll_ready detects the closed sender and evicts the singleton.
     // The listen socket is closed, so reconnection fails — the error proves the
