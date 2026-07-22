@@ -18,6 +18,8 @@
 
 mod cache;
 mod config;
+mod layer;
 
 pub use cache::Cache;
 pub use config::CacheConfig;
+pub use layer::{CacheLayer, CacheService};

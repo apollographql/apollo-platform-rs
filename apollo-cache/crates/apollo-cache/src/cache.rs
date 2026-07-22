@@ -24,7 +24,6 @@ use std::hash::Hash;
 /// ```rust
 /// use apollo_cache::Cache;
 /// use std::collections::HashMap;
-/// use std::future::Future;
 /// use std::sync::{Arc, Mutex};
 ///
 /// #[derive(Clone)]
@@ -53,15 +52,15 @@ pub trait Cache: Send + Sync + 'static {
     type Response: Clone + Send + Sync + 'static;
 
     /// Returns the cached response, or `None` on a miss or backend error.
-    fn get(
-        &self,
-        request: &Self::Request,
-    ) -> impl Future<Output = Option<Self::Response>> + Send + '_;
+    fn get<'a>(
+        &'a self,
+        request: &'a Self::Request,
+    ) -> impl Future<Output = Option<Self::Response>> + Send + 'a;
 
     /// Stores the response. Errors are dropped; implementations should record them in metrics.
-    fn set(
-        &self,
-        request: &Self::Request,
+    fn set<'a>(
+        &'a self,
+        request: &'a Self::Request,
         response: Self::Response,
-    ) -> impl Future<Output = ()> + Send + '_;
+    ) -> impl Future<Output = ()> + Send + 'a;
 }
