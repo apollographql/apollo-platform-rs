@@ -290,9 +290,6 @@ where
             // connection also starts unready until established, which would cause spurious
             // not-ready signals. Meaningful backpressure would require pinning each caller to
             // exactly one target host.
-            //
-            // Clone k so the original is available for a single reconnect attempt if the
-            // cached connection turns out to be broken (see below).
             let mut conn = s
                 .ready()
                 .await
@@ -300,10 +297,8 @@ where
                 .call(k.clone())
                 .await
                 .map_err(|e| into_http_client_error(e.into()))?;
-            // Poll the connection before sending the request. When the remote has dropped the
-            // connection since the pool last used it, `Singled::poll_ready` propagates the error
-            // and clears the singleton back to `State::Empty`. Retry once: the pool is now empty
-            // so the next `s.ready().await` establishes a fresh connection.
+            // Returning an error from `.ready()` means the connection is broken, so we try to
+            // get a new one from the connector.
             if let Err(e) = conn.ready().await {
                 if !e.is_closed() {
                     return Err(HttpClientError::Request { source: e });
