@@ -15,3 +15,9 @@
 //! Configuration values, context that arrives out-of-band, or mutable shared state all represent
 //! inputs the cache cannot see. Include such data in the request type, or incorporate it into a
 //! key prefix when constructing the cache (see `apollo-cache-redis` for the `key_prefix` option).
+
+mod cache;
+mod config;
+
+pub use cache::Cache;
+pub use config::CacheConfig;
