@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "apollo-blocking/crates/*",
+    "apollo-cache/crates/*",
     "apollo-configuration/crates/*",
     "apollo-cors/crates/*",
     "apollo-errors/crates/*",
