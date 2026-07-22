@@ -428,9 +428,10 @@ async fn h1_pool_reconnects_after_server_drop() {
     closed_rx.await.ok();
     tokio::task::yield_now().await;
 
-    // Request #2: the H1 pool detects the broken connection at poll_ready time and
-    // evicts it, returning an error to the caller. This is the H1 pool's contract:
-    // it does not retry transparently. Request #3 always succeeds on the fresh entry.
+    // Request #2: always fails — the pool hands out the broken handle, poll_ready
+    // errors, and the pool evicts it. Hyper does not transparently retry H1
+    // connections after a server-side close (hyperium/hyper#3077); that retry was
+    // added for H2 only (hyperium/hyper#2585). Request #3 gets a fresh connection.
     let _ = client.clone().oneshot(get_request(addr)).await;
 
     // Request #3: pool is clean after eviction — new connection, must succeed.
