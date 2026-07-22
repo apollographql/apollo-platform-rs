@@ -925,7 +925,7 @@ async fn proxy_drops_tunnel_client_errors_cleanly() {
         "expected Transport error after tunnel drop, got {err:?}"
     );
 
-    // Request #2: the pool makes a fresh CONNECT attempt (the proxy drops it again).
+    // Request #2: must also fail — the proxy drops every tunnel.
     let err = client
         .clone()
         .oneshot(make_req())
