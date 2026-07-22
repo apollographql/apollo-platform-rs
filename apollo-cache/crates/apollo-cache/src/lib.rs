@@ -16,10 +16,12 @@
 //! inputs the cache cannot see. Include such data in the request type, or incorporate it into a
 //! key prefix when constructing the cache (see `apollo-cache-redis` for the `key_prefix` option).
 
+mod builder;
 mod cache;
 mod config;
 mod layer;
 
+pub use builder::ServiceBuilderExt;
 pub use cache::Cache;
 pub use config::CacheConfig;
 pub use layer::{CacheLayer, CacheService};

@@ -119,7 +119,7 @@ mod tests {
     #[derive(Clone)]
     struct MapCache {
         store: Arc<Mutex<HashMap<u32, String>>>,
-        /// Counts how many times `set` was called.
+        gets: Arc<Mutex<u32>>,
         sets: Arc<Mutex<u32>>,
     }
 
@@ -127,8 +127,13 @@ mod tests {
         fn new() -> Self {
             Self {
                 store: Arc::new(Mutex::new(HashMap::new())),
+                gets: Arc::new(Mutex::new(0)),
                 sets: Arc::new(Mutex::new(0)),
             }
+        }
+
+        fn get_count(&self) -> u32 {
+            *self.gets.lock().unwrap()
         }
 
         fn set_count(&self) -> u32 {
@@ -141,6 +146,7 @@ mod tests {
         type Response = String;
 
         async fn get(&self, request: &u32) -> Option<String> {
+            *self.gets.lock().unwrap() += 1;
             self.store.lock().unwrap().get(request).cloned()
         }
 
@@ -197,6 +203,7 @@ mod tests {
         assert_eq!(response, "42");
         assert_eq!(inner.call_count(), 1, "inner called once on miss");
         assert_eq!(cache.set_count(), 1, "response stored in cache");
+        assert_eq!(cache.get_count(), 1, "cache read from once (cache miss)");
     }
 
     #[tokio::test]
@@ -216,6 +223,11 @@ mod tests {
         assert_eq!(response, "7");
         assert_eq!(inner.call_count(), 1, "inner called only once");
         assert_eq!(cache.set_count(), 1, "cache written only once");
+        assert_eq!(
+            cache.get_count(),
+            2,
+            "cache read from twice - 1 miss, 1 hit"
+        );
     }
 
     #[tokio::test]
@@ -238,7 +250,12 @@ mod tests {
             2,
             "inner called once per unique request"
         );
-        assert_eq!(cache.set_count(), 2, "cache written to twice")
+        assert_eq!(cache.set_count(), 2, "cache written to twice");
+        assert_eq!(
+            cache.get_count(),
+            4,
+            "cache read from four times - 2 misses, 2 hits"
+        );
     }
 
     #[tokio::test]
@@ -261,6 +278,7 @@ mod tests {
         // Second call: L1 hits → L2 and inner not reached
         svc.ready().await.unwrap().call(5).await.unwrap();
         assert_eq!(inner.call_count(), 1, "inner not called on L1 hit");
+        assert_eq!(l2.get_count(), 1, "L2 get not called on L1 hit");
         assert_eq!(l2.set_count(), 1, "L2 not written on L1 hit");
     }
 }
