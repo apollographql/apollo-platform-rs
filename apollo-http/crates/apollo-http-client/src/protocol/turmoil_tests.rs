@@ -218,14 +218,25 @@ fn spawn_h2_server(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
 
 /// Like [`spawn_h2_server`] but closes each connection after the first request
 /// by sending a GOAWAY frame. Used in tests that need a single-request server.
-fn spawn_h2_server_one_request(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
+///
+/// The returned [`Notify`](tokio::sync::Notify) fires when the first connection
+/// has fully shut down (GOAWAY sent, TCP closed), letting the client wait before
+/// making the next request.
+fn spawn_h2_server_one_request(
+    sim: &mut turmoil::Sim,
+    conn_count: Arc<AtomicUsize>,
+) -> Arc<tokio::sync::Notify> {
+    let closed = Arc::new(tokio::sync::Notify::new());
+    let closed_for_host = closed.clone();
     sim.host("server", move || {
         let conn_count = conn_count.clone();
+        let closed = closed_for_host.clone();
         async move {
             let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
             loop {
                 let (stream, _) = listener.accept().await?;
                 conn_count.fetch_add(1, Ordering::Relaxed);
+                let closed = closed.clone();
                 tokio::spawn(async move {
                     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
                     let done_tx = Arc::new(Mutex::new(Some(done_tx)));
@@ -256,10 +267,13 @@ fn spawn_h2_server_one_request(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsi
                         conn.as_mut().graceful_shutdown();
                         tokio::select! { result = &mut conn => { result.ok(); } }
                     }
+
+                    closed.notify_one();
                 });
             }
         }
     });
+    closed
 }
 
 // ---- H1 server helper -------------------------------------------------------
@@ -268,15 +282,23 @@ fn spawn_h2_server_one_request(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsi
 /// `Connection: close` so hyper closes the TCP connection after each response.
 /// This lets the client's conn driver detect the close immediately.
 ///
-/// `conn_count` is incremented once per accepted TCP connection.
-fn spawn_h1_server_close_after_response(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
+/// `conn_count` is incremented once per accepted TCP connection. The returned
+/// [`Notify`](tokio::sync::Notify) fires when the first connection is fully closed.
+fn spawn_h1_server_close_after_response(
+    sim: &mut turmoil::Sim,
+    conn_count: Arc<AtomicUsize>,
+) -> Arc<tokio::sync::Notify> {
+    let closed = Arc::new(tokio::sync::Notify::new());
+    let closed_for_host = closed.clone();
     sim.host("server", move || {
         let conn_count = conn_count.clone();
+        let closed = closed_for_host.clone();
         async move {
             let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
             loop {
                 let (stream, _) = listener.accept().await?;
                 conn_count.fetch_add(1, Ordering::Relaxed);
+                let closed = closed.clone();
                 tokio::spawn(async move {
                     let svc = hyper::service::service_fn(|_req: http::Request<Incoming>| async {
                         Ok::<_, Infallible>(
@@ -290,10 +312,12 @@ fn spawn_h1_server_close_after_response(sim: &mut turmoil::Sim, conn_count: Arc<
                         .serve_connection(TokioIo::new(stream), svc)
                         .await
                         .ok();
+                    closed.notify_one();
                 });
             }
         }
     });
+    closed
 }
 
 // ---- Tests ------------------------------------------------------------------
@@ -310,7 +334,7 @@ fn h2_pool_reconnects_after_connection_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
     let mut sim = build_sim();
 
-    spawn_h2_server_one_request(&mut sim, conn_count.clone());
+    let closed = spawn_h2_server_one_request(&mut sim, conn_count.clone());
 
     sim.client("client", async move {
         let metrics = make_metrics();
@@ -323,11 +347,10 @@ fn h2_pool_reconnects_after_connection_drop() {
             .expect("first request must succeed");
         drain(resp1).await;
 
-        // Yield to let the server's GOAWAY propagate and hyper's conn driver detect
-        // the closure before attempting the second request.
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
+        // Wait until the server has finished sending GOAWAY and fully closed the TCP
+        // connection, then yield once so hyper's conn driver can process the closure.
+        closed.notified().await;
+        tokio::task::yield_now().await;
 
         // Request #2: the connection was closed by the server. The pool must
         // reconnect rather than returning an error.
@@ -372,35 +395,23 @@ fn h2_recovers_after_partition_and_repair() {
         // The keep-alive detects the dead connection within ~50ms of virtual time.
         turmoil::partition("client", "server");
 
-        // Advance past the keep-alive timeout so the H2 conn driver exits and the
-        // sender becomes broken. Extra yields let the conn driver process the timer
-        // wakeups before we attempt further requests.
-        tokio::time::advance(Duration::from_millis(60)).await;
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        // Sleep past the keep-alive timeout. The clock auto-advances through each KA
+        // timer in sequence, running the conn driver until it detects the dead
+        // connection and exits.
+        tokio::time::sleep(Duration::from_millis(60)).await;
 
         // Make several requests during the outage. Each one fails — the broken entry is
         // evicted on the first ChannelClosed, and subsequent attempts fail to reconnect
-        // because the partition is still active. The advances are small so the idle
-        // eviction timer (200ms) does not fire; turmoil's virtual clock makes this
+        // because the partition is still active. Each sleep advances time by 10ms so the
+        // idle eviction timer (200ms) does not fire; turmoil's virtual clock makes this
         // deterministic.
         for _ in 0..10 {
-            tokio::time::advance(Duration::from_millis(10)).await;
-            for _ in 0..5 {
-                tokio::task::yield_now().await;
-            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
             let _ = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2)).await;
         }
 
         // Repair the network so a fresh connection can be established.
         turmoil::repair("client", "server");
-
-        // Give the runtime a moment to process the repair before reconnecting.
-        tokio::time::advance(Duration::from_millis(60)).await;
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
 
         // Pool is empty (broken entry was evicted); a new connection must be made.
         let resp = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
@@ -424,7 +435,7 @@ fn h1_pool_reconnects_after_connection_drop() {
 
     // Server responds with `Connection: close` on every request so hyper closes
     // the TCP connection after each response.
-    spawn_h1_server_close_after_response(&mut sim, conn_count.clone());
+    let closed = spawn_h1_server_close_after_response(&mut sim, conn_count.clone());
 
     sim.client("client", async move {
         let idle_timeout = Duration::from_secs(60);
@@ -448,11 +459,10 @@ fn h1_pool_reconnects_after_connection_drop() {
             .expect("first request must succeed");
         drain(resp1).await;
 
-        // Yield so hyper's H1 conn driver has a chance to read the TCP EOF and
-        // mark the sender as broken before the next request.
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
+        // Wait for the server to fully close the TCP connection, then yield once so
+        // hyper's H1 conn driver can read the EOF.
+        closed.notified().await;
+        tokio::task::yield_now().await;
 
         // Request #2: the H1 pool detects the broken connection at poll_ready time and
         // evicts it, returning an error to the caller. This is the H1 pool's contract:
@@ -500,16 +510,12 @@ fn h2_idle_connection_evicted_after_timeout() {
             "one connection after first request"
         );
 
-        // Advance virtual time by 3× the idle_timeout. The eviction task runs every
-        // idle_timeout interval; advancing 3× ensures at least one interval elapses
-        // entirely after the connection became idle, regardless of any H2-internal
-        // timer that may have advanced the virtual clock during connection setup.
-        // Extra yields let the eviction task and H2 conn driver process the timer
-        // wakeups before the second request.
-        tokio::time::advance(idle_timeout * 3).await;
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        // Sleep for 3× the idle_timeout. The turmoil clock auto-advances to each
+        // pending timer in sequence, so the eviction task runs and evicts the
+        // connection before the sleep completes. The 3× factor ensures at least one
+        // full idle_timeout elapses after the connection became idle, regardless of
+        // any H2-internal timer that advanced the clock during connection setup.
+        tokio::time::sleep(idle_timeout * 3).await;
 
         // Request #2: the pool is now empty (eviction fired), so a new connection
         // must be established.
