@@ -1,0 +1,251 @@
+use std::time::Duration;
+
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::Gauge;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::MissedTickBehavior;
+
+/// Passed to the callback in [`GaugeExt::poll`](super::ext::GaugeExt::poll), mirroring the
+/// [`ObservableGauge`](opentelemetry::metrics::ObservableGauge) callback API.
+pub struct GaugeObserver<'a, T>(&'a Gauge<T>);
+
+impl<T> GaugeObserver<'_, T> {
+    /// Records one value for the gauge with the given attributes.
+    ///
+    /// Call this more than once per tick to report several attribute
+    /// combinations (for example, one value per cache backend) from a single callback.
+    pub fn observe(&self, value: T, attributes: &[KeyValue]) {
+        self.0.record(value, attributes);
+    }
+}
+
+/// Cancels the background task spawned by [`GaugeExt::poll`](super::ext::GaugeExt::poll) on drop.
+///
+/// Dropping this guard signals the task to stop but does not wait for it: a
+/// tick already in flight, or one that wins a race against the cancellation
+/// signal, may still invoke the callback once more before the task exits.
+/// Use [`shutdown`](Self::shutdown) when the caller must be certain no
+/// further callback invocations will occur — for example, before tearing
+/// down state the callback reads from.
+#[must_use]
+pub struct PollGuard {
+    stop: oneshot::Sender<()>,
+    handle: JoinHandle<()>,
+}
+
+impl PollGuard {
+    /// Spawns a background task that calls `callback` with a [`GaugeObserver`] for
+    /// `gauge` every `interval`. The first tick fires immediately.
+    pub fn new<T: Send + 'static>(
+        gauge: Gauge<T>,
+        interval: Duration,
+        callback: impl Fn(&GaugeObserver<T>) + Send + 'static,
+    ) -> Self
+    where
+        Gauge<T>: Send + 'static,
+    {
+        let (stop, mut stop_rx) = oneshot::channel();
+
+        let handle = tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval);
+            // A gauge tick should reflect the state at that moment, not catch up on
+            // ticks missed during a slow callback. The default `Burst` behavior would
+            // fire several back-to-back samples after a delay instead of just pushing
+            // the next sample later, which would misrepresent a single point in time
+            // as several.
+            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+            loop {
+                tokio::select! {
+                    _ = ticker.tick() => {
+                        let observer = GaugeObserver(&gauge);
+                        // The callback is caller-provided and runs on every tick for the
+                        // life of the process; a panic here must not silently end metric
+                        // collection permanently. Catch it, log it, and keep polling.
+                        if let Err(payload) =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(&observer)))
+                        {
+                            let message = payload
+                                .downcast_ref::<&str>()
+                                .copied()
+                                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                                .unwrap_or("unknown panic payload");
+                            tracing::error!(panic = message, "gauge poll callback panicked");
+                        }
+                    }
+                    _ = &mut stop_rx => break,
+                }
+            }
+        });
+
+        Self { stop, handle }
+    }
+
+    /// Signals the background task to stop and waits for it to exit.
+    ///
+    /// Unlike dropping the guard, this guarantees no further callback
+    /// invocations happen once it returns: this waits for any tick already in
+    /// progress or already queued to finish before the task exits, rather
+    /// than just signaling it to do so.
+    pub async fn shutdown(self) {
+        drop(self.stop);
+        let _ = self.handle.await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use apollo_opentelemetry_test::TelemetryContext;
+    use opentelemetry::global;
+
+    use crate::metrics::GaugeExt;
+
+    #[tokio::test]
+    async fn callback_fires_at_interval() {
+        let ctx = TelemetryContext::new();
+        let gauge = global::meter_provider()
+            .meter("test")
+            .i64_gauge("test.polled")
+            .build();
+
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let ticks_clone = ticks.clone();
+        let guard = gauge.poll(Duration::from_millis(10), move |observer| {
+            ticks_clone.fetch_add(1, Ordering::SeqCst);
+            observer.observe(1, &[]);
+        });
+
+        // Real short interval + a bounded wait, following the pattern
+        // `TelemetryContext::wait_for_metric` establishes for background-task metrics
+        // rather than a paused clock, since the poll task genuinely needs to run.
+        ctx.wait_for_metric("test.polled", Duration::from_secs(5))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        assert!(
+            ticks.load(Ordering::SeqCst) >= 2,
+            "expected multiple ticks, got {}",
+            ticks.load(Ordering::SeqCst)
+        );
+
+        guard.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn shutdown_stops_further_ticks() {
+        let ctx = TelemetryContext::new();
+        let gauge = global::meter_provider()
+            .meter("test")
+            .i64_gauge("test.polled")
+            .build();
+
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let ticks_clone = ticks.clone();
+        let guard = gauge.poll(Duration::from_millis(10), move |observer| {
+            ticks_clone.fetch_add(1, Ordering::SeqCst);
+            observer.observe(1, &[]);
+        });
+
+        ctx.wait_for_metric("test.polled", Duration::from_secs(5))
+            .await;
+        guard.shutdown().await;
+
+        let count_at_shutdown = ticks.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        assert_eq!(
+            ticks.load(Ordering::SeqCst),
+            count_at_shutdown,
+            "no more ticks should fire once shutdown() has returned"
+        );
+    }
+
+    #[tokio::test]
+    async fn drop_cancels_the_task() {
+        let ctx = TelemetryContext::new();
+        let gauge = global::meter_provider()
+            .meter("test")
+            .i64_gauge("test.polled")
+            .build();
+
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let ticks_clone = ticks.clone();
+        let guard = gauge.poll(Duration::from_millis(10), move |observer| {
+            ticks_clone.fetch_add(1, Ordering::SeqCst);
+            observer.observe(1, &[]);
+        });
+
+        ctx.wait_for_metric("test.polled", Duration::from_secs(5))
+            .await;
+        drop(guard); // no `shutdown()` — exercise the plain-drop path
+
+        // Dropping only signals cancellation, racing whatever tick is in flight —
+        // let that race settle before taking the "should now be stable" snapshot,
+        // otherwise this assertion would flake on which side of the race it lands.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let count_after_drop = ticks.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        assert_eq!(
+            ticks.load(Ordering::SeqCst),
+            count_after_drop,
+            "dropping the guard should stop the task promptly"
+        );
+    }
+
+    #[tokio::test]
+    async fn multiple_observe_calls_per_tick_all_record() {
+        let ctx = TelemetryContext::new();
+        let gauge = global::meter_provider()
+            .meter("test")
+            .i64_gauge("test.multi")
+            .build();
+
+        let guard = gauge.poll(Duration::from_millis(10), move |observer| {
+            observer.observe(1, &[opentelemetry::KeyValue::new("kind", "memory")]);
+            observer.observe(2, &[opentelemetry::KeyValue::new("kind", "redis")]);
+        });
+
+        ctx.wait_for_metric("test.multi", Duration::from_secs(5))
+            .await;
+        guard.shutdown().await;
+
+        apollo_opentelemetry_test::assert_metric!(ctx, "test.multi", value: 1, "kind" = "memory");
+        apollo_opentelemetry_test::assert_metric!(ctx, "test.multi", value: 2, "kind" = "redis");
+    }
+
+    #[tokio::test]
+    async fn callback_panic_does_not_kill_the_task() {
+        let ctx = TelemetryContext::new();
+        let gauge = global::meter_provider()
+            .meter("test")
+            .i64_gauge("test.polled")
+            .build();
+
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let ticks_clone = ticks.clone();
+        let guard = gauge.poll(Duration::from_millis(10), move |observer| {
+            let n = ticks_clone.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                panic!("boom");
+            }
+            observer.observe(1, &[]);
+        });
+
+        // The first tick panics; wait for a later, successful tick to prove the
+        // task survived rather than dying silently with the panicking task.
+        ctx.wait_for_metric("test.polled", Duration::from_secs(5))
+            .await;
+        guard.shutdown().await;
+
+        assert!(
+            ticks.load(Ordering::SeqCst) >= 2,
+            "expected ticking to continue after the callback panicked"
+        );
+    }
+}

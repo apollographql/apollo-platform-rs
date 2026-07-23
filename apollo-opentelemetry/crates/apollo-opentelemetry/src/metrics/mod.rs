@@ -7,11 +7,11 @@
 //!
 //! # Guards
 //!
-//! Four guards are available, each accessed via an extension trait on the corresponding
+//! Five guards are available, each accessed via an extension trait on the corresponding
 //! OpenTelemetry instrument type. Import the traits you need:
 //!
 //! ```
-//! use apollo_opentelemetry::metrics::{CounterExt, FutureExt, HistogramExt, UpDownCounterExt};
+//! use apollo_opentelemetry::metrics::{CounterExt, FutureExt, GaugeExt, HistogramExt, UpDownCounterExt};
 //! ```
 //!
 //! - [`track`](UpDownCounterExt::track) — increments an `UpDownCounter` on entry and
@@ -28,6 +28,11 @@
 //!
 //! - [`add_on_drop`](CounterExt::add_on_drop) — adds a value to a `Counter` on drop. Use this
 //!   to count completed operations or bytes transferred.
+//!
+//! - [`poll`](GaugeExt::poll) — spawns a background task that samples state into a `Gauge` on
+//!   a fixed interval. Use this for state that must be sampled periodically rather than recorded
+//!   at a single point, such as cache entry counts or connection pool sizes, where the eagerly
+//!   constructible `Gauge` is preferred over `ObservableGauge`'s deferred callback registration.
 //!
 //! In addition, [`with_guard`](FutureExt::with_guard) is available on any `Future` and ties a
 //! guard's lifetime to that future — the guard drops when the future resolves or is cancelled.
@@ -118,13 +123,15 @@ mod counter;
 mod duration_histogram;
 mod ext;
 mod future;
+mod gauge;
 mod histogram;
 mod up_down_counter;
 
 pub use counter::AddValueGuard;
 pub use duration_histogram::RecordDurationGuard;
-pub use ext::{CounterExt, HistogramExt, UpDownCounterExt};
+pub use ext::{CounterExt, GaugeExt, HistogramExt, UpDownCounterExt};
 pub use future::{FutureExt, WithGuard};
+pub use gauge::{GaugeObserver, PollGuard};
 pub use histogram::RecordValueGuard;
 /// Clock used to measure elapsed time in [`RecordDurationGuard`].
 ///
