@@ -49,12 +49,12 @@ impl PollGuard {
 
         let handle = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
-            // A gauge tick should reflect the state at that moment, not catch up on
-            // ticks missed during a slow callback. The default `Burst` behavior would
-            // fire several back-to-back samples after a delay instead of just pushing
-            // the next sample later, which would misrepresent a single point in time
-            // as several.
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            // Keep ticks aligned to the original fixed schedule rather than rebasing
+            // after a delay (`Delay`) or bursting to catch up (`Burst`, the default).
+            // A delayed tick is simply skipped, so on a graph of sampled values a slow
+            // callback shows up as a clean gap on an otherwise regular grid, rather
+            // than every later sample silently drifting later too.
+            ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
             loop {
                 tokio::select! {
