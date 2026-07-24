@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Gauge;
-use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
@@ -22,15 +21,13 @@ impl<T> GaugeObserver<'_, T> {
 
 /// Cancels the background task spawned by [`GaugeExt::poll`](super::ext::GaugeExt::poll) on drop.
 ///
-/// Dropping this guard signals the task to stop but does not wait for it: a
-/// tick already in flight, or one that wins a race against the cancellation
-/// signal, may still invoke the callback once more before the task exits.
-/// Use [`shutdown`](Self::shutdown) when the caller must be certain no
+/// Dropping this guard aborts the task but does not wait for it to actually
+/// exit: a callback invocation already in progress still runs to completion
+/// first. Use [`shutdown`](Self::shutdown) when the caller must be certain no
 /// further callback invocations will occur — for example, before tearing
 /// down state the callback reads from.
 #[must_use]
 pub struct PollGuard {
-    stop: oneshot::Sender<()>,
     handle: JoinHandle<()>,
 }
 
@@ -45,8 +42,6 @@ impl PollGuard {
     where
         Gauge<T>: Send + 'static,
     {
-        let (stop, mut stop_rx) = oneshot::channel();
-
         let handle = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
             // Keep ticks aligned to the original fixed schedule rather than rebasing
@@ -57,40 +52,45 @@ impl PollGuard {
             ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
             loop {
-                tokio::select! {
-                    _ = ticker.tick() => {
-                        let observer = GaugeObserver(&gauge);
-                        // The callback is caller-provided and runs on every tick for the
-                        // life of the process; a panic here must not silently end metric
-                        // collection permanently. Catch it, log it, and keep polling.
-                        if let Err(payload) =
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(&observer)))
-                        {
-                            let message = payload
-                                .downcast_ref::<&str>()
-                                .copied()
-                                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                                .unwrap_or("unknown panic payload");
-                            tracing::error!(panic = message, "gauge poll callback panicked");
-                        }
-                    }
-                    _ = &mut stop_rx => break,
+                ticker.tick().await;
+                let observer = GaugeObserver(&gauge);
+                // The callback is caller-provided and runs on every tick for the
+                // life of the process; a panic here must not silently end metric
+                // collection permanently. Catch it, log it, and keep polling.
+                if let Err(payload) =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(&observer)))
+                {
+                    let message = payload
+                        .downcast_ref::<&str>()
+                        .copied()
+                        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                        .unwrap_or("unknown panic payload");
+                    tracing::error!(panic = message, "gauge poll callback panicked");
                 }
             }
         });
 
-        Self { stop, handle }
+        Self { handle }
     }
 
-    /// Signals the background task to stop and waits for it to exit.
+    /// Aborts the background task and waits for it to exit.
     ///
     /// Unlike dropping the guard, this guarantees no further callback
-    /// invocations happen once it returns: this waits for any tick already in
-    /// progress or already queued to finish before the task exits, rather
-    /// than just signaling it to do so.
-    pub async fn shutdown(self) {
-        drop(self.stop);
-        let _ = self.handle.await;
+    /// invocations happen once it returns: this waits for any callback
+    /// invocation already in progress to finish before the task exits,
+    /// rather than just signaling it to do so.
+    pub async fn shutdown(mut self) {
+        self.handle.abort();
+        let _ = (&mut self.handle).await;
+    }
+}
+
+impl Drop for PollGuard {
+    fn drop(&mut self) {
+        // `abort()` requests cancellation at the task's next `.await` point (i.e.
+        // between ticks); it does not itself block, matching this guard's
+        // documented "does not wait" drop behavior.
+        self.handle.abort();
     }
 }
 
@@ -184,9 +184,9 @@ mod tests {
             .await;
         drop(guard); // no `shutdown()` — exercise the plain-drop path
 
-        // Dropping only signals cancellation, racing whatever tick is in flight —
-        // let that race settle before taking the "should now be stable" snapshot,
-        // otherwise this assertion would flake on which side of the race it lands.
+        // Dropping only requests cancellation; a callback already in progress still
+        // runs to completion. Let that settle before taking the "should now be
+        // stable" snapshot, otherwise this assertion could flake on the timing.
         tokio::time::sleep(Duration::from_millis(50)).await;
         let count_after_drop = ticks.load(Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(100)).await;
