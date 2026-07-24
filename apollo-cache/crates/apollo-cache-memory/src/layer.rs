@@ -244,6 +244,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn multi_tier_outer_miss_serves_from_inner_without_calling_service() {
+        let inner = CountingService::new();
+
+        // Build and populate the inner cache layer independently.
+        let inner_cached = ServiceBuilder::new()
+            .layer(InMemoryCacheLayer::new(InMemoryConfig {
+                name: "inner".to_string(),
+                limit: 512,
+            }))
+            .service(inner.clone());
+        inner_cached.clone().oneshot(1u32).await.unwrap();
+        assert_eq!(
+            inner.call_count(),
+            1,
+            "one inner call to populate inner cache"
+        );
+
+        // Wrap with a fresh outer cache — outer starts empty, inner already has key 1.
+        let mut outer_cached: InMemoryCacheService<_, String> = ServiceBuilder::new()
+            .layer(InMemoryCacheLayer::new(InMemoryConfig {
+                name: "outer".to_string(),
+                limit: 512,
+            }))
+            .service(inner_cached);
+
+        // Outer miss → inner hit: service must not be called again.
+        outer_cached
+            .ready()
+            .await
+            .unwrap()
+            .call(1u32)
+            .await
+            .unwrap();
+        assert_eq!(
+            inner.call_count(),
+            1,
+            "outer missed but inner served the response; service not called again"
+        );
+
+        // Outer is now populated; subsequent requests hit the outer layer.
+        outer_cached
+            .ready()
+            .await
+            .unwrap()
+            .call(1u32)
+            .await
+            .unwrap();
+        assert_eq!(inner.call_count(), 1, "outer cache hit on third request");
+    }
+
+    #[tokio::test]
     async fn eviction_respects_limit() {
         let limit = 10u64;
         let inner = CountingService::new();
