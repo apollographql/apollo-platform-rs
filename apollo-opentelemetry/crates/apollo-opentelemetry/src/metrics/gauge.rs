@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use log::error;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Gauge;
 use tokio::task::JoinHandle;
@@ -65,7 +66,7 @@ impl PollGuard {
                         .copied()
                         .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
                         .unwrap_or("unknown panic payload");
-                    tracing::error!(panic = message, "gauge poll callback panicked");
+                    error!("gauge poll callback panicked: {message}");
                 }
             }
         });
@@ -255,6 +256,11 @@ mod tests {
         assert!(
             ticks.load(Ordering::SeqCst) >= 2,
             "expected ticking to continue after the callback panicked"
+        );
+        apollo_opentelemetry_test::assert_log_contains!(
+            ctx,
+            "gauge poll callback panicked: boom",
+            level = log::Level::Error
         );
     }
 }

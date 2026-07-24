@@ -66,7 +66,6 @@ serde = { workspace = true }
 tokio = { workspace = true }
 tonic = { workspace = true, optional = true }
 tower = { workspace = true, optional = true }
-tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true }
@@ -81,5 +80,6 @@ insta = { workspace = true }
 indoc = "2"
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower-test = { workspace = true }
+tracing = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
