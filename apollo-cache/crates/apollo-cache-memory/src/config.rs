@@ -9,7 +9,7 @@ pub struct InMemoryConfig {
     #[config(required)]
     pub name: String,
 
-    /// Maximum number of responses to keep in the cache. Defaults to 512.
+    /// Maximum number of responses to keep in the cache.
     #[config(default = 512)]
     pub limit: u64,
 }

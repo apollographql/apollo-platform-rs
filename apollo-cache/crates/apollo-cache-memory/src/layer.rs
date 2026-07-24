@@ -107,6 +107,19 @@ where
     }
 }
 
+#[cfg(test)]
+impl<S, Res: Clone + Send + Sync + 'static> InMemoryCacheService<S, Res> {
+    /// Flush all pending moka maintenance tasks (evictions, etc.) synchronously.
+    /// Intended for tests only — moka defers these operations by default.
+    fn run_pending_tasks(&self) {
+        self.cache.run_pending_tasks();
+    }
+
+    fn entry_count(&self) -> u64 {
+        self.cache.entry_count()
+    }
+}
+
 fn hash<T: Hash>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
@@ -232,21 +245,27 @@ mod tests {
 
     #[tokio::test]
     async fn eviction_respects_limit() {
+        let limit = 10u64;
         let inner = CountingService::new();
         let config = InMemoryConfig {
             name: "test".to_string(),
-            limit: 2,
+            limit,
         };
-        let mut svc = ServiceBuilder::new()
+        let mut svc: InMemoryCacheService<CountingService, String> = ServiceBuilder::new()
             .layer(InMemoryCacheLayer::new(config))
             .service(inner.clone());
 
-        // Fill the cache
-        svc.ready().await.unwrap().call(1u32).await.unwrap();
-        svc.ready().await.unwrap().call(2u32).await.unwrap();
-        // Insert a third entry, forcing eviction of one existing entry
-        svc.ready().await.unwrap().call(3u32).await.unwrap();
+        // Insert 5x the limit in unique entries.
+        for i in 0u32..(limit as u32 * 5) {
+            svc.ready().await.unwrap().call(i).await.unwrap();
+        }
+        // moka defers eviction; flush before checking.
+        svc.run_pending_tasks();
 
-        assert_eq!(inner.call_count(), 3, "all three required inner calls");
+        assert!(
+            svc.entry_count() <= limit,
+            "cache must not exceed its limit after eviction: entry_count={}, limit={limit}",
+            svc.entry_count(),
+        );
     }
 }
