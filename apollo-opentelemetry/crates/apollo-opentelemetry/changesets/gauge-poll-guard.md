@@ -22,8 +22,8 @@ let _guard = meter
     });
 ```
 
-Unlike `ObservableGauge`, the underlying `Gauge` can be constructed eagerly
-and needs no deferred callback registration with the meter provider.
+Unlike `ObservableGauge`, sampling happens on a plain synchronous `Gauge` on
+your own schedule, rather than whenever the SDK's collection cycle runs.
 Dropping the returned `PollGuard` cancels the background task; call
 `PollGuard::shutdown().await` instead when the caller needs a guarantee that
 no further callback invocations will occur once it returns.
