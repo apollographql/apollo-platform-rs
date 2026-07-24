@@ -2,25 +2,21 @@
 //!
 //! Add a cache to a service stack with [`ServiceBuilderExt::cache_in_memory`]:
 //!
-//! ```rust,no_run
+//! ```rust
 //! use apollo_cache_memory::{InMemoryConfig, ServiceBuilderExt as _};
+//! use std::convert::Infallible;
 //! use tower::ServiceBuilder;
 //!
-//! # async fn example<S>(inner: S)
-//! # where
-//! #   S: tower::Service<u32, Response = String> + Clone + Send + 'static,
-//! #   S::Future: Send + 'static,
-//! #   S::Error: Send + 'static,
-//! # {
 //! let config = InMemoryConfig {
 //!     name: "my_cache".to_string(),
 //!     limit: 512,
 //! };
 //!
-//! let svc = ServiceBuilder::new()
-//!     .cache_in_memory(config)
-//!     .service(inner);
-//! # }
+//! let _svc = ServiceBuilder::new()
+//!     .cache_in_memory::<String>(config)
+//!     .service(tower::service_fn(|req: u32| async move {
+//!         Ok::<String, Infallible>(req.to_string())
+//!     }));
 //! ```
 //!
 //! # Cache key correctness
