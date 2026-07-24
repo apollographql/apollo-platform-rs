@@ -9,9 +9,7 @@ pub struct InMemoryConfig {
     #[config(required)]
     pub name: String,
 
-    /// Maximum number of responses to store.
-    ///
-    /// When the limit is reached the TinyLFU policy evicts the least valuable entry.
+    /// Maximum number of responses to keep in the cache. Defaults to 512.
     #[config(default = 512)]
     pub limit: u64,
 }
