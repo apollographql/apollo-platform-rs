@@ -184,12 +184,21 @@ mod tests {
             .await;
         drop(guard); // no `shutdown()` — exercise the plain-drop path
 
-        // Dropping only requests cancellation; a callback already in progress still
-        // runs to completion. Let that settle before taking the "should now be
-        // stable" snapshot, otherwise this assertion could flake on the timing.
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // `#[tokio::test]` uses a single-threaded runtime, so this test body and the
+        // poll task only ever interleave at await points. `abort()` reschedules the
+        // task to be dropped on its next poll rather than waiting for its timer to
+        // fire, so yielding a few times is enough to guarantee the task has actually
+        // exited before we snapshot the tick count below.
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
         let count_after_drop = ticks.load(Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        // Yield a few more times so the task would get a chance to run (and tick
+        // again) here too, if `abort()` had somehow failed to stop it.
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
 
         assert_eq!(
             ticks.load(Ordering::SeqCst),
