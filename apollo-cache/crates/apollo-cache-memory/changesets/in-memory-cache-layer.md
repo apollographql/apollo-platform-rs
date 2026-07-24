@@ -1,6 +1,6 @@
 ---
 type: feat
-description: new crate apollo-cache-memory — in-memory LRU cache tower layer
+description: new crate apollo-cache-memory — in-memory TinyLFU cache tower layer
 ---
 
 `apollo-cache-memory` provides an in-memory cache as a tower layer.

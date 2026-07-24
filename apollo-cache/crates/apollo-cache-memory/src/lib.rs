@@ -1,4 +1,4 @@
-//! In-memory LRU cache tower layer for Apollo platform services.
+//! In-memory TinyLFU cache tower layer for Apollo platform services.
 //!
 //! Add a cache to a service stack with [`ServiceBuilderExt::cache_in_memory`]:
 //!

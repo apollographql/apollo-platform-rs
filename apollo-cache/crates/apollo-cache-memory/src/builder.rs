@@ -13,7 +13,7 @@ mod private {
 ///
 /// This trait is sealed; downstream crates cannot implement it.
 pub trait ServiceBuilderExt<L>: private::Sealed {
-    /// Wrap the inner service with an in-memory LRU cache.
+    /// Wrap the inner service with an in-memory TinyLFU cache.
     ///
     /// Repeated requests with the same hash bypass the inner service and return
     /// the cached response directly. The cache is shared across all clones of the

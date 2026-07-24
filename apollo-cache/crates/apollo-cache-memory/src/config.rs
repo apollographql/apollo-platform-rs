@@ -11,8 +11,7 @@ pub struct InMemoryConfig {
 
     /// Maximum number of responses to store.
     ///
-    /// When the limit is reached the least-recently-used entry is evicted.
-    /// Defaults to 512.
+    /// When the limit is reached the TinyLFU policy evicts the least valuable entry.
     #[config(default = 512)]
     pub limit: u64,
 }

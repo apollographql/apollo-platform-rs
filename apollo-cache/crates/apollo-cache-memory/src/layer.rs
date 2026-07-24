@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lru_eviction_respects_limit() {
+    async fn eviction_respects_limit() {
         let inner = CountingService::new();
         let config = InMemoryConfig {
             name: "test".to_string(),
