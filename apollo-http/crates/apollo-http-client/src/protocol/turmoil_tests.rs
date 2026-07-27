@@ -320,6 +320,62 @@ fn spawn_h1_server_close_after_response(
     closed
 }
 
+/// Spawns a turmoil H1 host that serves the first request on a keep-alive connection,
+/// then drops the socket after receiving the second request's headers without responding.
+///
+/// `poll_ready` always passes before the drop fires — the connection is alive until
+/// the server receives the headers.
+fn spawn_h1_server_drop_mid_second_request(
+    sim: &mut turmoil::Sim,
+    conn_count: Arc<AtomicUsize>,
+) {
+    let global_req_count = Arc::new(AtomicUsize::new(0));
+    sim.host("server", move || {
+        let conn_count = conn_count.clone();
+        let global_req_count = global_req_count.clone();
+        async move {
+            let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
+            loop {
+                let (stream, _) = listener.accept().await?;
+                conn_count.fetch_add(1, Ordering::Relaxed);
+                let global_req_count = global_req_count.clone();
+                tokio::spawn(async move {
+                    let (abort_tx, abort_rx) = tokio::sync::oneshot::channel::<()>();
+                    let abort_tx = Arc::new(Mutex::new(Some(abort_tx)));
+                    let svc =
+                        hyper::service::service_fn(move |_: http::Request<Incoming>| {
+                            let n = global_req_count.fetch_add(1, Ordering::Relaxed);
+                            let abort_tx = abort_tx.clone();
+                            async move {
+                                match n {
+                                    0 => Ok::<_, Infallible>(http::Response::new(
+                                        Empty::<Bytes>::new(),
+                                    )),
+                                    1 => {
+                                        // Second request: signal connection drop, then
+                                        // never respond.
+                                        if let Some(tx) = abort_tx.lock().unwrap().take() {
+                                            let _ = tx.send(());
+                                        }
+                                        std::future::pending().await
+                                    }
+                                    _ => Ok(http::Response::new(Empty::<Bytes>::new())),
+                                }
+                            }
+                        });
+                    let conn = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), svc);
+                    tokio::pin!(conn);
+                    tokio::select! {
+                        _ = &mut conn => {}
+                        Ok(()) = abort_rx => {}
+                    }
+                });
+            }
+        }
+    });
+}
+
 // ---- Tests ------------------------------------------------------------------
 
 /// After the remote closes an H2 connection the pool must reconnect on the
@@ -423,9 +479,14 @@ fn h2_recovers_after_partition_and_repair() {
     sim.run().unwrap();
 }
 
-/// After the remote drops an H1 connection the pool evicts the broken entry,
-/// and the next request establishes a new connection and succeeds.
+/// After the server closes an H1 connection, the pool must reconnect on the
+/// next request rather than propagating a `poll_ready` error.
+///
+/// Ignored until the transparent poll_ready retry lands. The server sends
+/// `Connection: close` after the first request; the second request must
+/// establish a new connection and succeed.
 #[test]
+#[ignore = "H1 pool does not yet reconnect transparently on poll_ready failure"]
 fn h1_pool_reconnects_after_connection_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
     let mut sim = build_sim();
@@ -461,18 +522,82 @@ fn h1_pool_reconnects_after_connection_drop() {
         closed.notified().await;
         tokio::task::yield_now().await;
 
-        // Request #2: always fails — the pool hands out the broken handle, poll_ready
-        // errors, and the pool evicts it. Hyper does not transparently retry H1
-        // connections after a server-side close (hyperium/hyper#3077); that retry was
-        // added for H2 only (hyperium/hyper#2585). Request #3 gets a fresh connection.
-        let _ = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11)).await;
-
-        // Request #3: the broken connection has been evicted; the pool establishes
-        // a new one. This must always succeed.
-        let resp3 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+        // Request #2: the stale slot is in the pool. The pool must retry on a fresh
+        // connection and succeed rather than propagating the poll_ready error.
+        let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
             .await
-            .expect("H1 pool must reconnect after connection drop");
-        drain(resp3).await;
+            .expect("H1 pool must reconnect transparently after connection drop");
+        drain(resp2).await;
+
+        Ok(())
+    });
+
+    sim.run().unwrap();
+}
+
+/// The server drops the TCP socket after receiving the second request's headers.
+/// `poll_ready` returns ready (the connection is alive at that point), then `call` fails
+/// after the headers reach the server.
+///
+/// The pool only evicts connections when `poll_ready` fails. Because `call` failed
+/// instead, the broken connection returns to the pool. Request #3 hits it on `poll_ready`,
+/// which evicts it. Two errors precede the reconnect on request #4.
+///
+/// Retrying after a `call` failure is unsafe for non-idempotent requests — the headers
+/// already reached the server. A follow-up change will make the `poll_ready` failure on
+/// request #3 retry transparently.
+#[test]
+fn h1_connection_drop_mid_request_propagates_error() {
+    let conn_count = Arc::new(AtomicUsize::new(0));
+    let mut sim = build_sim();
+
+    spawn_h1_server_drop_mid_second_request(&mut sim, conn_count.clone());
+
+    let conn_count_check = conn_count.clone();
+    sim.client("client", async move {
+        let idle_timeout = Duration::from_secs(60);
+        let max_idle = 5;
+        let metrics = make_metrics();
+        let origin = make_origin();
+        let connector = TurmoilH1Connector::new(metrics.clone());
+        let sender = super::h1::new_sender(
+            connector,
+            max_idle,
+            idle_timeout,
+            origin.clone(),
+            |_| {},
+            None,
+        );
+
+        // Request #1: establishes the keep-alive connection.
+        let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect("first request must succeed");
+        drain(resp1).await;
+
+        // Request #2: poll_ready passes (connection alive at this point), then call
+        // fails when the server drops the socket after receiving the headers.
+        sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect_err("server drop after headers must fail the call");
+
+        // The pool received the broken connection back (call failure does not mark it
+        // closed). Request #3 hits it on poll_ready, which fails and evicts the slot.
+        sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect_err("stale slot from call failure must fail on poll_ready");
+
+        // Request #4: pool clean, fresh connection established.
+        let resp4 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect("H1 pool must reconnect after eviction");
+        drain(resp4).await;
+
+        assert_eq!(
+            conn_count_check.load(Ordering::Relaxed),
+            2,
+            "exactly two connections: one for requests 1+2, one after reconnect"
+        );
 
         Ok(())
     });
