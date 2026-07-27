@@ -325,10 +325,7 @@ fn spawn_h1_server_close_after_response(
 ///
 /// `poll_ready` always passes before the drop fires — the connection is alive until
 /// the server receives the headers.
-fn spawn_h1_server_drop_mid_second_request(
-    sim: &mut turmoil::Sim,
-    conn_count: Arc<AtomicUsize>,
-) {
+fn spawn_h1_server_drop_mid_second_request(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
     let global_req_count = Arc::new(AtomicUsize::new(0));
     sim.host("server", move || {
         let conn_count = conn_count.clone();
@@ -342,27 +339,26 @@ fn spawn_h1_server_drop_mid_second_request(
                 tokio::spawn(async move {
                     let (abort_tx, abort_rx) = tokio::sync::oneshot::channel::<()>();
                     let abort_tx = Arc::new(Mutex::new(Some(abort_tx)));
-                    let svc =
-                        hyper::service::service_fn(move |_: http::Request<Incoming>| {
-                            let n = global_req_count.fetch_add(1, Ordering::Relaxed);
-                            let abort_tx = abort_tx.clone();
-                            async move {
-                                match n {
-                                    0 => Ok::<_, Infallible>(http::Response::new(
-                                        Empty::<Bytes>::new(),
-                                    )),
-                                    1 => {
-                                        // Second request: signal connection drop, then
-                                        // never respond.
-                                        if let Some(tx) = abort_tx.lock().unwrap().take() {
-                                            let _ = tx.send(());
-                                        }
-                                        std::future::pending().await
-                                    }
-                                    _ => Ok(http::Response::new(Empty::<Bytes>::new())),
+                    let svc = hyper::service::service_fn(move |_: http::Request<Incoming>| {
+                        let n = global_req_count.fetch_add(1, Ordering::Relaxed);
+                        let abort_tx = abort_tx.clone();
+                        async move {
+                            match n {
+                                0 => {
+                                    Ok::<_, Infallible>(http::Response::new(Empty::<Bytes>::new()))
                                 }
+                                1 => {
+                                    // Second request: signal connection drop, then
+                                    // never respond.
+                                    if let Some(tx) = abort_tx.lock().unwrap().take() {
+                                        let _ = tx.send(());
+                                    }
+                                    std::future::pending().await
+                                }
+                                _ => Ok(http::Response::new(Empty::<Bytes>::new())),
                             }
-                        });
+                        }
+                    });
                     let conn = hyper::server::conn::http1::Builder::new()
                         .serve_connection(TokioIo::new(stream), svc);
                     tokio::pin!(conn);

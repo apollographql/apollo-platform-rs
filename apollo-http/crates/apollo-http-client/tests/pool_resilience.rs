@@ -436,8 +436,7 @@ async fn spawn_h1_server_drop_mid_second_request(conn_count: Arc<AtomicUsize>) -
                         }
                     }
                 });
-                let conn = http1::Builder::new()
-                    .serve_connection(TokioIo::new(stream), svc);
+                let conn = http1::Builder::new().serve_connection(TokioIo::new(stream), svc);
                 tokio::pin!(conn);
                 tokio::select! {
                     _ = &mut conn => {}
