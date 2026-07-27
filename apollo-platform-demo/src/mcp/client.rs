@@ -173,7 +173,7 @@ where
             })
             .map(|r: Result<_, std::convert::Infallible>| r.map(Bytes::from));
 
-        let event_stream = SseStream::from_byte_stream(byte_stream).boxed();
+        let event_stream = SseStream::from_bytes_stream(byte_stream).boxed();
         Ok(event_stream)
     }
 
@@ -285,7 +285,7 @@ where
                     })
                     .map(|r: Result<_, std::convert::Infallible>| r.map(Bytes::from));
 
-                let event_stream = SseStream::from_byte_stream(byte_stream).boxed();
+                let event_stream = SseStream::from_bytes_stream(byte_stream).boxed();
                 Ok(StreamableHttpPostResponse::Sse(event_stream, session_id))
             }
             Some(ct) if ct.as_bytes().starts_with(JSON_MIME_TYPE.as_bytes()) => {
