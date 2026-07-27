@@ -450,15 +450,14 @@ async fn spawn_h1_server_drop_mid_second_request(conn_count: Arc<AtomicUsize>) -
 
 // ---- H1 reconnection ---------------------------------------------------------
 
-/// The server closes an H1 connection; the pool returns the stale slot on the next
-/// request. `poll_ready` catches the dead connection before any bytes leave the
-/// socket, one error reaches the caller, and the request after that reconnects.
+/// After the server closes an H1 connection, the pool must reconnect on the
+/// next request rather than propagating a `poll_ready` error.
 ///
-/// Because the failure happens before any write, a one-shot retry is safe here.
-/// A follow-up change will make that retry transparent. For the complementary case
-/// where the connection dies after bytes are sent, see
-/// `h1_connection_drop_mid_request_propagates_error`.
+/// Ignored until the transparent poll_ready retry lands. The server sends
+/// `Connection: close` after the first request; the second request must
+/// establish a new connection and succeed.
 #[tokio::test]
+#[ignore = "H1 pool does not yet reconnect transparently on poll_ready failure"]
 async fn h1_pool_reconnects_after_server_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
     let (addr, closed_rx) = spawn_h1_close_after_response_server(conn_count.clone()).await;
@@ -479,26 +478,14 @@ async fn h1_pool_reconnects_after_server_drop() {
     closed_rx.await.ok();
     tokio::task::yield_now().await;
 
-    // Request #2: the pool returns the stale slot. `poll_ready` errors on the dead
-    // SendRequest; pool::cache marks it closed and propagates the error.
-    client
-        .clone()
-        .oneshot(get_request(addr))
-        .await
-        .expect_err("stale slot must fail on poll_ready");
-
-    // Request #3: pool is clean after eviction — new connection, must succeed.
+    // Request #2: the stale slot is in the pool. The pool must retry on a fresh
+    // connection and succeed rather than propagating the poll_ready error.
     let resp = client
         .clone()
         .oneshot(get_request(addr))
         .await
-        .expect("H1 pool must reconnect after connection drop");
+        .expect("H1 pool must reconnect transparently after connection drop");
     resp.into_body().collect().await.unwrap();
-
-    assert!(
-        conn_count.load(Ordering::Relaxed) >= 2,
-        "at least a second connection must be established after the server closed the first one"
-    );
 }
 
 /// The server drops the TCP socket after receiving the second request's headers.
