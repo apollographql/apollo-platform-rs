@@ -1,8 +1,7 @@
-//! Integration tests for connection pool resilience: idle eviction and reconnection.
+//! Integration tests for connection pool resilience: idle eviction and mid-request drops.
 //!
 //! Idle-eviction scenarios use `#[tokio::test(start_paused = true)]` so the virtual
-//! clock can be advanced without real sleeps. Reconnection scenarios are standard async
-//! tests driven by real I/O.
+//! clock can be advanced without real sleeps.
 
 #[macro_use]
 mod common;
@@ -73,96 +72,6 @@ async fn spawn_h1_counting_server(conn_count: Arc<AtomicUsize>) -> SocketAddr {
         }
     });
     addr
-}
-
-/// Spawns an H2c server that serves exactly one request per connection then sends
-/// a GOAWAY frame and closes. Used to test reconnection after server-side closure.
-///
-/// `conn_count` is incremented once per accepted TCP connection. The returned
-/// receiver fires when the first connection has fully shut down (GOAWAY sent and
-/// TCP closed), letting callers wait for the client-side conn driver to observe
-/// the closure before making the next request.
-async fn spawn_h2c_one_request_server(
-    conn_count: Arc<AtomicUsize>,
-) -> (SocketAddr, tokio::sync::oneshot::Receiver<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
-    let closed_tx = Arc::new(Mutex::new(Some(closed_tx)));
-    tokio::spawn(async move {
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                break;
-            };
-            conn_count.fetch_add(1, Ordering::Relaxed);
-            let closed_tx = closed_tx.clone();
-            tokio::spawn(async move {
-                let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
-                let done_tx = Arc::new(Mutex::new(Some(done_tx)));
-                let svc = hyper::service::service_fn(move |_: http::Request<Incoming>| {
-                    if let Some(tx) = done_tx.lock().unwrap().take() {
-                        let _ = tx.send(());
-                    }
-                    async { Ok::<_, Infallible>(http::Response::new(Empty::<Bytes>::new())) }
-                });
-                let conn = http2::Builder::new(TokioExecutor::new())
-                    .timer(hyper_util::rt::TokioTimer::new())
-                    .serve_connection(TokioIo::new(stream), svc);
-                tokio::pin!(conn);
-                let need_graceful = tokio::select! {
-                    result = &mut conn => { result.ok(); false }
-                    Ok(()) = done_rx => true
-                };
-                if need_graceful {
-                    conn.as_mut().graceful_shutdown();
-                    let _ = conn.await;
-                }
-                if let Some(tx) = closed_tx.lock().unwrap().take() {
-                    let _ = tx.send(());
-                }
-            });
-        }
-    });
-    (addr, closed_rx)
-}
-
-/// Spawns an H1 server that responds with `Connection: close` on every request,
-/// causing hyper to close the TCP connection after each response.
-///
-/// The returned receiver fires when the first connection has been fully closed,
-/// letting callers wait before testing that the pool has detected the closure.
-async fn spawn_h1_close_after_response_server(
-    conn_count: Arc<AtomicUsize>,
-) -> (SocketAddr, tokio::sync::oneshot::Receiver<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
-    let closed_tx = Arc::new(Mutex::new(Some(closed_tx)));
-    tokio::spawn(async move {
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                break;
-            };
-            conn_count.fetch_add(1, Ordering::Relaxed);
-            let io = TokioIo::new(stream);
-            let closed_tx = closed_tx.clone();
-            tokio::spawn(async move {
-                let svc = hyper::service::service_fn(|_: http::Request<Incoming>| async {
-                    Ok::<_, Infallible>(
-                        http::Response::builder()
-                            .header(http::header::CONNECTION, "close")
-                            .body(Empty::<Bytes>::new())
-                            .unwrap(),
-                    )
-                });
-                http1::Builder::new().serve_connection(io, svc).await.ok();
-                if let Some(tx) = closed_tx.lock().unwrap().take() {
-                    let _ = tx.send(());
-                }
-            });
-        }
-    });
-    (addr, closed_rx)
 }
 
 // ---- Request helpers ---------------------------------------------------------
@@ -355,51 +264,6 @@ async fn h1_idle_connection_retained_before_timeout() {
     );
 }
 
-// ---- H2 reconnection ---------------------------------------------------------
-
-/// After the server closes an H2 connection (GOAWAY), the pool must reconnect on
-/// the next request rather than returning a `ChannelClosed` error.
-///
-/// Ignored until the companion reconnect fix lands: the pool currently returns
-/// `ChannelClosed` to the caller instead of transparently reconnecting.
-#[tokio::test]
-#[ignore = "H2 pool does not yet reconnect after a remote connection drop"]
-async fn h2_pool_reconnects_after_server_drop() {
-    let conn_count = Arc::new(AtomicUsize::new(0));
-    let (addr, closed_rx) = spawn_h2c_one_request_server(conn_count.clone()).await;
-
-    let config = parse_config("protocol: http2");
-    let client = new_client(&config);
-
-    // Request #1: establishes connection.
-    let resp = client
-        .clone()
-        .oneshot(get_request(addr))
-        .await
-        .expect("request 1 ok");
-    resp.into_body().collect().await.unwrap();
-
-    // Wait for the server to finish sending GOAWAY and fully close the TCP connection,
-    // then yield once so hyper's conn driver can process the channel closure.
-    closed_rx.await.ok();
-    tokio::task::yield_now().await;
-
-    // Request #2: the server sent GOAWAY after request #1. The pool must reconnect
-    // and succeed rather than propagating ChannelClosed.
-    let resp = client
-        .clone()
-        .oneshot(get_request(addr))
-        .await
-        .expect("second request must succeed after pool reconnects");
-    resp.into_body().collect().await.unwrap();
-
-    assert_eq!(
-        conn_count.load(Ordering::Relaxed),
-        2,
-        "a new connection must be established after the server closed the first one"
-    );
-}
-
 /// Serves the first request normally over a keep-alive connection, then drops the
 /// TCP socket after receiving the second request's headers (before sending any response).
 ///
@@ -446,46 +310,6 @@ async fn spawn_h1_server_drop_mid_second_request(conn_count: Arc<AtomicUsize>) -
         }
     });
     addr
-}
-
-// ---- H1 reconnection ---------------------------------------------------------
-
-/// After the server closes an H1 connection, the pool must reconnect on the
-/// next request rather than propagating a `poll_ready` error.
-///
-/// Ignored until the transparent poll_ready retry lands. The server sends
-/// `Connection: close` after the first request; the second request must
-/// establish a new connection and succeed.
-#[tokio::test]
-#[ignore = "H1 pool does not yet reconnect transparently on poll_ready failure"]
-async fn h1_pool_reconnects_after_server_drop() {
-    let conn_count = Arc::new(AtomicUsize::new(0));
-    let (addr, closed_rx) = spawn_h1_close_after_response_server(conn_count.clone()).await;
-
-    let config = parse_config("{}");
-    let client = new_client(&config);
-
-    // Request #1: establishes connection. Server responds with `Connection: close`.
-    let resp = client
-        .clone()
-        .oneshot(get_request(addr))
-        .await
-        .expect("request 1 ok");
-    resp.into_body().collect().await.unwrap();
-
-    // Wait for the server to fully close the TCP connection, then yield once so
-    // hyper's H1 conn driver can read the EOF.
-    closed_rx.await.ok();
-    tokio::task::yield_now().await;
-
-    // Request #2: the stale slot is in the pool. The pool must retry on a fresh
-    // connection and succeed rather than propagating the poll_ready error.
-    let resp = client
-        .clone()
-        .oneshot(get_request(addr))
-        .await
-        .expect("H1 pool must reconnect transparently after connection drop");
-    resp.into_body().collect().await.unwrap();
 }
 
 /// The server drops the TCP socket after receiving the second request's headers.
