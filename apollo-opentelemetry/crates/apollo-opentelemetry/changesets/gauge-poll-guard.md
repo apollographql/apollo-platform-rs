@@ -3,7 +3,7 @@ type: feat
 description: add PollGuard/GaugeExt::poll for periodic gauge reporting
 ---
 
-Adds `GaugeExt::poll`, a fifth RAII guard in `metrics` for state that must be
+Adds `GaugeExt::poll`, a new RAII guard in `metrics` for state that must be
 sampled periodically rather than recorded at a single point in time (cache
 entry counts, connection pool sizes, and similar). It spawns a background
 task that calls a callback on a fixed interval, passing a `GaugeObserver` the
@@ -22,8 +22,9 @@ let _guard = meter
     });
 ```
 
-Unlike `ObservableGauge`, sampling happens on a plain synchronous `Gauge` on
-your own schedule, rather than whenever the SDK's collection cycle runs.
-Dropping the returned `PollGuard` cancels the background task; call
-`PollGuard::shutdown().await` instead when the caller needs a guarantee that
-no further callback invocations will occur once it returns.
+Prefer this over `ObservableGauge` when the sampled state belongs to something
+that may be dropped before the meter provider is. Dropping the returned
+`PollGuard` releases the callback immediately.
+
+Call `PollGuard::shutdown().await` when the caller needs a guarantee that no
+further callback invocations will occur once it returns.

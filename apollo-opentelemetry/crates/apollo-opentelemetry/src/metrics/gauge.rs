@@ -35,6 +35,7 @@ pub struct PollGuard {
 impl PollGuard {
     /// Spawns a background task that calls `callback` with a [`GaugeObserver`] for
     /// `gauge` every `interval`. The first tick fires immediately.
+    #[track_caller]
     pub fn new<T: Send + 'static>(
         gauge: Gauge<T>,
         interval: Duration,
@@ -43,6 +44,10 @@ impl PollGuard {
     where
         Gauge<T>: Send + 'static,
     {
+        // Identifies the call site in the log line emitted if `callback` panics, since
+        // `Gauge<T>` has no way to report its own name back.
+        let location = std::panic::Location::caller();
+
         let handle = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
             // Keep ticks aligned to the original fixed schedule rather than rebasing
@@ -66,7 +71,7 @@ impl PollGuard {
                         .copied()
                         .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
                         .unwrap_or("unknown panic payload");
-                    error!("gauge poll callback panicked: {message}");
+                    error!("gauge poll callback panicked ({location}): {message}");
                 }
             }
         });
@@ -259,8 +264,9 @@ mod tests {
         );
         apollo_opentelemetry_test::assert_log_contains!(
             ctx,
-            "gauge poll callback panicked: boom",
+            "gauge poll callback panicked",
             level = log::Level::Error
         );
+        apollo_opentelemetry_test::assert_log_contains!(ctx, "boom", level = log::Level::Error);
     }
 }

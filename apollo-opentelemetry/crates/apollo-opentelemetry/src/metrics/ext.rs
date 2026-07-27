@@ -137,6 +137,7 @@ pub trait GaugeExt<T: Send + 'static> {
     /// }
     /// # fn main() {}
     /// ```
+    #[track_caller]
     fn poll(
         &self,
         interval: Duration,
@@ -148,6 +149,7 @@ impl<T: Send + 'static> GaugeExt<T> for Gauge<T>
 where
     Gauge<T>: Clone + Send + 'static,
 {
+    #[track_caller]
     fn poll(
         &self,
         interval: Duration,
