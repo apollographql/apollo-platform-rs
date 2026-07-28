@@ -309,16 +309,9 @@ async fn spawn_h1_server_drop_mid_second_request(conn_count: Arc<AtomicUsize>) -
 }
 
 /// The server drops the TCP socket after receiving the second request's headers.
-/// `poll_ready` returns ready (the connection is alive at that point), then `call` fails
-/// after the headers reach the server.
-///
-/// The pool only evicts connections when `poll_ready` fails. Because `call` failed
-/// instead, the broken connection returns to the pool. Request #3 hits it on `poll_ready`,
-/// which evicts it. Two errors precede the reconnect on request #4.
-///
-/// Retrying after a `call` failure is unsafe for non-idempotent requests — the headers
-/// already reached the server. A follow-up change will make the `poll_ready` failure on
-/// request #3 retry transparently.
+/// `poll_ready` returns ready (connection alive at that point), then `call` fails.
+/// The pool evicts the stale slot on the following `poll_ready`, so two errors
+/// precede the reconnect.
 #[tokio::test]
 async fn h1_connection_drop_mid_request_propagates_error() {
     let conn_count = Arc::new(AtomicUsize::new(0));
@@ -343,8 +336,7 @@ async fn h1_connection_drop_mid_request_propagates_error() {
         .await
         .expect_err("server drop after headers must fail the call");
 
-    // The pool received the broken connection back (call failure does not mark it closed).
-    // Request #3 hits it on poll_ready, which fails and evicts the slot.
+    // Request #3: the stale slot is still in the pool; poll_ready evicts it.
     client
         .clone()
         .oneshot(get_request(addr))

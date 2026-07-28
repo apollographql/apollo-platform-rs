@@ -188,11 +188,8 @@ impl tower::Service<Origin> for TurmoilH1Connector {
 // ---- H2 server helpers -------------------------------------------------------
 
 /// Spawns a turmoil host that accepts H2 connections and serves every request
-/// with an empty 200 response. The host loops indefinitely; turmoil tears it
-/// down when the simulation ends (all client tasks complete).
-///
-/// `conn_count` is incremented once per accepted TCP connection so callers can
-/// verify how many connections were established.
+/// with an empty 200 response. `conn_count` is incremented per accepted TCP
+/// connection.
 fn spawn_h2_server(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
     sim.host("server", move || {
         let conn_count = conn_count.clone();
@@ -345,10 +342,6 @@ fn spawn_h1_server_drop_mid_second_request(sim: &mut turmoil::Sim, conn_count: A
 
 /// After the remote closes an H2 connection the pool must reconnect on the
 /// next request rather than returning a `ChannelClosed` error.
-///
-/// Ignored until the companion reconnect fix lands. The server sends GOAWAY
-/// after the first request; the second request must establish a new connection
-/// and succeed.
 #[test]
 #[ignore = "H2 pool does not yet reconnect after a remote connection drop"]
 fn h2_pool_reconnects_after_connection_drop() {
@@ -436,10 +429,6 @@ fn h2_recovers_after_partition_and_repair() {
 
 /// After the server closes an H1 connection, the pool must reconnect on the
 /// next request rather than propagating a `poll_ready` error.
-///
-/// Ignored until the transparent poll_ready retry lands. The server sends
-/// `Connection: close` after the first request; the second request must
-/// establish a new connection and succeed.
 #[test]
 #[ignore = "H1 pool does not yet reconnect transparently on poll_ready failure"]
 fn h1_pool_reconnects_after_connection_drop() {
@@ -487,16 +476,9 @@ fn h1_pool_reconnects_after_connection_drop() {
 }
 
 /// The server drops the TCP socket after receiving the second request's headers.
-/// `poll_ready` returns ready (the connection is alive at that point), then `call` fails
-/// after the headers reach the server.
-///
-/// The pool only evicts connections when `poll_ready` fails. Because `call` failed
-/// instead, the broken connection returns to the pool. Request #3 hits it on `poll_ready`,
-/// which evicts it. Two errors precede the reconnect on request #4.
-///
-/// Retrying after a `call` failure is unsafe for non-idempotent requests — the headers
-/// already reached the server. A follow-up change will make the `poll_ready` failure on
-/// request #3 retry transparently.
+/// `poll_ready` returns ready (connection alive at that point), then `call` fails.
+/// The pool evicts the stale slot on the following `poll_ready`, so two errors
+/// precede the reconnect.
 #[test]
 fn h1_connection_drop_mid_request_propagates_error() {
     let conn_count = Arc::new(AtomicUsize::new(0));
@@ -532,8 +514,7 @@ fn h1_connection_drop_mid_request_propagates_error() {
             .await
             .expect_err("server drop after headers must fail the call");
 
-        // The pool received the broken connection back (call failure does not mark it
-        // closed). Request #3 hits it on poll_ready, which fails and evicts the slot.
+        // Request #3: the stale slot is still in the pool; poll_ready evicts it.
         sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
             .await
             .expect_err("stale slot from call failure must fail on poll_ready");
@@ -572,7 +553,7 @@ fn h2_idle_connection_evicted_after_timeout() {
         let connector = TurmoilH2Connector::new(metrics.clone());
         let sender = super::h2::new_sender(connector, idle_timeout, (), |_| {}, None);
 
-        // Request #1: establishes connection #1. After this the connection is idle.
+        // Request #1: establishes the connection.
         let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
             .await
             .expect("first request must succeed");
@@ -584,15 +565,11 @@ fn h2_idle_connection_evicted_after_timeout() {
             "one connection after first request"
         );
 
-        // Sleep for 3× the idle_timeout. The turmoil clock auto-advances to each
-        // pending timer in sequence, so the eviction task runs and evicts the
-        // connection before the sleep completes. The 3× factor ensures at least one
-        // full idle_timeout elapses after the connection became idle, regardless of
-        // any H2-internal timer that advanced the clock during connection setup.
+        // Sleep for 3× the idle_timeout. The 3× factor outlasts any H2-internal timers
+        // that may have advanced the virtual clock during connection setup.
         tokio::time::sleep(idle_timeout * 3).await;
 
-        // Request #2: the pool is now empty (eviction fired), so a new connection
-        // must be established.
+        // Request #2: pool is empty after eviction; a new connection is established.
         let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
             .await
             .expect("second request must succeed via new connection");
