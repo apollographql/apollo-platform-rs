@@ -429,7 +429,6 @@ fn h2_recovers_after_partition_and_repair() {
 /// After the server closes an H1 connection, the pool must reconnect on the
 /// next request rather than propagating a `poll_ready` error.
 #[test]
-#[ignore = "H1 pool does not yet reconnect transparently on poll_ready failure"]
 fn h1_pool_reconnects_after_connection_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
     let mut sim = build_sim();
@@ -474,10 +473,11 @@ fn h1_pool_reconnects_after_connection_drop() {
     sim.run().unwrap();
 }
 
-/// The server drops the TCP socket after receiving the second request's headers.
-/// `poll_ready` returns ready (connection alive at that point), then `call` fails.
-/// The pool evicts the stale slot on the following `poll_ready`, so two errors
-/// precede the reconnect.
+/// When the server drops the TCP socket after receiving request headers, the
+/// in-flight call fails and the error is propagated to the caller (the
+/// connection appeared healthy at `poll_ready` time). On the following request,
+/// `poll_ready` detects the now-broken connection and the pool reconnects
+/// transparently.
 #[test]
 fn h1_connection_drop_mid_request_propagates_error() {
     let conn_count = Arc::new(AtomicUsize::new(0));
@@ -509,20 +509,18 @@ fn h1_connection_drop_mid_request_propagates_error() {
 
         // Request #2: poll_ready passes (connection alive at this point), then call
         // fails when the server drops the socket after receiving the headers.
+        // The error is propagated because the failure occurs after poll_ready
+        // already returned Ok — the pool had no way to know in advance.
         sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
             .await
             .expect_err("server drop after headers must fail the call");
 
-        // Request #3: the stale slot is still in the pool; poll_ready evicts it.
-        sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+        // Request #3: poll_ready detects the broken connection and the pool
+        // reconnects transparently. The request succeeds on the new connection.
+        let resp3 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
             .await
-            .expect_err("stale slot from call failure must fail on poll_ready");
-
-        // Request #4: pool clean, fresh connection established.
-        let resp4 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
-            .await
-            .expect("H1 pool must reconnect after eviction");
-        drain(resp4).await;
+            .expect("pool must reconnect transparently after poll_ready detects broken connection");
+        drain(resp3).await;
 
         assert_eq!(
             conn_count_check.load(Ordering::Relaxed),
