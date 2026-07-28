@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::Hash;
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -7,8 +7,6 @@ use std::task::{Context, Poll};
 
 use moka::sync::Cache;
 use tower::{Layer, Service, ServiceExt as _};
-
-use crate::InMemoryConfig;
 
 /// Tower [`Layer`] that wraps a service with an in-memory cache.
 ///
@@ -19,51 +17,52 @@ use crate::InMemoryConfig;
 ///
 /// Stack multiple cache layers to build a multi-tier cache. The outermost layer is
 /// checked first; a miss falls through to the next layer or the inner service.
-pub struct InMemoryCacheLayer<Res> {
-    config: Arc<InMemoryConfig>,
-    _phantom: PhantomData<fn() -> Res>,
+pub struct InMemoryCacheLayer<Req, Res> {
+    limit: u64,
+    _phantom: PhantomData<fn(Req) -> Res>,
 }
 
-impl<Res> InMemoryCacheLayer<Res> {
+impl<Req, Res> InMemoryCacheLayer<Req, Res> {
     /// Creates a new `InMemoryCacheLayer` from the given configuration.
-    pub fn new(config: InMemoryConfig) -> Self {
+    pub fn new<const DEFAULT_LIMIT: u64>(config: crate::InMemoryConfig<DEFAULT_LIMIT>) -> Self {
         Self {
-            config: Arc::new(config),
+            limit: config.resolved_limit(),
             _phantom: PhantomData,
         }
     }
 }
 
-impl<Res> Clone for InMemoryCacheLayer<Res> {
+impl<Req, Res> Clone for InMemoryCacheLayer<Req, Res> {
     fn clone(&self) -> Self {
         Self {
-            config: Arc::clone(&self.config),
+            limit: self.limit,
             _phantom: PhantomData,
         }
     }
 }
 
-impl<S, Res> Layer<S> for InMemoryCacheLayer<Res>
+impl<S, Req, Res> Layer<S> for InMemoryCacheLayer<Req, Res>
 where
+    Req: Hash + Eq + Clone + Send + Sync + 'static,
     Res: Clone + Send + Sync + 'static,
 {
-    type Service = InMemoryCacheService<S, Res>;
+    type Service = InMemoryCacheService<S, Req, Res>;
 
     fn layer(&self, inner: S) -> Self::Service {
         InMemoryCacheService {
-            cache: Arc::new(Cache::new(self.config.limit)),
+            cache: Arc::new(Cache::new(self.limit)),
             inner,
         }
     }
 }
 
 /// Tower [`Service`] produced by [`InMemoryCacheLayer`].
-pub struct InMemoryCacheService<S, Res> {
-    cache: Arc<Cache<u64, Res>>,
+pub struct InMemoryCacheService<S, Req, Res> {
+    cache: Arc<Cache<Req, Res>>,
     inner: S,
 }
 
-impl<S: Clone, Res> Clone for InMemoryCacheService<S, Res> {
+impl<S: Clone, Req, Res> Clone for InMemoryCacheService<S, Req, Res> {
     fn clone(&self) -> Self {
         Self {
             cache: Arc::clone(&self.cache),
@@ -72,13 +71,13 @@ impl<S: Clone, Res> Clone for InMemoryCacheService<S, Res> {
     }
 }
 
-impl<S, Req, Res> Service<Req> for InMemoryCacheService<S, Res>
+impl<S, Req, Res> Service<Req> for InMemoryCacheService<S, Req, Res>
 where
     S: Service<Req, Response = Res> + Clone + Send + 'static,
+    Req: Hash + Eq + Clone + Send + Sync + 'static,
     Res: Clone + Send + Sync + 'static,
     S::Future: Send + 'static,
     S::Error: Send + 'static,
-    Req: Hash + Clone + Send + 'static,
 {
     type Response = Res;
     type Error = S::Error;
@@ -89,17 +88,18 @@ where
     }
 
     fn call(&mut self, req: Req) -> Self::Future {
-        let cache = Arc::clone(&self.cache);
+        let cache = self.cache.clone();
         // Clone the inner service so it can be moved into the async block. poll_ready was
         // already called on self.inner; oneshot calls poll_ready again on the clone before
         // dispatching.
         let inner = self.inner.clone();
 
         Box::pin(async move {
-            let key = hash(&req);
-            if let Some(cached) = cache.get(&key) {
+            if let Some(cached) = cache.get(&req) {
                 return Ok(cached);
             }
+            // Clone req as the cache key before moving it into oneshot.
+            let key = req.clone();
             let response = inner.oneshot(req).await?;
             cache.insert(key, response.clone());
             Ok(response)
@@ -108,9 +108,12 @@ where
 }
 
 #[cfg(test)]
-impl<S, Res: Clone + Send + Sync + 'static> InMemoryCacheService<S, Res> {
-    /// Flush all pending moka maintenance tasks (evictions, etc.) synchronously.
-    /// Intended for tests only — moka defers these operations by default.
+impl<S, Req, Res> InMemoryCacheService<S, Req, Res>
+where
+    Req: Hash + Eq + Send + Sync + 'static,
+    Res: Clone + Send + Sync + 'static,
+{
+    /// Flush pending moka maintenance tasks (evictions, etc.); moka defers these by default.
     fn run_pending_tasks(&self) {
         self.cache.run_pending_tasks();
     }
@@ -118,12 +121,6 @@ impl<S, Res: Clone + Send + Sync + 'static> InMemoryCacheService<S, Res> {
     fn entry_count(&self) -> u64 {
         self.cache.entry_count()
     }
-}
-
-fn hash<T: Hash>(value: &T) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish()
 }
 
 #[cfg(test)]
@@ -134,6 +131,7 @@ mod tests {
     use tower::{ServiceBuilder, ServiceExt as _};
 
     use super::*;
+    use crate::InMemoryConfig;
 
     #[derive(Clone)]
     struct CountingService {
@@ -167,10 +165,48 @@ mod tests {
         }
     }
 
-    fn test_config() -> InMemoryConfig {
+    /// Counts how many times the wrapped service is called.
+    #[derive(Clone)]
+    struct CallCounter<S> {
+        inner: S,
+        count: Arc<Mutex<u32>>,
+    }
+
+    impl<S> CallCounter<S> {
+        fn new(inner: S) -> (Self, Arc<Mutex<u32>>) {
+            let count = Arc::new(Mutex::new(0u32));
+            (
+                Self {
+                    inner,
+                    count: Arc::clone(&count),
+                },
+                count,
+            )
+        }
+    }
+
+    impl<S, Req> Service<Req> for CallCounter<S>
+    where
+        S: Service<Req>,
+    {
+        type Response = S::Response;
+        type Error = S::Error;
+        type Future = S::Future;
+
+        fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            self.inner.poll_ready(cx)
+        }
+
+        fn call(&mut self, req: Req) -> Self::Future {
+            *self.count.lock().unwrap() += 1;
+            self.inner.call(req)
+        }
+    }
+
+    fn test_config() -> InMemoryConfig<512> {
         InMemoryConfig {
             name: "test".to_string(),
-            limit: 512,
+            limit: None,
         }
     }
 
@@ -182,26 +218,16 @@ mod tests {
             .service(inner.clone());
 
         let response = svc.ready().await.unwrap().call(42u32).await.unwrap();
-
         assert_eq!(response, "42");
         assert_eq!(inner.call_count(), 1);
-    }
 
-    #[tokio::test]
-    async fn cache_hit_skips_inner_service() {
-        let inner = CountingService::new();
-        let mut svc = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(test_config()))
-            .service(inner.clone());
-
-        svc.ready().await.unwrap().call(7u32).await.unwrap();
-        let response = svc.ready().await.unwrap().call(7u32).await.unwrap();
-
-        assert_eq!(response, "7");
+        // Second call with the same request must hit the cache, not the inner service.
+        let response = svc.ready().await.unwrap().call(42u32).await.unwrap();
+        assert_eq!(response, "42");
         assert_eq!(
             inner.call_count(),
             1,
-            "inner called only once on repeated request"
+            "inner must not be called again on cache hit"
         );
     }
 
@@ -214,20 +240,25 @@ mod tests {
 
         svc.ready().await.unwrap().call(1u32).await.unwrap();
         svc.ready().await.unwrap().call(2u32).await.unwrap();
-        svc.ready().await.unwrap().call(1u32).await.unwrap();
-        svc.ready().await.unwrap().call(2u32).await.unwrap();
-
         assert_eq!(
             inner.call_count(),
             2,
-            "inner called once per unique request"
+            "cache misses: inner called once per unique request"
+        );
+
+        svc.ready().await.unwrap().call(1u32).await.unwrap();
+        svc.ready().await.unwrap().call(2u32).await.unwrap();
+        assert_eq!(
+            inner.call_count(),
+            2,
+            "cache hits: inner should not have been called"
         );
     }
 
     #[tokio::test]
     async fn cloned_services_share_cache() {
         let inner = CountingService::new();
-        let svc: InMemoryCacheService<CountingService, String> = ServiceBuilder::new()
+        let svc: InMemoryCacheService<CountingService, u32, String> = ServiceBuilder::new()
             .layer(InMemoryCacheLayer::new(test_config()))
             .service(inner.clone());
 
@@ -249,27 +280,27 @@ mod tests {
 
         // Build and populate the inner cache layer independently.
         let inner_cached = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(InMemoryConfig {
+            .layer(InMemoryCacheLayer::new(InMemoryConfig::<512> {
                 name: "inner".to_string(),
-                limit: 512,
+                limit: None,
             }))
             .service(inner.clone());
         inner_cached.clone().oneshot(1u32).await.unwrap();
-        assert_eq!(
-            inner.call_count(),
-            1,
-            "one inner call to populate inner cache"
-        );
+        assert_eq!(inner.call_count(), 1, "one call to populate inner cache");
+
+        // Wrap inner_cached in a counter so we can tell whether the outer cache
+        // bypasses it entirely on subsequent hits.
+        let (counted_inner, inner_cached_calls) = CallCounter::new(inner_cached);
 
         // Wrap with a fresh outer cache — outer starts empty, inner already has key 1.
-        let mut outer_cached: InMemoryCacheService<_, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(InMemoryConfig {
+        let mut outer_cached: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
+            .layer(InMemoryCacheLayer::new(InMemoryConfig::<512> {
                 name: "outer".to_string(),
-                limit: 512,
+                limit: None,
             }))
-            .service(inner_cached);
+            .service(counted_inner);
 
-        // Outer miss → inner hit: service must not be called again.
+        // Outer miss → delegates to inner_cached (which hits) → populates outer.
         outer_cached
             .ready()
             .await
@@ -277,13 +308,14 @@ mod tests {
             .call(1u32)
             .await
             .unwrap();
+        assert_eq!(inner.call_count(), 1, "leaf service not called again");
         assert_eq!(
-            inner.call_count(),
+            *inner_cached_calls.lock().unwrap(),
             1,
-            "outer missed but inner served the response; service not called again"
+            "outer missed: inner cache called once"
         );
 
-        // Outer is now populated; subsequent requests hit the outer layer.
+        // Outer hit → inner_cached must not be called at all.
         outer_cached
             .ready()
             .await
@@ -291,31 +323,35 @@ mod tests {
             .call(1u32)
             .await
             .unwrap();
-        assert_eq!(inner.call_count(), 1, "outer cache hit on third request");
+        assert_eq!(inner.call_count(), 1, "leaf service still not called");
+        assert_eq!(
+            *inner_cached_calls.lock().unwrap(),
+            1,
+            "outer hit: inner cache must not be called again"
+        );
     }
 
     #[tokio::test]
     async fn eviction_respects_limit() {
-        let limit = 10u64;
+        const LIMIT: u64 = 5;
         let inner = CountingService::new();
-        let config = InMemoryConfig {
-            name: "test".to_string(),
-            limit,
-        };
-        let mut svc: InMemoryCacheService<CountingService, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(config))
+        let mut svc: InMemoryCacheService<CountingService, u32, String> = ServiceBuilder::new()
+            .layer(InMemoryCacheLayer::new(InMemoryConfig::<LIMIT> {
+                name: "test".to_string(),
+                limit: None,
+            }))
             .service(inner.clone());
 
         // Insert 5x the limit in unique entries.
-        for i in 0u32..(limit as u32 * 5) {
+        for i in 0u32..(LIMIT as u32 * 5) {
             svc.ready().await.unwrap().call(i).await.unwrap();
         }
         // moka defers eviction; flush before checking.
         svc.run_pending_tasks();
 
         assert!(
-            svc.entry_count() <= limit,
-            "cache must not exceed its limit after eviction: entry_count={}, limit={limit}",
+            svc.entry_count() <= LIMIT,
+            "cache must not exceed its limit after eviction: entry_count={}, limit={LIMIT}",
             svc.entry_count(),
         );
     }

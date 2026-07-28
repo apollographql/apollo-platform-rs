@@ -15,45 +15,46 @@ mod private {
 pub trait ServiceBuilderExt<L>: private::Sealed {
     /// Wrap the inner service with an in-memory TinyLFU cache.
     ///
-    /// Repeated requests with the same hash bypass the inner service and return
+    /// Repeated identical requests bypass the inner service and return
     /// the cached response directly. The cache is shared across all clones of the
-    /// resulting service.
+    /// resulting service. `Req` and `Res` are inferred from the inner service in most
+    /// contexts; annotate the binding when the compiler needs help.
     ///
     /// # Cache key correctness
     ///
-    /// The cache key is derived by hashing the full request value. Every input the
-    /// inner service uses must be part of the request type — if any input arrives
-    /// out-of-band, the cache may return a stale response.
+    /// Hash the full request value — every input the inner service reads must be part
+    /// of the request type. See the [crate documentation](crate#cache-key-correctness)
+    /// for details.
     ///
     /// # Example
     ///
     /// ```rust
-    /// use apollo_cache_memory::{InMemoryConfig, ServiceBuilderExt as _};
+    /// use apollo_cache_memory::{InMemoryConfig, InMemoryCacheService, ServiceBuilderExt as _};
     /// use std::convert::Infallible;
     /// use tower::ServiceBuilder;
     ///
-    /// let config = InMemoryConfig {
+    /// let config = InMemoryConfig::<1024> {
     ///     name: "my_cache".to_string(),
-    ///     limit: 512,
+    ///     limit: None,
     /// };
     ///
-    /// let _svc = ServiceBuilder::new()
-    ///     .cache_in_memory::<String>(config)
+    /// let _svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
+    ///     .cache_in_memory(config)
     ///     .service(tower::service_fn(|req: u32| async move {
     ///         Ok::<String, Infallible>(req.to_string())
     ///     }));
     /// ```
-    fn cache_in_memory<Res>(
+    fn cache_in_memory<Req, Res, const DEFAULT_LIMIT: u64>(
         self,
-        config: InMemoryConfig,
-    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Res>, L>>;
+        config: InMemoryConfig<DEFAULT_LIMIT>,
+    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>>;
 }
 
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
-    fn cache_in_memory<Res>(
+    fn cache_in_memory<Req, Res, const DEFAULT_LIMIT: u64>(
         self,
-        config: InMemoryConfig,
-    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Res>, L>> {
+        config: InMemoryConfig<DEFAULT_LIMIT>,
+    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>> {
         self.layer(InMemoryCacheLayer::new(config))
     }
 }
