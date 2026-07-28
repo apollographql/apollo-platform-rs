@@ -113,9 +113,7 @@ async fn h2_idle_connection_evicted_after_timeout() {
     resp.into_body().collect().await.unwrap();
     assert_eq!(conn_count.load(Ordering::Relaxed), 1);
 
-    // Sleep past idle_timeout. With `start_paused = true`, tokio auto-advances the
-    // clock to each pending timer in sequence: at t=100ms the eviction task fires and
-    // evicts the connection, then at t=200ms the sleep completes.
+    // Sleep past idle_timeout. The eviction task runs at 100ms.
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     // Request #2: pool is empty after eviction — a new connection is established.
@@ -203,9 +201,7 @@ async fn h1_idle_connection_evicted_after_timeout() {
     resp.into_body().collect().await.unwrap();
     assert_eq!(conn_count.load(Ordering::Relaxed), 1);
 
-    // Sleep past pool_idle_timeout. With `start_paused = true`, tokio auto-advances
-    // the clock to each pending timer in sequence: at t=100ms the eviction task fires
-    // and evicts the connection, then at t=200ms the sleep completes.
+    // Sleep past pool_idle_timeout. The eviction task runs at 100ms.
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     // Request #2: pool is empty after eviction — a new connection is established.

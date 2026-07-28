@@ -450,14 +450,15 @@ fn h2_recovers_after_partition_and_repair() {
         // connection and exits.
         tokio::time::sleep(Duration::from_millis(60)).await;
 
-        // Make several requests during the outage. Each one fails — the broken entry is
-        // evicted on the first ChannelClosed, and subsequent attempts fail to reconnect
-        // because the partition is still active. Each sleep advances time by 10ms so the
-        // idle eviction timer (200ms) does not fire; turmoil's virtual clock makes this
-        // deterministic.
+        // Make several requests during the outage. The broken entry is evicted on the
+        // first ChannelClosed; subsequent attempts fail to reconnect because the
+        // partition is still active. Each sleep advances time by 10ms so the idle
+        // eviction timer (200ms) does not fire between iterations.
         for _ in 0..10 {
             tokio::time::sleep(Duration::from_millis(10)).await;
-            let _ = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2)).await;
+            sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+                .await
+                .expect_err("requests during partition must fail");
         }
 
         // Repair the network so a fresh connection can be established.
