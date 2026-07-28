@@ -217,32 +217,20 @@ fn spawn_h2_server(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
 }
 
 /// Like [`spawn_h2_server`] but closes each connection after the first request
-/// by sending a GOAWAY frame. Used in tests that need a single-request server.
-///
-/// The returned [`Notify`](tokio::sync::Notify) fires when the first connection
-/// has fully shut down (GOAWAY sent, TCP closed), letting the client wait before
-/// making the next request.
-fn spawn_h2_server_one_request(
-    sim: &mut turmoil::Sim,
-    conn_count: Arc<AtomicUsize>,
-) -> Arc<tokio::sync::Notify> {
-    let closed = Arc::new(tokio::sync::Notify::new());
-    let closed_for_host = closed.clone();
+/// by sending a GOAWAY frame.
+fn spawn_h2_server_one_request(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
     sim.host("server", move || {
         let conn_count = conn_count.clone();
-        let closed = closed_for_host.clone();
         async move {
             let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
             loop {
                 let (stream, _) = listener.accept().await?;
                 conn_count.fetch_add(1, Ordering::Relaxed);
-                let closed = closed.clone();
                 tokio::spawn(async move {
                     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
                     let done_tx = Arc::new(Mutex::new(Some(done_tx)));
 
                     let svc = hyper::service::service_fn(move |_: http::Request<Incoming>| {
-                        // Signal that the first request has been received.
                         if let Some(tx) = done_tx.lock().unwrap().take() {
                             let _ = tx.send(());
                         }
@@ -254,51 +242,34 @@ fn spawn_h2_server_one_request(
                         .serve_connection(TokioIo::new(stream), svc);
                     tokio::pin!(conn);
 
-                    // Phase 1: drive until the first request is served or the connection
-                    // closes on its own.
+                    // Drive until the first request is served, then initiate graceful
+                    // shutdown so the GOAWAY frame is sent before the TCP connection closes.
                     let need_graceful = tokio::select! {
                         result = &mut conn => { result.ok(); false }
                         Ok(()) = done_rx => true
                     };
-
-                    // Phase 2: initiate graceful shutdown so the GOAWAY frame is sent
-                    // and the pending response is flushed before the TCP connection closes.
                     if need_graceful {
                         conn.as_mut().graceful_shutdown();
-                        tokio::select! { result = &mut conn => { result.ok(); } }
+                        conn.await.ok();
                     }
-
-                    closed.notify_one();
                 });
             }
         }
     });
-    closed
 }
 
 // ---- H1 server helper -------------------------------------------------------
 
 /// Spawns a turmoil host that accepts H1 connections and responds with
 /// `Connection: close` so hyper closes the TCP connection after each response.
-/// This lets the client's conn driver detect the close immediately.
-///
-/// `conn_count` is incremented once per accepted TCP connection. The returned
-/// [`Notify`](tokio::sync::Notify) fires when the first connection is fully closed.
-fn spawn_h1_server_close_after_response(
-    sim: &mut turmoil::Sim,
-    conn_count: Arc<AtomicUsize>,
-) -> Arc<tokio::sync::Notify> {
-    let closed = Arc::new(tokio::sync::Notify::new());
-    let closed_for_host = closed.clone();
+fn spawn_h1_server_close_after_response(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
     sim.host("server", move || {
         let conn_count = conn_count.clone();
-        let closed = closed_for_host.clone();
         async move {
             let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
             loop {
                 let (stream, _) = listener.accept().await?;
                 conn_count.fetch_add(1, Ordering::Relaxed);
-                let closed = closed.clone();
                 tokio::spawn(async move {
                     let svc = hyper::service::service_fn(|_req: http::Request<Incoming>| async {
                         Ok::<_, Infallible>(
@@ -312,12 +283,10 @@ fn spawn_h1_server_close_after_response(
                         .serve_connection(TokioIo::new(stream), svc)
                         .await
                         .ok();
-                    closed.notify_one();
                 });
             }
         }
     });
-    closed
 }
 
 /// Spawns a turmoil H1 host that serves the first request on a keep-alive connection,
@@ -386,7 +355,7 @@ fn h2_pool_reconnects_after_connection_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
     let mut sim = build_sim();
 
-    let closed = spawn_h2_server_one_request(&mut sim, conn_count.clone());
+    spawn_h2_server_one_request(&mut sim, conn_count.clone());
 
     sim.client("client", async move {
         let metrics = make_metrics();
@@ -399,12 +368,7 @@ fn h2_pool_reconnects_after_connection_drop() {
             .expect("first request must succeed");
         drain(resp1).await;
 
-        // Wait until the server has finished sending GOAWAY and fully closed the TCP
-        // connection, then yield once so hyper's conn driver can process the closure.
-        closed.notified().await;
-        tokio::task::yield_now().await;
-
-        // Request #2: the connection was closed by the server. The pool must
+        // Request #2: the server sent GOAWAY after request #1. The pool must
         // reconnect rather than returning an error.
         let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
             .await
@@ -484,7 +448,7 @@ fn h1_pool_reconnects_after_connection_drop() {
 
     // Server responds with `Connection: close` on every request so hyper closes
     // the TCP connection after each response.
-    let closed = spawn_h1_server_close_after_response(&mut sim, conn_count.clone());
+    spawn_h1_server_close_after_response(&mut sim, conn_count.clone());
 
     sim.client("client", async move {
         let idle_timeout = Duration::from_secs(60);
@@ -508,13 +472,9 @@ fn h1_pool_reconnects_after_connection_drop() {
             .expect("first request must succeed");
         drain(resp1).await;
 
-        // Wait for the server to fully close the TCP connection, then yield once so
-        // hyper's H1 conn driver can read the EOF.
-        closed.notified().await;
-        tokio::task::yield_now().await;
-
-        // Request #2: the stale slot is in the pool. The pool must retry on a fresh
-        // connection and succeed rather than propagating the poll_ready error.
+        // Request #2: the server closed the connection after request #1. The pool
+        // must retry on a fresh connection and succeed rather than propagating the
+        // poll_ready error.
         let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
             .await
             .expect("H1 pool must reconnect transparently after connection drop");
