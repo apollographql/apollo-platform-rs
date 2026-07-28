@@ -445,17 +445,11 @@ fn h2_recovers_after_partition_and_repair() {
         // The keep-alive detects the dead connection within ~50ms of virtual time.
         turmoil::partition("client", "server");
 
-        // Sleep past the keep-alive timeout. The clock auto-advances through each KA
-        // timer in sequence, running the conn driver until it detects the dead
-        // connection and exits.
-        tokio::time::sleep(Duration::from_millis(60)).await;
-
-        // Make several requests during the outage. The broken entry is evicted on the
-        // first ChannelClosed; subsequent attempts fail to reconnect because the
-        // partition is still active. Each sleep advances time by 10ms so the idle
-        // eviction timer (200ms) does not fire between iterations.
+        // Make several requests during the outage. The first request drives the virtual
+        // clock forward until the keep-alive timeout fires (~50ms), at which point the
+        // conn driver exits and the request fails. The broken entry is then evicted;
+        // subsequent requests fail immediately because the partition prevents reconnection.
         for _ in 0..10 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
             sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
                 .await
                 .expect_err("requests during partition must fail");
