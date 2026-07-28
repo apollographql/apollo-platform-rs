@@ -343,7 +343,6 @@ fn spawn_h1_server_drop_mid_second_request(sim: &mut turmoil::Sim, conn_count: A
 /// After the remote closes an H2 connection the pool must reconnect on the
 /// next request rather than returning a `ChannelClosed` error.
 #[test]
-#[ignore = "H2 pool does not yet reconnect after a remote connection drop"]
 fn h2_pool_reconnects_after_connection_drop() {
     let conn_count = Arc::new(AtomicUsize::new(0));
     let mut sim = build_sim();
