@@ -25,6 +25,9 @@ pub(crate) mod handshake;
 #[cfg(unix)]
 pub(crate) mod unix;
 
+#[cfg(test)]
+mod turmoil_tests;
+
 /// Identifies a connection pool by the destination it serves.
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
 pub(crate) struct Origin {

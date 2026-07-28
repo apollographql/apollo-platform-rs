@@ -60,3 +60,4 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util", "time"] }
 tower = { workspace = true }
 tower-http = { version = "0.6.8", features = ["follow-redirect"] }
+turmoil = "0.7"

@@ -850,3 +850,89 @@ async fn proxy_unreachable_records_error_and_resets_counters() {
         temporality: Cumulative
     "#);
 }
+
+// ---- Proxy fault-injection helpers -----------------------------------------
+
+/// Spawns a proxy that accepts CONNECT requests and sends a 200 response, then
+/// immediately drops the TCP connection. The client sees the 200 and treats the
+/// connection as a tunnel, but any subsequent I/O over it fails.
+async fn spawn_proxy_that_drops_tunnel() -> SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                // Consume the CONNECT request headers.
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                // Acknowledge the CONNECT — client now believes the tunnel is open.
+                let _ = stream
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    .await;
+                // Drop the stream: client I/O over the "tunnel" will fail.
+            });
+        }
+    });
+
+    addr
+}
+
+// ---- Proxy fault-injection tests -------------------------------------------
+
+/// When the proxy accepts the CONNECT tunnel but then closes the TCP connection,
+/// the client surfaces a clean transport error. The connection pool must not cache
+/// the failed tunnel, so subsequent requests also fail cleanly rather than
+/// encountering a stale broken entry.
+#[tokio::test]
+async fn proxy_drops_tunnel_client_errors_cleanly() {
+    let proxy_addr = spawn_proxy_that_drops_tunnel().await;
+
+    let config = parse_config_with_vars(
+        indoc! {r#"
+            proxy:
+              url: ${env.PROXY_URL}
+            tls:
+              danger_accept_invalid_certs: true
+        "#},
+        &[("PROXY_URL", &format!("http://{proxy_addr}"))],
+    );
+    let client = new_client(&config);
+
+    // Target an HTTPS address so the client issues a CONNECT to the proxy.
+    // The port does not need to be reachable: the proxy never connects to it.
+    let make_req = || {
+        http::Request::builder()
+            .method(http::Method::GET)
+            .uri("https://127.0.0.1:9999/")
+            .body(empty_body())
+            .unwrap()
+    };
+
+    // Request #1: proxy drops the tunnel after 200 — expect a transport failure.
+    let err = client
+        .clone()
+        .oneshot(make_req())
+        .await
+        .expect_err("dropped tunnel must produce an error");
+    assert!(
+        matches!(err, apollo_http_client::HttpClientError::Transport { .. }),
+        "expected Transport error after tunnel drop, got {err:?}"
+    );
+
+    // Request #2: must also fail — the proxy drops every tunnel.
+    let err = client
+        .clone()
+        .oneshot(make_req())
+        .await
+        .expect_err("second request also fails after tunnel drop");
+    assert!(
+        matches!(err, apollo_http_client::HttpClientError::Transport { .. }),
+        "expected Transport error on second request, got {err:?}"
+    );
+}
