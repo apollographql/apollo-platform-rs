@@ -292,13 +292,27 @@ where
                 .ready()
                 .await
                 .map_err(|e| into_http_client_error(e.into()))?
-                .call(k)
+                .call(k.clone())
                 .await
                 .map_err(|e| into_http_client_error(e.into()))?;
+            // Returning an error from `.ready()` means the connection is broken, so we try to
+            // get a new one from the connector.
+            if let Err(e) = conn.ready().await {
+                if !e.is_closed() {
+                    return Err(HttpClientError::Request { source: e });
+                }
+                conn = c
+                    .ready()
+                    .await
+                    .map_err(|e| into_http_client_error(e.into()))?
+                    .call(k)
+                    .await
+                    .map_err(|e| into_http_client_error(e.into()))?;
+                conn.ready()
+                    .await
+                    .map_err(|source| HttpClientError::Request { source })?;
+            }
             let resp = conn
-                .ready()
-                .await
-                .map_err(|source| HttpClientError::Request { source })?
                 .call(req)
                 .await
                 .map_err(|source| HttpClientError::Request { source })?;
