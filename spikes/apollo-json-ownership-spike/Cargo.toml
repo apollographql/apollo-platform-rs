@@ -1,0 +1,34 @@
+[package]
+name = "apollo-json-ownership-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = """
+Spike prototypes and measurements for the apollo-json ownership and
+mutation model: chunk-level vs whole-arena refcounting under the pinning
+scenario, builder/seal vs make_mut mutation APIs on the execution-merge
+workload, and eager vs lazy leaf parsing on pass-through and sparse-access
+workloads. Throwaway evidence, not production code.
+"""
+
+# Deliberately detached from the repository workspace: this is spike
+# evidence, not a platform crate, and must not affect the workspace
+# lockfile or CI surface.
+[workspace]
+
+[dependencies]
+apollo-json-benchmarks = { path = "../../apollo-json/crates/apollo-json-benchmarks" }
+serde_json = { version = "1", features = ["preserve_order"] }
+sonic-rs = "0.5.8"
+
+[[bin]]
+name = "q2_pinning"
+path = "src/bin/q2_pinning.rs"
+
+[[bin]]
+name = "q3_merge"
+path = "src/bin/q3_merge.rs"
+
+[[bin]]
+name = "q4_lazy_leaves"
+path = "src/bin/q4_lazy_leaves.rs"
