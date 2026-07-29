@@ -66,6 +66,10 @@ mod tests {
 
     use super::live_heap_bytes;
 
+    /// Serializes the tests that assert on global live-heap counts; parallel
+    /// allocations from other tests would make the deltas meaningless.
+    static HEAP_MEASUREMENT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Builds a JSON document with one large subtree under "items" so arena
     /// retention is visible over allocator noise.
     fn large_doc_json() -> String {
@@ -125,6 +129,7 @@ mod tests {
     /// dropping the handle does.
     #[test]
     fn arena_stays_alive_until_last_subtree_handle_drops() {
+        let _guard = HEAP_MEASUREMENT.lock().unwrap();
         let json = large_doc_json();
 
         // Warm up sonic-rs's thread-local parse scratch buffer so it does not
@@ -203,6 +208,69 @@ mod tests {
         );
         assert_eq!(b["adopted"]["x"].as_i64(), Some(99));
         assert_eq!(b["adopted"]["y"].as_i64(), Some(2));
+    }
+
+    /// The execution-merge composition shape: subtrees from three separately
+    /// parsed documents (three arenas) composed into one response document.
+    /// Each source arena stays alive through the composed document alone,
+    /// the composition serializes all three subtrees, and dropping the
+    /// composed document releases all three arenas.
+    #[test]
+    fn three_documents_compose_into_one() {
+        let _guard = HEAP_MEASUREMENT.lock().unwrap();
+        let json = large_doc_json();
+        let warmup: Value = sonic_rs::from_str(&json).unwrap();
+        drop(warmup);
+        let baseline = live_heap_bytes();
+
+        let sources: Vec<Value> = (0..3).map(|_| sonic_rs::from_str(&json).unwrap()).collect();
+        let per_arena = (live_heap_bytes() - baseline) / 3;
+
+        let mut composed = json!({"data": {}});
+        for (i, source) in sources.iter().enumerate() {
+            composed["data"][format!("subgraph{i}").as_str()] = source["items"][i * 100].clone();
+        }
+        drop(sources);
+
+        // All three arenas stay pinned by the composed document's references.
+        assert!(
+            live_heap_bytes() - baseline > per_arena * 2,
+            "all source arenas must stay alive through the composition"
+        );
+        for i in 0..3 {
+            let entity = &composed["data"][format!("subgraph{i}").as_str()];
+            assert_eq!(entity["id"].as_i64(), Some((i * 100) as i64));
+        }
+        let out = sonic_rs::to_string(&composed).unwrap();
+        assert!(out.contains(r#""name":"entity-0""#));
+        assert!(out.contains(r#""name":"entity-100""#));
+        assert!(out.contains(r#""name":"entity-200""#));
+
+        drop(composed);
+        assert!(
+            live_heap_bytes() - baseline < per_arena / 2,
+            "dropping the composition must release every source arena"
+        );
+    }
+
+    /// Mutating a document whose subtree is already shared into a
+    /// composition: the composition's view is unaffected (isolation in the
+    /// source→composition direction, complementing the test above).
+    #[test]
+    fn mutating_source_does_not_leak_into_composition() {
+        let mut a: Value = sonic_rs::from_str(r#"{"shared":{"x":1,"y":2}}"#).unwrap();
+
+        let mut composed = json!({});
+        composed["adopted"] = a["shared"].clone();
+
+        a["shared"]["x"] = json!(42);
+
+        assert_eq!(a["shared"]["x"].as_i64(), Some(42));
+        assert_eq!(
+            composed["adopted"]["x"].as_i64(),
+            Some(1),
+            "the composition must not observe the source's mutation"
+        );
     }
 
     /// Byte-identical pass-through for an untouched document (R10 bar), with

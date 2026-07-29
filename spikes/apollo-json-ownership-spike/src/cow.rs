@@ -151,3 +151,67 @@ impl Default for DocBuilder {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn get<'a>(node: &'a Arc<Node>, path: &[&str]) -> &'a Arc<Node> {
+        path.iter().fold(node, |n, key| {
+            let Node::Obj(entries) = n.as_ref() else {
+                panic!("expected object at {key}");
+            };
+            &entries.iter().find(|(k, _)| k == key).expect(key).1
+        })
+    }
+
+    /// Composing three source documents shares their subtrees by reference:
+    /// untouched subtrees in the composition are pointer-identical to the
+    /// source nodes, not copies.
+    #[test]
+    fn composition_references_source_subtrees() {
+        let a = Node::from_json(r#"{"data":{"a":{"x":1}}}"#);
+        let b = Node::from_json(r#"{"data":{"b":{"y":2}}}"#);
+        let c = Node::from_json(r#"{"data":{"c":{"z":3}}}"#);
+
+        let mut builder = DocBuilder::new();
+        for chunk in [&a, &b, &c] {
+            builder.merge_chunk(chunk);
+        }
+        let doc = builder.seal();
+
+        for (source, key) in [(&a, "a"), (&b, "b"), (&c, "c")] {
+            assert!(
+                Arc::ptr_eq(get(doc.root(), &["data", key]), get(source, &["data", key])),
+                "composed subtree {key} must reference the source, not copy it"
+            );
+        }
+    }
+
+    /// Mutating a document that is already shared: the merge path-copies its
+    /// spine, and the earlier share (and the source documents) never observe
+    /// the mutation.
+    #[test]
+    fn mutating_a_shared_document_isolates_the_share() {
+        let a = Node::from_json(r#"{"data":{"a":{"x":1}}}"#);
+        let mut doc = Doc::empty();
+        doc.merge_chunk(&a);
+
+        let shared = doc.clone();
+        let patch = Node::from_json(r#"{"data":{"a":{"x":99}}}"#);
+        doc.merge_chunk(&patch);
+
+        let read = |d: &Doc| {
+            let Node::Num(n) = get(d.root(), &["data", "a", "x"]).as_ref() else {
+                panic!("expected number");
+            };
+            *n
+        };
+        assert_eq!(read(&doc), 99.0);
+        assert_eq!(read(&shared), 1.0, "the earlier share must be unaffected");
+        let Node::Num(source) = get(&a, &["data", "a", "x"]).as_ref() else {
+            panic!("expected number");
+        };
+        assert_eq!(*source, 1.0, "the source document must be unaffected");
+    }
+}
