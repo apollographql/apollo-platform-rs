@@ -1,0 +1,45 @@
+use apollo_errors::Error;
+use apollo_errors::miette;
+
+/// Errors returned when parsing or mutating a JSON document.
+#[derive(Debug, Error, miette::Diagnostic)]
+#[non_exhaustive]
+pub enum JsonError {
+    /// The input is not a valid JSON document.
+    #[error("JSON syntax error at byte {offset}: {reason}")]
+    #[diagnostic(code(apollo_json::syntax))]
+    #[http_status(400)]
+    Syntax {
+        /// Byte offset into the input where parsing failed.
+        offset: usize,
+        /// Short description of what was expected or found.
+        reason: &'static str,
+    },
+
+    /// Container nesting exceeds the configured maximum depth.
+    #[error("JSON nesting depth exceeds the configured limit of {limit}")]
+    #[diagnostic(code(apollo_json::depth_limit))]
+    #[http_status(400)]
+    DepthLimitExceeded {
+        /// The configured depth limit.
+        limit: usize,
+    },
+
+    /// Parsing the document would exceed the configured arena size limit.
+    #[error("parsed document exceeds the configured arena size limit of {limit} bytes")]
+    #[diagnostic(code(apollo_json::arena_limit))]
+    #[http_status(413)]
+    ArenaLimitExceeded {
+        /// The configured arena size limit in bytes.
+        limit: usize,
+    },
+
+    /// A mutation path does not resolve to an existing location.
+    #[error("path segment {segment} does not resolve in the document")]
+    #[diagnostic(code(apollo_json::path_not_found))]
+    #[http_status(400)]
+    PathNotFound {
+        /// Index of the path segment that failed to resolve.
+        segment: usize,
+    },
+}

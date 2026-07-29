@@ -1,0 +1,411 @@
+//! Iterative JSON parser.
+//!
+//! A single pass over the input with an explicit container stack — never
+//! recursive, so nesting depth is bounded by [`ParseOptions`], not the thread
+//! stack. Leaf scalars are recorded as spans into the input; strings and
+//! escapes are validated here so lazy access cannot fail later.
+
+use crate::arena::{Arena, estimate_nodes};
+use crate::error::JsonError;
+use crate::node::{Child, Entry, Key, Node, NodeId, Span};
+use crate::options::ParseOptions;
+
+pub(crate) struct Parsed {
+    pub(crate) arena: Arena,
+    pub(crate) root: NodeId,
+}
+
+pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, JsonError> {
+    // Spans are u32 offsets; the arena cap keeps inputs within range.
+    let effective_cap = options.max_arena_bytes.min(u32::MAX as usize);
+    if input.len() > effective_cap {
+        return Err(JsonError::ArenaLimitExceeded {
+            limit: options.max_arena_bytes,
+        });
+    }
+    let mut parser = Parser {
+        input: &input,
+        pos: 0,
+        arena: Arena::new(Box::default(), estimate_nodes(input.len())),
+        stack: Vec::new(),
+        max_depth: options.max_depth,
+        max_bytes: effective_cap,
+    };
+    let root = parser.parse_document()?;
+    let root = root.as_local().expect("parse only creates local nodes");
+    let mut arena = parser.arena;
+    arena.set_input(input.into_boxed_slice());
+    Ok(Parsed { arena, root })
+}
+
+enum Frame {
+    Array(Vec<Child>),
+    Object {
+        entries: Vec<Entry>,
+        /// Hashes of the unescaped keys in `entries`, for duplicate-key
+        /// detection without re-unescaping on every insert.
+        hashes: Vec<u64>,
+        /// The key parsed for the value currently being read.
+        pending: Option<Key>,
+    },
+}
+
+struct Parser<'a> {
+    input: &'a [u8],
+    pos: usize,
+    arena: Arena,
+    stack: Vec<Frame>,
+    max_depth: usize,
+    max_bytes: usize,
+}
+
+impl Parser<'_> {
+    fn parse_document(&mut self) -> Result<Child, JsonError> {
+        let root = self.parse_value()?;
+        self.skip_ws();
+        if self.pos != self.input.len() {
+            return Err(self.syntax("trailing characters after the document"));
+        }
+        Ok(root)
+    }
+
+    /// The main loop: reads one value, then attaches it to the enclosing
+    /// container and unwinds any containers that close.
+    fn parse_value(&mut self) -> Result<Child, JsonError> {
+        'value: loop {
+            self.skip_ws();
+            let mut completed = match self.peek()? {
+                b'{' => {
+                    self.pos += 1;
+                    self.check_depth()?;
+                    self.skip_ws();
+                    if self.peek()? == b'}' {
+                        self.pos += 1;
+                        self.push(Node::Object(Vec::new()))?
+                    } else {
+                        let pending = Some(self.parse_key()?);
+                        self.stack.push(Frame::Object {
+                            entries: Vec::new(),
+                            hashes: Vec::new(),
+                            pending,
+                        });
+                        continue 'value;
+                    }
+                }
+                b'[' => {
+                    self.pos += 1;
+                    self.check_depth()?;
+                    self.skip_ws();
+                    if self.peek()? == b']' {
+                        self.pos += 1;
+                        self.push(Node::Array(Vec::new()))?
+                    } else {
+                        self.stack.push(Frame::Array(Vec::new()));
+                        continue 'value;
+                    }
+                }
+                b'"' => {
+                    let (span, escaped) = self.scan_string()?;
+                    self.push(Node::String { span, escaped })?
+                }
+                b'-' | b'0'..=b'9' => {
+                    let span = self.scan_number()?;
+                    self.push(Node::Number(span))?
+                }
+                b't' => {
+                    self.expect_literal(b"true")?;
+                    self.push(Node::Bool(true))?
+                }
+                b'f' => {
+                    self.expect_literal(b"false")?;
+                    self.push(Node::Bool(false))?
+                }
+                b'n' => {
+                    self.expect_literal(b"null")?;
+                    self.push(Node::Null)?
+                }
+                _ => return Err(self.syntax("expected a JSON value")),
+            };
+
+            loop {
+                if self.stack.is_empty() {
+                    return Ok(completed);
+                }
+                let in_object = {
+                    let input = self.input;
+                    match self.stack.last_mut().expect("stack checked non-empty") {
+                        Frame::Array(items) => {
+                            items.push(completed);
+                            false
+                        }
+                        Frame::Object {
+                            entries,
+                            hashes,
+                            pending,
+                        } => {
+                            let key = pending.take().expect("a value always follows a key");
+                            insert_entry(input, entries, hashes, key, completed);
+                            true
+                        }
+                    }
+                };
+                self.skip_ws();
+                match (self.next()?, in_object) {
+                    (b',', false) => continue 'value,
+                    (b',', true) => {
+                        self.skip_ws();
+                        let key = self.parse_key()?;
+                        let Some(Frame::Object { pending, .. }) = self.stack.last_mut() else {
+                            unreachable!("top frame is an object");
+                        };
+                        *pending = Some(key);
+                        continue 'value;
+                    }
+                    (b']', false) => {
+                        let Some(Frame::Array(mut items)) = self.stack.pop() else {
+                            unreachable!("top frame is an array");
+                        };
+                        items.shrink_to_fit();
+                        completed = self.push(Node::Array(items))?;
+                    }
+                    (b'}', true) => {
+                        let Some(Frame::Object { mut entries, .. }) = self.stack.pop() else {
+                            unreachable!("top frame is an object");
+                        };
+                        entries.shrink_to_fit();
+                        completed = self.push(Node::Object(entries))?;
+                    }
+                    (_, false) => return Err(self.syntax_before("expected ',' or ']'")),
+                    (_, true) => return Err(self.syntax_before("expected ',' or '}'")),
+                }
+            }
+        }
+    }
+
+    /// Parses `"key" ws :` with the cursor on the opening quote.
+    fn parse_key(&mut self) -> Result<Key, JsonError> {
+        if self.peek()? != b'"' {
+            return Err(self.syntax("expected an object key"));
+        }
+        let (span, escaped) = self.scan_string()?;
+        self.skip_ws();
+        if self.next()? != b':' {
+            return Err(self.syntax_before("expected ':' after object key"));
+        }
+        Ok(Key::Span { span, escaped })
+    }
+
+    /// Scans a string with the cursor on the opening quote, returning the
+    /// content span (escapes intact) and whether it contains any.
+    fn scan_string(&mut self) -> Result<(Span, bool), JsonError> {
+        self.pos += 1;
+        let start = self.pos;
+        let mut escaped = false;
+        loop {
+            let Some(&b) = self.input.get(self.pos) else {
+                return Err(self.syntax("unterminated string"));
+            };
+            match b {
+                b'"' => break,
+                b'\\' => {
+                    escaped = true;
+                    self.pos += 1;
+                    self.scan_escape()?;
+                }
+                0x00..=0x1F => {
+                    return Err(self.syntax("unescaped control character in string"));
+                }
+                _ => self.pos += 1,
+            }
+        }
+        let span = Span {
+            start: u32::try_from(start).expect("input within span range"),
+            len: u32::try_from(self.pos - start).expect("input within span range"),
+        };
+        if std::str::from_utf8(&self.input[start..self.pos]).is_err() {
+            return Err(JsonError::Syntax {
+                offset: start,
+                reason: "invalid UTF-8 in string",
+            });
+        }
+        self.pos += 1;
+        Ok((span, escaped))
+    }
+
+    /// Validates one escape sequence with the cursor on the byte after `\`.
+    fn scan_escape(&mut self) -> Result<(), JsonError> {
+        match self.next()? {
+            b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => Ok(()),
+            b'u' => {
+                let unit = self.scan_hex4()?;
+                if (0xDC00..0xE000).contains(&unit) {
+                    return Err(self.syntax("unpaired surrogate escape"));
+                }
+                if (0xD800..0xDC00).contains(&unit) {
+                    if self.next()? != b'\\' || self.next()? != b'u' {
+                        return Err(self.syntax("unpaired surrogate escape"));
+                    }
+                    let low = self.scan_hex4()?;
+                    if !(0xDC00..0xE000).contains(&low) {
+                        return Err(self.syntax("unpaired surrogate escape"));
+                    }
+                }
+                Ok(())
+            }
+            _ => Err(self.syntax_before("invalid escape sequence")),
+        }
+    }
+
+    fn scan_hex4(&mut self) -> Result<u32, JsonError> {
+        let mut unit = 0u32;
+        for _ in 0..4 {
+            let digit = (self.next()? as char)
+                .to_digit(16)
+                .ok_or_else(|| self.syntax_before("invalid \\u escape"))?;
+            unit = unit * 16 + digit;
+        }
+        Ok(unit)
+    }
+
+    /// Scans a number literal, validating the JSON grammar without decoding.
+    fn scan_number(&mut self) -> Result<Span, JsonError> {
+        let start = self.pos;
+        if self.input[self.pos] == b'-' {
+            self.pos += 1;
+        }
+        match self.input.get(self.pos) {
+            Some(b'0') => self.pos += 1,
+            Some(b'1'..=b'9') => self.skip_digits(),
+            _ => return Err(self.syntax("invalid number")),
+        }
+        if self.input.get(self.pos) == Some(&b'.') {
+            self.pos += 1;
+            if !matches!(self.input.get(self.pos), Some(b'0'..=b'9')) {
+                return Err(self.syntax("expected digits after decimal point"));
+            }
+            self.skip_digits();
+        }
+        if matches!(self.input.get(self.pos), Some(b'e' | b'E')) {
+            self.pos += 1;
+            if matches!(self.input.get(self.pos), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            if !matches!(self.input.get(self.pos), Some(b'0'..=b'9')) {
+                return Err(self.syntax("expected digits in exponent"));
+            }
+            self.skip_digits();
+        }
+        Ok(Span {
+            start: u32::try_from(start).expect("input within span range"),
+            len: u32::try_from(self.pos - start).expect("input within span range"),
+        })
+    }
+
+    fn skip_digits(&mut self) {
+        while matches!(self.input.get(self.pos), Some(b'0'..=b'9')) {
+            self.pos += 1;
+        }
+    }
+
+    fn expect_literal(&mut self, literal: &'static [u8]) -> Result<(), JsonError> {
+        if self.input[self.pos..].starts_with(literal) {
+            self.pos += literal.len();
+            Ok(())
+        } else {
+            Err(self.syntax("invalid literal"))
+        }
+    }
+
+    fn check_depth(&self) -> Result<(), JsonError> {
+        if self.stack.len() + 1 > self.max_depth {
+            Err(JsonError::DepthLimitExceeded {
+                limit: self.max_depth,
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    fn push(&mut self, node: Node) -> Result<Child, JsonError> {
+        let id = self.arena.push_node(node);
+        if self.arena.bytes() + self.input.len() > self.max_bytes {
+            return Err(JsonError::ArenaLimitExceeded {
+                limit: self.max_bytes,
+            });
+        }
+        Ok(Child::local(id))
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(self.input.get(self.pos), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&self) -> Result<u8, JsonError> {
+        self.input.get(self.pos).copied().ok_or(JsonError::Syntax {
+            offset: self.pos,
+            reason: "unexpected end of input",
+        })
+    }
+
+    fn next(&mut self) -> Result<u8, JsonError> {
+        let b = self.peek()?;
+        self.pos += 1;
+        Ok(b)
+    }
+
+    fn syntax(&self, reason: &'static str) -> JsonError {
+        JsonError::Syntax {
+            offset: self.pos,
+            reason,
+        }
+    }
+
+    /// Syntax error pointing at the byte just consumed.
+    fn syntax_before(&self, reason: &'static str) -> JsonError {
+        JsonError::Syntax {
+            offset: self.pos.saturating_sub(1),
+            reason,
+        }
+    }
+}
+
+/// Appends an object entry, giving duplicate keys `serde_json`
+/// `preserve_order` semantics: the first occurrence keeps its position and
+/// spelling, the last value wins.
+fn insert_entry(
+    input: &[u8],
+    entries: &mut Vec<Entry>,
+    hashes: &mut Vec<u64>,
+    key: Key,
+    child: Child,
+) {
+    let hash = key_hash(input, &key);
+    for (i, &existing) in hashes.iter().enumerate() {
+        if existing == hash && entries[i].0.matches_key(input, &key, input) {
+            entries[i].1 = child;
+            return;
+        }
+    }
+    hashes.push(hash);
+    entries.push((key, child));
+}
+
+fn key_hash(input: &[u8], key: &Key) -> u64 {
+    let (raw, escaped) = key.raw(input);
+    if escaped {
+        fnv(key.unescaped(input).as_bytes())
+    } else {
+        fnv(raw)
+    }
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}

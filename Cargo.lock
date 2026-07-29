@@ -406,6 +406,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-json"
+version = "0.1.0"
+dependencies = [
+ "apollo-errors",
+ "serde_json",
+ "serde_json_bytes",
+]
+
+[[package]]
 name = "apollo-json-benchmarks"
 version = "0.1.0"
 dependencies = [

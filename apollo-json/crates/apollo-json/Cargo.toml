@@ -1,0 +1,15 @@
+[package]
+name = "apollo-json"
+version = "0.1.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Arena-backed JSON document model with structural sharing and zero-copy pass-through serialization"
+publish = false
+
+[dependencies]
+apollo-errors = { workspace = true }
+serde_json = { workspace = true }
+# `preserve_order` matches how the router consumes the legacy type; key order
+# is load-bearing for byte-identical serialization.
+serde_json_bytes = { version = "0.2.5", features = ["preserve_order"] }
