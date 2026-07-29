@@ -1,0 +1,20 @@
+[package]
+name = "apollo-json-share-prototype"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = """
+Spike prototype: demonstrates cross-document subtree sharing on top of
+sonic-rs's arena-backed document model — a subtree handle taken from one
+document keeps the source arena alive after the source document is dropped,
+and serialization from the second document expands the shared subtree.
+Throwaway evidence for the parser-foundation evaluation, not production code.
+"""
+
+# Deliberately detached from the repository workspace: this is spike
+# evidence, not a platform crate, and must not affect the workspace
+# lockfile or CI surface.
+[workspace]
+
+[dependencies]
+sonic-rs = "0.5.8"
