@@ -173,6 +173,11 @@ dependencies = [
 [[package]]
 name = "apollo-cache-redis"
 version = "0.1.0"
+dependencies = [
+ "apollo-errors",
+ "http 1.4.0",
+ "miette",
+]
 
 [[package]]
 name = "apollo-configuration"

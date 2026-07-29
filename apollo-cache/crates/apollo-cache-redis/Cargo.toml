@@ -7,3 +7,8 @@ repository = { workspace = true }
 description = "Redis-backed cache tower layer for Apollo platform services"
 categories = ["caching", "asynchronous"]
 keywords = ["apollo-platform", "cache", "redis", "tower"]
+
+[dependencies]
+apollo-errors = { workspace = true }
+http = { workspace = true }
+miette = { workspace = true }
