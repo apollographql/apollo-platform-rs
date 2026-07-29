@@ -16,3 +16,26 @@ serde_json = { workspace = true }
 serde_json_bytes = { version = "0.2.5", features = ["preserve_order"] }
 simd-json = "0.17"
 sonic-rs = "0.5"
+
+[dev-dependencies]
+criterion = "0.8"
+
+[[bench]]
+name = "b1_pass_through"
+harness = false
+
+[[bench]]
+name = "b2_merge"
+harness = false
+
+[[bench]]
+name = "b3_sparse_access"
+harness = false
+
+[[bench]]
+name = "b4_convert"
+harness = false
+
+[[bench]]
+name = "b5_pinning"
+harness = false
