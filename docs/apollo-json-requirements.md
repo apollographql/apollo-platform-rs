@@ -168,17 +168,25 @@ Object nodes are **flat key-value vectors**, not persistent maps
 
 ## Spike questions (resolve before any router integration)
 
-- **Q1.** Fork/extend `sonic-rs` vs `simd-json` vs from scratch. What breaks
-  when adding cross-document sharing + external handles to sonic-rs's
-  document model?
-- **Q2.** Chunk-level vs whole-arena refcounting: does finer granularity pay
-  for its bookkeeping under realistic pinning patterns?
-- **Q3.** Builder/sealed split vs refcount-based `make_mut` alone — is the
-  type-level guarantee worth the API friction for the execution merge?
-- **Q4.** Lazy number parse / lazy string unescape: measure whether the
-  branch-on-access cost is repaid on pass-through traffic.
+- **Q1 — DECIDED: fork sonic-rs.** Cross-document sharing and external
+  handles work on stock sonic-rs; the fork replaces its owned-mutation
+  layer, makes parse iterative with a depth cap, and adds the arena size
+  cap. Evaluation and the concrete change list:
+  [apollo-json-q1-parser-foundation.md](./apollo-json-q1-parser-foundation.md).
+- **Q2 — DECIDED: whole-arena refcounting.** Under realistically spread
+  retention, chunk-level counting cuts amplification meaningfully only at
+  16 KB chunks and still leaves it at two orders of magnitude; `detach()`
+  is the real mitigation and is already required. Measurements:
+  [apollo-json-q2-q4-ownership-model.md](./apollo-json-q2-q4-ownership-model.md).
+- **Q3 — DECIDED: builder/sealed split.** The builder costs nothing over
+  `make_mut` on a uniquely-owned document and removes the silent ~3x
+  degraded mode a retained clone causes mid-merge. Same doc as Q2.
+- **Q4 — DECIDED: lazy leaves.** Raw-span numbers make number-heavy
+  pass-through 2.2–2.4x faster and win sparse access below a ~10%-of-leaves
+  access rate; router traffic sits far below the crossover. Same doc as Q2.
 - **Q5.** COW mutation API shape for wasm: mutating WIT methods return new
-  handles vs a builder resource. (Feeds the apollo-wasm WIT design.)
+  handles vs a builder resource. (Feeds the apollo-wasm WIT design; the Q3
+  outcome points at a builder resource.)
 
 ## Benchmark gate (go/no-go before router changes)
 
