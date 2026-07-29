@@ -35,6 +35,11 @@ cargo bench -p apollo-json-benchmarks
 # One benchmark, filtered — the positional argument is a regex over bench IDs
 cargo bench -p apollo-json-benchmarks --bench b1_pass_through -- 'entity_heavy/100KB$'
 cargo bench -p apollo-json-benchmarks --bench b2_merge -- overlapping
+
+# Iterating on a change? Filter to representative cells and use quick
+# sampling — seconds instead of minutes. Full-rigor runs are only needed
+# when re-recording RESULTS.md.
+cargo bench -p apollo-json-benchmarks --bench b1_split -- --quick 'apollo_json/(entity_heavy|list_heavy)/1MB'
 ```
 
 On x86-64 runners set `RUSTFLAGS="-C target-cpu=native"` so sonic-rs and
