@@ -1,0 +1,188 @@
+//! Common interface over the three baseline JSON stacks.
+//!
+//! The benches are written once against [`Baseline`] and instantiated for
+//! `serde_json_bytes` (what the router uses today), raw `sonic-rs`, and raw
+//! `simd-json` (what a plain fast parser costs without any sharing
+//! machinery).
+
+mod simd;
+mod sjb;
+mod sonic;
+
+pub use simd::SimdJson;
+pub use sjb::SerdeJsonBytes;
+pub use sonic::SonicRs;
+
+/// Root key inserted by [`Baseline::sparse_mutate`].
+pub(crate) const TRACE_KEY: &str = "_apolloTrace";
+/// Value written by every sparse mutation.
+pub(crate) const MUTATED: &str = "apollo-json-benchmark-mutated-value";
+/// Number of string leaves rewritten by [`Baseline::sparse_mutate`].
+pub(crate) const SPARSE_MUTATION_COUNT: usize = 5;
+
+/// Adapter over one baseline JSON stack.
+pub trait Baseline {
+    /// Name used in bench IDs and reports.
+    const NAME: &'static str;
+
+    /// The stack's owned document type.
+    type Doc: Clone;
+
+    /// Parses a document, consuming the input buffer (simd-json parses in
+    /// place; the other stacks borrow it).
+    fn parse(input: Vec<u8>) -> Self::Doc;
+
+    /// Serializes the document to JSON bytes.
+    fn serialize(doc: &Self::Doc) -> Vec<u8>;
+
+    /// Plugin-style sparse mutation: inserts one key at the root and rewrites
+    /// the first [`SPARSE_MUTATION_COUNT`] string leaves in traversal order.
+    fn sparse_mutate(doc: &mut Self::Doc);
+
+    /// Execution-style deep merge: object keys union recursively, array
+    /// elements merge index-wise (extras appended), scalars replace.
+    fn merge(target: &mut Self::Doc, chunk: Self::Doc);
+
+    /// Converts to the router's legacy `serde_json_bytes::Value`. For the
+    /// `serde_json_bytes` baseline this is a deep clone — the cost of handing
+    /// a plugin an owned copy today.
+    fn to_legacy(doc: &Self::Doc) -> serde_json_bytes::Value;
+
+    /// Converts from the legacy `serde_json_bytes::Value`.
+    fn from_legacy(legacy: &serde_json_bytes::Value) -> Self::Doc;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::{self, MergeVariant, Shape, Size};
+
+    fn normalized(bytes: &[u8]) -> serde_json::Value {
+        serde_json::from_slice(bytes).expect("baseline output must be valid JSON")
+    }
+
+    fn round_trip_preserves_document<B: Baseline>() {
+        let json = fixtures::generate(Shape::EntityHeavy, Size::Kb10);
+        let doc = B::parse(json.clone().into_bytes());
+        assert_eq!(
+            normalized(&B::serialize(&doc)),
+            normalized(json.as_bytes()),
+            "{} round trip",
+            B::NAME
+        );
+    }
+
+    fn sparse_mutation_rewrites_leaves<B: Baseline>() {
+        let json = fixtures::generate(Shape::EntityHeavy, Size::Kb10);
+        let mut doc = B::parse(json.clone().into_bytes());
+        B::sparse_mutate(&mut doc);
+        let mutated = normalized(&B::serialize(&doc));
+        assert_ne!(mutated, normalized(json.as_bytes()), "{}", B::NAME);
+        assert_eq!(
+            mutated[TRACE_KEY],
+            serde_json::json!(MUTATED),
+            "{}",
+            B::NAME
+        );
+        let rewritten = serde_json::to_string(&mutated)
+            .unwrap()
+            .matches(MUTATED)
+            .count();
+        // Root insertion plus the rewritten leaves.
+        assert_eq!(rewritten, SPARSE_MUTATION_COUNT + 1, "{}", B::NAME);
+    }
+
+    fn merge_agrees_with_reference<B: Baseline>(variant: MergeVariant) {
+        let chunks = fixtures::merge_chunks(variant, Size::Kb10);
+        let mut docs = chunks
+            .iter()
+            .map(|c| B::parse(c.clone().into_bytes()))
+            .collect::<Vec<_>>();
+        let mut acc = docs.remove(0);
+        for doc in docs {
+            B::merge(&mut acc, doc);
+        }
+        let mut reference = normalized(chunks[0].as_bytes());
+        for chunk in &chunks[1..] {
+            reference_merge(&mut reference, normalized(chunk.as_bytes()));
+        }
+        assert_eq!(
+            normalized(&B::serialize(&acc)),
+            reference,
+            "{} {:?}",
+            B::NAME,
+            variant
+        );
+    }
+
+    /// Independent merge implementation on `serde_json::Value`, used as the
+    /// expected result for every baseline's merge.
+    fn reference_merge(target: &mut serde_json::Value, chunk: serde_json::Value) {
+        use serde_json::Value;
+        match (target, chunk) {
+            (Value::Object(t), Value::Object(c)) => {
+                for (k, v) in c {
+                    match t.get_mut(&k) {
+                        Some(tv) => reference_merge(tv, v),
+                        None => {
+                            t.insert(k, v);
+                        }
+                    }
+                }
+            }
+            (Value::Array(t), Value::Array(c)) => {
+                for (i, v) in c.into_iter().enumerate() {
+                    if i < t.len() {
+                        reference_merge(&mut t[i], v);
+                    } else {
+                        t.push(v);
+                    }
+                }
+            }
+            (t, c) => *t = c,
+        }
+    }
+
+    fn legacy_conversion_round_trips<B: Baseline>() {
+        let json = fixtures::generate(Shape::EntityHeavy, Size::Kb10);
+        let doc = B::parse(json.clone().into_bytes());
+        let legacy = B::to_legacy(&doc);
+        assert_eq!(
+            normalized(serde_json::to_vec(&legacy).unwrap().as_slice()),
+            normalized(json.as_bytes()),
+            "{} to_legacy",
+            B::NAME
+        );
+        let back = B::from_legacy(&legacy);
+        assert_eq!(
+            normalized(&B::serialize(&back)),
+            normalized(json.as_bytes()),
+            "{} from_legacy",
+            B::NAME
+        );
+    }
+
+    fn check_all<B: Baseline>() {
+        round_trip_preserves_document::<B>();
+        sparse_mutation_rewrites_leaves::<B>();
+        for variant in MergeVariant::ALL {
+            merge_agrees_with_reference::<B>(variant);
+        }
+        legacy_conversion_round_trips::<B>();
+    }
+
+    #[test]
+    fn serde_json_bytes_baseline() {
+        check_all::<SerdeJsonBytes>();
+    }
+
+    #[test]
+    fn sonic_rs_baseline() {
+        check_all::<SonicRs>();
+    }
+
+    #[test]
+    fn simd_json_baseline() {
+        check_all::<SimdJson>();
+    }
+}
