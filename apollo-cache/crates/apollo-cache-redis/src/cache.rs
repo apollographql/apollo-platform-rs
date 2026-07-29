@@ -20,10 +20,15 @@ use apollo_errors::miette;
 /// use apollo_cache_redis::{Cache, Error};
 ///
 /// struct MyBackend {
+///     name: String,
 ///     client: MyClient, // e.g. a connection pool
 /// }
 ///
 /// impl Cache for MyBackend {
+///     fn name(&self) -> &str {
+///         &self.name
+///     }
+///
 ///     async fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
 ///         self.client
 ///             .get(key)
@@ -45,6 +50,9 @@ use apollo_errors::miette;
 /// # }
 /// ```
 pub trait Cache: Send + Sync + 'static {
+    /// The cache name reported in telemetry (as the `cache.name` attribute).
+    fn name(&self) -> &str;
+
     /// Fetch the value for `key`, or `None` if it is not present.
     fn get(&self, key: &[u8]) -> impl Future<Output = Result<Option<Vec<u8>>, Error>> + Send;
 

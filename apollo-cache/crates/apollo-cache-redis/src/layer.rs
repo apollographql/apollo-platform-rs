@@ -9,15 +9,21 @@ use serde::de::DeserializeOwned;
 use tower::{Layer, Service, ServiceExt as _};
 
 use crate::Cache;
+use crate::metrics::LookupInstruments;
 
 /// Tower [`Layer`] that wraps a service with a Redis-backed cache.
 ///
 /// Requests are converted to cache keys by `key_fn`. Cache hits are deserialized and
 /// returned without calling the inner service. Misses (or backend errors) fall through
 /// to the inner service and its response is written back into the cache.
+///
+/// Every lookup emits an `apollo.platform.cache.lookup` span and records to the
+/// `apollo.platform.cache.lookup.duration` histogram, both tagged with `cache.type=redis`,
+/// `cache.name` (from the cache backend), and `cache.status=hit|miss`.
 pub struct RedisCacheLayer<C, F, Req, Res> {
     cache: Arc<C>,
     key_fn: F,
+    instruments: Arc<LookupInstruments>,
     _phantom: PhantomData<fn(Req) -> Res>,
 }
 
@@ -27,6 +33,7 @@ impl<C, F, Req, Res> RedisCacheLayer<C, F, Req, Res> {
         Self {
             cache: Arc::new(cache),
             key_fn,
+            instruments: Arc::new(LookupInstruments::new()),
             _phantom: PhantomData,
         }
     }
@@ -40,6 +47,7 @@ where
         Self {
             cache: Arc::clone(&self.cache),
             key_fn: self.key_fn.clone(),
+            instruments: Arc::clone(&self.instruments),
             _phantom: PhantomData,
         }
     }
@@ -58,6 +66,7 @@ where
         RedisCacheService {
             cache: Arc::clone(&self.cache),
             key_fn: self.key_fn.clone(),
+            instruments: Arc::clone(&self.instruments),
             inner,
             _phantom: PhantomData,
         }
@@ -68,6 +77,7 @@ where
 pub struct RedisCacheService<C, F, S, Req, Res> {
     cache: Arc<C>,
     key_fn: F,
+    instruments: Arc<LookupInstruments>,
     inner: S,
     _phantom: PhantomData<fn(Req) -> Res>,
 }
@@ -81,6 +91,7 @@ where
         Self {
             cache: Arc::clone(&self.cache),
             key_fn: self.key_fn.clone(),
+            instruments: Arc::clone(&self.instruments),
             inner: self.inner.clone(),
             _phantom: PhantomData,
         }
@@ -108,17 +119,23 @@ where
     fn call(&mut self, req: Req) -> Self::Future {
         let key = (self.key_fn)(&req);
         let cache = Arc::clone(&self.cache);
+        let instruments = Arc::clone(&self.instruments);
         // Clone the inner service so it can move into the async block. poll_ready was already
         // called on self.inner; oneshot calls poll_ready again on the clone before dispatching.
         let inner = self.inner.clone();
 
         Box::pin(async move {
+            let mut lookup = instruments.start(cache.name());
+
             // Backend errors and deserialization errors both fall through to the inner service.
             if let Ok(Some(bytes)) = cache.get(&key).await
                 && let Ok(cached) = serde_json::from_slice::<Res>(&bytes)
             {
+                lookup.hit();
                 return Ok(cached);
             }
+            lookup.miss();
+            drop(lookup);
 
             let response = inner.oneshot(req).await?;
             if let Ok(bytes) = serde_json::to_vec(&response) {
@@ -143,12 +160,25 @@ mod tests {
     use crate::key_extractors::serialize_sha3;
 
     /// HashMap-backed [`Cache`] for testing.
-    #[derive(Default)]
     struct FakeCache {
+        name: &'static str,
         store: Mutex<HashMap<Vec<u8>, Vec<u8>>>,
     }
 
+    impl FakeCache {
+        fn new(name: &'static str) -> Self {
+            Self {
+                name,
+                store: Mutex::new(HashMap::new()),
+            }
+        }
+    }
+
     impl Cache for FakeCache {
+        fn name(&self) -> &str {
+            self.name
+        }
+
         async fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
             Ok(self.store.lock().unwrap().get(key).cloned())
         }
@@ -163,6 +193,10 @@ mod tests {
     struct FailingCache;
 
     impl Cache for FailingCache {
+        fn name(&self) -> &str {
+            "failing"
+        }
+
         async fn get(&self, _key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
             Err(Error::Backend {
                 message: "boom".to_string(),
@@ -212,7 +246,7 @@ mod tests {
     async fn cache_miss_calls_inner_and_populates_cache() {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
-            .layer(RedisCacheLayer::new(FakeCache::default(), serialize_sha3))
+            .layer(RedisCacheLayer::new(FakeCache::new("test"), serialize_sha3))
             .service(inner.clone());
 
         let response = svc.ready().await.unwrap().call(42u32).await.unwrap();
@@ -233,7 +267,7 @@ mod tests {
     async fn different_requests_cached_independently() {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
-            .layer(RedisCacheLayer::new(FakeCache::default(), serialize_sha3))
+            .layer(RedisCacheLayer::new(FakeCache::new("test"), serialize_sha3))
             .service(inner.clone());
 
         svc.ready().await.unwrap().call(1u32).await.unwrap();
@@ -258,7 +292,7 @@ mod tests {
     async fn cloned_services_share_cache() {
         let inner = CountingService::new();
         let svc = ServiceBuilder::new()
-            .layer(RedisCacheLayer::new(FakeCache::default(), serialize_sha3))
+            .layer(RedisCacheLayer::new(FakeCache::new("test"), serialize_sha3))
             .service(inner.clone());
 
         svc.clone().oneshot(99u32).await.unwrap();
@@ -288,6 +322,56 @@ mod tests {
             inner.call_count(),
             2,
             "cache errors must fall through to the inner service"
+        );
+    }
+
+    #[tokio::test]
+    async fn lookup_records_miss_then_hit_telemetry() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        let mut svc = ServiceBuilder::new()
+            .layer(RedisCacheLayer::new(
+                FakeCache::new("my_cache"),
+                serialize_sha3,
+            ))
+            .service(CountingService::new());
+
+        // First call misses.
+        svc.ready().await.unwrap().call(1u32).await.unwrap();
+        // Second call hits.
+        svc.ready().await.unwrap().call(1u32).await.unwrap();
+
+        assert_span!(
+            ctx,
+            "apollo.platform.cache.lookup",
+            "cache.type" = "redis",
+            "cache.name" = "my_cache",
+            "cache.status" = "miss",
+        );
+        assert_span!(
+            ctx,
+            "apollo.platform.cache.lookup",
+            "cache.type" = "redis",
+            "cache.name" = "my_cache",
+            "cache.status" = "hit",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.platform.cache.lookup.duration",
+            count: 1,
+            "cache.type" = "redis",
+            "cache.name" = "my_cache",
+            "cache.status" = "miss",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.platform.cache.lookup.duration",
+            count: 1,
+            "cache.type" = "redis",
+            "cache.name" = "my_cache",
+            "cache.status" = "hit",
         );
     }
 }
