@@ -15,8 +15,8 @@ struct Frame<'a> {
     next: usize,
 }
 
-pub(crate) fn serialize(root: ValueRef<'_>) -> Vec<u8> {
-    let mut out = Vec::with_capacity(root.arena.input().len().max(64));
+pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(capacity_hint);
     let mut stack: Vec<Frame<'_>> = Vec::new();
     let mut pending = Some(root);
 

@@ -70,7 +70,10 @@ impl Document {
     /// Serializes the document to JSON bytes. Untouched input spans are
     /// emitted verbatim; shared subtrees are expanded at every reference.
     pub fn to_vec(&self) -> Vec<u8> {
-        crate::serialize::serialize(self.root())
+        // A parsed document serializes to roughly its input size; documents
+        // assembled from other arenas grow the buffer as needed.
+        let hint = self.arena.input().len().max(64);
+        crate::serialize::serialize(self.root(), hint)
     }
 
     /// Deep-copies the document into a fresh, minimal arena, releasing every
@@ -139,7 +142,7 @@ impl NodeHandle {
 
     /// Serializes the subtree to JSON bytes.
     pub fn to_vec(&self) -> Vec<u8> {
-        crate::serialize::serialize(self.value())
+        crate::serialize::serialize(self.value(), 256)
     }
 
     /// Deep-copies the subtree into a fresh, minimal arena, severing the pin
@@ -314,6 +317,6 @@ impl<'a> ValueRef<'a> {
 
     /// Serializes the subtree to JSON bytes.
     pub fn to_vec(&self) -> Vec<u8> {
-        crate::serialize::serialize(*self)
+        crate::serialize::serialize(*self, 256)
     }
 }

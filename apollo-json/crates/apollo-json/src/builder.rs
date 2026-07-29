@@ -128,12 +128,14 @@ impl DocumentBuilder {
     /// Writes `value` at `path`, copying shared nodes along the path into the
     /// builder's arena (path copying) and mutating owned nodes in place.
     ///
-    /// An empty path replaces the root. A missing final key is appended; a
-    /// final index equal to the array length appends.
+    /// An empty path replaces the root. Missing intermediate object keys are
+    /// created as empty objects; a missing final key is appended; a final
+    /// index equal to the array length appends.
     ///
     /// # Errors
-    /// [`JsonError::PathNotFound`] when an intermediate segment does not
-    /// resolve, or the final segment indexes past the end of an array.
+    /// [`JsonError::PathNotFound`] when a segment traverses a scalar, an
+    /// intermediate index is out of range, or the final segment indexes past
+    /// the end of an array.
     ///
     /// # Panics
     /// Panics when given a non-finite [`NewValue::Float`].
@@ -260,7 +262,8 @@ impl DocumentBuilder {
     }
 
     /// Resolves an intermediate path segment, localizing the child so the
-    /// next step can mutate it.
+    /// next step can mutate it. A key missing from an object is created as an
+    /// empty object.
     fn descend(
         &mut self,
         cur: NodeId,
@@ -268,15 +271,28 @@ impl DocumentBuilder {
         index: usize,
     ) -> Result<NodeId, JsonError> {
         let child = match seg {
-            PathSegment::Key(key) => self
-                .find_member(cur, key)
-                .map(|j| self.object_child(cur, j)),
-            PathSegment::Index(i) => match self.arena.node(cur) {
-                Node::Array(items) => items.get(*i).copied(),
-                _ => None,
+            PathSegment::Key(key) => match self.arena.node(cur) {
+                Node::Object(_) => match self.find_member(cur, key) {
+                    Some(j) => self.object_child(cur, j),
+                    None => {
+                        let id = self.arena.push_node(Node::Object(Vec::new()));
+                        let Node::Object(entries) = self.arena.node_mut(cur) else {
+                            unreachable!("matched an object above");
+                        };
+                        entries.push((Key::Owned((*key).into()), Child::local(id)));
+                        return Ok(id);
+                    }
+                },
+                _ => return Err(JsonError::PathNotFound { segment: index }),
             },
-        }
-        .ok_or(JsonError::PathNotFound { segment: index })?;
+            PathSegment::Index(i) => match self.arena.node(cur) {
+                Node::Array(items) => items
+                    .get(*i)
+                    .copied()
+                    .ok_or(JsonError::PathNotFound { segment: index })?,
+                _ => return Err(JsonError::PathNotFound { segment: index }),
+            },
+        };
         let local = self.localize_child(child);
         match seg {
             PathSegment::Key(key) => {
