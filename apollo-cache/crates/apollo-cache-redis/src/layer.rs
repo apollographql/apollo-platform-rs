@@ -1,0 +1,293 @@
+use std::future::Future;
+use std::marker::PhantomData;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tower::{Layer, Service, ServiceExt as _};
+
+use crate::Cache;
+
+/// Tower [`Layer`] that wraps a service with a Redis-backed cache.
+///
+/// Requests are converted to cache keys by `key_fn`. Cache hits are deserialized and
+/// returned without calling the inner service. Misses (or backend errors) fall through
+/// to the inner service and its response is written back into the cache.
+pub struct RedisCacheLayer<C, F, Req, Res> {
+    cache: Arc<C>,
+    key_fn: F,
+    _phantom: PhantomData<fn(Req) -> Res>,
+}
+
+impl<C, F, Req, Res> RedisCacheLayer<C, F, Req, Res> {
+    /// Creates a new `RedisCacheLayer` with the given cache backend and key extractor.
+    pub fn new(cache: C, key_fn: F) -> Self {
+        Self {
+            cache: Arc::new(cache),
+            key_fn,
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<C, F, Req, Res> Clone for RedisCacheLayer<C, F, Req, Res>
+where
+    F: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            cache: Arc::clone(&self.cache),
+            key_fn: self.key_fn.clone(),
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<S, C, F, Req, Res> Layer<S> for RedisCacheLayer<C, F, Req, Res>
+where
+    C: Cache,
+    F: Fn(&Req) -> Vec<u8> + Clone + Send + Sync + 'static,
+    Req: Send + 'static,
+    Res: Serialize + DeserializeOwned + Send + 'static,
+{
+    type Service = RedisCacheService<C, F, S, Req, Res>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        RedisCacheService {
+            cache: Arc::clone(&self.cache),
+            key_fn: self.key_fn.clone(),
+            inner,
+            _phantom: PhantomData,
+        }
+    }
+}
+
+/// Tower [`Service`] produced by [`RedisCacheLayer`].
+pub struct RedisCacheService<C, F, S, Req, Res> {
+    cache: Arc<C>,
+    key_fn: F,
+    inner: S,
+    _phantom: PhantomData<fn(Req) -> Res>,
+}
+
+impl<C, F, S, Req, Res> Clone for RedisCacheService<C, F, S, Req, Res>
+where
+    F: Clone,
+    S: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            cache: Arc::clone(&self.cache),
+            key_fn: self.key_fn.clone(),
+            inner: self.inner.clone(),
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<C, F, S, Req, Res> Service<Req> for RedisCacheService<C, F, S, Req, Res>
+where
+    C: Cache,
+    F: Fn(&Req) -> Vec<u8> + Clone + Send + Sync + 'static,
+    S: Service<Req, Response = Res> + Clone + Send + 'static,
+    S::Future: Send + 'static,
+    S::Error: Send + 'static,
+    Req: Send + 'static,
+    Res: Serialize + DeserializeOwned + Send + 'static,
+{
+    type Response = Res;
+    type Error = S::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<Res, S::Error>> + Send>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, req: Req) -> Self::Future {
+        let key = (self.key_fn)(&req);
+        let cache = Arc::clone(&self.cache);
+        // Clone the inner service so it can move into the async block. poll_ready was already
+        // called on self.inner; oneshot calls poll_ready again on the clone before dispatching.
+        let inner = self.inner.clone();
+
+        Box::pin(async move {
+            // Backend errors and deserialization errors both fall through to the inner service.
+            if let Ok(Some(bytes)) = cache.get(&key).await
+                && let Ok(cached) = serde_json::from_slice::<Res>(&bytes)
+            {
+                return Ok(cached);
+            }
+
+            let response = inner.oneshot(req).await?;
+            if let Ok(bytes) = serde_json::to_vec(&response) {
+                // Ignore write errors — the response is still returned to the caller.
+                let _ = cache.set(&key, bytes).await;
+            }
+            Ok(response)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::convert::Infallible;
+    use std::sync::Mutex;
+
+    use tower::{ServiceBuilder, ServiceExt as _};
+
+    use super::*;
+    use crate::Error;
+    use crate::key_extractors::serialize_sha3;
+
+    /// HashMap-backed [`Cache`] for testing.
+    #[derive(Default)]
+    struct FakeCache {
+        store: Mutex<HashMap<Vec<u8>, Vec<u8>>>,
+    }
+
+    impl Cache for FakeCache {
+        async fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+            Ok(self.store.lock().unwrap().get(key).cloned())
+        }
+
+        async fn set(&self, key: &[u8], value: Vec<u8>) -> Result<(), Error> {
+            self.store.lock().unwrap().insert(key.to_vec(), value);
+            Ok(())
+        }
+    }
+
+    /// [`Cache`] that always fails, for exercising the error-treated-as-miss path.
+    struct FailingCache;
+
+    impl Cache for FailingCache {
+        async fn get(&self, _key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+            Err(Error::Backend {
+                message: "boom".to_string(),
+            })
+        }
+
+        async fn set(&self, _key: &[u8], _value: Vec<u8>) -> Result<(), Error> {
+            Err(Error::Backend {
+                message: "boom".to_string(),
+            })
+        }
+    }
+
+    #[derive(Clone)]
+    struct CountingService {
+        calls: Arc<Mutex<u32>>,
+    }
+
+    impl CountingService {
+        fn new() -> Self {
+            Self {
+                calls: Arc::new(Mutex::new(0)),
+            }
+        }
+
+        fn call_count(&self) -> u32 {
+            *self.calls.lock().unwrap()
+        }
+    }
+
+    impl Service<u32> for CountingService {
+        type Response = String;
+        type Error = Infallible;
+        type Future = std::future::Ready<Result<String, Infallible>>;
+
+        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, req: u32) -> Self::Future {
+            *self.calls.lock().unwrap() += 1;
+            std::future::ready(Ok(req.to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn cache_miss_calls_inner_and_populates_cache() {
+        let inner = CountingService::new();
+        let mut svc = ServiceBuilder::new()
+            .layer(RedisCacheLayer::new(FakeCache::default(), serialize_sha3))
+            .service(inner.clone());
+
+        let response = svc.ready().await.unwrap().call(42u32).await.unwrap();
+        assert_eq!(response, "42");
+        assert_eq!(inner.call_count(), 1);
+
+        // Second call with the same request must hit the cache.
+        let response = svc.ready().await.unwrap().call(42u32).await.unwrap();
+        assert_eq!(response, "42");
+        assert_eq!(
+            inner.call_count(),
+            1,
+            "inner must not be called again on cache hit"
+        );
+    }
+
+    #[tokio::test]
+    async fn different_requests_cached_independently() {
+        let inner = CountingService::new();
+        let mut svc = ServiceBuilder::new()
+            .layer(RedisCacheLayer::new(FakeCache::default(), serialize_sha3))
+            .service(inner.clone());
+
+        svc.ready().await.unwrap().call(1u32).await.unwrap();
+        svc.ready().await.unwrap().call(2u32).await.unwrap();
+        assert_eq!(inner.call_count(), 2);
+        assert_eq!(
+            inner.call_count(),
+            2,
+            "cache misses: inner should have been called once per unique request"
+        );
+
+        svc.ready().await.unwrap().call(1u32).await.unwrap();
+        svc.ready().await.unwrap().call(2u32).await.unwrap();
+        assert_eq!(
+            inner.call_count(),
+            2,
+            "cache hits: inner should not have been called"
+        );
+    }
+
+    #[tokio::test]
+    async fn cloned_services_share_cache() {
+        let inner = CountingService::new();
+        let svc = ServiceBuilder::new()
+            .layer(RedisCacheLayer::new(FakeCache::default(), serialize_sha3))
+            .service(inner.clone());
+
+        svc.clone().oneshot(99u32).await.unwrap();
+        svc.clone().oneshot(99u32).await.unwrap();
+
+        assert_eq!(
+            inner.call_count(),
+            1,
+            "cloned services share the same cache"
+        );
+    }
+
+    #[tokio::test]
+    async fn cache_backend_error_treated_as_miss() {
+        let inner = CountingService::new();
+        let mut svc = ServiceBuilder::new()
+            .layer(RedisCacheLayer::new(FailingCache, serialize_sha3))
+            .service(inner.clone());
+
+        // Both calls hit the inner service because the cache always errors, but the
+        // caller still sees the inner service's response — the error does not surface.
+        let a = svc.ready().await.unwrap().call(1u32).await.unwrap();
+        let b = svc.ready().await.unwrap().call(1u32).await.unwrap();
+        assert_eq!(a, "1");
+        assert_eq!(b, "1");
+        assert_eq!(
+            inner.call_count(),
+            2,
+            "cache errors must fall through to the inner service"
+        );
+    }
+}

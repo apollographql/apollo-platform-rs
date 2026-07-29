@@ -2,5 +2,7 @@
 
 mod cache;
 pub mod key_extractors;
+mod layer;
 
 pub use cache::{Cache, Error};
+pub use layer::{RedisCacheLayer, RedisCacheService};
