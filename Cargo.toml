@@ -9,6 +9,7 @@ members = [
     "apollo-qos/crates/*",
     "apollo-redaction/crates/*",
     "apollo-http/crates/*",
+    "apollo-json/crates/*",
     "apollo-opentelemetry/crates/*",
     "apollo-build-tools",
     "apollo-platform-demo",

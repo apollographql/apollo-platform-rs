@@ -1,0 +1,12 @@
+[package]
+name = "apollo-json-benchmarks"
+version = "0.1.0"
+edition = { workspace = true }
+license = { workspace = true }
+description = "Benchmark harness, fixture matrix, and differential corpus for the apollo-json benchmark gate"
+publish = false
+
+[dependencies]
+rand = { version = "0.10", default-features = false }
+rand_chacha = { version = "0.10", default-features = false }
+serde_json = { workspace = true }
