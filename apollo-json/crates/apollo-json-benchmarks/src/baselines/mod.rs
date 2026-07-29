@@ -59,6 +59,14 @@ pub trait Baseline {
 
     /// Converts from the legacy `serde_json_bytes::Value`.
     fn from_legacy(legacy: &serde_json_bytes::Value) -> Self::Doc;
+
+    /// Reads the scalar at `path`, rendered as text (plugin-style field
+    /// read). The path is precomputed and must resolve to a scalar.
+    fn read_field(doc: &Self::Doc, path: &[PathSeg]) -> String;
+
+    /// Overwrites the value at `path` with a string (plugin-style field
+    /// modification).
+    fn write_field(doc: &mut Self::Doc, path: &[PathSeg], value: &str);
 }
 
 #[cfg(test)]
@@ -171,6 +179,37 @@ mod tests {
         );
     }
 
+    fn field_access_agrees_with_reference<B: Baseline>() {
+        let json = fixtures::generate(Shape::EntityHeavy, Size::Kb10);
+        let mut doc = B::parse(json.clone().into_bytes());
+        let path = [
+            PathSeg::Key("data".into()),
+            PathSeg::Key("_entities".into()),
+            PathSeg::Index(0),
+            PathSeg::Key("id".into()),
+        ];
+        let reference = normalized(json.as_bytes())["data"]["_entities"][0]["id"]
+            .as_str()
+            .expect("entity ids are strings")
+            .to_owned();
+        assert_eq!(B::read_field(&doc, &path), reference, "{}", B::NAME);
+
+        let npath = [
+            PathSeg::Key("data".into()),
+            PathSeg::Key("_entities".into()),
+            PathSeg::Index(0),
+            PathSeg::Key("quantityAvailable".into()),
+        ];
+        let number: f64 = B::read_field(&doc, &npath).parse().expect("number renders");
+        let reference = normalized(json.as_bytes())["data"]["_entities"][0]["quantityAvailable"]
+            .as_f64()
+            .expect("quantity is a number");
+        assert_eq!(number, reference, "{}", B::NAME);
+
+        B::write_field(&mut doc, &path, MUTATED);
+        assert_eq!(B::read_field(&doc, &path), MUTATED, "{}", B::NAME);
+    }
+
     fn check_all<B: Baseline>() {
         round_trip_preserves_document::<B>();
         sparse_mutation_rewrites_leaves::<B>();
@@ -178,6 +217,7 @@ mod tests {
             merge_agrees_with_reference::<B>(variant);
         }
         legacy_conversion_round_trips::<B>();
+        field_access_agrees_with_reference::<B>();
     }
 
     #[test]

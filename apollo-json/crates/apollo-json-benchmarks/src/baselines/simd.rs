@@ -3,7 +3,7 @@
 use simd_json::OwnedValue;
 use simd_json::prelude::*;
 
-use super::{Baseline, MUTATED, SPARSE_MUTATION_COUNT, TRACE_KEY};
+use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
 
 pub struct SimdJson;
 
@@ -77,5 +77,30 @@ impl Baseline for SimdJson {
 
     fn from_legacy(legacy: &serde_json_bytes::Value) -> OwnedValue {
         simd_json::serde::to_owned_value(legacy).expect("conversion cannot fail")
+    }
+
+    fn read_field(doc: &OwnedValue, path: &[PathSeg]) -> String {
+        let value = path.iter().fold(doc, |value, seg| match (value, seg) {
+            (OwnedValue::Object(map), PathSeg::Key(key)) => {
+                map.get(key.as_str()).expect("path resolves")
+            }
+            (OwnedValue::Array(items), PathSeg::Index(index)) => &items[*index],
+            _ => panic!("path traverses a scalar"),
+        });
+        match value {
+            OwnedValue::String(s) => s.clone(),
+            other => other.encode(),
+        }
+    }
+
+    fn write_field(doc: &mut OwnedValue, path: &[PathSeg], new: &str) {
+        let value = path.iter().fold(doc, |value, seg| match (value, seg) {
+            (OwnedValue::Object(map), PathSeg::Key(key)) => {
+                map.get_mut(key.as_str()).expect("path resolves")
+            }
+            (OwnedValue::Array(items), PathSeg::Index(index)) => &mut items[*index],
+            _ => panic!("path traverses a scalar"),
+        });
+        *value = OwnedValue::String(new.into());
     }
 }

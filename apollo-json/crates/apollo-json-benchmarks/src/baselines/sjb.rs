@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use serde_json_bytes::Value;
 
-use super::{Baseline, MUTATED, SPARSE_MUTATION_COUNT, TRACE_KEY};
+use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
 
 pub struct SerdeJsonBytes;
 
@@ -75,5 +75,30 @@ impl Baseline for SerdeJsonBytes {
 
     fn from_legacy(legacy: &Value) -> Value {
         legacy.clone()
+    }
+
+    fn read_field(doc: &Value, path: &[PathSeg]) -> String {
+        let value = path.iter().fold(doc, |value, seg| match (value, seg) {
+            (Value::Object(map), PathSeg::Key(key)) => {
+                map.get(key.as_str()).expect("path resolves")
+            }
+            (Value::Array(items), PathSeg::Index(index)) => &items[*index],
+            _ => panic!("path traverses a scalar"),
+        });
+        match value {
+            Value::String(s) => s.as_str().to_owned(),
+            other => serde_json::to_string(other).expect("scalar serializes"),
+        }
+    }
+
+    fn write_field(doc: &mut Value, path: &[PathSeg], new: &str) {
+        let value = path.iter().fold(doc, |value, seg| match (value, seg) {
+            (Value::Object(map), PathSeg::Key(key)) => {
+                map.get_mut(key.as_str()).expect("path resolves")
+            }
+            (Value::Array(items), PathSeg::Index(index)) => &mut items[*index],
+            _ => panic!("path traverses a scalar"),
+        });
+        *value = Value::String(new.into());
     }
 }

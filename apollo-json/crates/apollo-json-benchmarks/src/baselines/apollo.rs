@@ -59,6 +59,33 @@ impl Baseline for ApolloJson {
     fn from_legacy(legacy: &serde_json_bytes::Value) -> Document {
         Document::from_legacy(legacy)
     }
+
+    fn read_field(doc: &Document, path: &[PathSeg]) -> String {
+        let value = path.iter().fold(doc.root(), |value, seg| {
+            match seg {
+                PathSeg::Key(key) => value.get(key),
+                PathSeg::Index(index) => value.index(*index),
+            }
+            .expect("path resolves")
+        });
+        match value.kind() {
+            JsonKind::String => value.as_str().expect("checked string").into_owned(),
+            JsonKind::Number => value.raw_number().expect("checked number").to_owned(),
+            JsonKind::Bool | JsonKind::Null => {
+                String::from_utf8(value.to_vec()).expect("scalar serializes")
+            }
+            _ => panic!("path traverses a container"),
+        }
+    }
+
+    fn write_field(doc: &mut Document, path: &[PathSeg], new: &str) {
+        let taken = std::mem::replace(doc, Document::null());
+        let mut builder = DocumentBuilder::from_document(taken);
+        builder
+            .set(&to_segments(path), NewValue::String(new.into()))
+            .expect("path resolves");
+        *doc = builder.seal();
+    }
 }
 
 pub(super) fn to_segments(path: &[PathSeg]) -> Vec<PathSegment<'_>> {

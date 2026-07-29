@@ -2,7 +2,7 @@
 
 use sonic_rs::{JsonValueMutTrait, JsonValueTrait, Value};
 
-use super::{Baseline, MUTATED, SPARSE_MUTATION_COUNT, TRACE_KEY};
+use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
 
 pub struct SonicRs;
 
@@ -84,5 +84,30 @@ impl Baseline for SonicRs {
 
     fn from_legacy(legacy: &serde_json_bytes::Value) -> Value {
         sonic_rs::to_value(legacy).expect("conversion cannot fail")
+    }
+
+    fn read_field(doc: &Value, path: &[PathSeg]) -> String {
+        let value = path.iter().fold(doc, |value, seg| {
+            match seg {
+                PathSeg::Key(key) => value.get(key.as_str()),
+                PathSeg::Index(index) => value.get(*index),
+            }
+            .expect("path resolves")
+        });
+        match value.as_str() {
+            Some(s) => s.to_owned(),
+            None => sonic_rs::to_string(value).expect("scalar serializes"),
+        }
+    }
+
+    fn write_field(doc: &mut Value, path: &[PathSeg], new: &str) {
+        let value = path.iter().fold(doc, |value, seg| {
+            match seg {
+                PathSeg::Key(key) => value.get_mut(key.as_str()),
+                PathSeg::Index(index) => value.get_mut(*index),
+            }
+            .expect("path resolves")
+        });
+        *value = Value::from(new);
     }
 }
