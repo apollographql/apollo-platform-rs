@@ -10,5 +10,9 @@ keywords = ["apollo-platform", "cache", "redis", "tower"]
 
 [dependencies]
 apollo-errors = { workspace = true }
+hex = { workspace = true }
 http = { workspace = true }
 miette = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha3 = "0.12"
