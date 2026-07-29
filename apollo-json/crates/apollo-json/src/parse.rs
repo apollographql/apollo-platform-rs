@@ -250,30 +250,33 @@ impl Parser<'_> {
     /// Scans a string with the cursor on the opening quote, returning the
     /// content span (escapes intact) and whether it contains any.
     ///
-    /// `memchr2` jumps straight to the closing quote or the first escape;
-    /// each skipped segment gets one vectorizable pass rejecting unescaped
-    /// control characters. UTF-8 was validated for the whole input up front.
+    /// The vectorized scanner classifies quote / escape / control bytes in
+    /// one pass; short strings resolve in a single vector block. UTF-8 was
+    /// validated for the whole input up front.
     fn scan_string(&mut self) -> Result<(Span, bool), JsonError> {
         self.pos += 1;
         let start = self.pos;
         let mut escaped = false;
         loop {
-            let rest = &self.input[self.pos..];
-            let Some(i) = memchr::memchr2(b'"', b'\\', rest) else {
-                self.pos = self.input.len();
-                return Err(self.syntax("unterminated string"));
-            };
-            if let Some(ctl) = rest[..i].iter().position(|&b| b < 0x20) {
-                self.pos += ctl;
-                return Err(self.syntax("unescaped control character in string"));
+            match crate::simd::scan_string_content(&self.input[self.pos..]) {
+                crate::simd::StringScan::Quote(i) => {
+                    self.pos += i;
+                    break;
+                }
+                crate::simd::StringScan::Escape(i) => {
+                    escaped = true;
+                    self.pos += i + 1;
+                    self.scan_escape()?;
+                }
+                crate::simd::StringScan::Control(i) => {
+                    self.pos += i;
+                    return Err(self.syntax("unescaped control character in string"));
+                }
+                crate::simd::StringScan::End => {
+                    self.pos = self.input.len();
+                    return Err(self.syntax("unterminated string"));
+                }
             }
-            self.pos += i;
-            if rest[i] == b'"' {
-                break;
-            }
-            escaped = true;
-            self.pos += 1;
-            self.scan_escape()?;
         }
         let span = Span {
             start: u32::try_from(start).expect("input within span range"),

@@ -59,6 +59,7 @@ mod node;
 mod options;
 mod parse;
 mod serialize;
+mod simd;
 mod slab;
 mod text;
 
