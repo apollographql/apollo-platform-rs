@@ -409,6 +409,7 @@ dependencies = [
 name = "apollo-json"
 version = "0.1.0"
 dependencies = [
+ "ahash",
  "apollo-errors",
  "memchr",
  "serde_json",

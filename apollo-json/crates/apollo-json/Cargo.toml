@@ -8,6 +8,7 @@ description = "Arena-backed JSON document model with structural sharing and zero
 publish = false
 
 [dependencies]
+ahash = "0.8.12"
 apollo-errors = { workspace = true }
 memchr = "2.8"
 serde_json = { workspace = true }

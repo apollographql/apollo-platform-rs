@@ -12,7 +12,8 @@
 //! fixed-size chunks plus the handful of scratch buffers.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+
+use ahash::AHashMap;
 
 use crate::arena::{Arena, estimate_nodes};
 use crate::error::JsonError;
@@ -75,8 +76,10 @@ enum Frame<'a> {
     Object {
         start: usize,
         /// Unescaped key text to entry offset (relative to `start`), built
-        /// once the object grows past [`INDEX_THRESHOLD`].
-        index: Option<HashMap<Cow<'a, [u8]>, u32>>,
+        /// once the object grows past [`INDEX_THRESHOLD`]. Uses `ahash` —
+        /// 2-5x faster than SipHash on short keys; collision-DoS hardness is
+        /// not load-bearing for a per-object, arena-capped index.
+        index: Option<AHashMap<Cow<'a, [u8]>, u32>>,
         /// The key parsed for the value currently being read.
         pending: Option<KeyRef>,
     },
@@ -500,7 +503,7 @@ fn insert_entry<'a>(
     input: &'a [u8],
     entries: &mut Vec<Entry>,
     start: usize,
-    index: &mut Option<HashMap<Cow<'a, [u8]>, u32>>,
+    index: &mut Option<AHashMap<Cow<'a, [u8]>, u32>>,
     key: KeyRef,
     child: Child,
 ) {
