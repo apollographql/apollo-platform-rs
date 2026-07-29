@@ -31,6 +31,8 @@ pub(crate) struct ForeignRef {
 pub(crate) struct Arena {
     input: Box<[u8]>,
     chunks: Vec<Vec<Node>>,
+    /// Total nodes across chunks, kept so pushes do not recompute it.
+    node_count: u32,
     children: Slabs<Child>,
     entries: Slabs<Entry>,
     text: Slabs<u8>,
@@ -51,6 +53,7 @@ impl Arena {
         Arena {
             input,
             chunks: vec![chunk],
+            node_count: 0,
             children: Slabs::new(),
             entries: Slabs::new(),
             text: Slabs::new(),
@@ -76,10 +79,6 @@ impl Arena {
         self.base_bytes + self.children.bytes() + self.entries.bytes() + self.text.bytes()
     }
 
-    pub(crate) fn node_count(&self) -> usize {
-        (self.chunks.len() - 1) * CHUNK_NODES + self.chunks.last().map_or(0, Vec::len)
-    }
-
     pub(crate) fn node(&self, id: NodeId) -> Node {
         let id = id as usize;
         self.chunks[id / CHUNK_NODES][id % CHUNK_NODES]
@@ -93,7 +92,7 @@ impl Arena {
     /// Appends a node, spilling into a new fixed-size chunk when the current
     /// one is full.
     pub(crate) fn push_node(&mut self, node: Node) -> NodeId {
-        let count = self.node_count();
+        let count = self.node_count;
         let chunk = self.chunks.last_mut().expect("arena always has a chunk");
         if chunk.len() == CHUNK_NODES {
             let fresh: Vec<Node> = Vec::with_capacity(CHUNK_NODES);
@@ -110,7 +109,8 @@ impl Arena {
             .last_mut()
             .expect("arena always has a chunk")
             .push(node);
-        NodeId::try_from(count).expect("node count within arena cap")
+        self.node_count = count.checked_add(1).expect("node count within arena cap");
+        count
     }
 
     pub(crate) fn alloc_children(&mut self, items: &[Child]) -> SlabRef {

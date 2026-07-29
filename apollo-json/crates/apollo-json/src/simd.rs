@@ -102,7 +102,19 @@ mod neon {
     pub(super) fn scan(bytes: &[u8]) -> StringScan {
         let len = bytes.len();
         let ptr = bytes.as_ptr();
-        let mut offset = 0;
+
+        // Fast path: most strings (keys, ids) end within the first block.
+        if len >= 16 {
+            // SAFETY: at least 16 readable bytes.
+            let mask = unsafe { nibble_mask(special_lanes(ptr)) };
+            if mask != 0 {
+                let hit = (mask.trailing_zeros() / 4) as usize;
+                return classify(bytes[hit], hit);
+            }
+        } else {
+            return scan_tail(bytes, 0);
+        }
+        let mut offset = 16;
 
         // Bulk loop: 64 bytes per iteration with one combined check, for
         // long clean strings.

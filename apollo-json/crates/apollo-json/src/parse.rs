@@ -52,7 +52,6 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
         stack: Vec::new(),
         child_scratch: Vec::new(),
         entry_scratch: Vec::new(),
-        hash_scratch: Vec::new(),
         max_depth: options.max_depth,
         max_bytes: effective_cap,
     };
@@ -71,8 +70,8 @@ enum Frame<'a> {
     /// An open array; children from `start` in the child scratch belong to
     /// it.
     Array { start: usize },
-    /// An open object; entries (and their key hashes) from `start` in the
-    /// entry scratch belong to it.
+    /// An open object; entries from `start` in the entry scratch belong to
+    /// it.
     Object {
         start: usize,
         /// Unescaped key text to entry offset (relative to `start`), built
@@ -92,8 +91,6 @@ struct Parser<'a> {
     child_scratch: Vec<Child>,
     /// Entries of every open object, contiguous per frame.
     entry_scratch: Vec<Entry>,
-    /// Unescaped-key hashes parallel to `entry_scratch`.
-    hash_scratch: Vec<u64>,
     max_depth: usize,
     max_bytes: usize,
 }
@@ -188,7 +185,6 @@ impl Parser<'_> {
                             insert_entry(
                                 input,
                                 &mut self.entry_scratch,
-                                &mut self.hash_scratch,
                                 *start,
                                 index,
                                 key,
@@ -224,7 +220,6 @@ impl Parser<'_> {
                         };
                         let slab = self.arena.alloc_entries(&self.entry_scratch[start..]);
                         self.entry_scratch.truncate(start);
-                        self.hash_scratch.truncate(start);
                         completed = self.push(Node::Object(slab))?;
                     }
                     (_, false) => return Err(self.syntax_before("expected ',' or ']'")),
@@ -497,10 +492,13 @@ impl Parser<'_> {
 /// Appends an object entry to the scratch tail beginning at `start`, giving
 /// duplicate keys `serde_json` `preserve_order` semantics: the first
 /// occurrence keeps its position and spelling, the last value wins.
+///
+/// Narrow objects scan existing keys directly — the slice comparison
+/// short-circuits on length, which is cheaper than hashing every key. Wide
+/// objects switch to a hashed index.
 fn insert_entry<'a>(
     input: &'a [u8],
     entries: &mut Vec<Entry>,
-    hashes: &mut Vec<u64>,
     start: usize,
     index: &mut Option<HashMap<Cow<'a, [u8]>, u32>>,
     key: KeyRef,
@@ -515,19 +513,16 @@ fn insert_entry<'a>(
                 let offset = entries.len() - start;
                 slot.insert(u32::try_from(offset).expect("entry count within range"));
                 entries.push(Entry { key, child });
-                hashes.push(0);
             }
         }
         return;
     }
-    let hash = key_hash(input, key);
-    for (i, &existing) in hashes[start..].iter().enumerate() {
-        if existing == hash && keys_equal(input, entries[start + i].key, key) {
-            entries[start + i].child = child;
+    for existing in &mut entries[start..] {
+        if keys_equal(input, existing.key, key) {
+            existing.child = child;
             return;
         }
     }
-    hashes.push(hash);
     entries.push(Entry { key, child });
     if entries.len() - start >= INDEX_THRESHOLD {
         *index = Some(
@@ -575,28 +570,10 @@ fn key_raw(input: &[u8], key: KeyRef) -> (&[u8], bool) {
     }
 }
 
-fn key_hash(input: &[u8], key: KeyRef) -> u64 {
-    let (raw, escaped) = key_raw(input, key);
-    if escaped {
-        fnv(&key_bytes(input, key))
-    } else {
-        fnv(raw)
-    }
-}
-
 /// 0x80 in each byte of `v` that is zero, 0x00 elsewhere. Exact per byte:
 /// `(v & 0x7F) + 0x7F` cannot carry across byte lanes.
 #[inline]
 fn zero_bytes(v: u64) -> u64 {
     const LOW7: u64 = 0x7F7F_7F7F_7F7F_7F7F;
     !(((v & LOW7) + LOW7) | v | LOW7)
-}
-
-fn fnv(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
 }
