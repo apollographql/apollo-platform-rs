@@ -410,8 +410,10 @@ name = "apollo-json"
 version = "0.1.0"
 dependencies = [
  "apollo-errors",
+ "memchr",
  "serde_json",
  "serde_json_bytes",
+ "simdutf8",
 ]
 
 [[package]]

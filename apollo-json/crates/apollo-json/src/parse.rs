@@ -26,6 +26,19 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
             limit: options.max_arena_bytes,
         });
     }
+    // Validate UTF-8 once for the whole input. Every string span is then
+    // guaranteed valid: quotes are ASCII, so a span boundary can never fall
+    // inside a multi-byte character. Bytes outside strings are constrained
+    // to ASCII by the grammar anyway.
+    if simdutf8::basic::from_utf8(&input).is_err() {
+        let offset = simdutf8::compat::from_utf8(&input)
+            .expect_err("basic validation already failed")
+            .valid_up_to();
+        return Err(JsonError::Syntax {
+            offset,
+            reason: "invalid UTF-8",
+        });
+    }
     let mut parser = Parser {
         input: &input,
         pos: 0,
@@ -209,37 +222,36 @@ impl Parser<'_> {
 
     /// Scans a string with the cursor on the opening quote, returning the
     /// content span (escapes intact) and whether it contains any.
+    ///
+    /// `memchr2` jumps straight to the closing quote or the first escape;
+    /// each skipped segment gets one vectorizable pass rejecting unescaped
+    /// control characters. UTF-8 was validated for the whole input up front.
     fn scan_string(&mut self) -> Result<(Span, bool), JsonError> {
         self.pos += 1;
         let start = self.pos;
         let mut escaped = false;
         loop {
-            let Some(&b) = self.input.get(self.pos) else {
+            let rest = &self.input[self.pos..];
+            let Some(i) = memchr::memchr2(b'"', b'\\', rest) else {
+                self.pos = self.input.len();
                 return Err(self.syntax("unterminated string"));
             };
-            match b {
-                b'"' => break,
-                b'\\' => {
-                    escaped = true;
-                    self.pos += 1;
-                    self.scan_escape()?;
-                }
-                0x00..=0x1F => {
-                    return Err(self.syntax("unescaped control character in string"));
-                }
-                _ => self.pos += 1,
+            if let Some(ctl) = rest[..i].iter().position(|&b| b < 0x20) {
+                self.pos += ctl;
+                return Err(self.syntax("unescaped control character in string"));
             }
+            self.pos += i;
+            if rest[i] == b'"' {
+                break;
+            }
+            escaped = true;
+            self.pos += 1;
+            self.scan_escape()?;
         }
         let span = Span {
             start: u32::try_from(start).expect("input within span range"),
             len: u32::try_from(self.pos - start).expect("input within span range"),
         };
-        if std::str::from_utf8(&self.input[start..self.pos]).is_err() {
-            return Err(JsonError::Syntax {
-                offset: start,
-                reason: "invalid UTF-8 in string",
-            });
-        }
         self.pos += 1;
         Ok((span, escaped))
     }

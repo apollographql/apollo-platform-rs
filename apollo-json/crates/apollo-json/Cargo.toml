@@ -9,7 +9,9 @@ publish = false
 
 [dependencies]
 apollo-errors = { workspace = true }
+memchr = "2.8"
 serde_json = { workspace = true }
+simdutf8 = "0.1.5"
 # `preserve_order` matches how the router consumes the legacy type; key order
 # is load-bearing for byte-identical serialization.
 serde_json_bytes = { version = "0.2.5", features = ["preserve_order"] }
